@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
@@ -25,6 +24,7 @@ import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Separator } from "@/components/ui/separator";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -66,12 +66,12 @@ export default function JobOrdersPage() {
 
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
-
+    
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [uploadFileObj, setUploadFileObj] = useState<File | null>(null);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
-
+    
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
 
     const { toast } = useToast();
@@ -92,6 +92,7 @@ export default function JobOrdersPage() {
                     urls[docPath] = url;
                 } catch (e) {
                     console.error("Could not get document URL", e);
+                    urls[docPath] = ''; // Store empty string on error to prevent re-fetching
                 }
             }
             setDocumentUrls(urls);
@@ -99,6 +100,14 @@ export default function JobOrdersPage() {
             setDocumentUrls({});
         }
     };
+    
+    // This effect ensures we refresh URLs when the selected job order's documents change
+    useEffect(() => {
+        if (selectedJobOrder) {
+            handleSelectJobOrder(selectedJobOrder);
+        }
+    }, [selectedJobOrder?.requestDocuments]);
+
 
     const handleAddNewJobOrder = () => {
         const nextJobOrderNumber = `2024-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
@@ -109,13 +118,10 @@ export default function JobOrdersPage() {
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
         
-        const customerName = editingJobOrder.customerName;
-        const customer = customers.find(c => c.name.toLowerCase() === customerName?.toLowerCase());
-
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
-            customerId: customer?.id || '',
-            customerName: customerName || 'N/A',
+            customerId: '', // Manual entry, no ID needed
+            customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             status: editingJobOrder.status || 'Not Started',
             items: editingJobOrder.items || [],
@@ -131,9 +137,9 @@ export default function JobOrdersPage() {
             } else {
                 // Create new
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
-                const folderPath = `job_orders/${newDoc.id}/`;
-                // Note: The below line might be redundant if requestDocuments is handled correctly on creation
-                await updateDoc(doc(db, 'job_orders', newDoc.id), { requestDocuments: [] });
+                // After creating, we select it to see details immediately.
+                const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
+                handleSelectJobOrder(newJobOrder);
             }
             setIsJobOrderDialogOpen(false);
             setEditingJobOrder(null);
@@ -154,51 +160,48 @@ export default function JobOrdersPage() {
         }
     };
     
-    // Item handlers
+    // Item handlers now work on the `editingJobOrder` state
     const handleOpenItemDialog = (item: JobOrderItem | null) => {
-        setEditingItem(item ? { ...item } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber: ((selectedJobOrder?.items.length || 0) + 1).toString() });
+        if (!editingJobOrder) return;
+        const serialNumber = ((editingJobOrder.items?.length || 0) + 1).toString();
+        setEditingItem(item ? { ...item } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber });
         setIsItemDialogOpen(true);
     }
 
-    const handleSaveItem = async () => {
-        if (!editingItem || !selectedJobOrder?.id || !loggedInUser?.businessId) return;
+    const handleSaveItem = () => {
+        if (!editingItem || !editingJobOrder) return;
 
-        const jobOrderRef = doc(db, 'job_orders', selectedJobOrder.id);
-        const existingItemIndex = selectedJobOrder.items.findIndex(i => i.id === editingItem.id);
-        let newItems = [...selectedJobOrder.items];
+        let newItems = [...(editingJobOrder.items || [])];
+        const existingItemIndex = newItems.findIndex(i => i.id === editingItem.id);
 
         if (existingItemIndex > -1) {
             newItems[existingItemIndex] = editingItem;
         } else {
             newItems.push(editingItem);
         }
+        
+        setEditingJobOrder(prev => ({...prev, items: newItems}));
 
-        try {
-            await updateDoc(jobOrderRef, { items: newItems });
-            toast({ title: `Job Item ${existingItemIndex > -1 ? 'Updated' : 'Added'}` });
-            setIsItemDialogOpen(false);
-            setEditingItem(null);
-        } catch (error: any) {
-            toast({ title: "Error saving item", description: error.message, variant: "destructive" });
-        }
+        toast({ title: `Job Item ${existingItemIndex > -1 ? 'Updated' : 'Added'}` });
+        setIsItemDialogOpen(false);
+        setEditingItem(null);
     }
 
-    const handleDeleteItem = async (itemId: string) => {
-        if (!selectedJobOrder?.id) return;
-        const newItems = selectedJobOrder.items.filter(i => i.id !== itemId);
-        try {
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { items: newItems });
-            toast({ title: "Item Deleted", variant: "destructive" });
-        } catch (error: any) {
-            toast({ title: "Error deleting item", description: error.message, variant: "destructive" });
-        }
+    const handleDeleteItem = (itemId: string) => {
+        if (!editingJobOrder) return;
+        const newItems = (editingJobOrder.items || []).filter(i => i.id !== itemId);
+        setEditingJobOrder(prev => ({...prev, items: newItems}));
+        toast({ title: "Item Removed", variant: "destructive" });
     }
 
     const handleUploadFile = async () => {
-        if (!uploadFileObj || !loggedInUser?.businessId || !selectedJobOrder?.id) return;
+        if (!uploadFileObj || !loggedInUser?.businessId || !editingJobOrder) return;
         setIsUploading(true);
         setUploadProgress(0);
-        const folderPath = `job_orders/${selectedJobOrder.id}`;
+        
+        // We use a temporary ID for folder creation if the JO is new
+        const jobOrderId = editingJobOrder.id || `temp_${Date.now()}`;
+        const folderPath = `job_orders/${jobOrderId}`;
         const filePath = `${folderPath}/${uploadFileObj.name}`;
 
         try {
@@ -208,16 +211,14 @@ export default function JobOrdersPage() {
                 uploadFileObj,
                 (progress) => setUploadProgress(progress)
             );
+            
+            setEditingJobOrder(prev => ({...prev, requestDocuments: [...(prev?.requestDocuments || []), filePath] }));
 
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
-                requestDocuments: arrayUnion(filePath)
-            });
-
-            toast({ title: 'File uploaded', description: `Successfully uploaded "${uploadFileObj.name}".` });
+            toast({ title: 'File added to queue', description: `Will be saved with Job Order.` });
             setUploadFileObj(null);
             setIsUploadDialogOpen(false);
         } catch (err: any) {
-            toast({ variant: 'destructive', title: 'Error uploading file', description: err.message });
+            toast({ variant: 'destructive', title: 'Error staging file for upload', description: err.message });
         } finally {
             setIsUploading(false);
         }
@@ -226,8 +227,6 @@ export default function JobOrdersPage() {
     const navigateToJobOrderFolder = () => {
         if (!selectedJobOrder) return;
         const path = `job_orders/${selectedJobOrder.id}`;
-        // This is a bit of a hack to navigate and set the path.
-        // A more robust solution might use a shared state or URL query params.
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
 
@@ -281,9 +280,6 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => setIsUploadDialogOpen(true)}>
-                                                <UploadCloud className="mr-2 h-4 w-4" /> Upload Request
-                                            </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
@@ -300,12 +296,7 @@ export default function JobOrdersPage() {
                             </div>
                         </CardHeader>
                         <CardContent className="flex-1 overflow-auto">
-                             <div className="flex justify-between items-center mb-4">
-                                <h3 className="text-lg font-semibold">Items to Fabricate</h3>
-                                <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
-                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                </Button>
-                            </div>
+                            <h3 className="text-lg font-semibold mb-4">Items to Fabricate</h3>
                             <Table>
                                 <TableHeader>
                                     <TableRow>
@@ -313,7 +304,6 @@ export default function JobOrdersPage() {
                                         <TableHead>Equipment Description</TableHead>
                                         <TableHead className="text-center">Qty</TableHead>
                                         <TableHead>Status</TableHead>
-                                        <TableHead className="text-right">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -323,13 +313,9 @@ export default function JobOrdersPage() {
                                             <TableCell className="font-medium">{item.description}</TableCell>
                                             <TableCell className="text-center">{item.quantity}</TableCell>
                                             <TableCell><Badge variant="outline">{item.status}</Badge></TableCell>
-                                            <TableCell className="text-right">
-                                                <Button variant="ghost" size="icon" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                            </TableCell>
                                         </TableRow>
                                     )) : (
-                                        <TableRow><TableCell colSpan={5} className="h-24 text-center">No items added yet.</TableCell></TableRow>
+                                        <TableRow><TableCell colSpan={4} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
                                     )}
                                 </TableBody>
                             </Table>
@@ -357,57 +343,128 @@ export default function JobOrdersPage() {
                     </Card>
                 ) : (
                     <div className="flex h-full items-center justify-center text-muted-foreground">
-                        <p>Select a job order to view its details.</p>
+                        <p>Select a job order to view its details or create a new one.</p>
                     </div>
                 )}
             </div>
 
             {/* New/Edit Job Order Dialog */}
             <Dialog open={isJobOrderDialogOpen} onOpenChange={setIsJobOrderDialogOpen}>
-                <DialogContent>
+                <DialogContent className="max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>{editingJobOrder?.id ? "Edit Job Order" : "Create New Job Order"}</DialogTitle>
                     </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="job-number" className="text-right">Job #</Label>
-                            <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} className="col-span-3" />
+                    {editingJobOrder && (
+                        <>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
+                            {/* Left Side: Details */}
+                            <div className="space-y-4">
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="job-number" className="text-right">Job #</Label>
+                                    <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="customer-name" className="text-right">Customer</Label>
+                                    <Input id="customer-name" value={editingJobOrder?.customerName || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerName: e.target.value}))} className="col-span-3" placeholder="Enter customer name"/>
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="date" className="text-right">Date</Label>
+                                    <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="status" className="text-right">Status</Label>
+                                    <Select value={editingJobOrder?.status || ''} onValueChange={(value) => setEditingJobOrder(prev => ({...prev, status: value as JobOrder['status']}))}>
+                                        <SelectTrigger className="col-span-3">
+                                            <SelectValue placeholder="Select a status" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="Not Started">Not Started</SelectItem>
+                                            <SelectItem value="In Progress">In Progress</SelectItem>
+                                            <SelectItem value="Completed">Completed</SelectItem>
+                                            <SelectItem value="Billed">Billed</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <Separator />
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center">
+                                        <Label>Request Documents</Label>
+                                        <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                                            <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
+                                        </Button>
+                                    </div>
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                        {(editingJobOrder.requestDocuments || []).length > 0 ? (
+                                            (editingJobOrder.requestDocuments || []).map(docPath => (
+                                                <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <Paperclip className="h-4 w-4 text-muted-foreground" />
+                                                        <span>{docPath.split('/').pop()}</span>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        ) : (
+                                            <p className="text-xs text-muted-foreground text-center p-2">No documents uploaded.</p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Right Side: Items */}
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Items to Fabricate</Label>
+                                    <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                    </Button>
+                                </div>
+                                <div className="rounded-md border min-h-[200px] overflow-auto">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead>S/N</TableHead>
+                                                <TableHead>Description</TableHead>
+                                                <TableHead>Qty</TableHead>
+                                                <TableHead className="text-right">Actions</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {(editingJobOrder.items || []).length > 0 ? (
+                                                (editingJobOrder.items || []).map(item => (
+                                                    <TableRow key={item.id}>
+                                                        <TableCell>{item.serialNumber}</TableCell>
+                                                        <TableCell className="text-xs">{item.description}</TableCell>
+                                                        <TableCell>{item.quantity}</TableCell>
+                                                        <TableCell className="text-right">
+                                                            <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                            <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ))
+                                            ) : (
+                                                <TableRow>
+                                                    <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
+                                                </TableRow>
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                            </div>
                         </div>
-                         <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="customer-name" className="text-right">Customer</Label>
-                             <Input id="customer-name" value={editingJobOrder?.customerName || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerName: e.target.value}))} className="col-span-3" placeholder="Enter customer name"/>
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="date" className="text-right">Date</Label>
-                            <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
-                        </div>
-                        <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="status" className="text-right">Status</Label>
-                            <Select value={editingJobOrder?.status || ''} onValueChange={(value) => setEditingJobOrder(prev => ({...prev, status: value as JobOrder['status']}))}>
-                                <SelectTrigger className="col-span-3">
-                                    <SelectValue placeholder="Select a status" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="Not Started">Not Started</SelectItem>
-                                    <SelectItem value="In Progress">In Progress</SelectItem>
-                                    <SelectItem value="Completed">Completed</SelectItem>
-                                    <SelectItem value="Billed">Billed</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsJobOrderDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveJobOrder}>Save Job Order</Button>
-                    </DialogFooter>
+                        <DialogFooter>
+                            <Button variant="outline" onClick={() => setIsJobOrderDialogOpen(false)}>Cancel</Button>
+                            <Button onClick={handleSaveJobOrder}>Save Job Order</Button>
+                        </DialogFooter>
+                        </>
+                    )}
                 </DialogContent>
             </Dialog>
 
-             {/* New/Edit Job Item Dialog */}
+             {/* Add/Edit Job Item Dialog */}
              <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{editingItem && selectedJobOrder?.items.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                        <DialogTitle>{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
                         <div className="space-y-2">
@@ -441,8 +498,8 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-
-            {/* Upload Document Dialog */}
+            
+            {/* This dialog is now used by the main Job Order dialog */}
             <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -450,8 +507,8 @@ export default function JobOrdersPage() {
                         <DialogDescription>Select a file to associate with this job order.</DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 py-4">
-                        <Label htmlFor="file-upload">File</Label>
-                        <Input id="file-upload" type="file" onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)} />
+                        <Label htmlFor="file-upload-dialog">File</Label>
+                        <Input id="file-upload-dialog" type="file" onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)} />
                         {isUploading && (
                             <div className="space-y-2">
                                 <p className="text-sm text-muted-foreground">Uploading...</p>
@@ -470,3 +527,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    
