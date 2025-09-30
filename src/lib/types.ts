@@ -28,6 +28,26 @@ export interface FileItem {
   };
 }
 
+export type JobOrderItem = {
+    id: string;
+    serialNumber: string;
+    description: string;
+    quantity: number;
+    status: 'Pending' | 'In Progress' | 'Completed' | 'On Hold';
+};
+
+export type JobOrder = {
+    id: string;
+    jobOrderNumber: string;
+    customerId: string;
+    customerName: string;
+    date: string;
+    status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
+    items: JobOrderItem[];
+    businessId: string;
+};
+
+
 export type BranchProduct = {
   id: string;
   branch_id: string;
@@ -644,5 +664,5 @@ export type Enums<
 > = PublicEnumNameOrOptions extends { schema: keyof Database }
   ? Database[PublicEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
-  ? Database["public"]["Enums"][PublicEnumNameOrOptions]
+  ? Database["public"]["Enums"][EnumName]
   : never

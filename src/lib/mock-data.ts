@@ -3,6 +3,7 @@
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import { MOCK_INITIAL_DEPARTMENTS as initialMockDepartments } from "@/hooks/use-settings";
+import type { JobOrder, JobOrderItem } from "./types";
 
 // --- MOCK DATA GENERATION ---
 
@@ -18,8 +19,9 @@ const MOCK_PRODUCTS: any[] = [
   // User will add their own products
 ];
 
-const MOCK_CUSTOMERS: any[] = [
-  // User will add their own customers
+const MOCK_CUSTOMERS = [
+    { name: 'Ciscon', email: 'contact@ciscon.com', phone: '123-456-7890' },
+    { name: 'DrillTech', email: 'info@drilltech.com', phone: '987-654-3210' },
 ];
 
 const MOCK_BRANCHES = [
@@ -43,6 +45,30 @@ const MOCK_PAYMENT_TYPES = [
     { name: 'Card', type: 'Card' },
     { name: 'Credit', type: 'Credit' },
 ];
+
+const MOCK_JOB_ORDER_ITEMS: Omit<JobOrderItem, 'id'>[] = [
+    { serialNumber: "1", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "2", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "3", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "4", description: '2-7/8" WEG 2/2-7/8" 6.5# HCS Box X HALF MULE SHOE', quantity: 1, status: 'Pending' },
+    { serialNumber: "5", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "6", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "7", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "8", description: '4.00 X 3.01, NO GO LOCATOR, 41XX (80), WITH 2-7/8" HCS BOX x 3.625-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "9", description: 'CROSSOVER: 3.625-8 STUB ACME BOX X 2-7/8" HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "10", description: 'CROSSOVER: 2-7/8" HCS BOX X 3.625-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "11", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "12", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "13", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "14", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "15", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "16", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "17", description: 'CROSSOVER: 7-5/8" BTC BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "18", description: 'CROSSOVER: 2-7/8" 6.5# HCS PIN X 5-1/2(17) BTC BOX', quantity: 1, status: 'Pending' },
+    { serialNumber: "19", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "20", description: 'CROSSOVER: 5.459-8 STUB ACME BOX x 2-7/8" HCS PIN', quantity: 1, status: 'Pending' },
+];
+
 
 // 2. This function now generates an empty state, not mock data
 const generateInitialBusinessData = (ownerId: string, businessName: string, branchId: string) => {
@@ -68,8 +94,8 @@ const generateInitialBusinessData = (ownerId: string, businessName: string, bran
 
 // 3. The main seeding function
 export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, ownerId: string) => {
-  const addWithBusinessId = (collectionName: string, data: any) => {
-    const docRef = doc(collection(db, collectionName));
+  const addWithBusinessId = (collectionName: string, data: any, idField?: string) => {
+    const docRef = idField ? doc(db, collectionName, idField) : doc(collection(db, collectionName));
     const item = { ...data, id: docRef.id, businessId };
     batch.set(docRef, item);
     return item; // Return the full item with its new ID
@@ -84,6 +110,22 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
 
   MOCK_TAXES.forEach(item => addWithBusinessId("taxes", item));
   MOCK_PAYMENT_TYPES.forEach(item => addWithBusinessId("payment_types", item));
+
+  // --- Add initial customers ---
+  const cisconCustomer = addWithBusinessId("customers", MOCK_CUSTOMERS[0]);
+  MOCK_CUSTOMERS.slice(1).forEach(item => addWithBusinessId("customers", item));
+
+  // --- Add initial job order for Ciscon ---
+  const jobOrderItems = MOCK_JOB_ORDER_ITEMS.map(item => ({ ...item, id: uid('joi') }));
+  const jobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
+      jobOrderNumber: "2024-001",
+      customerId: cisconCustomer.id,
+      customerName: cisconCustomer.name,
+      date: new Date().toISOString(),
+      status: "Not Started",
+      items: jobOrderItems,
+  };
+  addWithBusinessId("job_orders", jobOrder);
 
   // --- Add settings document, linked to the unique branch ID ---
   const { settings } = generateInitialBusinessData(ownerId, "Your Business", newBranchId);

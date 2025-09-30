@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -38,6 +38,7 @@ type SettingsContextType = {
     products: Product[];
     categories: Category[];
     customers: Customer[];
+    jobOrders: JobOrder[];
     sales: Sale[];
     reservations: Reservation[];
     debts: Debt[];
@@ -96,6 +97,7 @@ type SettingsContextType = {
     setProducts: (value: React.SetStateAction<Product[]>) => Promise<void>;
     setCategories: (value: React.SetStateAction<Category[]>) => Promise<void>;
     setCustomers: (value: React.SetStateAction<Customer[]>) => Promise<void>;
+    setJobOrders: (value: React.SetStateAction<JobOrder[]>) => Promise<void>;
     setSales: (value: React.SetStateAction<Sale[]>) => Promise<void>;
     setReservations: (value: React.SetStateAction<Reservation[]>) => Promise<void>;
     setOpenTickets: (value: React.SetStateAction<OpenTicket[]>) => Promise<void>;
@@ -150,6 +152,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [products, setProductsState] = useState<Product[]>([]);
     const [categories, setCategoriesState] = useState<Category[]>([]);
     const [customers, setCustomersState] = useState<Customer[]>([]);
+    const [jobOrders, setJobOrdersState] = useState<JobOrder[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
     const [debts, setDebtsState] = useState<Debt[]>([]);
@@ -250,6 +253,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         categories: setCategoriesState,
                         products: setProductsState,
                         customers: setCustomersState,
+                        job_orders: setJobOrdersState,
                         sales: setSalesState,
                         reservations: setReservationsState,
                         open_tickets: setOpenTicketsState,
@@ -290,7 +294,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoggedInUser(null);
                 setLoadingUser(false);
                 // Clear all data on logout
-                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setCustomersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
+                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setCustomersState, setJobOrdersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
         });
@@ -449,6 +453,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setProducts = createBatchSetter('products', setProductsState);
     const setCategories = createBatchSetter('categories', setCategoriesState);
     const setCustomers = createBatchSetter('customers', setCustomersState);
+    const setJobOrders = createBatchSetter('job_orders', setJobOrdersState);
     const setSales = createBatchSetter('sales', setSalesState);
     const setReservations = createBatchSetter('reservations', setReservationsState);
     const setDebts = createBatchSetter('debts', setDebtsState);
@@ -586,6 +591,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         products, setProducts,
         categories, setCategories,
         customers, setCustomers,
+        jobOrders, setJobOrders,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,

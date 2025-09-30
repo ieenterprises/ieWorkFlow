@@ -24,6 +24,7 @@ import {
   Store,
   HardDrive,
   Folder,
+  Briefcase,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -58,6 +59,7 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
+  { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true },
 ];
