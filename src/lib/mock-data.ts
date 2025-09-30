@@ -3,7 +3,7 @@
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import { MOCK_INITIAL_DEPARTMENTS as initialMockDepartments } from "@/hooks/use-settings";
-import type { JobOrder, JobOrderItem } from "./types";
+import type { JobOrder, JobOrderItem, Customer } from "./types";
 
 // --- MOCK DATA GENERATION ---
 
@@ -19,7 +19,7 @@ const MOCK_PRODUCTS: any[] = [
   // User will add their own products
 ];
 
-const MOCK_CUSTOMERS = [
+const MOCK_CUSTOMERS: Omit<Customer, 'id'|'businessId'|'created_at'>[] = [
     { name: 'Ciscon', email: 'contact@ciscon.com', phone: '123-456-7890' },
     { name: 'DrillTech', email: 'info@drilltech.com', phone: '987-654-3210' },
 ];
@@ -96,7 +96,7 @@ const generateInitialBusinessData = (ownerId: string, businessName: string, bran
 export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, ownerId: string) => {
   const addWithBusinessId = (collectionName: string, data: any, idField?: string) => {
     const docRef = idField ? doc(db, collectionName, idField) : doc(collection(db, collectionName));
-    const item = { ...data, id: docRef.id, businessId };
+    const item = { ...data, id: docRef.id, businessId, created_at: new Date().toISOString() };
     batch.set(docRef, item);
     return item; // Return the full item with its new ID
   };
@@ -124,6 +124,7 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
       date: new Date().toISOString(),
       status: "Not Started",
       items: jobOrderItems,
+      requestDocuments: [],
   };
   addWithBusinessId("job_orders", jobOrder);
 

@@ -45,6 +45,7 @@ export type JobOrder = {
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
     items: JobOrderItem[];
     businessId: string;
+    requestDocuments?: string[];
 };
 
 
@@ -243,24 +244,27 @@ export type Database = {
       customers: {
         Row: {
           created_at: string | null
-          email: string
+          email: string | null
           id: string
           name: string
           phone: string | null
+          businessId: string
         }
         Insert: {
           created_at?: string | null
-          email: string
+          email?: string | null
           id?: string
           name: string
           phone?: string | null
+          businessId: string
         }
         Update: {
           created_at?: string | null
-          email?: string
+          email?: string | null
           id?: string
           name?: string
           phone?: string | null
+          businessId?: string
         }
         Relationships: []
       }
@@ -666,3 +670,4 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+

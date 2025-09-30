@@ -65,6 +65,9 @@ type SettingsContextType = {
     addTax: (tax: Omit<Tax, 'id' | 'businessId'>) => Promise<void>;
     updateTax: (id: string, tax: Partial<Tax>) => Promise<void>;
     deleteTax: (id: string) => Promise<void>;
+    addCustomer: (customer: Omit<Customer, 'id' | 'businessId' | 'created_at'>) => Promise<void>;
+    updateCustomer: (id: string, customer: Partial<Omit<Customer, 'id' | 'businessId' | 'created_at'>>) => Promise<void>;
+    deleteCustomer: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
     updateUserTempAccess: (userId: string, hasAccess: boolean) => Promise<void>;
@@ -421,6 +424,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addTax = addDocFactory('taxes');
     const updateTax = updateDocFactory('taxes');
     const deleteTax = deleteDocFactory('taxes');
+    const addCustomer = async (customer: Omit<Customer, 'id' | 'businessId' | 'created_at'>) => {
+        if (!loggedInUser?.businessId) return;
+        await addDoc(collection(db, 'customers'), { ...customer, businessId: loggedInUser.businessId, created_at: new Date().toISOString() });
+    };
+    const updateCustomer = updateDocFactory('customers');
+    const deleteCustomer = deleteDocFactory('customers');
+
 
     const createBatchSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
         async (value: React.SetStateAction<T[]>) => {
@@ -590,7 +600,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         users, setUsers: setUsersState,
         products, setProducts,
         categories, setCategories,
-        customers, setCustomers,
+        customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         jobOrders, setJobOrders,
         sales, setSales,
         reservations, setReservations,
