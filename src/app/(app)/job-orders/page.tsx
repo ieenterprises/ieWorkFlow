@@ -108,18 +108,14 @@ export default function JobOrdersPage() {
 
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
-    
-        const customer = customers.find(c => c.id === editingJobOrder.customerId);
         
-        if (!customer) {
-            toast({ title: "Customer not found", variant: "destructive" });
-            return;
-        }
+        const customerName = editingJobOrder.customerName;
+        const customer = customers.find(c => c.name.toLowerCase() === customerName?.toLowerCase());
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
-            customerId: customer.id,
-            customerName: customer.name,
+            customerId: customer?.id || '',
+            customerName: customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             status: editingJobOrder.status || 'Not Started',
             items: editingJobOrder.items || [],
@@ -136,6 +132,7 @@ export default function JobOrdersPage() {
                 // Create new
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
                 const folderPath = `job_orders/${newDoc.id}/`;
+                // Note: The below line might be redundant if requestDocuments is handled correctly on creation
                 await updateDoc(doc(db, 'job_orders', newDoc.id), { requestDocuments: [] });
             }
             setIsJobOrderDialogOpen(false);
@@ -377,17 +374,8 @@ export default function JobOrdersPage() {
                             <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} className="col-span-3" />
                         </div>
                          <div className="grid grid-cols-4 items-center gap-4">
-                            <Label htmlFor="customer" className="text-right">Customer</Label>
-                            <Select value={editingJobOrder?.customerId || ''} onValueChange={(value) => setEditingJobOrder(prev => ({...prev, customerId: value}))}>
-                                <SelectTrigger className="col-span-3">
-                                    <SelectValue placeholder="Select a customer" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {customers.map(customer => (
-                                        <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            <Label htmlFor="customer-name" className="text-right">Customer</Label>
+                             <Input id="customer-name" value={editingJobOrder?.customerName || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerName: e.target.value}))} className="col-span-3" placeholder="Enter customer name"/>
                         </div>
                         <div className="grid grid-cols-4 items-center gap-4">
                             <Label htmlFor="date" className="text-right">Date</Label>
