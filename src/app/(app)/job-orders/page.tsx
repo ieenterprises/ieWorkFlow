@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -59,7 +59,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, customers, loggedInUser } = useSettings();
+    const { jobOrders, customers, loggedInUser, requests, currency } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -101,11 +101,11 @@ export default function JobOrdersPage() {
         }
     };
     
-    // This effect ensures we refresh URLs when the selected job order's documents change
     useEffect(() => {
         if (selectedJobOrder) {
             handleSelectJobOrder(selectedJobOrder);
         }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedJobOrder?.requestDocuments]);
 
 
@@ -229,6 +229,15 @@ export default function JobOrdersPage() {
         const path = `job_orders/${selectedJobOrder.id}`;
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
+    
+    const jobOrderRequests = useMemo(() => {
+        if (!selectedJobOrder) return [];
+        return requests.filter(r => r.jobOrderId === selectedJobOrder.id);
+    }, [selectedJobOrder, requests]);
+
+    const totalJobCost = useMemo(() => {
+        return jobOrderRequests.reduce((acc, req) => acc + req.totalCost, 0);
+    }, [jobOrderRequests]);
 
 
     return (
@@ -319,26 +328,50 @@ export default function JobOrdersPage() {
                                     )}
                                 </TableBody>
                             </Table>
-                            {selectedJobOrder.requestDocuments && selectedJobOrder.requestDocuments.length > 0 && (
-                                <div className="mt-6">
+
+                            <Separator className="my-6" />
+
+                            <div className="grid grid-cols-2 gap-6">
+                                <div>
                                     <h3 className="text-lg font-semibold mb-2">Request Documents</h3>
-                                    <div className="space-y-2">
-                                        {selectedJobOrder.requestDocuments.map(docPath => (
-                                            <div key={docPath} className="flex items-center justify-between p-2 border rounded-md">
-                                                <div className="flex items-center gap-2 text-sm">
-                                                   <Paperclip className="h-4 w-4 text-muted-foreground" />
-                                                   <span>{docPath.split('/').pop()}</span>
+                                    {selectedJobOrder.requestDocuments && selectedJobOrder.requestDocuments.length > 0 ? (
+                                        <div className="space-y-2">
+                                            {selectedJobOrder.requestDocuments.map(docPath => (
+                                                <div key={docPath} className="flex items-center justify-between p-2 border rounded-md">
+                                                    <div className="flex items-center gap-2 text-sm">
+                                                       <Paperclip className="h-4 w-4 text-muted-foreground" />
+                                                       <span className="truncate">{docPath.split('/').pop()}</span>
+                                                    </div>
+                                                    {documentUrls[docPath] ? (
+                                                        <Button variant="ghost" size="sm" asChild>
+                                                            <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                        </Button>
+                                                    ) : <Loader2 className="h-4 w-4 animate-spin"/>}
                                                 </div>
-                                                {documentUrls[docPath] ? (
-                                                    <Button variant="ghost" size="sm" asChild>
-                                                        <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                    </Button>
-                                                ) : <Loader2 className="h-4 w-4 animate-spin"/>}
+                                            ))}
+                                        </div>
+                                    ) : <p className="text-sm text-muted-foreground">No request documents uploaded.</p> }
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-semibold mb-2">Associated Costs</h3>
+                                    <div className="space-y-2">
+                                        {jobOrderRequests.map(req => (
+                                            <div key={req.id} className="flex items-center justify-between p-2 border rounded-md text-sm">
+                                                <div className="flex items-center gap-2">
+                                                    <DollarSign className="h-4 w-4 text-muted-foreground" />
+                                                    <span>Request from {format(new Date(req.date), 'MMM d')}</span>
+                                                </div>
+                                                <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
                                             </div>
                                         ))}
                                     </div>
+                                    <Separator className="my-3"/>
+                                     <div className="flex justify-between items-center p-2 font-bold">
+                                        <span>Total Job Cost</span>
+                                        <span>{currency}{totalJobCost.toFixed(2)}</span>
+                                    </div>
                                 </div>
-                            )}
+                            </div>
                         </CardContent>
                     </Card>
                 ) : (
@@ -399,7 +432,7 @@ export default function JobOrdersPage() {
                                                 <div key={docPath} className="flex items-center justify-between text-sm p-1">
                                                     <div className="flex items-center gap-2">
                                                         <Paperclip className="h-4 w-4 text-muted-foreground" />
-                                                        <span>{docPath.split('/').pop()}</span>
+                                                        <span className="truncate">{docPath.split('/').pop()}</span>
                                                     </div>
                                                 </div>
                                             ))
@@ -527,6 +560,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-
-    

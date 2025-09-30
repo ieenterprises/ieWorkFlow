@@ -48,6 +48,33 @@ export type JobOrder = {
     requestDocuments?: string[];
 };
 
+export type InventoryItem = {
+    id: string;
+    name: string;
+    quantity: number;
+    price: number;
+    businessId: string;
+}
+
+export type RequestItem = {
+    id: string;
+    name: string;
+    quantity: number;
+    price: number;
+    inventoryItemId: string | null;
+}
+
+export type Request = {
+    id: string;
+    jobOrderId: string;
+    requestedById: string;
+    date: string;
+    status: 'Pending' | 'Approved' | 'Rejected';
+    items: RequestItem[];
+    totalCost: number;
+    businessId: string;
+}
+
 
 export type BranchProduct = {
   id: string;
@@ -670,4 +697,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
