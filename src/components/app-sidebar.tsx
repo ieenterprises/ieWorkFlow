@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -61,6 +60,7 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
+  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },

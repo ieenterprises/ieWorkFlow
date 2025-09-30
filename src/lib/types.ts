@@ -1,5 +1,4 @@
 
-
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -68,6 +67,7 @@ export type Request = {
     id: string;
     jobOrderId: string;
     requestedById: string;
+    assignedToId?: string;
     date: string;
     status: 'Pending' | 'Approved' | 'Rejected';
     items: RequestItem[];

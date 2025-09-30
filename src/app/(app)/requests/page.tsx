@@ -58,6 +58,7 @@ const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}
 const EMPTY_REQUEST: Partial<Request> = {
   jobOrderId: "",
   requestedById: "",
+  assignedToId: "",
   date: new Date().toISOString(),
   status: "Pending",
   items: [],
@@ -190,6 +191,7 @@ export default function RequestsPage() {
                 <TableHead>Date</TableHead>
                 <TableHead>Job Order</TableHead>
                 <TableHead>Requested By</TableHead>
+                <TableHead>Assigned To</TableHead>
                 <TableHead>Total Cost</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -199,11 +201,13 @@ export default function RequestsPage() {
               {sortedRequests.length > 0 ? sortedRequests.map(req => {
                 const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const requester = users.find(u => u.id === req.requestedById);
+                const assignee = users.find(u => u.id === req.assignedToId);
                 return (
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
                     <TableCell>#{jobOrder?.jobOrderNumber || 'N/A'}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
+                    <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
                     <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
                     <TableCell><Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>{req.status}</Badge></TableCell>
                     <TableCell className="text-right">
@@ -218,7 +222,7 @@ export default function RequestsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={6} className="h-24 text-center">No requests found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="h-24 text-center">No requests found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -246,6 +250,22 @@ export default function RequestsPage() {
                                 {jobOrders.map(jo => (
                                     <SelectItem key={jo.id} value={jo.id}>
                                         #{jo.jobOrderNumber} - {jo.customerName}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="assign-to">Assign To</Label>
+                        <Select
+                            value={editingRequest.assignedToId}
+                            onValueChange={(value) => setEditingRequest(prev => ({...prev, assignedToId: value}))}
+                        >
+                            <SelectTrigger id="assign-to"><SelectValue placeholder="Assign to an employee..."/></SelectTrigger>
+                            <SelectContent>
+                                {users.map(user => (
+                                    <SelectItem key={user.id} value={user.id}>
+                                        {user.name}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -359,4 +379,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-
