@@ -1,4 +1,5 @@
 
+
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -47,13 +48,20 @@ export type JobOrder = {
     requestDocuments?: string[];
 };
 
+export type InventoryCategory = {
+    id: string;
+    name: string;
+    businessId: string;
+};
+
 export type InventoryItem = {
     id: string;
     name: string;
     quantity: number;
     price: number;
     businessId: string;
-    type: 'Raw Material' | 'Finished Good';
+    inventoryCategoryId: string;
+    imageUrl?: string | null;
 }
 
 export type RequestItem = {
@@ -699,5 +707,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    

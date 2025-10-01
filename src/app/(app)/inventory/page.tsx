@@ -1,7 +1,9 @@
 
+
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import Image from "next/image";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,24 +34,39 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
+  DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { InventoryItem } from "@/lib/types";
+import { InventoryItem, InventoryCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Progress } from "@/components/ui/progress";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   name: "",
   quantity: 0,
   price: 0,
-  type: "Raw Material",
+  inventoryCategoryId: "",
+  imageUrl: null,
 };
 
 const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: InventoryItem[], currency: string, onEdit: (item: InventoryItem) => void, onDelete: (id: string) => void }) => (
@@ -57,9 +74,11 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
         <Table>
             <TableHeader>
             <TableRow>
+                <TableHead>Image</TableHead>
                 <TableHead>Name</TableHead>
-                <TableHead className="text-right">Price</TableHead>
+                <TableHead className="text-right">Unit Price</TableHead>
                 <TableHead className="text-right">Quantity</TableHead>
+                <TableHead className="text-right">Total Price</TableHead>
                 <TableHead><span className="sr-only">Actions</span></TableHead>
             </TableRow>
             </TableHeader>
@@ -67,9 +86,16 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
             {items.length > 0 ? (
                 items.map((item) => (
                 <TableRow key={item.id}>
+                    <TableCell>
+                        <Avatar>
+                            <AvatarImage src={item.imageUrl || "https://placehold.co/40x40.png"} alt={item.name} />
+                            <AvatarFallback>{item.name.charAt(0)}</AvatarFallback>
+                        </Avatar>
+                    </TableCell>
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
                     <TableCell className="text-right">{item.quantity}</TableCell>
+                    <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -87,7 +113,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={4} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
@@ -96,58 +122,101 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
 
 
 export default function InventoryPage() {
-  const { inventory, loggedInUser, currency } = useSettings();
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory } = useSettings();
+  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Partial<InventoryItem> | null>(null);
+  
+  const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Partial<InventoryCategory> | null>(null);
+
+  const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const { toast } = useToast();
+  
+  const [isSaving, setIsSaving] = useState(false);
+  const [uploadFileState, setUploadFileState] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  useEffect(() => {
+    if (inventoryCategories.length > 0 && !activeTab) {
+      setActiveTab(inventoryCategories[0].id);
+    }
+  }, [inventoryCategories, activeTab]);
 
   const filteredItems = useMemo(() => {
-    if (!searchTerm) return inventory;
+    let items = inventory;
+    if (activeTab) {
+      items = items.filter(item => item.inventoryCategoryId === activeTab);
+    }
+    if (!searchTerm) return items;
+    
     const lowercasedTerm = searchTerm.toLowerCase();
-    return inventory.filter(item =>
+    return items.filter(item =>
       item.name.toLowerCase().includes(lowercasedTerm)
     );
-  }, [inventory, searchTerm]);
-
-  const rawMaterials = useMemo(() => filteredItems.filter(item => item.type === 'Raw Material'), [filteredItems]);
-  const finishedGoods = useMemo(() => filteredItems.filter(item => item.type === 'Finished Good'), [filteredItems]);
-
-
-  const handleOpenDialog = (item: Partial<InventoryItem> | null) => {
-    setEditingItem(item ? { ...item } : EMPTY_INVENTORY_ITEM);
-    setIsDialogOpen(true);
+  }, [inventory, searchTerm, activeTab]);
+  
+  const handleOpenItemDialog = (item: Partial<InventoryItem> | null) => {
+    const defaultCategoryId = activeTab || inventoryCategories[0]?.id;
+    setEditingItem(item ? { ...item } : { ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId });
+    setUploadFileState(null);
+    setUploadProgress(0);
+    setIsItemDialogOpen(true);
   };
-
-  const handleDialogClose = (open: boolean) => {
-    if (!open) setEditingItem(null);
-    setIsDialogOpen(open);
+  
+  const handleOpenCategoryDialog = (category: Partial<InventoryCategory> | null) => {
+    setEditingCategory(category || { name: "" });
+    setIsCategoryDialogOpen(true);
   };
 
   const handleSaveItem = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editingItem || !loggedInUser?.businessId) return;
 
+    setIsSaving(true);
+    
     const formData = new FormData(event.currentTarget);
-    const itemData = {
+    const itemData: Omit<InventoryItem, 'id' | 'businessId'> = {
       name: formData.get("name") as string,
       quantity: parseInt(formData.get("quantity") as string, 10),
       price: parseFloat(formData.get("price") as string),
-      type: formData.get("type") as 'Raw Material' | 'Finished Good',
-      businessId: loggedInUser.businessId,
+      inventoryCategoryId: formData.get("inventoryCategoryId") as string,
+      imageUrl: editingItem.imageUrl || null,
     };
+    
+    const itemId = editingItem.id || doc(collection(db, 'inventory')).id;
+
+    if (uploadFileState) {
+        try {
+            await uploadFile(
+                loggedInUser.businessId,
+                `inventory_images`,
+                uploadFileState,
+                setUploadProgress,
+                itemId // Pass item id to use as file name
+            );
+            itemData.imageUrl = await getPublicUrl(loggedInUser.businessId, `inventory_images/${itemId}`);
+        } catch (error) {
+            toast({ title: "Image Upload Failed", description: "Could not upload the item image. Please try again.", variant: "destructive" });
+            setIsSaving(false);
+            return;
+        }
+    }
+
 
     try {
       if (editingItem.id) {
         await updateDoc(doc(db, 'inventory', editingItem.id), itemData);
         toast({ title: "Item Updated" });
       } else {
-        await addDoc(collection(db, 'inventory'), itemData);
+        await setDoc(doc(db, 'inventory', itemId), { ...itemData, businessId: loggedInUser.businessId });
         toast({ title: "Item Created" });
       }
-      handleDialogClose(false);
+      setIsItemDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error saving item", description: error.message, variant: "destructive" });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -159,6 +228,36 @@ export default function InventoryPage() {
       toast({ title: "Error deleting item", description: error.message, variant: "destructive" });
     }
   };
+  
+  const handleSaveCategory = async () => {
+    if (!editingCategory?.name) return;
+    try {
+        if(editingCategory.id) {
+            await updateInventoryCategory(editingCategory.id, { name: editingCategory.name });
+            toast({ title: "Category Updated" });
+        } else {
+            await addInventoryCategory({ name: editingCategory.name });
+            toast({ title: "Category Added" });
+        }
+        setIsCategoryDialogOpen(false);
+    } catch (error: any) {
+        toast({ title: "Error saving category", description: error.message, variant: "destructive" });
+    }
+  };
+  
+  const handleDeleteCategory = async (categoryId: string) => {
+    const success = await deleteInventoryCategory(categoryId);
+    if (success) {
+        toast({ title: "Category Deleted", variant: 'destructive' });
+        // Set active tab to another category if the deleted one was active
+        if (activeTab === categoryId) {
+            const nextCategory = inventoryCategories.find(c => c.id !== categoryId);
+            setActiveTab(nextCategory?.id || null);
+        }
+    } else {
+        toast({ title: "Cannot Delete Category", description: "This category is in use by one or more inventory items.", variant: 'destructive'});
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -168,78 +267,170 @@ export default function InventoryPage() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
               <CardTitle>Inventory Items</CardTitle>
-              <CardDescription>All items available in your store.</CardDescription>
+              <CardDescription>All items available in your company.</CardDescription>
             </div>
-            <Button onClick={() => handleOpenDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add Item</Button>
+            <div className="flex gap-2">
+                <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm"><Settings className="mr-2 h-4 w-4" />Manage Categories</Button>
+                <Button onClick={() => handleOpenItemDialog(null)} size="sm" disabled={inventoryCategories.length === 0}>
+                    <PlusCircle className="mr-2 h-4 w-4" />Add Item
+                </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="raw_materials">
-            <div className="flex justify-between items-center mb-4">
-                <TabsList>
-                    <TabsTrigger value="raw_materials">Raw Materials</TabsTrigger>
-                    <TabsTrigger value="finished_goods">Finished Goods</TabsTrigger>
-                </TabsList>
-                <div className="relative w-full max-w-sm">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        placeholder="Search items..."
-                        className="pl-9"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                    />
+            {inventoryCategories.length > 0 ? (
+                <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
+                    <div className="flex justify-between items-center mb-4">
+                        <TabsList>
+                            {inventoryCategories.map(cat => (
+                                <TabsTrigger key={cat.id} value={cat.id}>{cat.name}</TabsTrigger>
+                            ))}
+                        </TabsList>
+                        <div className="relative w-full max-w-sm">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <Input
+                                placeholder="Search items..."
+                                className="pl-9"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                        </div>
+                    </div>
+                     {inventoryCategories.map(cat => (
+                        <TabsContent key={cat.id} value={cat.id}>
+                            <InventoryTable items={filteredItems} currency={currency} onEdit={handleOpenItemDialog} onDelete={handleDeleteItem} />
+                        </TabsContent>
+                     ))}
+                </Tabs>
+            ) : (
+                <div className="flex flex-col items-center justify-center h-48 text-center bg-muted/50 rounded-lg">
+                    <p className="font-semibold text-lg">No inventory categories found.</p>
+                    <p className="text-muted-foreground mb-4">Please add a category to start managing your inventory.</p>
+                    <Button onClick={() => handleOpenCategoryDialog(null)} size="sm">
+                        <PlusCircle className="mr-2 h-4 w-4" /> Add Your First Category
+                    </Button>
                 </div>
-            </div>
-            <TabsContent value="raw_materials">
-                <InventoryTable items={rawMaterials} currency={currency} onEdit={handleOpenDialog} onDelete={handleDeleteItem} />
-            </TabsContent>
-            <TabsContent value="finished_goods">
-                <InventoryTable items={finishedGoods} currency={currency} onEdit={handleOpenDialog} onDelete={handleDeleteItem} />
-            </TabsContent>
-          </Tabs>
+            )}
         </CardContent>
       </Card>
-      <Dialog open={isDialogOpen} onOpenChange={handleDialogClose}>
+      
+      {/* Item Dialog */}
+      <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleSaveItem}>
             <DialogHeader>
               <DialogTitle>{editingItem?.id ? 'Edit Item' : 'Add New Item'}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="item-name" className="text-right">Name</Label>
-                <Input id="item-name" name="name" defaultValue={editingItem?.name || ''} className="col-span-3" required />
+              <div className="space-y-2">
+                <Label htmlFor="item-name">Name</Label>
+                <Input id="item-name" name="name" defaultValue={editingItem?.name || ''} required />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="item-price" className="text-right">Price</Label>
-                <Input id="item-price" name="price" type="number" step="0.01" defaultValue={editingItem?.price || 0} className="col-span-3" required />
+              <div className="space-y-2">
+                <Label htmlFor="item-price">Price</Label>
+                <Input id="item-price" name="price" type="number" step="0.01" defaultValue={editingItem?.price || 0} required />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="item-quantity" className="text-right">Quantity</Label>
-                <Input id="item-quantity" name="quantity" type="number" defaultValue={editingItem?.quantity || 0} className="col-span-3" required />
+              <div className="space-y-2">
+                <Label htmlFor="item-quantity">Quantity</Label>
+                <Input id="item-quantity" name="quantity" type="number" defaultValue={editingItem?.quantity || 0} required />
               </div>
-               <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="item-type" className="text-right">Type</Label>
-                 <Select name="type" required defaultValue={editingItem?.type}>
-                    <SelectTrigger className="col-span-3">
-                        <SelectValue placeholder="Select a type" />
+               <div className="space-y-2">
+                <Label htmlFor="item-category">Category</Label>
+                 <Select name="inventoryCategoryId" required defaultValue={editingItem?.inventoryCategoryId}>
+                    <SelectTrigger>
+                        <SelectValue placeholder="Select a category" />
                     </SelectTrigger>
                     <SelectContent>
-                        <SelectItem value="Raw Material">Raw Material</SelectItem>
-                        <SelectItem value="Finished Good">Finished Good</SelectItem>
+                        {inventoryCategories.map(cat => (
+                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                        ))}
                     </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="item-image">Item Image</Label>
+                <div className="flex items-center gap-4">
+                    {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={48} height={48} className="rounded-md object-cover" />}
+                    <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} />
+                </div>
+                {isSaving && uploadFileState && <Progress value={uploadProgress} />}
+              </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => handleDialogClose(false)}>Cancel</Button>
-              <Button type="submit">Save Item</Button>
+              <Button variant="outline" type="button" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save Item
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
+      </Dialog>
+      
+      {/* Category Management Dialog */}
+      <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
+          <DialogContent>
+              <DialogHeader>
+                  <DialogTitle>Manage Inventory Categories</DialogTitle>
+                  <DialogDescription>Add, rename, or delete your inventory categories.</DialogDescription>
+              </DialogHeader>
+              <div className="py-4 space-y-4">
+                  <div className="flex items-center gap-2">
+                      <Input 
+                        placeholder={editingCategory?.id ? "Enter new name..." : "New category name..."} 
+                        value={editingCategory?.name || ""}
+                        onChange={(e) => setEditingCategory(prev => ({ ...prev, name: e.target.value }))}
+                      />
+                      <Button onClick={handleSaveCategory}>{editingCategory?.id ? "Update" : "Add"}</Button>
+                      {editingCategory?.id && <Button variant="ghost" onClick={() => setEditingCategory({ name: "" })}>Cancel Edit</Button>}
+                  </div>
+                  <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                    {inventoryCategories.map(cat => (
+                        <div key={cat.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                            <span className="font-medium">{cat.name}</span>
+                            <div className="flex gap-2">
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenCategoryDialog(cat)}><Edit className="h-4 w-4" /></Button>
+                                 <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                      <AlertDialogHeader>
+                                        <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                                        <AlertDialogDescription>
+                                          This will delete the "{cat.name}" category. This action cannot be undone and will only work if no items are currently in this category.
+                                        </AlertDialogDescription>
+                                      </AlertDialogHeader>
+                                      <AlertDialogFooter>
+                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                        <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={() => handleDeleteCategory(cat.id)}>Confirm Delete</AlertDialogAction>
+                                      </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                  </AlertDialog>
+                            </div>
+                        </div>
+                    ))}
+                  </div>
+              </div>
+          </DialogContent>
       </Dialog>
     </div>
   );
 }
 
-    
+// Minimal Avatar components for this page to avoid extra imports if not needed elsewhere
+const Avatar = ({ children, className }: { children: React.ReactNode, className?: string }) => (
+    <div className={`relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full ${className}`}>
+        {children}
+    </div>
+);
+
+const AvatarImage = ({ src, alt }: { src: string, alt: string }) => (
+    <Image src={src} alt={alt} fill className="aspect-square h-full w-full object-cover" />
+);
+
+const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
+    <span className="flex h-full w-full items-center justify-center rounded-full bg-muted">
+        {children}
+    </span>
+);
