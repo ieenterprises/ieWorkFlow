@@ -88,8 +88,9 @@ export default function RequestsPage() {
   const [isManualItem, setIsManualItem] = useState(true);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadFileObj, setUploadFileObj] = useState<File | null>(null);
+  const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
 
   const { toast } = useToast();
@@ -183,33 +184,39 @@ export default function RequestsPage() {
     }));
   };
   
-  const handleUploadFile = async () => {
-    if (!uploadFileObj || !loggedInUser?.businessId || !editingRequest) return;
+  const handleUploadFiles = async () => {
+    if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingRequest) return;
     setIsUploading(true);
-    setUploadProgress(0);
-    
+    setCurrentFileIndex(0);
+
     const requestId = editingRequest.id || `temp_${Date.now()}`;
     const folderPath = `requests/${requestId}`;
-    const filePath = `${folderPath}/${uploadFileObj.name}`;
+    let uploadedPaths: string[] = [];
 
-    try {
-        await uploadFile(
-            loggedInUser.businessId,
-            folderPath,
-            uploadFileObj,
-            (progress) => setUploadProgress(progress)
-        );
-        
-        setEditingRequest(prev => ({...prev, requestDocuments: [...(prev?.requestDocuments || []), filePath] }));
-
-        toast({ title: 'File added to queue', description: `Will be saved with the request.` });
-        setUploadFileObj(null);
-        setIsUploadDialogOpen(false);
-    } catch (err: any) {
-        toast({ variant: 'destructive', title: 'Error staging file for upload', description: err.message });
-    } finally {
-        setIsUploading(false);
+    for (let i = 0; i < uploadFiles.length; i++) {
+        const file = uploadFiles[i];
+        setCurrentFileIndex(i);
+        setUploadProgress(0);
+        try {
+            const filePath = `${folderPath}/${file.name}`;
+            await uploadFile(
+                loggedInUser.businessId,
+                folderPath,
+                file,
+                (progress) => setUploadProgress(progress)
+            );
+            uploadedPaths.push(filePath);
+            toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
+        } catch (err: any) {
+            toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
+        }
     }
+
+    setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+    
+    setIsUploading(false);
+    setUploadFiles(null);
+    setIsUploadDialogOpen(false);
   };
 
   return (
@@ -443,22 +450,30 @@ export default function RequestsPage() {
           <DialogContent>
               <DialogHeader>
                   <DialogTitle>Upload Request Document</DialogTitle>
-                  <DialogDescription>Select a file to associate with this request.</DialogDescription>
+                  <DialogDescription>Select one or more files to associate with this request.</DialogDescription>
               </DialogHeader>
               <div className="grid gap-4 py-4">
-                  <Label htmlFor="file-upload-dialog">File</Label>
-                  <Input id="file-upload-dialog" type="file" onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)} />
-                  {isUploading && (
-                      <div className="space-y-2">
-                          <p className="text-sm text-muted-foreground">Uploading...</p>
-                          <Progress value={uploadProgress} />
-                      </div>
-                  )}
+                  <Label htmlFor="file-upload-dialog">Files</Label>
+                  <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
+                   {isUploading && uploadFiles && (
+                        <div className="space-y-2">
+                            <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
+                            <Progress value={uploadProgress} />
+                        </div>
+                    )}
+                    {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
+                        <div className="space-y-2 text-sm text-muted-foreground">
+                            <p>Selected files:</p>
+                            <ul className="list-disc pl-5">
+                                {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
+                            </ul>
+                        </div>
+                    )}
               </div>
               <DialogFooter>
                   <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-                  <Button onClick={handleUploadFile} disabled={!uploadFileObj || isUploading}>
-                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
+                  <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
+                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Staging...</>) : 'Add to Queue'}
                   </Button>
               </DialogFooter>
           </DialogContent>
