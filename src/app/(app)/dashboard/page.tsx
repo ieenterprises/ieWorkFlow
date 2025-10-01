@@ -10,10 +10,25 @@ import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Check, X } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { useToast } from '@/hooks/use-toast';
 
 export default function DashboardPage() {
     const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
+    const { toast } = useToast();
 
     const assignedRequests = useMemo(() => {
         if (!loggedInUser) return [];
@@ -26,6 +41,24 @@ export default function DashboardPage() {
             }))
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
+    
+    const handleApprove = async (requestId: string) => {
+        try {
+            await updateDoc(doc(db, 'requests', requestId), { status: 'Approved' });
+            toast({ title: 'Request Approved' });
+        } catch (error: any) {
+            toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
+        }
+    };
+    
+    const handleReject = async (requestId: string) => {
+         try {
+            await deleteDoc(doc(db, 'requests', requestId));
+            toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
+        } catch (error: any) {
+            toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
+        }
+    };
 
     if (!loggedInUser) {
         return <p>Loading user data...</p>;
@@ -59,6 +92,7 @@ export default function DashboardPage() {
                                 <TableHead>Requested By</TableHead>
                                 <TableHead>Total Cost</TableHead>
                                 <TableHead>Status</TableHead>
+                                <TableHead className="text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -72,15 +106,41 @@ export default function DashboardPage() {
                                         <TableCell>{req.requester?.name || 'N/A'}</TableCell>
                                         <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
                                         <TableCell>
-                                            <Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>
+                                            <Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Rejected' ? 'destructive' : 'outline'}>
                                                 {req.status}
                                             </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-right">
+                                            {req.status === 'Pending' && (
+                                                <div className="flex justify-end gap-2">
+                                                     <Button size="sm" variant="outline" onClick={() => handleApprove(req.id)}>
+                                                        <Check className="mr-2 h-4 w-4" /> Approve
+                                                    </Button>
+                                                    <AlertDialog>
+                                                        <AlertDialogTrigger asChild>
+                                                            <Button size="sm" variant="destructive">
+                                                                <X className="mr-2 h-4 w-4" /> Reject
+                                                            </Button>
+                                                        </AlertDialogTrigger>
+                                                        <AlertDialogContent>
+                                                            <AlertDialogHeader>
+                                                                <AlertDialogTitle>Are you sure you want to reject?</AlertDialogTitle>
+                                                                <AlertDialogDescription>This will permanently delete the request. This action cannot be undone.</AlertDialogDescription>
+                                                            </AlertDialogHeader>
+                                                            <AlertDialogFooter>
+                                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                                <AlertDialogAction onClick={() => handleReject(req.id)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
+                                                            </AlertDialogFooter>
+                                                        </AlertDialogContent>
+                                                    </AlertDialog>
+                                                </div>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))
                             ) : (
                                 <TableRow>
-                                    <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
                                         You have no requests assigned to you.
                                     </TableCell>
                                 </TableRow>
