@@ -26,6 +26,7 @@ import {
   Briefcase,
   Warehouse,
   FileText,
+  Camera,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -64,6 +65,7 @@ const navItems: NavItem[] = [
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
+  { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true },
 ];
