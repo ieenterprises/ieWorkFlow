@@ -53,6 +53,7 @@ export type InventoryItem = {
     quantity: number;
     price: number;
     businessId: string;
+    type: 'Raw Material' | 'Finished Good';
 }
 
 export type RequestItem = {
@@ -698,3 +699,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
