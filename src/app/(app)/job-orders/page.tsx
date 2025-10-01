@@ -88,14 +88,18 @@ export default function JobOrdersPage() {
             const urls: Record<string, string> = {};
             for (const docPath of jobOrder.requestDocuments) {
                 try {
-                    const url = await getPublicUrl(loggedInUser.businessId, docPath);
-                    urls[docPath] = url;
+                    // Check if URL is already fetched to avoid re-fetching
+                    if (!documentUrls[docPath]) {
+                        const url = await getPublicUrl(loggedInUser.businessId, docPath);
+                        urls[docPath] = url;
+                    }
                 } catch (e) {
                     console.error("Could not get document URL", e);
                     urls[docPath] = ''; // Store empty string on error to prevent re-fetching
                 }
             }
-            setDocumentUrls(urls);
+            // Merge new URLs with existing ones
+            setDocumentUrls(prevUrls => ({...prevUrls, ...urls}));
         } else {
             setDocumentUrls({});
         }
@@ -106,7 +110,7 @@ export default function JobOrdersPage() {
             handleSelectJobOrder(selectedJobOrder);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedJobOrder?.requestDocuments]);
+    }, [selectedJobOrder?.requestDocuments, selectedJobOrder, loggedInUser?.businessId]);
 
 
     const handleAddNewJobOrder = () => {
@@ -338,15 +342,15 @@ export default function JobOrdersPage() {
                                         <div className="space-y-2">
                                             {selectedJobOrder.requestDocuments.map(docPath => (
                                                 <div key={docPath} className="flex items-center justify-between p-2 border rounded-md">
-                                                    <div className="flex items-center gap-2 text-sm">
-                                                       <Paperclip className="h-4 w-4 text-muted-foreground" />
-                                                       <span className="truncate">{docPath.split('/').pop()}</span>
+                                                    <div className="flex items-center gap-2 text-sm overflow-hidden">
+                                                       <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                       <span className="truncate flex-1">{docPath.split('/').pop()}</span>
                                                     </div>
                                                     {documentUrls[docPath] ? (
-                                                        <Button variant="ghost" size="sm" asChild>
+                                                        <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
                                                             <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
                                                         </Button>
-                                                    ) : <Loader2 className="h-4 w-4 animate-spin"/>}
+                                                    ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
                                                 </div>
                                             ))}
                                         </div>
