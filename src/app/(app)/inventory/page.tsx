@@ -216,13 +216,12 @@ export default function InventoryPage() {
 
     if (uploadFileState) {
         try {
-            const filePath = `inventory_images/${itemId}`;
+            const filePath = `inventory_images/${uploadFileState.name}`;
             await uploadFile(
                 loggedInUser.businessId,
                 'inventory_images',
                 uploadFileState,
-                setUploadProgress,
-                itemId // Pass item id to use as file name
+                setUploadProgress
             );
             itemData.imageUrl = await getPublicUrl(loggedInUser.businessId, filePath);
         } catch (error) {
@@ -470,3 +469,6 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
     </span>
 );
 
+
+
+    
