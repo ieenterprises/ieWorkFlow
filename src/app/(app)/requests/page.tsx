@@ -50,8 +50,11 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, InventoryItem } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { uploadFile } from "@/lib/firebase-storage";
+import { Separator } from "@/components/ui/separator";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -63,6 +66,7 @@ const EMPTY_REQUEST: Partial<Request> = {
   status: "Pending",
   items: [],
   totalCost: 0,
+  requestDocuments: [],
 };
 
 const EMPTY_REQUEST_ITEM: RequestItem = {
@@ -82,6 +86,11 @@ export default function RequestsPage() {
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
   
   const [isManualItem, setIsManualItem] = useState(true);
+
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadFileObj, setUploadFileObj] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [isUploading, setIsUploading] = useState(false);
 
   const { toast } = useToast();
 
@@ -173,6 +182,35 @@ export default function RequestsPage() {
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
   };
+  
+  const handleUploadFile = async () => {
+    if (!uploadFileObj || !loggedInUser?.businessId || !editingRequest) return;
+    setIsUploading(true);
+    setUploadProgress(0);
+    
+    const requestId = editingRequest.id || `temp_${Date.now()}`;
+    const folderPath = `requests/${requestId}`;
+    const filePath = `${folderPath}/${uploadFileObj.name}`;
+
+    try {
+        await uploadFile(
+            loggedInUser.businessId,
+            folderPath,
+            uploadFileObj,
+            (progress) => setUploadProgress(progress)
+        );
+        
+        setEditingRequest(prev => ({...prev, requestDocuments: [...(prev?.requestDocuments || []), filePath] }));
+
+        toast({ title: 'File added to queue', description: `Will be saved with the request.` });
+        setUploadFileObj(null);
+        setIsUploadDialogOpen(false);
+    } catch (err: any) {
+        toast({ variant: 'destructive', title: 'Error staging file for upload', description: err.message });
+    } finally {
+        setIsUploading(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -231,13 +269,13 @@ export default function RequestsPage() {
       
       {/* Add/Edit Request Dialog */}
       <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingRequest?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
           </DialogHeader>
           {editingRequest && (
             <>
-            <div className="grid grid-cols-2 gap-6 py-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
                         <Label htmlFor="job-order">Job Order</Label>
@@ -284,6 +322,29 @@ export default function RequestsPage() {
                                 <SelectItem value="Rejected">Rejected</SelectItem>
                             </SelectContent>
                         </Select>
+                    </div>
+                     <Separator />
+                     <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Request Documents</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequest.requestDocuments || []).length > 0 ? (
+                                (editingRequest.requestDocuments || []).map(docPath => (
+                                    <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                        <div className="flex items-center gap-2 overflow-hidden">
+                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                            <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
+                            )}
+                        </div>
                     </div>
                 </div>
                 <div className="space-y-2">
@@ -373,6 +434,32 @@ export default function RequestsPage() {
               <DialogFooter>
                   <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
                   <Button onClick={handleSaveItem}>Save Item</Button>
+              </DialogFooter>
+          </DialogContent>
+      </Dialog>
+      
+       {/* Upload Document Dialog */}
+      <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
+          <DialogContent>
+              <DialogHeader>
+                  <DialogTitle>Upload Request Document</DialogTitle>
+                  <DialogDescription>Select a file to associate with this request.</DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                  <Label htmlFor="file-upload-dialog">File</Label>
+                  <Input id="file-upload-dialog" type="file" onChange={(e) => setUploadFileObj(e.target.files?.[0] || null)} />
+                  {isUploading && (
+                      <div className="space-y-2">
+                          <p className="text-sm text-muted-foreground">Uploading...</p>
+                          <Progress value={uploadProgress} />
+                      </div>
+                  )}
+              </div>
+              <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
+                  <Button onClick={handleUploadFile} disabled={!uploadFileObj || isUploading}>
+                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
+                  </Button>
               </DialogFooter>
           </DialogContent>
       </Dialog>

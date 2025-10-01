@@ -73,6 +73,7 @@ export type Request = {
     items: RequestItem[];
     totalCost: number;
     businessId: string;
+    requestDocuments?: string[];
 }
 
 

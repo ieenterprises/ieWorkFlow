@@ -81,36 +81,61 @@ export default function JobOrdersPage() {
     const sortedJobOrders = useMemo(() => {
         return [...jobOrders].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders]);
+    
+    const jobOrderRequests = useMemo(() => {
+        if (!selectedJobOrder) return [];
+        return requests.filter(r => r.jobOrderId === selectedJobOrder.id);
+    }, [selectedJobOrder, requests]);
+
+    const totalJobCost = useMemo(() => {
+        return jobOrderRequests.reduce((acc, req) => acc + req.totalCost, 0);
+    }, [jobOrderRequests]);
+
+    const allJobDocuments = useMemo(() => {
+        if (!selectedJobOrder) return [];
+
+        const directDocs = (selectedJobOrder.requestDocuments || []).map(path => ({ path, source: 'Direct' }));
+        
+        const requestDocs = jobOrderRequests.flatMap(req => 
+            (req.requestDocuments || []).map(path => ({ path, source: `Request #${req.id.substring(0,5)}...` }))
+        );
+        
+        return [...directDocs, ...requestDocs];
+
+    }, [selectedJobOrder, jobOrderRequests]);
+    
+    const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
+        if (!documents || !loggedInUser?.businessId) return;
+        
+        const newUrls: Record<string, string> = {};
+        const urlsToFetch = documents.filter(doc => !documentUrls[doc.path]);
+
+        if (urlsToFetch.length === 0) return;
+
+        await Promise.all(urlsToFetch.map(async (doc) => {
+            try {
+                const url = await getPublicUrl(loggedInUser.businessId!, doc.path);
+                newUrls[doc.path] = url;
+            } catch (e) {
+                console.error("Could not get document URL", e);
+                newUrls[doc.path] = ''; // Prevent re-fetching on error
+            }
+        }));
+
+        if(Object.keys(newUrls).length > 0) {
+            setDocumentUrls(prev => ({ ...prev, ...newUrls }));
+        }
+
+    }, [loggedInUser?.businessId, documentUrls]);
+    
+    useEffect(() => {
+        fetchDocumentUrls(allJobDocuments);
+    }, [allJobDocuments, fetchDocumentUrls]);
+
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
         setSelectedJobOrder(jobOrder);
-        if (jobOrder.requestDocuments && loggedInUser?.businessId) {
-            const urls: Record<string, string> = {};
-            for (const docPath of jobOrder.requestDocuments) {
-                try {
-                    // Check if URL is already fetched to avoid re-fetching
-                    if (!documentUrls[docPath]) {
-                        const url = await getPublicUrl(loggedInUser.businessId, docPath);
-                        urls[docPath] = url;
-                    }
-                } catch (e) {
-                    console.error("Could not get document URL", e);
-                    urls[docPath] = ''; // Store empty string on error to prevent re-fetching
-                }
-            }
-            // Merge new URLs with existing ones
-            setDocumentUrls(prevUrls => ({...prevUrls, ...urls}));
-        } else {
-            setDocumentUrls({});
-        }
     };
-    
-    useEffect(() => {
-        if (selectedJobOrder) {
-            handleSelectJobOrder(selectedJobOrder);
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedJobOrder?.requestDocuments, selectedJobOrder, loggedInUser?.businessId]);
 
 
     const handleAddNewJobOrder = () => {
@@ -233,15 +258,6 @@ export default function JobOrdersPage() {
         const path = `job_orders/${selectedJobOrder.id}`;
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
-    
-    const jobOrderRequests = useMemo(() => {
-        if (!selectedJobOrder) return [];
-        return requests.filter(r => r.jobOrderId === selectedJobOrder.id);
-    }, [selectedJobOrder, requests]);
-
-    const totalJobCost = useMemo(() => {
-        return jobOrderRequests.reduce((acc, req) => acc + req.totalCost, 0);
-    }, [jobOrderRequests]);
 
 
     return (
@@ -337,24 +353,27 @@ export default function JobOrdersPage() {
 
                             <div className="grid grid-cols-2 gap-6">
                                 <div>
-                                    <h3 className="text-lg font-semibold mb-2">Request Documents</h3>
-                                    {selectedJobOrder.requestDocuments && selectedJobOrder.requestDocuments.length > 0 ? (
+                                    <h3 className="text-lg font-semibold mb-2">All Documents</h3>
+                                    {allJobDocuments.length > 0 ? (
                                         <div className="space-y-2">
-                                            {selectedJobOrder.requestDocuments.map(docPath => (
-                                                <div key={docPath} className="flex items-center justify-between p-2 border rounded-md">
+                                            {allJobDocuments.map(doc => (
+                                                <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
                                                     <div className="flex items-center gap-2 text-sm overflow-hidden">
                                                        <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                       <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                                       <div className="flex flex-col overflow-hidden">
+                                                          <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
+                                                          <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                       </div>
                                                     </div>
-                                                    {documentUrls[docPath] ? (
+                                                    {documentUrls[doc.path] ? (
                                                         <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                            <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                            <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
                                                         </Button>
                                                     ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
                                                 </div>
                                             ))}
                                         </div>
-                                    ) : <p className="text-sm text-muted-foreground">No request documents uploaded.</p> }
+                                    ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
                                 </div>
                                 <div>
                                     <h3 className="text-lg font-semibold mb-2">Associated Costs</h3>
