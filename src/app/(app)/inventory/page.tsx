@@ -53,7 +53,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { InventoryItem, InventoryCategory } from "@/lib/types";
-import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -63,7 +63,7 @@ import { Progress } from "@/components/ui/progress";
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   name: "",
-  quantity: 0,
+  quantity: 1,
   price: 0,
   inventoryCategoryId: "",
   imageUrl: null,
@@ -124,8 +124,10 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
 export default function InventoryPage() {
   const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<Partial<InventoryItem> | null>(null);
   
+  const [editingItem, setEditingItem] = useState<Partial<InventoryItem>>(EMPTY_INVENTORY_ITEM);
+  const [totalPrice, setTotalPrice] = useState(0);
+
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Partial<InventoryCategory> | null>(null);
 
@@ -143,6 +145,32 @@ export default function InventoryPage() {
     }
   }, [inventoryCategories, activeTab]);
 
+  useEffect(() => {
+      if (editingItem) {
+        const total = (editingItem.price || 0) * (editingItem.quantity || 0);
+        setTotalPrice(total);
+      }
+  }, [editingItem]);
+
+  const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newPrice = parseFloat(e.target.value) || 0;
+    setEditingItem(prev => ({...prev!, price: newPrice}));
+  };
+
+  const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const newQuantity = parseInt(e.target.value, 10) || 0;
+      setEditingItem(prev => ({...prev!, quantity: newQuantity}));
+  };
+  
+  const handleTotalPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const newTotal = parseFloat(e.target.value) || 0;
+      setTotalPrice(newTotal);
+      if (editingItem?.quantity && editingItem.quantity > 0) {
+          const newPrice = newTotal / editingItem.quantity;
+          setEditingItem(prev => ({...prev!, price: parseFloat(newPrice.toFixed(2))}));
+      }
+  };
+
   const filteredItems = useMemo(() => {
     let items = inventory;
     if (activeTab) {
@@ -158,7 +186,8 @@ export default function InventoryPage() {
   
   const handleOpenItemDialog = (item: Partial<InventoryItem> | null) => {
     const defaultCategoryId = activeTab || inventoryCategories[0]?.id;
-    setEditingItem(item ? { ...item } : { ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId });
+    const itemToEdit = item ? { ...item } : { ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId };
+    setEditingItem(itemToEdit);
     setUploadFileState(null);
     setUploadProgress(0);
     setIsItemDialogOpen(true);
@@ -175,12 +204,11 @@ export default function InventoryPage() {
 
     setIsSaving(true);
     
-    const formData = new FormData(event.currentTarget);
     const itemData: Omit<InventoryItem, 'id' | 'businessId'> = {
-      name: formData.get("name") as string,
-      quantity: parseInt(formData.get("quantity") as string, 10),
-      price: parseFloat(formData.get("price") as string),
-      inventoryCategoryId: formData.get("inventoryCategoryId") as string,
+      name: editingItem.name || "",
+      quantity: editingItem.quantity || 0,
+      price: editingItem.price || 0,
+      inventoryCategoryId: editingItem.inventoryCategoryId || "",
       imageUrl: editingItem.imageUrl || null,
     };
     
@@ -188,14 +216,15 @@ export default function InventoryPage() {
 
     if (uploadFileState) {
         try {
+            const filePath = `inventory_images/${itemId}`;
             await uploadFile(
                 loggedInUser.businessId,
-                `inventory_images`,
+                'inventory_images',
                 uploadFileState,
                 setUploadProgress,
                 itemId // Pass item id to use as file name
             );
-            itemData.imageUrl = await getPublicUrl(loggedInUser.businessId, `inventory_images/${itemId}`);
+            itemData.imageUrl = await getPublicUrl(loggedInUser.businessId, filePath);
         } catch (error) {
             toast({ title: "Image Upload Failed", description: "Could not upload the item image. Please try again.", variant: "destructive" });
             setIsSaving(false);
@@ -298,7 +327,7 @@ export default function InventoryPage() {
                     </div>
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
-                            <InventoryTable items={filteredItems} currency={currency} onEdit={handleOpenItemDialog} onDelete={handleDeleteItem} />
+                            <InventoryTable items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} currency={currency} onEdit={handleOpenItemDialog} onDelete={handleDeleteItem} />
                         </TabsContent>
                      ))}
                 </Tabs>
@@ -324,19 +353,25 @@ export default function InventoryPage() {
             <div className="grid gap-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="item-name">Name</Label>
-                <Input id="item-name" name="name" defaultValue={editingItem?.name || ''} required />
+                <Input id="item-name" name="name" value={editingItem?.name || ''} onChange={e => setEditingItem(prev => ({...prev!, name: e.target.value}))} required />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="item-price">Price</Label>
-                <Input id="item-price" name="price" type="number" step="0.01" defaultValue={editingItem?.price || 0} required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="item-quantity">Quantity</Label>
-                <Input id="item-quantity" name="quantity" type="number" defaultValue={editingItem?.quantity || 0} required />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                    <Label htmlFor="item-quantity">Quantity</Label>
+                    <Input id="item-quantity" name="quantity" type="number" value={editingItem?.quantity || 0} onChange={handleQuantityChange} required />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="item-price">Unit Price</Label>
+                    <Input id="item-price" name="price" type="number" step="0.01" value={editingItem?.price || 0} onChange={handleUnitPriceChange} required />
+                </div>
               </div>
                <div className="space-y-2">
+                    <Label htmlFor="item-total-price">Total Price</Label>
+                    <Input id="item-total-price" name="total-price" type="number" step="0.01" value={totalPrice} onChange={handleTotalPriceChange} />
+                </div>
+               <div className="space-y-2">
                 <Label htmlFor="item-category">Category</Label>
-                 <Select name="inventoryCategoryId" required defaultValue={editingItem?.inventoryCategoryId}>
+                 <Select name="inventoryCategoryId" required value={editingItem?.inventoryCategoryId} onValueChange={value => setEditingItem(prev => ({...prev!, inventoryCategoryId: value}))}>
                     <SelectTrigger>
                         <SelectValue placeholder="Select a category" />
                     </SelectTrigger>
@@ -434,3 +469,4 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
