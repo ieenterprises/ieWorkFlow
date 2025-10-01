@@ -27,6 +27,7 @@ import {
   Warehouse,
   FileText,
   Camera,
+  Wrench,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -63,6 +64,7 @@ type NavItem = {
 const navItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
+  { href: "/workshop", icon: Wrench, label: "Workshop" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add" },

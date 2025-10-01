@@ -46,6 +46,7 @@ export type JobOrder = {
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: string[];
+    deadline?: string;
 };
 
 export type InventoryCategory = {

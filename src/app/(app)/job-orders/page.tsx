@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -34,6 +34,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     customerId: '',
     customerName: '',
     date: new Date().toISOString(),
+    deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     status: 'Not Started',
     items: [],
     requestDocuments: [],
@@ -153,6 +154,7 @@ export default function JobOrdersPage() {
             customerId: '', // Manual entry, no ID needed
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
+            deadline: editingJobOrder.deadline || new Date().toISOString(),
             status: editingJobOrder.status || 'Not Started',
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
@@ -175,6 +177,15 @@ export default function JobOrdersPage() {
             setEditingJobOrder(null);
         } catch (error: any) {
             toast({ title: "Error saving Job Order", description: error.message, variant: "destructive" });
+        }
+    };
+    
+    const handleMoveToWorkshop = async (jobOrderId: string) => {
+        try {
+            await updateDoc(doc(db, 'job_orders', jobOrderId), { status: 'In Progress' });
+            toast({ title: "Job Moved to Workshop", description: "The job order status has been updated to 'In Progress'." });
+        } catch (error: any) {
+            toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
         }
     };
 
@@ -304,6 +315,7 @@ export default function JobOrdersPage() {
                                 <div>
                                     <CardTitle className="text-2xl">Job Order #{selectedJobOrder.jobOrderNumber}</CardTitle>
                                     <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
+                                     {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
                                 </div>
                                 <div className="flex items-center gap-2">
                                      <JobStatusBadge status={selectedJobOrder.status} />
@@ -314,6 +326,9 @@ export default function JobOrdersPage() {
                                         <DropdownMenuContent>
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
+                                            </DropdownMenuItem>
+                                             <DropdownMenuItem onSelect={() => handleMoveToWorkshop(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
+                                                <Wrench className="mr-2 h-4 w-4" /> Move to Workshop
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
@@ -435,6 +450,10 @@ export default function JobOrdersPage() {
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
                                     <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="deadline" className="text-right">Deadline</Label>
+                                    <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="status" className="text-right">Status</Label>
