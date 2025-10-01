@@ -25,6 +25,12 @@ import {
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 
 export default function DashboardPage() {
     const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
@@ -84,69 +90,65 @@ export default function DashboardPage() {
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Date</TableHead>
-                                <TableHead>Job Order</TableHead>
-                                <TableHead>Requested By</TableHead>
-                                <TableHead>Total Cost</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead className="text-right">Actions</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {assignedRequests.length > 0 ? (
-                                assignedRequests.map(req => (
-                                    <TableRow key={req.id}>
-                                        <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
-                                        <TableCell>
-                                            {req.jobOrder ? `#${req.jobOrder.jobOrderNumber}` : 'N/A'}
-                                        </TableCell>
-                                        <TableCell>{req.requester?.name || 'N/A'}</TableCell>
-                                        <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
-                                        <TableCell>
-                                            <Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Rejected' ? 'destructive' : 'outline'}>
-                                                {req.status}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            {req.status === 'Pending' && (
-                                                <div className="flex justify-end gap-2">
-                                                     <Button size="sm" variant="outline" onClick={() => handleApprove(req.id)}>
-                                                        <Check className="mr-2 h-4 w-4" /> Approve
-                                                    </Button>
-                                                    <AlertDialog>
-                                                        <AlertDialogTrigger asChild>
-                                                            <Button size="sm" variant="destructive">
-                                                                <X className="mr-2 h-4 w-4" /> Reject
-                                                            </Button>
-                                                        </AlertDialogTrigger>
-                                                        <AlertDialogContent>
-                                                            <AlertDialogHeader>
-                                                                <AlertDialogTitle>Are you sure you want to reject?</AlertDialogTitle>
-                                                                <AlertDialogDescription>This will permanently delete the request. This action cannot be undone.</AlertDialogDescription>
-                                                            </AlertDialogHeader>
-                                                            <AlertDialogFooter>
-                                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                                <AlertDialogAction onClick={() => handleReject(req.id)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
-                                                            </AlertDialogFooter>
-                                                        </AlertDialogContent>
-                                                    </AlertDialog>
-                                                </div>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            ) : (
-                                <TableRow>
-                                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                                        You have no requests assigned to you.
-                                    </TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
+                    <Accordion type="single" collapsible className="w-full">
+                        {assignedRequests.length > 0 ? (
+                            assignedRequests.map(req => (
+                                <AccordionItem value={req.id} key={req.id}>
+                                    <AccordionTrigger className="hover:no-underline">
+                                        <div className="grid grid-cols-5 gap-4 text-sm text-left w-full pr-4">
+                                            <div className="font-medium">{format(new Date(req.date), 'MMM d, yyyy')}</div>
+                                            <div>{req.jobOrder ? `#${req.jobOrder.jobOrderNumber}` : 'N/A'}</div>
+                                            <div>{req.requester?.name || 'N/A'}</div>
+                                            <div>{currency}{req.totalCost.toFixed(2)}</div>
+                                            <div>
+                                                <Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Rejected' ? 'destructive' : 'outline'}>
+                                                    {req.status}
+                                                </Badge>
+                                            </div>
+                                        </div>
+                                    </AccordionTrigger>
+                                    <AccordionContent>
+                                        <div className="p-4 bg-muted/50 rounded-md">
+                                            <h4 className="font-semibold mb-2">Request Details</h4>
+                                            <p className="text-sm text-muted-foreground mb-4">
+                                                {req.description || 'No description provided.'}
+                                            </p>
+                                            <div className="flex justify-end gap-2">
+                                                {req.status === 'Pending' && (
+                                                    <>
+                                                        <Button size="sm" variant="outline" onClick={() => handleApprove(req.id)}>
+                                                            <Check className="mr-2 h-4 w-4" /> Approve
+                                                        </Button>
+                                                        <AlertDialog>
+                                                            <AlertDialogTrigger asChild>
+                                                                <Button size="sm" variant="destructive">
+                                                                    <X className="mr-2 h-4 w-4" /> Reject
+                                                                </Button>
+                                                            </AlertDialogTrigger>
+                                                            <AlertDialogContent>
+                                                                <AlertDialogHeader>
+                                                                    <AlertDialogTitle>Are you sure you want to reject?</AlertDialogTitle>
+                                                                    <AlertDialogDescription>This will permanently delete the request. This action cannot be undone.</AlertDialogDescription>
+                                                                </AlertDialogHeader>
+                                                                <AlertDialogFooter>
+                                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                                    <AlertDialogAction onClick={() => handleReject(req.id)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
+                                                                </AlertDialogFooter>
+                                                            </AlertDialogContent>
+                                                        </AlertDialog>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </AccordionContent>
+                                </AccordionItem>
+                            ))
+                        ) : (
+                             <div className="h-24 text-center text-muted-foreground flex items-center justify-center">
+                                You have no requests assigned to you.
+                            </div>
+                        )}
+                    </Accordion>
                 </CardContent>
             </Card>
         </div>

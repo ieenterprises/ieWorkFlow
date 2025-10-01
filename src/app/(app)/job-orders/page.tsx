@@ -385,12 +385,15 @@ export default function JobOrdersPage() {
                                     <h3 className="text-lg font-semibold mb-2">Associated Costs</h3>
                                     <div className="space-y-2">
                                         {jobOrderRequests.map(req => (
-                                            <div key={req.id} className="flex items-center justify-between p-2 border rounded-md text-sm">
-                                                <div className="flex items-center gap-2">
-                                                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                                                    <span>Request from {format(new Date(req.date), 'MMM d')}</span>
+                                            <div key={req.id} className="p-2 border rounded-md text-sm">
+                                                <div className="flex items-center justify-between">
+                                                    <div className="flex items-center gap-2">
+                                                        <DollarSign className="h-4 w-4 text-muted-foreground" />
+                                                        <span>Request from {format(new Date(req.date), 'MMM d')}</span>
+                                                    </div>
+                                                    <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
                                                 </div>
-                                                <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
+                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{req.description || "No description."}</p>
                                             </div>
                                         ))}
                                     </div>

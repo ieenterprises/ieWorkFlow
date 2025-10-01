@@ -1,6 +1,5 @@
 
 
-
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -63,7 +62,6 @@ export type InventoryItem = {
     businessId: string;
     inventoryCategoryId: string;
     imageUrl?: string | null;
-    type: 'Raw Material' | 'Finished Good';
 }
 
 export type RequestItem = {
@@ -85,6 +83,7 @@ export type Request = {
     totalCost: number;
     businessId: string;
     requestDocuments?: string[];
+    description?: string;
 }
 
 

@@ -55,6 +55,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -67,6 +68,7 @@ const EMPTY_REQUEST: Partial<Request> = {
   items: [],
   totalCost: 0,
   requestDocuments: [],
+  description: "",
 };
 
 const EMPTY_REQUEST_ITEM: RequestItem = {
@@ -235,6 +237,7 @@ export default function RequestsPage() {
               <TableRow>
                 <TableHead>Date</TableHead>
                 <TableHead>Job Order</TableHead>
+                <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
                 <TableHead>Total Cost</TableHead>
@@ -251,6 +254,7 @@ export default function RequestsPage() {
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
                     <TableCell>#{jobOrder?.jobOrderNumber || 'N/A'}</TableCell>
+                    <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
                     <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
@@ -267,7 +271,7 @@ export default function RequestsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={7} className="h-24 text-center">No requests found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No requests found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -315,6 +319,15 @@ export default function RequestsPage() {
                                 ))}
                             </SelectContent>
                         </Select>
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="description">Description</Label>
+                        <Textarea 
+                            id="description"
+                            placeholder="Provide a brief description for this request..."
+                            value={editingRequest.description || ""}
+                            onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
+                        />
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="status">Status</Label>
