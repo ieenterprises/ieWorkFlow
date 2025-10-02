@@ -92,7 +92,7 @@ const EMPTY_REQUISITION_ITEM: RequestItem = {
 };
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -112,8 +112,17 @@ export default function RequisitionsPage() {
   const { toast } = useToast();
 
   const sortedRequisitions = useMemo(() => {
-    // Only show requisitions for stock (no jobOrderId)
-    return [...requests].filter(r => !r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return [...requests].filter(r => {
+        // Show true requisitions (no job order)
+        if (!r.jobOrderId) {
+            return true;
+        }
+        // Show requests that have at least one manually added item
+        if (r.items.some(item => item.inventoryItemId === null)) {
+            return true;
+        }
+        return false;
+    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
@@ -129,7 +138,7 @@ export default function RequisitionsPage() {
     
     const requisitionData = {
         ...editingRequisition,
-        jobOrderId: "", // Ensure jobOrderId is not set
+        jobOrderId: editingRequisition.jobOrderId === 'none' ? '' : editingRequisition.jobOrderId,
         totalCost,
         businessId: loggedInUser.businessId,
     };
@@ -328,7 +337,7 @@ export default function RequisitionsPage() {
         <CardHeader>
           <div className="flex justify-between items-center">
             <CardTitle>Stock Requisitions</CardTitle>
-            <Button onClick={() => handleOpenRequisitionDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Requisition</Button>
+            <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -336,6 +345,7 @@ export default function RequisitionsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
+                <TableHead>Job Order</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
@@ -348,11 +358,13 @@ export default function RequisitionsPage() {
               {sortedRequisitions.length > 0 ? sortedRequisitions.map(req => {
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
+                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const isModifiable = canModifyRequisition(req);
 
                 return (
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
+                    <TableCell>{jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock'}</TableCell>
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
@@ -379,7 +391,7 @@ export default function RequisitionsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={7} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -397,6 +409,23 @@ export default function RequisitionsPage() {
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
                 <div className="space-y-4">
+                     <div className="space-y-2">
+                        <Label htmlFor="job-order">Job Order (Optional)</Label>
+                        <Select
+                            value={editingRequisition.jobOrderId || 'none'}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value}))}
+                        >
+                            <SelectTrigger id="job-order"><SelectValue/></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="none">None (For Stock)</SelectItem>
+                                {jobOrders.map(jo => (
+                                    <SelectItem key={jo.id} value={jo.id}>
+                                        #{jo.jobOrderNumber} - {jo.customerName}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Select
@@ -595,5 +624,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    
