@@ -60,6 +60,7 @@ import { Textarea } from "@/components/ui/textarea";
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
+  jobOrderId: "",
   requestedById: "",
   assignedToId: "",
   date: new Date().toISOString(),
@@ -97,8 +98,8 @@ export default function RequisitionsPage() {
   const { toast } = useToast();
 
   const sortedRequisitions = useMemo(() => {
-    // Filter out requests that have a jobOrderId
-    return [...requests].filter(r => !r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    // Show all requests on this page.
+    return [...requests].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
@@ -234,7 +235,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions" description="Create and manage requisitions to replenish inventory stock." />
+      <PageHeader title="Requisitions" description="Manage all purchasing requisitions for jobs and for inventory stock." />
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
@@ -247,6 +248,7 @@ export default function RequisitionsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
+                <TableHead>Job Order</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
@@ -257,6 +259,7 @@ export default function RequisitionsPage() {
             </TableHeader>
             <TableBody>
               {sortedRequisitions.length > 0 ? sortedRequisitions.map(req => {
+                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
                 const isModifiable = canModifyRequisition(req);
@@ -264,6 +267,9 @@ export default function RequisitionsPage() {
                 return (
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
+                    <TableCell>
+                        {jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock'}
+                    </TableCell>
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
@@ -281,7 +287,7 @@ export default function RequisitionsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={7} className="h-24 text-center">No requisitions found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No requisitions found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -298,6 +304,23 @@ export default function RequisitionsPage() {
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
                 <div className="space-y-4">
+                     <div className="space-y-2">
+                        <Label htmlFor="job-order">Job Order (Optional)</Label>
+                        <Select
+                            value={editingRequisition.jobOrderId}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value}))}
+                        >
+                            <SelectTrigger id="job-order"><SelectValue placeholder="Select a job order..."/></SelectTrigger>
+                            <SelectContent>
+                                 <SelectItem value="">None (For Stock)</SelectItem>
+                                {jobOrders.map(jo => (
+                                    <SelectItem key={jo.id} value={jo.id}>
+                                        #{jo.jobOrderNumber} - {jo.customerName}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Select
@@ -491,5 +514,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    

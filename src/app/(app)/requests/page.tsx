@@ -47,7 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, InventoryItem } from "@/lib/types";
+import { Request, RequestItem, InventoryItem, DocumentReference } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip } from "lucide-react";
@@ -98,7 +98,7 @@ export default function RequestsPage() {
   const { toast } = useToast();
 
   const sortedRequests = useMemo(() => {
-    return [...requests].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return [...requests].filter(r => r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests]);
 
   const handleOpenRequestDialog = (request: Partial<Request> | null) => {
@@ -193,7 +193,7 @@ export default function RequestsPage() {
 
     const requestId = editingRequest.id || `temp_${Date.now()}`;
     const folderPath = `requests/${requestId}`;
-    let uploadedPaths: string[] = [];
+    let uploadedPaths: DocumentReference[] = [];
 
     for (let i = 0; i < uploadFiles.length; i++) {
         const file = uploadFiles[i];
@@ -207,7 +207,7 @@ export default function RequestsPage() {
                 file,
                 (progress) => setUploadProgress(progress)
             );
-            uploadedPaths.push(filePath);
+            uploadedPaths.push({ path: filePath, isPrivate: false });
             toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
         } catch (err: any) {
             toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
@@ -228,7 +228,7 @@ export default function RequestsPage() {
       if (privilegedRoles.includes(loggedInUser.department)) {
         return true;
       }
-      return false;
+      return request.status !== 'Approved';
     };
   }, [loggedInUser]);
 
@@ -238,7 +238,7 @@ export default function RequestsPage() {
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
-            <CardTitle>All Requests</CardTitle>
+            <CardTitle>Job Requests</CardTitle>
             <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
           </div>
         </CardHeader>
@@ -262,7 +262,6 @@ export default function RequestsPage() {
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
                 const isModifiable = canModifyRequest(req);
-                const isApproved = req.status === 'Approved';
 
                 return (
                   <TableRow key={req.id}>
@@ -277,7 +276,7 @@ export default function RequestsPage() {
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable && isApproved}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
                                 <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
@@ -285,7 +284,7 @@ export default function RequestsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No requests found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No job-specific requests found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
