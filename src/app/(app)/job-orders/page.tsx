@@ -363,7 +363,7 @@ export default function JobOrdersPage() {
                             </div>
                         </CardHeader>
                         <CardContent className="flex-1 overflow-auto">
-                            <h3 className="text-lg font-semibold mb-4">Items to Fabricate</h3>
+                            <h3 className="text-lg font-semibold mb-4">Items</h3>
                             <Table>
                                 <TableHeader>
                                     <TableRow>
@@ -521,7 +521,7 @@ export default function JobOrdersPage() {
                             {/* Right Side: Items */}
                             <div className="space-y-2">
                                 <div className="flex justify-between items-center">
-                                    <Label>Items to Fabricate</Label>
+                                    <Label>Items</Label>
                                     <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                                         <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                                     </Button>
@@ -643,3 +643,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    

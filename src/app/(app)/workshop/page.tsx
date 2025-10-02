@@ -116,7 +116,7 @@ export default function WorkshopPage() {
                             <CardContent>
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                     <div>
-                                        <h3 className="text-lg font-semibold mb-4">Items to Fabricate</h3>
+                                        <h3 className="text-lg font-semibold mb-4">Items</h3>
                                         <Table>
                                             <TableHeader>
                                                 <TableRow>
@@ -181,3 +181,5 @@ export default function WorkshopPage() {
         </div>
     );
 }
+
+    
