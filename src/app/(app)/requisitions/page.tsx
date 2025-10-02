@@ -307,12 +307,12 @@ export default function RequisitionsPage() {
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Order (Optional)</Label>
                         <Select
-                            value={editingRequisition.jobOrderId}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value}))}
+                            value={editingRequisition.jobOrderId || "none"}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value === "none" ? "" : value}))}
                         >
                             <SelectTrigger id="job-order"><SelectValue placeholder="Select a job order..."/></SelectTrigger>
                             <SelectContent>
-                                 <SelectItem value="">None (For Stock)</SelectItem>
+                                 <SelectItem value="none">None (For Stock)</SelectItem>
                                 {jobOrders.map(jo => (
                                     <SelectItem key={jo.id} value={jo.id}>
                                         #{jo.jobOrderNumber} - {jo.customerName}
