@@ -81,7 +81,7 @@ export type RequestItem = {
 
 export type Request = {
     id: string;
-    jobOrderId: string;
+    jobOrderId?: string;
     requestedById: string;
     assignedToId?: string;
     date: string;
@@ -715,3 +715,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
