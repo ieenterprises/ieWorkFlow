@@ -11,14 +11,14 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2 } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
@@ -316,27 +316,66 @@ export default function JobOrdersPage() {
     };
     
     const handleSaveItemUsage = async () => {
-        if (!selectedRequest || !editingRequestItem) return;
+        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
     
-        const updatedItems = selectedRequest.items.map(item =>
-            item.id === editingRequestItem.id
-                ? { ...item, utilizedQuantity }
-                : item
-        );
-    
-        const newTotalCost = updatedItems.reduce((acc, item) => {
-            const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
-            return acc + (item.price * quantityToUse);
-        }, 0);
-    
-        const updatedRequest = { ...selectedRequest, items: updatedItems, totalCost: newTotalCost };
+        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
+        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
     
         try {
-            await updateDoc(doc(db, 'requests', selectedRequest.id), { items: updatedItems, totalCost: newTotalCost });
-            setSelectedRequest(updatedRequest); 
+            await runTransaction(db, async (transaction) => {
+                const requestRef = doc(db, 'requests', selectedRequest!.id);
+                const requestDoc = await transaction.get(requestRef);
+                if (!requestDoc.exists()) {
+                    throw new Error("Request document not found!");
+                }
+    
+                const currentRequestData = requestDoc.data() as Request;
+    
+                const updatedItems = currentRequestData.items.map(item =>
+                    item.id === editingRequestItem!.id
+                        ? { ...item, utilizedQuantity }
+                        : item
+                );
+    
+                const newTotalCost = updatedItems.reduce((acc, item) => {
+                    const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
+                    return acc + (item.price * quantityToUse);
+                }, 0);
+    
+                transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
+    
+                // If the requisition was completed, retroactively adjust inventory
+                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
+                    const q = query(
+                        collection(db, "inventory"),
+                        where("businessId", "==", loggedInUser.businessId),
+                        where("name", "==", editingRequestItem.name),
+                        where("price", "==", editingRequestItem.price),
+                        limit(1)
+                    );
+                    const inventorySnapshot = await getDocs(q);
+                    
+                    if (!inventorySnapshot.empty) {
+                        const inventoryDoc = inventorySnapshot.docs[0];
+                        const inventoryItem = inventoryDoc.data() as InventoryItem;
+                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
+                        
+                        if (newQuantity < 0) {
+                             throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
+                        }
+
+                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
+                    }
+                }
+                 // Optimistically update local state for immediate feedback
+                const updatedRequest = { ...currentRequestData, items: updatedItems, totalCost: newTotalCost };
+                setSelectedRequest(updatedRequest);
+            });
+    
             setItemUsageOpen(false);
             setEditingRequestItem(null);
             toast({ title: "Item usage and cost updated" });
+    
         } catch (error: any) {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }

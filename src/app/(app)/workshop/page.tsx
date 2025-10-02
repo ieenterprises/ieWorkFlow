@@ -4,7 +4,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, DocumentReference, Request, RequestItem } from "@/lib/types";
+import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { doc, updateDoc } from "firebase/firestore";
+import { doc, updateDoc, runTransaction, collection, query, where, getDocs, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
   DropdownMenu,
@@ -121,31 +121,66 @@ export default function WorkshopPage() {
     };
     
     const handleSaveItemUsage = async () => {
-        if (!selectedRequest || !editingRequestItem) return;
+        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
     
-        const updatedItems = selectedRequest.items.map(item =>
-            item.id === editingRequestItem.id
-                ? { ...item, utilizedQuantity }
-                : item
-        );
-    
-        const newTotalCost = updatedItems.reduce((acc, item) => {
-            const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
-            return acc + (item.price * quantityToUse);
-        }, 0);
-    
-        const updatedRequestData = { items: updatedItems, totalCost: newTotalCost };
+        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
+        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
     
         try {
-            await updateDoc(doc(db, 'requests', selectedRequest.id), updatedRequestData);
-            
-            // Optimistically update local state to reflect changes immediately
-            const updatedOriginalRequest = { ...selectedRequest, ...updatedRequestData };
-            setSelectedRequest(updatedOriginalRequest);
-            
+            await runTransaction(db, async (transaction) => {
+                const requestRef = doc(db, 'requests', selectedRequest!.id);
+                const requestDoc = await transaction.get(requestRef);
+                if (!requestDoc.exists()) {
+                    throw new Error("Request document not found!");
+                }
+    
+                const currentRequestData = requestDoc.data() as Request;
+    
+                const updatedItems = currentRequestData.items.map(item =>
+                    item.id === editingRequestItem!.id
+                        ? { ...item, utilizedQuantity }
+                        : item
+                );
+    
+                const newTotalCost = updatedItems.reduce((acc, item) => {
+                    const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
+                    return acc + (item.price * quantityToUse);
+                }, 0);
+    
+                transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
+    
+                // If the requisition was completed, retroactively adjust inventory
+                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
+                    const q = query(
+                        collection(db, "inventory"),
+                        where("businessId", "==", loggedInUser.businessId),
+                        where("name", "==", editingRequestItem.name),
+                        where("price", "==", editingRequestItem.price),
+                        limit(1)
+                    );
+                    const inventorySnapshot = await getDocs(q);
+                    
+                    if (!inventorySnapshot.empty) {
+                        const inventoryDoc = inventorySnapshot.docs[0];
+                        const inventoryItem = inventoryDoc.data() as InventoryItem;
+                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
+
+                        if (newQuantity < 0) {
+                            throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
+                        }
+                        
+                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
+                    }
+                }
+                 // Optimistically update local state for immediate feedback
+                const updatedRequest = { ...currentRequestData, items: updatedItems, totalCost: newTotalCost };
+                setSelectedRequest(updatedRequest);
+            });
+    
             setItemUsageOpen(false);
             setEditingRequestItem(null);
             toast({ title: "Item usage and cost updated" });
+    
         } catch (error: any) {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
@@ -341,3 +376,5 @@ export default function WorkshopPage() {
         </div>
     );
 }
+
+    
