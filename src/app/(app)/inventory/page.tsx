@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2 } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,7 +69,7 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   imageUrl: null,
 };
 
-const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: InventoryItem[], currency: string, onEdit: (item: InventoryItem) => void, onDelete: (id: string) => void }) => (
+const InventoryTable = ({ items, currency, onEdit, onDelete, onMove }: { items: InventoryItem[], currency: string, onEdit: (item: InventoryItem) => void, onDelete: (id: string) => void, onMove: (item: InventoryItem) => void }) => (
     <div className="overflow-x-auto">
         <Table>
             <TableHeader>
@@ -106,6 +106,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete }: { items: Inventor
                         <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuItem onClick={() => onEdit(item)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move</DropdownMenuItem>
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
@@ -130,6 +131,10 @@ export default function InventoryPage() {
 
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Partial<InventoryCategory> | null>(null);
+
+  const [isMoveItemDialogOpen, setIsMoveItemDialogOpen] = useState(false);
+  const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
+  const [destinationCategoryId, setDestinationCategoryId] = useState<string>('');
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -234,7 +239,7 @@ export default function InventoryPage() {
 
     try {
       if (editingItem.id) {
-        await updateDoc(doc(db, 'inventory', editingItem.id), itemData);
+        await updateDoc(doc(db, 'inventory', editingItem.id), itemData as any);
         toast({ title: "Item Updated" });
       } else {
         await setDoc(doc(db, 'inventory', itemId), { ...itemData, businessId: loggedInUser.businessId });
@@ -287,6 +292,30 @@ export default function InventoryPage() {
     }
   };
 
+  const handleOpenMoveDialog = (item: InventoryItem) => {
+    setItemToMove(item);
+    setDestinationCategoryId(''); // Reset selection
+    setIsMoveItemDialogOpen(true);
+  };
+
+  const handleConfirmMove = async () => {
+    if (!itemToMove || !destinationCategoryId) {
+      toast({ title: 'No destination selected', description: 'Please select a category to move the item to.', variant: 'destructive' });
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, 'inventory', itemToMove.id), {
+        inventoryCategoryId: destinationCategoryId,
+      });
+      toast({ title: 'Item Moved', description: `"${itemToMove.name}" has been moved.` });
+      setIsMoveItemDialogOpen(false);
+      setItemToMove(null);
+    } catch (error: any) {
+      toast({ title: 'Error moving item', description: error.message, variant: 'destructive' });
+    }
+  };
+
   return (
     <div className="space-y-8">
       <PageHeader title="Inventory" description="Manage your stock of items and materials." />
@@ -326,7 +355,13 @@ export default function InventoryPage() {
                     </div>
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
-                            <InventoryTable items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} currency={currency} onEdit={handleOpenItemDialog} onDelete={handleDeleteItem} />
+                            <InventoryTable 
+                                items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} 
+                                currency={currency} 
+                                onEdit={handleOpenItemDialog} 
+                                onDelete={handleDeleteItem}
+                                onMove={handleOpenMoveDialog}
+                            />
                         </TabsContent>
                      ))}
                 </Tabs>
@@ -446,6 +481,38 @@ export default function InventoryPage() {
                     ))}
                   </div>
               </div>
+          </DialogContent>
+      </Dialog>
+
+      {/* Move Item Dialog */}
+      <Dialog open={isMoveItemDialogOpen} onOpenChange={setIsMoveItemDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                  <DialogTitle>Move Item</DialogTitle>
+                  <DialogDescription>Move "{itemToMove?.name}" to a different category.</DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                  <div className="space-y-2">
+                      <Label htmlFor="destination-category">New Category</Label>
+                      <Select value={destinationCategoryId} onValueChange={setDestinationCategoryId}>
+                          <SelectTrigger id="destination-category">
+                              <SelectValue placeholder="Select a destination..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                              {inventoryCategories
+                                .filter(cat => cat.id !== itemToMove?.inventoryCategoryId)
+                                .map(cat => (
+                                    <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                                ))
+                              }
+                          </SelectContent>
+                      </Select>
+                  </div>
+              </div>
+              <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsMoveItemDialogOpen(false)}>Cancel</Button>
+                  <Button onClick={handleConfirmMove}>Move Item</Button>
+              </DialogFooter>
           </DialogContent>
       </Dialog>
     </div>
