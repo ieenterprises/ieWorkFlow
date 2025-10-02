@@ -220,6 +220,17 @@ export default function RequestsPage() {
     setUploadFiles(null);
     setIsUploadDialogOpen(false);
   };
+  
+  const canModifyRequest = useMemo(() => {
+    if (!loggedInUser) return () => false;
+    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    return (request: Request) => {
+      if (privilegedRoles.includes(loggedInUser.department)) {
+        return true;
+      }
+      return false;
+    };
+  }, [loggedInUser]);
 
   return (
     <div className="space-y-8">
@@ -250,6 +261,9 @@ export default function RequestsPage() {
                 const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
+                const isModifiable = canModifyRequest(req);
+                const isApproved = req.status === 'Approved';
+
                 return (
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
@@ -263,8 +277,8 @@ export default function RequestsPage() {
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable || isApproved}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </TableCell>
@@ -353,14 +367,17 @@ export default function RequestsPage() {
                         </div>
                         <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
                             {(editingRequest.requestDocuments || []).length > 0 ? (
-                                (editingRequest.requestDocuments || []).map(docPath => (
-                                    <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                        <div className="flex items-center gap-2 overflow-hidden">
-                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                            <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                (editingRequest.requestDocuments || []).map(doc => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    return (
+                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                            <div className="flex items-center gap-2 overflow-hidden">
+                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))
+                                    )
+                                })
                             ) : (
                                 <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
                             )}
