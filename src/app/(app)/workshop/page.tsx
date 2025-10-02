@@ -276,7 +276,6 @@ export default function WorkshopPage() {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Item</TableHead>
-                                    <TableHead className="text-right">Cost</TableHead>
                                     <TableHead className="text-center">Usage</TableHead>
                                     <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
@@ -285,7 +284,6 @@ export default function WorkshopPage() {
                                 {selectedRequest?.items.map(item => (
                                     <TableRow key={item.id}>
                                         <TableCell className="font-medium">{item.name}</TableCell>
-                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
                                         <TableCell className="text-center">
                                             {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
                                         </TableCell>
@@ -299,11 +297,6 @@ export default function WorkshopPage() {
                             </TableBody>
                         </Table>
                     </div>
-                    <DialogFooter>
-                         <div className="flex justify-end font-bold text-lg pr-2 w-full">
-                            Total Cost (Based on Usage): {currency}{(selectedRequest?.totalCost || 0).toFixed(2)}
-                        </div>
-                    </DialogFooter>
                 </DialogContent>
             </Dialog>
             
