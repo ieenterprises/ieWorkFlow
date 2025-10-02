@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -26,33 +26,32 @@ export default function WorkshopPage() {
             .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }, [jobOrders]);
 
-    const allJobDocuments = useMemo(() => {
-        const documents: { path: string; source: string; jobOrderId: string; isPrivate?: boolean }[] = [];
-        const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
-            typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
-
-        inProgressJobs.forEach(job => {
-            // Add documents directly attached to the job order
-            (job.requestDocuments || []).forEach(doc => {
-                const normalized = normalizeDoc(doc);
-                if (!normalized.isPrivate) {
-                    documents.push({ ...normalized, source: 'Direct', jobOrderId: job.id });
-                }
-            });
-
-            // Add documents from associated requests
+    const jobOrderDetails = useMemo(() => {
+        return inProgressJobs.map(job => {
             const jobRequests = requests.filter(r => r.jobOrderId === job.id);
-            jobRequests.forEach(req => {
-                (req.requestDocuments || []).forEach(doc => {
-                     const normalized = normalizeDoc(doc);
-                    if (!normalized.isPrivate) {
-                        documents.push({ ...normalized, source: `Request #${req.id.substring(0, 5)}...`, jobOrderId: job.id });
-                    }
-                });
-            });
+            
+            const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
+                typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
+
+            const jobDocuments = (job.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct', jobOrderId: job.id }));
+            
+            const requestDocuments = jobRequests.flatMap(req => 
+                (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0, 5)}...`, jobOrderId: job.id }))
+            );
+
+            const allDocuments = [...jobDocuments, ...requestDocuments].filter(doc => !doc.isPrivate);
+            
+            return {
+                ...job,
+                requests: jobRequests,
+                documents: allDocuments
+            };
         });
-        return documents;
     }, [inProgressJobs, requests]);
+    
+    const allPublicDocuments = useMemo(() => {
+        return jobOrderDetails.flatMap(jod => jod.documents);
+    }, [jobOrderDetails]);
     
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
         if (!documents || !loggedInUser?.businessId) return;
@@ -78,8 +77,8 @@ export default function WorkshopPage() {
     }, [loggedInUser?.businessId, documentUrls]);
 
      useEffect(() => {
-        fetchDocumentUrls(allJobDocuments);
-    }, [allJobDocuments, fetchDocumentUrls]);
+        fetchDocumentUrls(allPublicDocuments);
+    }, [allPublicDocuments, fetchDocumentUrls]);
     
     const navigateToJobOrderFolder = (jobOrderId: string) => {
         const path = `job_orders/${jobOrderId}`;
@@ -94,8 +93,8 @@ export default function WorkshopPage() {
             />
 
             <div className="space-y-6">
-                {inProgressJobs.length > 0 ? (
-                    inProgressJobs.map(job => (
+                {jobOrderDetails.length > 0 ? (
+                    jobOrderDetails.map(job => (
                         <Card key={job.id}>
                             <CardHeader>
                                 <div className="flex justify-between items-start">
@@ -140,32 +139,54 @@ export default function WorkshopPage() {
                                             </TableBody>
                                         </Table>
                                     </div>
-                                     <div>
-                                        <h3 className="text-lg font-semibold mb-4">All Documents</h3>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
                                         <div className="space-y-2">
-                                            {allJobDocuments.filter(d => d.jobOrderId === job.id).length > 0 ? (
-                                                allJobDocuments.filter(d => d.jobOrderId === job.id).map(doc => (
-                                                    <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
-                                                        <div className="flex items-center gap-2 text-sm overflow-hidden">
-                                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                            <div className="flex flex-col overflow-hidden">
-                                                                <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
-                                                                <span className="text-xs text-muted-foreground">{doc.source}</span>
-                                                            </div>
+                                            {job.requests.length > 0 ? (
+                                                job.requests.map(req => (
+                                                    <div key={req.id} className="p-2 border rounded-md text-sm">
+                                                        <div className="flex items-center gap-2">
+                                                            <FileText className="h-4 w-4 text-muted-foreground" />
+                                                            <span>Request from {format(new Date(req.date), 'MMM d, yyyy')}</span>
                                                         </div>
-                                                        {documentUrls[doc.path] ? (
-                                                            <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                                <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                            </Button>
-                                                        ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
+                                                        <p className="text-xs text-muted-foreground mt-1 pl-6">{req.description || "No description."}</p>
                                                     </div>
                                                 ))
                                             ) : (
-                                                <p className="text-sm text-muted-foreground text-center pt-4">No documents for this job.</p>
+                                                <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
                                             )}
                                         </div>
                                     </div>
                                 </div>
+                                
+                                <Separator className="my-6" />
+
+                                <div>
+                                    <h3 className="text-lg font-semibold mb-4">All Documents</h3>
+                                    <div className="space-y-2">
+                                        {job.documents.length > 0 ? (
+                                            job.documents.map(doc => (
+                                                <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
+                                                    <div className="flex items-center gap-2 text-sm overflow-hidden">
+                                                        <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                        <div className="flex flex-col overflow-hidden">
+                                                            <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
+                                                            <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                        </div>
+                                                    </div>
+                                                    {documentUrls[doc.path] ? (
+                                                        <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
+                                                            <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                        </Button>
+                                                    ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
+                                                </div>
+                                            ))
+                                        ) : (
+                                            <p className="text-sm text-muted-foreground text-center pt-4">No public documents for this job.</p>
+                                        )}
+                                    </div>
+                                </div>
+
                             </CardContent>
                         </Card>
                     ))
@@ -181,5 +202,3 @@ export default function WorkshopPage() {
         </div>
     );
 }
-
-    
