@@ -108,16 +108,22 @@ export default function RequestsPage() {
   };
   
   const handleSaveRequest = async () => {
-    if (!editingRequest || !loggedInUser?.businessId) return;
-
-    const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
-    
+    if (!editingRequest || !loggedInUser?.businessId || !editingRequest.jobOrderId) {
+        toast({ title: "Job Order Required", description: "Please select a job order for this request.", variant: "destructive" });
+        return;
+    }
+  
+    const totalCost = editingRequest.items?.reduce((acc, item) => {
+        const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
+        return acc + (item.price * quantityToUse);
+    }, 0) || 0;
+      
     const requestData = {
         ...editingRequest,
         totalCost,
         businessId: loggedInUser.businessId,
     };
-
+  
     try {
         if (editingRequest.id) {
             await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
@@ -224,17 +230,18 @@ export default function RequestsPage() {
   const canModifyRequest = useMemo(() => {
     if (!loggedInUser) return () => false;
     const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    
     return (request: Request) => {
-      if (privilegedRoles.includes(loggedInUser.department)) {
-        return true;
-      }
-      return request.status !== 'Approved';
-    };
+        if (privilegedRoles.includes(loggedInUser.department)) {
+            return true;
+        }
+        return request.status !== 'Approved';
+    }
   }, [loggedInUser]);
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requests" description="Create and manage requests for job materials." />
+      <PageHeader title="Job Requests" description="Create and manage requests for materials for a specific job." />
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
@@ -304,6 +311,7 @@ export default function RequestsPage() {
                     <div className="space-y-2">
                         <Label htmlFor="job-order">Job Order</Label>
                         <Select
+                            required
                             value={editingRequest.jobOrderId}
                             onValueChange={(value) => setEditingRequest(prev => ({...prev, jobOrderId: value}))}
                         >
@@ -510,3 +518,5 @@ export default function RequestsPage() {
     </div>
   );
 }
+
+    

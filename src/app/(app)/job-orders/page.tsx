@@ -317,22 +317,26 @@ export default function JobOrdersPage() {
     
     const handleSaveItemUsage = async () => {
         if (!selectedRequest || !editingRequestItem) return;
-
+    
         const updatedItems = selectedRequest.items.map(item =>
             item.id === editingRequestItem.id
                 ? { ...item, utilizedQuantity }
                 : item
         );
-
-        const updatedRequest = { ...selectedRequest, items: updatedItems };
-
+    
+        const newTotalCost = updatedItems.reduce((acc, item) => {
+            const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
+            return acc + (item.price * quantityToUse);
+        }, 0);
+    
+        const updatedRequest = { ...selectedRequest, items: updatedItems, totalCost: newTotalCost };
+    
         try {
-            await updateDoc(doc(db, 'requests', selectedRequest.id), { items: updatedItems });
-            // This will trigger a re-render via the onSnapshot listener in useSettings
-            setSelectedRequest(updatedRequest); // Update local state immediately
+            await updateDoc(doc(db, 'requests', selectedRequest.id), { items: updatedItems, totalCost: newTotalCost });
+            setSelectedRequest(updatedRequest); 
             setItemUsageOpen(false);
             setEditingRequestItem(null);
-            toast({ title: "Item usage updated" });
+            toast({ title: "Item usage and cost updated" });
         } catch (error: any) {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
@@ -755,3 +759,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    
