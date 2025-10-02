@@ -98,6 +98,12 @@ export default function RequestsPage() {
 
   const { toast } = useToast();
 
+  const isPrivilegedUser = useMemo(() => {
+    if (!loggedInUser) return false;
+    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    return privilegedRoles.includes(loggedInUser.department);
+  }, [loggedInUser]);
+
   const sortedRequests = useMemo(() => {
     // Only show requests linked to a job order
     return [...requests].filter(r => r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -115,10 +121,7 @@ export default function RequestsPage() {
         return;
     }
 
-    const totalCost = editingRequest.items?.reduce((acc, item) => {
-        const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
-        return acc + (item.price * quantityToUse);
-    }, 0) || 0;
+    const totalCost = editingRequest.items?.reduce((acc, item) => acc + (item.price * item.quantity), 0) || 0;
     
     const requestData = {
         ...editingRequest,
@@ -288,7 +291,7 @@ export default function RequestsPage() {
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
-                <TableHead>Total Cost</TableHead>
+                {isPrivilegedUser && <TableHead>Total Cost</TableHead>}
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -307,7 +310,7 @@ export default function RequestsPage() {
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
-                    <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
+                    {isPrivilegedUser && <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>}
                     <TableCell><Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>{req.status}</Badge></TableCell>
                     <TableCell className="text-right">
                        <DropdownMenu>
@@ -321,7 +324,7 @@ export default function RequestsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No job-specific requests found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={isPrivilegedUser ? 8 : 7} className="h-24 text-center">No job-specific requests found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -554,5 +557,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-
-    
