@@ -87,8 +87,6 @@ export default function RequisitionsPage() {
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
   
-  const [isManualItem, setIsManualItem] = useState(true);
-
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -147,7 +145,6 @@ export default function RequisitionsPage() {
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
     setEditingItem(newItem);
-    setIsManualItem(!newItem.inventoryItemId);
     setIsItemDialogOpen(true);
   };
 
@@ -168,18 +165,6 @@ export default function RequisitionsPage() {
     setEditingItem(null);
   };
   
-  const handleInventoryItemSelect = (itemId: string) => {
-      const selectedInventoryItem = inventory.find(i => i.id === itemId);
-      if (selectedInventoryItem && editingItem) {
-          setEditingItem({
-              ...editingItem,
-              name: selectedInventoryItem.name,
-              price: selectedInventoryItem.price,
-              inventoryItemId: selectedInventoryItem.id,
-          });
-      }
-  }
-
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
     setEditingRequisition(prev => ({
@@ -411,40 +396,14 @@ export default function RequisitionsPage() {
               <DialogHeader><DialogTitle>Add/Edit Requisition Item</DialogTitle></DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
-                      <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => setIsManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => setIsManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
-                      </div>
-                      
-                      {!isManualItem ? (
-                          <div className="space-y-2">
-                              <Label>Inventory Item</Label>
-                               <Select onValueChange={handleInventoryItemSelect}>
-                                <SelectTrigger><SelectValue placeholder="Select an item..." /></SelectTrigger>
-                                <SelectContent>
-                                    {inventory.map(item => (
-                                        <SelectItem key={item.id} value={item.id}>
-                                            {item.name} ({item.quantity} in stock)
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                          </div>
-                      ) : (
-                          <>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-name">Item Name</Label>
-                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-price">Price (per unit)</Label>
-                                <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value)} : null)} />
-                            </div>
-                          </>
-                      )}
-
+                        <div className="space-y-2">
+                            <Label htmlFor="item-name">Item Name</Label>
+                            <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="item-price">Price (per unit)</Label>
+                            <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value)} : null)} />
+                        </div>
                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
                           <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value)} : null)} />
