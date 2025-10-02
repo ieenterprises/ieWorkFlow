@@ -28,6 +28,7 @@ import {
   FileText,
   Camera,
   Wrench,
+  ShoppingCart,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -66,7 +67,7 @@ const navItems: NavItem[] = [
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/workshop", icon: Wrench, label: "Workshop" },
   { href: "/requests", icon: FileText, label: "Requests" },
-  { href: "/requisitions", icon: FileText, label: "Requisitions" },
+  { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },
@@ -308,5 +309,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-    
