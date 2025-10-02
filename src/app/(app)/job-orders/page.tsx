@@ -87,6 +87,12 @@ export default function JobOrdersPage() {
     const { toast } = useToast();
     const router = useRouter();
 
+    const canUpdateUsageUnlimitedly = useMemo(() => {
+        if (!loggedInUser) return false;
+        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+        return privilegedRoles.includes(loggedInUser.department);
+    }, [loggedInUser]);
+
 
     const sortedJobOrders = useMemo(() => {
         return [...jobOrders].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -750,20 +756,23 @@ export default function JobOrdersPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {selectedRequest?.items.map(item => (
-                                    <TableRow key={item.id}>
-                                        <TableCell className="font-medium">{item.name}</TableCell>
-                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
-                                        <TableCell className="text-center">
-                                            {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)}>
-                                                <Edit2 className="mr-2 h-3 w-3"/> Update Usage
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {selectedRequest?.items.map(item => {
+                                    const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
+                                    return (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="font-medium">{item.name}</TableCell>
+                                            <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                            <TableCell className="text-center">
+                                                {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)} disabled={!canUpdate}>
+                                                    <Edit2 className="mr-2 h-3 w-3"/> Update Usage
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -798,5 +807,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    

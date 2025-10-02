@@ -41,6 +41,12 @@ export default function WorkshopPage() {
     const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
 
+    const canUpdateUsageUnlimitedly = useMemo(() => {
+        if (!loggedInUser) return false;
+        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+        return privilegedRoles.includes(loggedInUser.department);
+    }, [loggedInUser]);
+
     const inProgressJobs = useMemo(() => {
         return jobOrders
             .filter(jo => jo.status === 'In Progress')
@@ -329,19 +335,22 @@ export default function WorkshopPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {selectedRequest?.items.map(item => (
-                                    <TableRow key={item.id}>
-                                        <TableCell className="font-medium">{item.name}</TableCell>
-                                        <TableCell className="text-center">
-                                            {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)}>
-                                                <Edit2 className="mr-2 h-3 w-3"/> Update Usage
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {selectedRequest?.items.map(item => {
+                                     const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
+                                     return (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="font-medium">{item.name}</TableCell>
+                                            <TableCell className="text-center">
+                                                {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)} disabled={!canUpdate}>
+                                                    <Edit2 className="mr-2 h-3 w-3"/> Update Usage
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -376,5 +385,3 @@ export default function WorkshopPage() {
         </div>
     );
 }
-
-    
