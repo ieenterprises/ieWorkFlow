@@ -16,7 +16,7 @@ import { getPublicUrl } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
 
 export default function WorkshopPage() {
-    const { jobOrders, loggedInUser, requests } = useSettings();
+    const { jobOrders, loggedInUser, requests, users } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
 
@@ -28,7 +28,10 @@ export default function WorkshopPage() {
 
     const jobOrderDetails = useMemo(() => {
         return inProgressJobs.map(job => {
-            const jobRequests = requests.filter(r => r.jobOrderId === job.id);
+            const jobRequests = requests.filter(r => r.jobOrderId === job.id).map(req => ({
+                ...req,
+                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A'
+            }));
             
             const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
                 typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
@@ -47,7 +50,7 @@ export default function WorkshopPage() {
                 documents: allDocuments
             };
         });
-    }, [inProgressJobs, requests]);
+    }, [inProgressJobs, requests, users]);
     
     const allPublicDocuments = useMemo(() => {
         return jobOrderDetails.flatMap(jod => jod.documents);
@@ -147,7 +150,7 @@ export default function WorkshopPage() {
                                                     <div key={req.id} className="p-2 border rounded-md text-sm">
                                                         <div className="flex items-center gap-2">
                                                             <FileText className="h-4 w-4 text-muted-foreground" />
-                                                            <span>Request from {format(new Date(req.date), 'MMM d, yyyy')}</span>
+                                                            <span>Request from {req.requesterName}</span>
                                                         </div>
                                                         <p className="text-xs text-muted-foreground mt-1 pl-6">{req.description || "No description."}</p>
                                                     </div>

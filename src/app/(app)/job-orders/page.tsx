@@ -60,7 +60,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, customers, loggedInUser, requests, currency } = useSettings();
+    const { jobOrders, customers, loggedInUser, requests, currency, users } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -86,8 +86,11 @@ export default function JobOrdersPage() {
     
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
-        return requests.filter(r => r.jobOrderId === selectedJobOrder.id);
-    }, [selectedJobOrder, requests]);
+        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => ({
+            ...req,
+            requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A'
+        }));
+    }, [selectedJobOrder, requests, users]);
 
     const totalJobCost = useMemo(() => {
         return jobOrderRequests.reduce((acc, req) => acc + req.totalCost, 0);
@@ -421,7 +424,7 @@ export default function JobOrdersPage() {
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
                                                         <DollarSign className="h-4 w-4 text-muted-foreground" />
-                                                        <span>Request from {format(new Date(req.date), 'MMM d')}</span>
+                                                        <span>Request from {req.requesterName}</span>
                                                     </div>
                                                     <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
                                                 </div>
