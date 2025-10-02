@@ -9,9 +9,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2 } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -60,7 +60,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, customers, loggedInUser, requests, currency, users } = useSettings();
+    const { jobOrders, customers, loggedInUser, requests, currency, users, setRequests } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -75,6 +75,14 @@ export default function JobOrdersPage() {
     const [isUploading, setIsUploading] = useState(false);
     
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
+    
+    const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
+    const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
+    
+    const [itemUsageOpen, setItemUsageOpen] = useState(false);
+    const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
+    const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+
 
     const { toast } = useToast();
     const router = useRouter();
@@ -295,6 +303,40 @@ export default function JobOrdersPage() {
         const path = `job_orders/${selectedJobOrder.id}`;
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
+    
+    const handleOpenRequestDetails = (request: Request) => {
+        setSelectedRequest(request);
+        setRequestDetailsOpen(true);
+    };
+
+    const handleOpenItemUsageDialog = (item: RequestItem) => {
+        setEditingRequestItem(item);
+        setUtilizedQuantity(item.utilizedQuantity || 0);
+        setItemUsageOpen(true);
+    };
+    
+    const handleSaveItemUsage = async () => {
+        if (!selectedRequest || !editingRequestItem) return;
+
+        const updatedItems = selectedRequest.items.map(item =>
+            item.id === editingRequestItem.id
+                ? { ...item, utilizedQuantity }
+                : item
+        );
+
+        const updatedRequest = { ...selectedRequest, items: updatedItems };
+
+        try {
+            await updateDoc(doc(db, 'requests', selectedRequest.id), { items: updatedItems });
+            // This will trigger a re-render via the onSnapshot listener in useSettings
+            setSelectedRequest(updatedRequest); // Update local state immediately
+            setItemUsageOpen(false);
+            setEditingRequestItem(null);
+            toast({ title: "Item usage updated" });
+        } catch (error: any) {
+            toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -420,7 +462,7 @@ export default function JobOrdersPage() {
                                     <h3 className="text-lg font-semibold mb-2">Associated Costs</h3>
                                     <div className="space-y-2">
                                         {jobOrderRequests.map(req => (
-                                            <div key={req.id} className="p-2 border rounded-md text-sm">
+                                            <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
                                                         <DollarSign className="h-4 w-4 text-muted-foreground" />
@@ -429,7 +471,7 @@ export default function JobOrdersPage() {
                                                     <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
                                                 </div>
                                                 <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
-                                            </div>
+                                            </button>
                                         ))}
                                     </div>
                                     <Separator className="my-3"/>
@@ -643,11 +685,73 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            
+             {/* Request Details Dialog */}
+            <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogDescription>
+                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <p className="text-sm text-muted-foreground mb-4">{selectedRequest?.description || "No description provided."}</p>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Item</TableHead>
+                                    <TableHead className="text-right">Cost</TableHead>
+                                    <TableHead className="text-center">Usage</TableHead>
+                                    <TableHead className="text-right">Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {selectedRequest?.items.map(item => (
+                                    <TableRow key={item.id}>
+                                        <TableCell className="font-medium">{item.name}</TableCell>
+                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                        <TableCell className="text-center">
+                                            {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
+                                        </TableCell>
+                                        <TableCell className="text-right">
+                                            <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)}>
+                                                <Edit2 className="mr-2 h-3 w-3"/> Update Usage
+                                            </Button>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </DialogContent>
+            </Dialog>
+            
+            {/* Item Usage Dialog */}
+            <Dialog open={itemUsageOpen} onOpenChange={setItemUsageOpen}>
+                <DialogContent className="sm:max-w-xs">
+                    <DialogHeader>
+                        <DialogTitle>Update Item Usage</DialogTitle>
+                        <DialogDescription>How many units of "{editingRequestItem?.name}" were used?</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <Label htmlFor="utilized-quantity">Utilized Quantity</Label>
+                        <Input
+                            id="utilized-quantity"
+                            type="number"
+                            value={utilizedQuantity}
+                            onChange={(e) => setUtilizedQuantity(Number(e.target.value))}
+                            max={editingRequestItem?.quantity}
+                            min={0}
+                        />
+                         <p className="text-xs text-muted-foreground mt-2">Requested: {editingRequestItem?.quantity}</p>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveItemUsage}>Save</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
-
-    
-
-    
-    

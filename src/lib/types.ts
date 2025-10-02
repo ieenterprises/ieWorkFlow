@@ -77,6 +77,7 @@ export type RequestItem = {
     quantity: number;
     price: number;
     inventoryItemId: string | null;
+    utilizedQuantity?: number;
 }
 
 export type Request = {
@@ -715,5 +716,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    
