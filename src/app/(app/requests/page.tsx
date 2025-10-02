@@ -88,6 +88,7 @@ export default function RequestsPage() {
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
   
   const [isManualItem, setIsManualItem] = useState(true);
+  const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
@@ -114,7 +115,10 @@ export default function RequestsPage() {
         return;
     }
 
-    const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalCost = editingRequest.items?.reduce((acc, item) => {
+        const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
+        return acc + (item.price * quantityToUse);
+    }, 0) || 0;
     
     const requestData = {
         ...editingRequest,
@@ -149,8 +153,34 @@ export default function RequestsPage() {
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
     setEditingItem(newItem);
+    setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
     setIsManualItem(!newItem.inventoryItemId);
     setIsItemDialogOpen(true);
+  };
+  
+   const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newPrice = parseFloat(e.target.value) || 0;
+    if (editingItem) {
+        setEditingItem(prev => ({...prev!, price: newPrice}));
+        setItemTotalPrice(newPrice * editingItem.quantity);
+    }
+  };
+
+  const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const newQuantity = parseInt(e.target.value, 10) || 0;
+      if (editingItem) {
+        setEditingItem(prev => ({...prev!, quantity: newQuantity}));
+        setItemTotalPrice(newQuantity * editingItem.price);
+      }
+  };
+  
+  const handleTotalPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const newTotal = parseFloat(e.target.value) || 0;
+      setItemTotalPrice(newTotal);
+      if (editingItem?.quantity && editingItem.quantity > 0) {
+          const newPrice = newTotal / editingItem.quantity;
+          setEditingItem(prev => ({...prev!, price: parseFloat(newPrice.toFixed(2))}));
+      }
   };
 
   const handleSaveItem = () => {
@@ -173,12 +203,14 @@ export default function RequestsPage() {
   const handleInventoryItemSelect = (itemId: string) => {
       const selectedInventoryItem = inventory.find(i => i.id === itemId);
       if (selectedInventoryItem && editingItem) {
-          setEditingItem({
+          const updatedItem = {
               ...editingItem,
               name: selectedInventoryItem.name,
               price: selectedInventoryItem.price,
               inventoryItemId: selectedInventoryItem.id,
-          });
+          };
+          setEditingItem(updatedItem);
+          setItemTotalPrice(updatedItem.price * updatedItem.quantity);
       }
   }
 
@@ -443,7 +475,7 @@ export default function RequestsPage() {
                       {!isManualItem ? (
                           <div className="space-y-2">
                               <Label>Inventory Item</Label>
-                               <Select onValueChange={handleInventoryItemSelect}>
+                               <Select onValueChange={handleInventoryItemSelect} value={editingItem.inventoryItemId || undefined}>
                                 <SelectTrigger><SelectValue placeholder="Select an item..." /></SelectTrigger>
                                 <SelectContent>
                                     {inventory.map(item => (
@@ -460,16 +492,22 @@ export default function RequestsPage() {
                                 <Label htmlFor="item-name">Item Name</Label>
                                 <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-price">Price (per unit)</Label>
-                                <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value)} : null)} />
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-price">Unit Price</Label>
+                                    <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-total-price">Total Price</Label>
+                                    <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
+                                </div>
                             </div>
                           </>
                       )}
-
-                      <div className="space-y-2">
+                      
+                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
-                          <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value)} : null)} />
+                          <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={handleQuantityChange} />
                       </div>
                   </div>
               )}
@@ -516,3 +554,5 @@ export default function RequestsPage() {
     </div>
   );
 }
+
+    
