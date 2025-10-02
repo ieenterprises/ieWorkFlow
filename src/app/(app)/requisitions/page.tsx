@@ -284,6 +284,10 @@ export default function RequisitionsPage() {
         const businessId = loggedInUser.businessId;
 
         for (const item of requisitionToMove.items) {
+            const quantityToAdd = item.quantity - (item.utilizedQuantity || 0);
+
+            if (quantityToAdd <= 0) continue;
+
             const q = query(
                 collection(db, "inventory"),
                 where("businessId", "==", businessId),
@@ -293,18 +297,16 @@ export default function RequisitionsPage() {
             const querySnapshot = await getDocs(q);
 
             if (!querySnapshot.empty) {
-                // Item exists, update quantity
                 const existingDoc = querySnapshot.docs[0];
                 const existingItem = existingDoc.data() as InventoryItem;
-                const newQuantity = (existingItem.quantity || 0) + item.quantity;
+                const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
                 batch.update(existingDoc.ref, { quantity: newQuantity });
             } else {
-                // Item doesn't exist, create it
                 const newInventoryItemRef = doc(collection(db, "inventory"));
                 const defaultCategory = inventoryCategories.find(cat => cat.name === 'Uncategorized') || inventoryCategories[0];
                 const newItem: Omit<InventoryItem, 'id'> = {
                     name: item.name,
-                    quantity: item.quantity,
+                    quantity: quantityToAdd,
                     price: item.price,
                     inventoryCategoryId: defaultCategory?.id || '',
                     businessId: businessId,
@@ -314,7 +316,6 @@ export default function RequisitionsPage() {
             }
         }
         
-        // Update requisition status to 'Completed'
         const requisitionRef = doc(db, 'requests', requisitionToMove.id);
         batch.update(requisitionRef, { status: 'Completed' });
 
@@ -604,16 +605,24 @@ export default function RequisitionsPage() {
                 <AlertDialogHeader>
                     <AlertDialogTitle>Move Items to Inventory?</AlertDialogTitle>
                     <AlertDialogDescription>
-                        This will add or update the following items in your main inventory and mark this requisition as 'Completed'. This action cannot be undone.
+                        This will add the remaining quantity of items to your main inventory and mark this requisition as 'Completed'. This action cannot be undone.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
                 <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2">
-                    {requisitionToMove?.items.map(item => (
-                        <div key={item.id} className="flex justify-between items-center text-sm">
-                            <span className="font-medium">{item.name}</span>
-                            <span className="text-muted-foreground">Quantity: {item.quantity}</span>
-                        </div>
-                    ))}
+                    {requisitionToMove?.items.map(item => {
+                        const utilized = item.utilizedQuantity || 0;
+                        const remaining = item.quantity - utilized;
+                        if (remaining <= 0) return null;
+                        return (
+                            <div key={item.id} className="flex justify-between items-center text-sm">
+                                <span className="font-medium">{item.name}</span>
+                                <div className="text-right">
+                                  <span className="text-muted-foreground">Qty: {remaining}</span>
+                                  <span className="text-xs text-muted-foreground/80 ml-2">({item.quantity} req - {utilized} used)</span>
+                                </div>
+                            </div>
+                        )
+                    })}
                 </div>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -624,3 +633,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    
