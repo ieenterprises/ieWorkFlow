@@ -9,16 +9,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { collection, addDoc, updateDoc, deleteDoc, doc, arrayUnion } from "firebase/firestore";
+import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
@@ -95,15 +95,17 @@ export default function JobOrdersPage() {
 
     const allJobDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
+        
+        const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
+            typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
 
-        const directDocs = (selectedJobOrder.requestDocuments || []).map(path => ({ path, source: 'Direct' }));
+        const directDocs = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct' }));
         
         const requestDocs = jobOrderRequests.flatMap(req => 
-            (req.requestDocuments || []).map(path => ({ path, source: `Request #${req.id.substring(0,5)}...` }))
+            (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...` }))
         );
         
         return [...directDocs, ...requestDocs];
-
     }, [selectedJobOrder, jobOrderRequests]);
     
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
@@ -242,7 +244,7 @@ export default function JobOrdersPage() {
 
         const jobOrderId = editingJobOrder.id || `temp_${Date.now()}`;
         const folderPath = `job_orders/${jobOrderId}`;
-        let uploadedPaths: string[] = [];
+        let uploadedPaths: DocumentReference[] = [];
 
         for (let i = 0; i < uploadFiles.length; i++) {
             const file = uploadFiles[i];
@@ -256,7 +258,7 @@ export default function JobOrdersPage() {
                     file,
                     (progress) => setUploadProgress(progress)
                 );
-                uploadedPaths.push(filePath);
+                uploadedPaths.push({ path: filePath, isPrivate: false });
                 toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
             } catch (err: any) {
                 toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
@@ -268,6 +270,21 @@ export default function JobOrdersPage() {
         setIsUploading(false);
         setUploadFiles(null);
         setIsUploadDialogOpen(false);
+    };
+
+    const handleToggleDocumentPrivacy = (docPath: string) => {
+        if (!editingJobOrder) return;
+        
+        const updatedDocs = (editingJobOrder.requestDocuments || []).map(doc => {
+            const path = typeof doc === 'string' ? doc : doc.path;
+            if (path === docPath) {
+                const currentPrivacy = typeof doc === 'string' ? false : (doc.isPrivate || false);
+                return { path: path, isPrivate: !currentPrivacy };
+            }
+            return typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
+        });
+
+        setEditingJobOrder(prev => ({ ...prev, requestDocuments: updatedDocs }));
     };
     
     const navigateToJobOrderFolder = () => {
@@ -380,7 +397,7 @@ export default function JobOrdersPage() {
                                             {allJobDocuments.map(doc => (
                                                 <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
                                                     <div className="flex items-center gap-2 text-sm overflow-hidden">
-                                                       <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                       {doc.isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground flex-shrink-0" /> : <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
                                                        <div className="flex flex-col overflow-hidden">
                                                           <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
                                                           <span className="text-xs text-muted-foreground">{doc.source}</span>
@@ -479,14 +496,21 @@ export default function JobOrdersPage() {
                                     </div>
                                     <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
                                         {(editingJobOrder.requestDocuments || []).length > 0 ? (
-                                            (editingJobOrder.requestDocuments || []).map(docPath => (
-                                                <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <Paperclip className="h-4 w-4 text-muted-foreground" />
-                                                        <span className="truncate">{docPath.split('/').pop()}</span>
+                                            (editingJobOrder.requestDocuments || []).map(doc => {
+                                                const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                const isPrivate = typeof doc === 'string' ? false : doc.isPrivate;
+                                                return (
+                                                    <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                                        <div className="flex items-center gap-2 overflow-hidden">
+                                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                            <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                                        </div>
+                                                        <Button variant="ghost" size="icon" className="h-7 w-7" type="button" onClick={() => handleToggleDocumentPrivacy(docPath)}>
+                                                            {isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground" /> : <Eye className="h-4 w-4" />}
+                                                        </Button>
                                                     </div>
-                                                </div>
-                                            ))
+                                                )
+                                            })
                                         ) : (
                                             <p className="text-xs text-muted-foreground text-center p-2">No documents uploaded.</p>
                                         )}
@@ -619,5 +643,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    

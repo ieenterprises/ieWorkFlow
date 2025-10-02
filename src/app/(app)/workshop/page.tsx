@@ -4,7 +4,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder } from "@/lib/types";
+import { JobOrder, DocumentReference } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -27,18 +27,27 @@ export default function WorkshopPage() {
     }, [jobOrders]);
 
     const allJobDocuments = useMemo(() => {
-        const documents: { path: string; source: string; jobOrderId: string }[] = [];
+        const documents: { path: string; source: string; jobOrderId: string; isPrivate?: boolean }[] = [];
+        const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
+            typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
+
         inProgressJobs.forEach(job => {
             // Add documents directly attached to the job order
-            (job.requestDocuments || []).forEach(path => {
-                documents.push({ path, source: 'Direct', jobOrderId: job.id });
+            (job.requestDocuments || []).forEach(doc => {
+                const normalized = normalizeDoc(doc);
+                if (!normalized.isPrivate) {
+                    documents.push({ ...normalized, source: 'Direct', jobOrderId: job.id });
+                }
             });
 
             // Add documents from associated requests
             const jobRequests = requests.filter(r => r.jobOrderId === job.id);
             jobRequests.forEach(req => {
-                (req.requestDocuments || []).forEach(path => {
-                    documents.push({ path, source: `Request #${req.id.substring(0, 5)}...`, jobOrderId: job.id });
+                (req.requestDocuments || []).forEach(doc => {
+                     const normalized = normalizeDoc(doc);
+                    if (!normalized.isPrivate) {
+                        documents.push({ ...normalized, source: `Request #${req.id.substring(0, 5)}...`, jobOrderId: job.id });
+                    }
                 });
             });
         });
@@ -172,4 +181,3 @@ export default function WorkshopPage() {
         </div>
     );
 }
-

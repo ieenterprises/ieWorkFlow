@@ -28,6 +28,11 @@ export interface FileItem {
   };
 }
 
+export type DocumentReference = {
+    path: string;
+    isPrivate?: boolean;
+}
+
 export type JobOrderItem = {
     id: string;
     serialNumber: string;
@@ -45,7 +50,7 @@ export type JobOrder = {
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
     items: JobOrderItem[];
     businessId: string;
-    requestDocuments?: string[];
+    requestDocuments?: DocumentReference[];
     deadline?: string;
 };
 
@@ -63,6 +68,7 @@ export type InventoryItem = {
     businessId: string;
     inventoryCategoryId: string;
     imageUrl?: string | null;
+    type: 'Raw Material' | 'Finished Good';
 }
 
 export type RequestItem = {
@@ -83,7 +89,7 @@ export type Request = {
     items: RequestItem[];
     totalCost: number;
     businessId: string;
-    requestDocuments?: string[];
+    requestDocuments?: DocumentReference[];
     description?: string;
 }
 
