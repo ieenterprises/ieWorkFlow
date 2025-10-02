@@ -111,6 +111,12 @@ export default function RequisitionsPage() {
 
   const { toast } = useToast();
 
+  const isPrivilegedUser = useMemo(() => {
+    if (!loggedInUser) return false;
+    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    return privilegedRoles.includes(loggedInUser.department);
+  }, [loggedInUser]);
+
   const sortedRequisitions = useMemo(() => {
     return [...requests].filter(r => {
         // Show true requisitions (no job order)
@@ -350,7 +356,7 @@ export default function RequisitionsPage() {
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
-                <TableHead>Total Cost</TableHead>
+                {isPrivilegedUser && <TableHead>Total Cost</TableHead>}
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -369,7 +375,7 @@ export default function RequisitionsPage() {
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
-                    <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
+                    {isPrivilegedUser && <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>}
                     <TableCell><Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Completed' ? 'secondary' : 'outline'}>{req.status}</Badge></TableCell>
                     <TableCell className="text-right">
                        <DropdownMenu>
@@ -392,7 +398,7 @@ export default function RequisitionsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={isPrivilegedUser ? 8 : 7} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -633,5 +639,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    

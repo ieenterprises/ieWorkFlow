@@ -100,14 +100,22 @@ export default function JobOrdersPage() {
     
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
-        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => ({
-            ...req,
-            requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A'
-        }));
+        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => {
+            const usedCost = req.items.reduce((acc, item) => {
+                const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : 0;
+                return acc + (item.price * quantityToUse);
+            }, 0);
+
+            return {
+                ...req,
+                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+                usedCost: usedCost,
+            };
+        });
     }, [selectedJobOrder, requests, users]);
 
     const totalJobCost = useMemo(() => {
-        return jobOrderRequests.reduce((acc, req) => acc + req.totalCost, 0);
+        return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
     }, [jobOrderRequests]);
 
     const allJobDocuments = useMemo(() => {
@@ -343,12 +351,10 @@ export default function JobOrdersPage() {
                         : item
                 );
     
-                const newTotalCost = updatedItems.reduce((acc, item) => {
-                    const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
-                    return acc + (item.price * quantityToUse);
-                }, 0);
+                // Note: The main totalCost on the request document is NOT updated here.
+                // It stays as the originally requested cost. The "usedCost" is calculated dynamically.
     
-                transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
+                transaction.update(requestRef, { items: updatedItems });
     
                 // If the requisition was completed, retroactively adjust inventory
                 if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
@@ -374,13 +380,13 @@ export default function JobOrdersPage() {
                     }
                 }
                  // Optimistically update local state for immediate feedback
-                const updatedRequest = { ...currentRequestData, items: updatedItems, totalCost: newTotalCost };
+                const updatedRequest = { ...currentRequestData, items: updatedItems };
                 setSelectedRequest(updatedRequest);
             });
     
             setItemUsageOpen(false);
             setEditingRequestItem(null);
-            toast({ title: "Item usage and cost updated" });
+            toast({ title: "Item usage updated" });
     
         } catch (error: any) {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
@@ -517,7 +523,7 @@ export default function JobOrdersPage() {
                                                         <DollarSign className="h-4 w-4 text-muted-foreground" />
                                                         <span>Request from {req.requesterName}</span>
                                                     </div>
-                                                    <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
+                                                    <span className="font-medium">{currency}{req.usedCost.toFixed(2)}</span>
                                                 </div>
                                                 <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
                                             </button>
@@ -750,7 +756,7 @@ export default function JobOrdersPage() {
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>Item</TableHead>
-                                    <TableHead className="text-right">Cost</TableHead>
+                                    <TableHead className="text-right">Requested Qty</TableHead>
                                     <TableHead className="text-center">Usage</TableHead>
                                     <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
@@ -761,7 +767,7 @@ export default function JobOrdersPage() {
                                     return (
                                         <TableRow key={item.id}>
                                             <TableCell className="font-medium">{item.name}</TableCell>
-                                            <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                            <TableCell className="text-right">{item.quantity}</TableCell>
                                             <TableCell className="text-center">
                                                 {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
                                             </TableCell>
