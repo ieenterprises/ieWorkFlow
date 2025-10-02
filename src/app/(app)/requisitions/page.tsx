@@ -98,8 +98,8 @@ export default function RequisitionsPage() {
   const { toast } = useToast();
 
   const sortedRequisitions = useMemo(() => {
-    // Show all requests on this page.
-    return [...requests].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    // Only show requisitions for stock (no jobOrderId)
+    return [...requests].filter(r => !r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
@@ -115,6 +115,7 @@ export default function RequisitionsPage() {
     
     const requisitionData = {
         ...editingRequisition,
+        jobOrderId: "", // Ensure jobOrderId is not set
         totalCost,
         businessId: loggedInUser.businessId,
     };
@@ -235,11 +236,11 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions" description="Manage all purchasing requisitions for jobs and for inventory stock." />
+      <PageHeader title="Requisitions" description="Manage all purchasing requisitions for inventory stock." />
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
-            <CardTitle>All Requisitions</CardTitle>
+            <CardTitle>Stock Requisitions</CardTitle>
             <Button onClick={() => handleOpenRequisitionDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Requisition</Button>
           </div>
         </CardHeader>
@@ -248,7 +249,6 @@ export default function RequisitionsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
-                <TableHead>Job Order</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
@@ -259,7 +259,6 @@ export default function RequisitionsPage() {
             </TableHeader>
             <TableBody>
               {sortedRequisitions.length > 0 ? sortedRequisitions.map(req => {
-                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
                 const isModifiable = canModifyRequisition(req);
@@ -267,9 +266,6 @@ export default function RequisitionsPage() {
                 return (
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
-                    <TableCell>
-                        {jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock'}
-                    </TableCell>
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
@@ -287,7 +283,7 @@ export default function RequisitionsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No requisitions found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -299,28 +295,12 @@ export default function RequisitionsPage() {
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
+             <DialogDescription>Create a requisition to replenish inventory stock.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
                 <div className="space-y-4">
-                     <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Order (Optional)</Label>
-                        <Select
-                            value={editingRequisition.jobOrderId || "none"}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value === "none" ? "" : value}))}
-                        >
-                            <SelectTrigger id="job-order"><SelectValue placeholder="Select a job order..."/></SelectTrigger>
-                            <SelectContent>
-                                 <SelectItem value="none">None (For Stock)</SelectItem>
-                                {jobOrders.map(jo => (
-                                    <SelectItem key={jo.id} value={jo.id}>
-                                        #{jo.jobOrderNumber} - {jo.customerName}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Select

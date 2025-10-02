@@ -1,0 +1,518 @@
+
+"use client";
+
+import { useState, useMemo, useEffect } from "react";
+import { format } from "date-fns";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  CardFooter,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
+import { useSettings } from "@/hooks/use-settings";
+import { Request, RequestItem, InventoryItem, DocumentReference } from "@/lib/types";
+import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { uploadFile } from "@/lib/firebase-storage";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+
+const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+const EMPTY_REQUEST: Partial<Request> = {
+  jobOrderId: "",
+  requestedById: "",
+  assignedToId: "",
+  date: new Date().toISOString(),
+  status: "Pending",
+  items: [],
+  totalCost: 0,
+  requestDocuments: [],
+  description: "",
+};
+
+const EMPTY_REQUEST_ITEM: RequestItem = {
+  id: uid(),
+  name: "",
+  quantity: 1,
+  price: 0,
+  inventoryItemId: null,
+};
+
+export default function RequestsPage() {
+  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency } = useSettings();
+  const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
+  const [editingRequest, setEditingRequest] = useState<Partial<Request> | null>(null);
+
+  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
+  
+  const [isManualItem, setIsManualItem] = useState(true);
+
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [currentFileIndex, setCurrentFileIndex] = useState(0);
+  const [isUploading, setIsUploading] = useState(false);
+
+  const { toast } = useToast();
+
+  const sortedRequests = useMemo(() => {
+    // Only show requests linked to a job order
+    return [...requests].filter(r => r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [requests]);
+
+  const handleOpenRequestDialog = (request: Partial<Request> | null) => {
+    const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
+    setEditingRequest(initialRequest);
+    setIsRequestDialogOpen(true);
+  };
+  
+  const handleSaveRequest = async () => {
+    if (!editingRequest || !loggedInUser?.businessId || !editingRequest.jobOrderId) {
+        toast({ title: "Job Order Required", description: "Please select a job order for this request.", variant: "destructive" });
+        return;
+    }
+
+    const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    
+    const requestData = {
+        ...editingRequest,
+        totalCost,
+        businessId: loggedInUser.businessId,
+    };
+
+    try {
+        if (editingRequest.id) {
+            await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
+            toast({ title: "Request Updated" });
+        } else {
+            await addDoc(collection(db, 'requests'), requestData);
+            toast({ title: "Request Created" });
+        }
+        setIsRequestDialogOpen(false);
+        setEditingRequest(null);
+    } catch(error: any) {
+        toast({ title: "Error saving request", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleDeleteRequest = async (requestId: string) => {
+    try {
+        await deleteDoc(doc(db, 'requests', requestId));
+        toast({ title: "Request Deleted", variant: "destructive" });
+    } catch (error: any) {
+        toast({ title: "Error deleting request", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleOpenItemDialog = (item: RequestItem | null) => {
+    const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
+    setEditingItem(newItem);
+    setIsManualItem(!newItem.inventoryItemId);
+    setIsItemDialogOpen(true);
+  };
+
+  const handleSaveItem = () => {
+    if (!editingItem || !editingRequest) return;
+    
+    let updatedItems = [...(editingRequest.items || [])];
+    const existingIndex = updatedItems.findIndex(i => i.id === editingItem.id);
+
+    if (existingIndex > -1) {
+        updatedItems[existingIndex] = editingItem;
+    } else {
+        updatedItems.push(editingItem);
+    }
+
+    setEditingRequest(prev => ({ ...prev, items: updatedItems }));
+    setIsItemDialogOpen(false);
+    setEditingItem(null);
+  };
+  
+  const handleInventoryItemSelect = (itemId: string) => {
+      const selectedInventoryItem = inventory.find(i => i.id === itemId);
+      if (selectedInventoryItem && editingItem) {
+          setEditingItem({
+              ...editingItem,
+              name: selectedInventoryItem.name,
+              price: selectedInventoryItem.price,
+              inventoryItemId: selectedInventoryItem.id,
+          });
+      }
+  }
+
+  const handleDeleteItem = (itemId: string) => {
+    if (!editingRequest) return;
+    setEditingRequest(prev => ({
+        ...prev,
+        items: prev?.items?.filter(i => i.id !== itemId),
+    }));
+  };
+  
+  const handleUploadFiles = async () => {
+    if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingRequest) return;
+    setIsUploading(true);
+    setCurrentFileIndex(0);
+
+    const requestId = editingRequest.id || `temp_${Date.now()}`;
+    const folderPath = `requests/${requestId}`;
+    let uploadedPaths: DocumentReference[] = [];
+
+    for (let i = 0; i < uploadFiles.length; i++) {
+        const file = uploadFiles[i];
+        setCurrentFileIndex(i);
+        setUploadProgress(0);
+        try {
+            const filePath = `${folderPath}/${file.name}`;
+            await uploadFile(
+                loggedInUser.businessId,
+                folderPath,
+                file,
+                (progress) => setUploadProgress(progress)
+            );
+            uploadedPaths.push({ path: filePath, isPrivate: false });
+            toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
+        } catch (err: any) {
+            toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
+        }
+    }
+
+    setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+    
+    setIsUploading(false);
+    setUploadFiles(null);
+    setIsUploadDialogOpen(false);
+  };
+  
+  const canModifyRequest = useMemo(() => {
+    if (!loggedInUser) return () => false;
+    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    
+    return (request: Request) => {
+        if (privilegedRoles.includes(loggedInUser.department)) {
+            return true;
+        }
+        return request.status !== 'Approved';
+    }
+  }, [loggedInUser]);
+
+  return (
+    <div className="space-y-8">
+      <PageHeader title="Job Requests" description="Create and manage requests for materials for a specific job." />
+      <Card>
+        <CardHeader>
+          <div className="flex justify-between items-center">
+            <CardTitle>Job Requests</CardTitle>
+            <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Date</TableHead>
+                <TableHead>Job Order</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead>Requested By</TableHead>
+                <TableHead>Assigned To</TableHead>
+                <TableHead>Total Cost</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sortedRequests.length > 0 ? sortedRequests.map(req => {
+                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
+                const requester = users.find(u => u.id === req.requestedById);
+                const assignee = users.find(u => u.id === req.assignedToId);
+                const isModifiable = canModifyRequest(req);
+
+                return (
+                  <TableRow key={req.id}>
+                    <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
+                    <TableCell>#{jobOrder?.jobOrderNumber || 'N/A'}</TableCell>
+                    <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
+                    <TableCell>{requester?.name || 'N/A'}</TableCell>
+                    <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
+                    <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
+                    <TableCell><Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>{req.status}</Badge></TableCell>
+                    <TableCell className="text-right">
+                       <DropdownMenu>
+                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
+                            <DropdownMenuContent>
+                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                )
+              }) : (
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No job-specific requests found.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      
+      {/* Add/Edit Request Dialog */}
+      <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{editingRequest?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
+          </DialogHeader>
+          {editingRequest && (
+            <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
+                <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="job-order">Job Order</Label>
+                        <Select
+                            required
+                            value={editingRequest.jobOrderId}
+                            onValueChange={(value) => setEditingRequest(prev => ({...prev, jobOrderId: value}))}
+                        >
+                            <SelectTrigger id="job-order"><SelectValue placeholder="Select a job order..."/></SelectTrigger>
+                            <SelectContent>
+                                {jobOrders.map(jo => (
+                                    <SelectItem key={jo.id} value={jo.id}>
+                                        #{jo.jobOrderNumber} - {jo.customerName}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="assign-to">Assign To</Label>
+                        <Select
+                            value={editingRequest.assignedToId}
+                            onValueChange={(value) => setEditingRequest(prev => ({...prev, assignedToId: value}))}
+                        >
+                            <SelectTrigger id="assign-to"><SelectValue placeholder="Assign to an employee..."/></SelectTrigger>
+                            <SelectContent>
+                                {users.map(user => (
+                                    <SelectItem key={user.id} value={user.id}>
+                                        {user.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="description">Description</Label>
+                        <Textarea 
+                            id="description"
+                            placeholder="Provide a brief description for this request..."
+                            value={editingRequest.description || ""}
+                            onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="status">Status</Label>
+                        <Select
+                            value={editingRequest.status}
+                            onValueChange={(value) => setEditingRequest(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected'}))}
+                        >
+                            <SelectTrigger id="status"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="Pending">Pending</SelectItem>
+                                <SelectItem value="Approved">Approved</SelectItem>
+                                <SelectItem value="Rejected">Rejected</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <Separator />
+                     <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Request Documents</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequest.requestDocuments || []).length > 0 ? (
+                                (editingRequest.requestDocuments || []).map(doc => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    return (
+                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                            <div className="flex items-center gap-2 overflow-hidden">
+                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                            </div>
+                                        </div>
+                                    )
+                                })
+                            ) : (
+                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+                <div className="space-y-2">
+                   <div className="flex justify-between items-center">
+                        <Label>Requested Items</Label>
+                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                        </Button>
+                    </div>
+                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                        {editingRequest.items?.map(item => (
+                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                <div>
+                                    <p className="font-medium">{item.name}</p>
+                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                </div>
+                                <div>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                </div>
+                            </div>
+                        ))}
+                         {(!editingRequest.items || editingRequest.items.length === 0) && (
+                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                        )}
+                    </div>
+                     <div className="flex justify-end font-bold text-lg pr-2">
+                        Total: {currency}{(editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                    </div>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsRequestDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleSaveRequest}>Save Request</Button>
+            </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      
+      {/* Add/Edit Item Dialog */}
+      <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
+          <DialogContent>
+              <DialogHeader><DialogTitle>Add/Edit Request Item</DialogTitle></DialogHeader>
+              {editingItem && (
+                  <div className="space-y-4 py-4">
+                      <div className="flex items-center space-x-2">
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => setIsManualItem(false)} />
+                          <Label htmlFor="from-inventory">Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => setIsManualItem(true)} />
+                          <Label htmlFor="manual">Add Manually</Label>
+                      </div>
+                      
+                      {!isManualItem ? (
+                          <div className="space-y-2">
+                              <Label>Inventory Item</Label>
+                               <Select onValueChange={handleInventoryItemSelect}>
+                                <SelectTrigger><SelectValue placeholder="Select an item..." /></SelectTrigger>
+                                <SelectContent>
+                                    {inventory.map(item => (
+                                        <SelectItem key={item.id} value={item.id}>
+                                            {item.name} ({item.quantity} in stock)
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                          </div>
+                      ) : (
+                          <>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-name">Item Name</Label>
+                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-price">Price (per unit)</Label>
+                                <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value)} : null)} />
+                            </div>
+                          </>
+                      )}
+
+                      <div className="space-y-2">
+                          <Label htmlFor="item-quantity">Quantity</Label>
+                          <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value)} : null)} />
+                      </div>
+                  </div>
+              )}
+              <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
+                  <Button onClick={handleSaveItem}>Save Item</Button>
+              </DialogFooter>
+          </DialogContent>
+      </Dialog>
+      
+       {/* Upload Document Dialog */}
+      <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
+          <DialogContent>
+              <DialogHeader>
+                  <DialogTitle>Upload Request Document</DialogTitle>
+                  <DialogDescription>Select one or more files to associate with this request.</DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                  <Label htmlFor="file-upload-dialog">Files</Label>
+                  <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
+                   {isUploading && uploadFiles && (
+                        <div className="space-y-2">
+                            <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
+                            <Progress value={uploadProgress} />
+                        </div>
+                    )}
+                    {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
+                        <div className="space-y-2 text-sm text-muted-foreground">
+                            <p>Selected files:</p>
+                            <ul className="list-disc pl-5">
+                                {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
+                            </ul>
+                        </div>
+                    )}
+              </div>
+              <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
+                  <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
+                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Staging...</>) : 'Add to Queue'}
+                  </Button>
+              </DialogFooter>
+          </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
