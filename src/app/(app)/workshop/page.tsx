@@ -152,7 +152,7 @@ export default function WorkshopPage() {
                                                             <FileText className="h-4 w-4 text-muted-foreground" />
                                                             <span>Request from {req.requesterName}</span>
                                                         </div>
-                                                        <p className="text-xs text-muted-foreground mt-1 pl-6">{req.description || "No description."}</p>
+                                                        <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
                                                     </div>
                                                 ))
                                             ) : (
@@ -205,3 +205,5 @@ export default function WorkshopPage() {
         </div>
     );
 }
+
+    

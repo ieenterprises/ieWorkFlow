@@ -428,7 +428,7 @@ export default function JobOrdersPage() {
                                                     </div>
                                                     <span className="font-medium">{currency}{req.totalCost.toFixed(2)}</span>
                                                 </div>
-                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{req.description || "No description."}</p>
+                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
                                             </div>
                                         ))}
                                     </div>
@@ -647,4 +647,7 @@ export default function JobOrdersPage() {
     );
 }
 
+    
+
+    
     
