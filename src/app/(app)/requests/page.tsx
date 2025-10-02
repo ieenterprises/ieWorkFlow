@@ -277,7 +277,7 @@ export default function RequestsPage() {
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable || isApproved}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable && isApproved}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
                                 <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
