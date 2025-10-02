@@ -81,9 +81,6 @@ export default function DashboardPage() {
                 <CardHeader>
                     <div className="flex justify-between items-center">
                         <CardTitle>My Assigned Requests</CardTitle>
-                        <Button asChild variant="ghost">
-                           <Link href="/requests">View All Requests <ArrowRight className="ml-2 h-4 w-4"/></Link>
-                        </Button>
                     </div>
                     <CardDescription>
                         These are material and service requests assigned to you for approval or processing.
