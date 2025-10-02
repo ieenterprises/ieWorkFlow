@@ -131,7 +131,7 @@ export default function RequestsPage() {
 
     try {
         if (editingRequest.id) {
-            await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
+            await updateDoc(doc(db, 'requests', editingRequest.id), requestData as any);
             toast({ title: "Request Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requestData);
@@ -173,7 +173,7 @@ export default function RequestsPage() {
       const newQuantity = parseInt(e.target.value, 10) || 0;
       if (editingItem) {
         setEditingItem(prev => ({...prev!, quantity: newQuantity}));
-        setItemTotalPrice(newQuantity * editingItem.price);
+        setItemTotalPrice(newQuantity * (editingItem.price || 0));
       }
   };
   
