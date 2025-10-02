@@ -27,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -36,6 +37,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import {
     Select,
     SelectContent,
@@ -47,10 +59,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference } from "@/lib/types";
-import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { Request, RequestItem, DocumentReference, InventoryItem } from "@/lib/types";
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
@@ -80,7 +92,7 @@ const EMPTY_REQUISITION_ITEM: RequestItem = {
 };
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -92,6 +104,9 @@ export default function RequisitionsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
+
+  const [isMoveToInventoryDialogOpen, setIsMoveToInventoryDialogOpen] = useState(false);
+  const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
 
   const { toast } = useToast();
 
@@ -219,6 +234,65 @@ export default function RequisitionsPage() {
     };
   }, [loggedInUser]);
 
+  const handleOpenMoveToInventoryDialog = (requisition: Request) => {
+      setRequisitionToMove(requisition);
+      setIsMoveToInventoryDialogOpen(true);
+  };
+
+  const handleMoveToInventory = async () => {
+    if (!requisitionToMove || !loggedInUser?.businessId) return;
+
+    try {
+        const batch = writeBatch(db);
+        const businessId = loggedInUser.businessId;
+
+        for (const item of requisitionToMove.items) {
+            const q = query(
+                collection(db, "inventory"),
+                where("businessId", "==", businessId),
+                where("name", "==", item.name),
+                where("price", "==", item.price)
+            );
+            const querySnapshot = await getDocs(q);
+
+            if (!querySnapshot.empty) {
+                // Item exists, update quantity
+                const existingDoc = querySnapshot.docs[0];
+                const existingItem = existingDoc.data() as InventoryItem;
+                const newQuantity = (existingItem.quantity || 0) + item.quantity;
+                batch.update(existingDoc.ref, { quantity: newQuantity });
+            } else {
+                // Item doesn't exist, create it
+                const newInventoryItemRef = doc(collection(db, "inventory"));
+                const defaultCategory = inventoryCategories.find(cat => cat.name === 'Uncategorized') || inventoryCategories[0];
+                const newItem: Omit<InventoryItem, 'id'> = {
+                    name: item.name,
+                    quantity: item.quantity,
+                    price: item.price,
+                    inventoryCategoryId: defaultCategory?.id || '',
+                    businessId: businessId,
+                    type: "Raw Material",
+                };
+                batch.set(newInventoryItemRef, newItem);
+            }
+        }
+        
+        // Update requisition status to 'Completed'
+        const requisitionRef = doc(db, 'requests', requisitionToMove.id);
+        batch.update(requisitionRef, { status: 'Completed' });
+
+        await batch.commit();
+
+        toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
+    } catch (error: any) {
+        toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
+    } finally {
+        setIsMoveToInventoryDialogOpen(false);
+        setRequisitionToMove(null);
+    }
+};
+
+
   return (
     <div className="space-y-8">
       <PageHeader title="Requisitions" description="Manage all purchasing requisitions for inventory stock." />
@@ -255,12 +329,21 @@ export default function RequisitionsPage() {
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
                     <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>
-                    <TableCell><Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>{req.status}</Badge></TableCell>
+                    <TableCell><Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Completed' ? 'secondary' : 'outline'}>{req.status}</Badge></TableCell>
                     <TableCell className="text-right">
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
                                 <DropdownMenuItem onSelect={() => handleOpenRequisitionDialog(req)} disabled={!isModifiable}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                {req.status === 'Approved' && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={() => handleOpenMoveToInventoryDialog(req)}>
+                                      <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                  </>
+                                )}
                                 <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequisition(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
@@ -315,13 +398,14 @@ export default function RequisitionsPage() {
                         <Label htmlFor="status">Status</Label>
                         <Select
                             value={editingRequisition.status}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected'}))}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected' | 'Completed'}))}
                         >
                             <SelectTrigger id="status"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="Pending">Pending</SelectItem>
                                 <SelectItem value="Approved">Approved</SelectItem>
                                 <SelectItem value="Rejected">Rejected</SelectItem>
+                                <SelectItem value="Completed">Completed</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -450,6 +534,30 @@ export default function RequisitionsPage() {
               </DialogFooter>
           </DialogContent>
       </Dialog>
+
+        {/* Move to Inventory Dialog */}
+        <AlertDialog open={isMoveToInventoryDialogOpen} onOpenChange={setIsMoveToInventoryDialogOpen}>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>Move Items to Inventory?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        This will add or update the following items in your main inventory and mark this requisition as 'Completed'. This action cannot be undone.
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2">
+                    {requisitionToMove?.items.map(item => (
+                        <div key={item.id} className="flex justify-between items-center text-sm">
+                            <span className="font-medium">{item.name}</span>
+                            <span className="text-muted-foreground">Quantity: {item.quantity}</span>
+                        </div>
+                    ))}
+                </div>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleMoveToInventory}>Confirm & Move</AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
     </div>
   );
 }

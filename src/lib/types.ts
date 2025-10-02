@@ -68,7 +68,7 @@ export type InventoryItem = {
     businessId: string;
     inventoryCategoryId: string;
     imageUrl?: string | null;
-    type: 'Raw Material' | 'Finished Good';
+    type?: 'Raw Material' | 'Finished Good';
 }
 
 export type RequestItem = {
@@ -86,7 +86,7 @@ export type Request = {
     requestedById: string;
     assignedToId?: string;
     date: string;
-    status: 'Pending' | 'Approved' | 'Rejected';
+    status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
     items: RequestItem[];
     totalCost: number;
     businessId: string;
