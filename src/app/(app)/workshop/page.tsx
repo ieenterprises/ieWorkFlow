@@ -206,12 +206,9 @@ export default function WorkshopPage() {
                                             {job.requests.length > 0 ? (
                                                 job.requests.map(req => (
                                                     <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                        <div className="flex items-center justify-between">
-                                                            <div className="flex items-center gap-2">
-                                                                <FileText className="h-4 w-4 text-muted-foreground" />
-                                                                <span>Request from {req.requesterName}</span>
-                                                            </div>
-                                                            <span className="font-medium text-muted-foreground">{currency}{req.totalCost.toFixed(2)}</span>
+                                                        <div className="flex items-center gap-2">
+                                                            <FileText className="h-4 w-4 text-muted-foreground" />
+                                                            <span>Request from {req.requesterName}</span>
                                                         </div>
                                                         <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
                                                     </button>
