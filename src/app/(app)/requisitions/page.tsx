@@ -79,6 +79,7 @@ export default function RequisitionsPage() {
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
+  const [isManualItem, setIsManualItem] = useState(true);
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
@@ -183,6 +184,7 @@ export default function RequisitionsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
+    setIsManualItem(!newItem.inventoryItemId);
     setIsItemDialogOpen(true);
   };
   
@@ -228,6 +230,20 @@ export default function RequisitionsPage() {
     setIsItemDialogOpen(false);
     setEditingItem(null);
   };
+
+  const handleInventoryItemSelect = (itemId: string) => {
+    const selectedInventoryItem = inventory.find(i => i.id === itemId);
+    if (selectedInventoryItem && editingItem) {
+        const updatedItem = {
+            ...editingItem,
+            name: selectedInventoryItem.name,
+            price: selectedInventoryItem.price,
+            inventoryItemId: selectedInventoryItem.id,
+        };
+        setEditingItem(updatedItem);
+        setItemTotalPrice(updatedItem.price * updatedItem.quantity);
+    }
+  };
   
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
@@ -235,6 +251,19 @@ export default function RequisitionsPage() {
         ...prev,
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
+  };
+
+  const handleSetManualItem = (manual: boolean) => {
+    setIsManualItem(manual);
+    if (manual && editingItem) {
+        setEditingItem(prev => ({
+            ...prev!,
+            name: '',
+            price: 0,
+            inventoryItemId: null
+        }));
+        setItemTotalPrice(0);
+    }
   };
   
   const handleUploadFiles = async () => {
@@ -311,7 +340,6 @@ export default function RequisitionsPage() {
                     price: item.price,
                     inventoryCategoryId: defaultCategory?.id || '',
                     businessId: businessId,
-                    type: "Raw Material",
                 };
                 batch.set(newInventoryItemRef, newItem);
             }
@@ -503,20 +531,46 @@ export default function RequisitionsPage() {
               <DialogHeader><DialogTitle>Add/Edit Requisition Item</DialogTitle></DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="item-name">Item Name</Label>
-                            <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
+                       <div className="flex items-center space-x-2">
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
+                          <Label htmlFor="from-inventory">Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
+                          <Label htmlFor="manual">Add Manually</Label>
+                      </div>
+
+                      {!isManualItem ? (
+                          <div className="space-y-2">
+                              <Label>Inventory Item</Label>
+                               <Select onValueChange={handleInventoryItemSelect} value={editingItem.inventoryItemId || undefined}>
+                                <SelectTrigger><SelectValue placeholder="Select an item..." /></SelectTrigger>
+                                <SelectContent>
+                                    {inventory.map(item => (
+                                        <SelectItem key={item.id} value={item.id}>
+                                            {item.name} ({item.quantity} in stock)
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                          </div>
+                      ) : (
+                          <>
                             <div className="space-y-2">
-                                <Label htmlFor="item-price">Unit Price</Label>
-                                <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
+                                <Label htmlFor="item-name">Item Name</Label>
+                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-total-price">Total Price</Label>
-                                <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-price">Unit Price</Label>
+                                    <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-total-price">Total Price</Label>
+                                    <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
+                                </div>
                             </div>
-                        </div>
+                          </>
+                      )}
+                      
                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
                           <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={handleQuantityChange} />
