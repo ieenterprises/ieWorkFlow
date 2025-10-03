@@ -50,24 +50,25 @@ export function DataTableToolbar<TData extends {id: string}>({
   const handleExport = () => {
     const dataToExport = table.getFilteredRowModel().rows.map(row => {
         const original = row.original as any;
-        // Customize this to format your data for export
-        return {
-            ID: original.id,
-            Date: format(new Date(original.date), 'yyyy-MM-dd'),
-            'Job Order': original.jobOrderNumber,
-            Description: original.description,
-            'Requested By': original.requesterName,
-            'Assigned To': original.assigneeName,
-            'Total Cost': original.totalCost,
-            Status: original.status
-        }
+        // A more generic export approach
+        const exportedRow: {[key: string]: any} = {};
+        table.getAllColumns().forEach(column => {
+            if (column.getCanHide() && column.id !== 'actions' && column.id !== 'select') {
+                const header = typeof column.columnDef.header === 'string' 
+                    ? column.columnDef.header 
+                    : column.id;
+                exportedRow[header] = column.getValue();
+            }
+        });
+        return exportedRow;
     });
+
     const csv = Papa.unparse(dataToExport);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
-    link.setAttribute("download", `requests_export_${new Date().toISOString()}.csv`);
+    link.setAttribute("download", `export_${new Date().toISOString()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

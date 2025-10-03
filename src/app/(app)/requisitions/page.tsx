@@ -6,30 +6,6 @@ import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  CardFooter,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -46,7 +22,6 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogTitle,
-    AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
     Select,
@@ -63,13 +38,15 @@ import { Request, RequestItem, DocumentReference, InventoryItem } from "@/lib/ty
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
+import { getColumns, type RequisitionRow } from "./columns";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -124,19 +101,20 @@ export default function RequisitionsPage() {
     return privilegedRoles.includes(loggedInUser.department);
   }, [loggedInUser]);
 
-  const sortedRequisitions = useMemo(() => {
-    return [...requests].filter(r => {
-        // Show true requisitions (no job order)
-        if (!r.jobOrderId) {
-            return true;
+  const tableData = useMemo<RequisitionRow[]>(() => {
+    return requests
+      .filter(r => !r.jobOrderId || r.items.some(item => item.inventoryItemId === null))
+      .map(req => {
+        const jobOrder = req.jobOrderId ? jobOrders.find(jo => jo.id === req.jobOrderId) : null;
+        return {
+          ...req,
+          jobOrderNumber: jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock',
+          requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+          assigneeName: users.find(u => u.id === req.assignedToId)?.name || 'Unassigned',
         }
-        // Show requests that have at least one manually added item
-        if (r.items.some(item => item.inventoryItemId === null)) {
-            return true;
-        }
-        return false;
-    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [requests]);
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [requests, jobOrders, users]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id };
@@ -177,6 +155,27 @@ export default function RequisitionsPage() {
         toast({ title: "Requisition Deleted", variant: "destructive" });
     } catch (error: any) {
         toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
+    }
+  };
+  
+  const handleBulkDelete = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "requests", id));
+    });
+
+    try {
+      await batch.commit();
+      toast({
+        title: `${selectedIds.length} requisition(s) deleted`,
+        variant: "destructive",
+      });
+    } catch (error: any) {
+      toast({
+        title: "Error deleting requisitions",
+        description: error.message,
+        variant: "destructive",
+      });
     }
   };
 
@@ -355,76 +354,22 @@ export default function RequisitionsPage() {
     }
   };
 
+  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog}), [currency, isPrivilegedUser]);
+
+
   return (
     <div className="space-y-8">
       <PageHeader title="Requisitions" description="Manage all purchasing requisitions for inventory stock." />
-      <Card>
-        <CardHeader>
-          <div className="flex justify-between items-center">
-            <CardTitle>Stock Requisitions</CardTitle>
-            <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Job Order</TableHead>
-                <TableHead>Vendor</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Requested By</TableHead>
-                <TableHead>Assigned To</TableHead>
-                {isPrivilegedUser && <TableHead>Total Cost</TableHead>}
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sortedRequisitions.length > 0 ? sortedRequisitions.map(req => {
-                const requester = users.find(u => u.id === req.requestedById);
-                const assignee = users.find(u => u.id === req.assignedToId);
-                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
-
-                return (
-                  <TableRow key={req.id}>
-                    <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
-                    <TableCell>{jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock'}</TableCell>
-                    <TableCell>{req.vendorName || 'N/A'}</TableCell>
-                    <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
-                    <TableCell>{requester?.name || 'N/A'}</TableCell>
-                    <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
-                    {isPrivilegedUser && <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>}
-                    <TableCell><Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Completed' ? 'secondary' : 'outline'}>{req.status}</Badge></TableCell>
-                    <TableCell className="text-right">
-                       <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequisitionDialog(req)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog(req)}><Printer className="mr-2 h-4 w-4" /> Print</DropdownMenuItem>
-                                {req.status === 'Approved' && (
-                                  <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem onSelect={() => handleOpenMoveToInventoryDialog(req)}>
-                                      <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                                    </DropdownMenuItem>
-                                  </>
-                                )}
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequisition(req.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                )
-              }) : (
-                <TableRow><TableCell colSpan={isPrivilegedUser ? 9 : 8} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
       
+      <DataTable columns={columns} data={tableData}>
+        <DataTableToolbar 
+          filterColumn="description"
+          onDelete={handleBulkDelete}
+        >
+            <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+        </DataTableToolbar>
+      </DataTable>
+
       {/* Add/Edit Requisition Dialog */}
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
         <DialogContent className="max-w-4xl">
