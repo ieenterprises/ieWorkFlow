@@ -272,6 +272,20 @@ export default function RequestsPage() {
     }
   }, [loggedInUser]);
 
+  const handleSetManualItem = (manual: boolean) => {
+    setIsManualItem(manual);
+    if (manual && editingItem) {
+        // Give a clean slate
+        setEditingItem(prev => ({
+            ...prev!,
+            name: '',
+            price: 0,
+            inventoryItemId: null
+        }));
+        setItemTotalPrice(0);
+    }
+  };
+
   return (
     <div className="space-y-8">
       <PageHeader title="Job Requests" description="Create and manage requests for materials for a specific job." />
@@ -469,9 +483,9 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => setIsManualItem(false)} />
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
                           <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => setIsManualItem(true)} />
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
                           <Label htmlFor="manual">Add Manually</Label>
                       </div>
                       
