@@ -28,7 +28,7 @@ import { Progress } from "@/components/ui/progress";
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "branches", label: "Branches", icon: Store },
-  { id: "workshop", label: "Workshop", icon: Wrench },
+  { id: "workshop", label: "WorkFlow", icon: Wrench },
   { id: "taxes_currency", label: "Taxes & Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
 ];
@@ -122,7 +122,7 @@ export default function SettingsPage() {
 
   const handleWorkshopTitleChange = () => {
     setWorkshopSettings({ ...workshopSettings, pageTitle: workshopPageTitle });
-    toast({ title: 'Workshop title updated' });
+    toast({ title: 'Workflow title updated' });
   };
   
   const handleSaveProfile = async () => {
@@ -196,7 +196,7 @@ export default function SettingsPage() {
   const handleDeleteWorkshopStage = async (stageId: string) => {
     const success = await deleteWorkshopStage(stageId);
     if (success) {
-      toast({ title: "Workshop Stage Deleted" });
+      toast({ title: "Workflow Stage Deleted" });
     } else {
       toast({ title: "Error", description: "Could not delete stage.", variant: "destructive" });
     }
@@ -212,10 +212,10 @@ export default function SettingsPage() {
 
     if (editingWorkshopStage?.id) {
       updateWorkshopStage(editingWorkshopStage.id, stageData);
-      toast({ title: "Workshop Stage Updated" });
+      toast({ title: "Workflow Stage Updated" });
     } else {
       addWorkshopStage(stageData);
-      toast({ title: "Workshop Stage Added" });
+      toast({ title: "Workflow Stage Added" });
     }
     setIsWorkshopStageDialogOpen(false);
   };
@@ -414,8 +414,8 @@ export default function SettingsPage() {
                 <div className="space-y-6">
                     <Card>
                         <CardHeader>
-                            <CardTitle>Workshop Settings</CardTitle>
-                            <CardDescription>Customize your workshop workflow and display.</CardDescription>
+                            <CardTitle>WorkFlow Settings</CardTitle>
+                            <CardDescription>Customize your workflow and display.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
                             <div className="space-y-2">
@@ -429,7 +429,7 @@ export default function SettingsPage() {
                                     />
                                     <Button onClick={handleWorkshopTitleChange}>Save</Button>
                                 </div>
-                                <p className="text-sm text-muted-foreground">This title will appear in the sidebar and on the workshop page.</p>
+                                <p className="text-sm text-muted-foreground">This title will appear in the sidebar and on the WorkFlow page.</p>
                             </div>
                         </CardContent>
                     </Card>
@@ -437,7 +437,7 @@ export default function SettingsPage() {
                     <Card>
                         <CardHeader className="flex flex-row items-start justify-between">
                             <div>
-                                <CardTitle>Workflow Stages</CardTitle>
+                                <CardTitle>WorkFlow Stages</CardTitle>
                                 <CardDescription>Define the steps in your production process.</CardDescription>
                             </div>
                             <Button onClick={() => handleOpenWorkshopStageDialog(null)}>

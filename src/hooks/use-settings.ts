@@ -183,7 +183,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [shifts, setShiftsState] = useState<Shift[]>([]);
     const [currency, setCurrencyState] = useState<string>('$');
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
-    const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'Workshop' });
+    const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'WorkFlow' });
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -322,7 +322,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                             setFeatureSettingsState(settingsData.featureSettings || {});
                             setReceiptSettingsState(settingsData.receiptSettings || {});
                             setCurrencyState(settingsData.currency || '$');
-                            setWorkshopSettingsState(settingsData.workshopSettings || { pageTitle: 'Workshop' });
+                            setWorkshopSettingsState(settingsData.workshopSettings || { pageTitle: 'WorkFlow' });
                         }
                     });
                     subscriptions.push(settingsUnsub);
