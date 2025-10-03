@@ -318,9 +318,6 @@ export default function RequisitionsPage() {
             }
         }
         
-        const requisitionRef = doc(db, 'requests', requisitionToMove.id);
-        batch.update(requisitionRef, { status: 'Completed' });
-
         await batch.commit();
 
         toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
@@ -628,7 +625,7 @@ export default function RequisitionsPage() {
                 <AlertDialogHeader>
                     <AlertDialogTitle>Move Items to Inventory?</AlertDialogTitle>
                     <AlertDialogDescription>
-                        This will add the remaining quantity of items to your main inventory and mark this requisition as 'Completed'. This action cannot be undone.
+                        This will add the remaining quantity of items to your main inventory. The request status will NOT be changed.
                     </AlertDialogDescription>
                 </AlertDialogHeader>
                 <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2">
