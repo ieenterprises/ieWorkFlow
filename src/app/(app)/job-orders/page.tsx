@@ -648,20 +648,6 @@ export default function JobOrdersPage() {
                                     <Label htmlFor="deadline" className="text-right">Deadline</Label>
                                     <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
                                 </div>
-                                <div className="grid grid-cols-4 items-center gap-4">
-                                    <Label htmlFor="status" className="text-right">Status</Label>
-                                    <Select value={editingJobOrder?.status || ''} onValueChange={(value) => setEditingJobOrder(prev => ({...prev, status: value as JobOrder['status']}))}>
-                                        <SelectTrigger className="col-span-3">
-                                            <SelectValue placeholder="Select a status" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="Not Started">Not Started</SelectItem>
-                                            <SelectItem value="In Progress">In Progress</SelectItem>
-                                            <SelectItem value="Completed">Completed</SelectItem>
-                                            <SelectItem value="Billed">Billed</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
                                 <Separator />
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center">
