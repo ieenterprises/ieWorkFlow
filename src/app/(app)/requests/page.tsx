@@ -1,8 +1,8 @@
 
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
-import { format } from "date-fns";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { format, subDays, addDays } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,24 +11,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  CardFooter,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -49,16 +32,24 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, InventoryItem, DocumentReference } from "@/lib/types";
-import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, Calendar as CalendarIcon, Download } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { DateRange } from "react-day-picker";
+import Papa from "papaparse";
+
+import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
+import { getColumns, RequestRow } from "./columns";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import { cn } from "@/lib/utils";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -82,6 +73,13 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
   inventoryItemId: null,
 };
 
+const statuses = [
+  { value: "Pending", label: "Pending" },
+  { value: "Approved", label: "Approved" },
+  { value: "Rejected", label: "Rejected" },
+  { value: "Completed", label: "Completed" },
+];
+
 export default function RequestsPage() {
   const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency } = useSettings();
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
@@ -104,18 +102,24 @@ export default function RequestsPage() {
   const printRef = useRef<HTMLDivElement>(null);
 
   const { toast } = useToast();
+  
+  const [date, setDate] = React.useState<DateRange | undefined>({
+    from: subDays(new Date(), 29),
+    to: new Date(),
+  })
+  
+  const [filteredData, setFilteredData] = useState<RequestRow[]>([]);
+  const [globalFilter, setGlobalFilter] = useState('');
 
-  const isPrivilegedUser = useMemo(() => {
-    if (!loggedInUser) return false;
-    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-    return privilegedRoles.includes(loggedInUser.department);
-  }, [loggedInUser]);
-
-  const sortedRequests = useMemo(() => {
-    // Only show requests linked to a job order
-    return [...requests].filter(r => r.jobOrderId).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [requests]);
-
+  const tableData = useMemo(() => {
+    return requests.map(req => ({
+      ...req,
+      jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
+      requesterName: users.find(u => u.id === req.requestedById)?.name,
+      assigneeName: users.find(u => u.id === req.assignedToId)?.name,
+    }));
+  }, [requests, jobOrders, users]);
+  
   const handleOpenRequestDialog = (request: Partial<Request> | null) => {
     const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
     setEditingRequest(initialRequest);
@@ -159,6 +163,47 @@ export default function RequestsPage() {
         toast({ title: "Error deleting request", description: error.message, variant: "destructive" });
     }
   };
+  
+  const handleBulkDelete = async (selectedIds: string[]) => {
+    if (selectedIds.length === 0) return;
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, 'requests', id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} request(s) deleted`, variant: 'destructive' });
+    } catch (error: any) {
+      toast({ title: "Error during bulk delete", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleExport = (table: any) => {
+    const dataToExport = table.getFilteredRowModel().rows.map((row: any) => {
+        const original = row.original;
+        return {
+            Date: format(new Date(original.date), 'yyyy-MM-dd'),
+            'Job Order': original.jobOrderNumber,
+            Description: original.description,
+            'Requested By': original.requesterName,
+            'Assigned To': original.assigneeName,
+            'Total Cost': original.totalCost.toFixed(2),
+            Status: original.status,
+        };
+    });
+
+    const csv = Papa.unparse(dataToExport);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `requests_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast({ title: "Export Complete", description: "Request list has been downloaded." });
+  };
+
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
@@ -291,7 +336,6 @@ export default function RequestsPage() {
       const printWindow = window.open('', '', 'height=800,width=800');
       if (printWindow) {
         printWindow.document.write('<html><head><title>Print Request</title>');
-        // You might need to link your stylesheet for production
         printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
         printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
         printWindow.document.write('</head><body>');
@@ -306,64 +350,69 @@ export default function RequestsPage() {
       }
     }
   };
+  
+  const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
   return (
     <div className="space-y-8">
       <PageHeader title="Job Requests" description="Create and manage requests for materials for a specific job." />
       <Card>
-        <CardHeader>
-          <div className="flex justify-between items-center">
-            <CardTitle>Job Requests</CardTitle>
-            <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Job Order</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Requested By</TableHead>
-                <TableHead>Assigned To</TableHead>
-                {isPrivilegedUser && <TableHead>Total Cost</TableHead>}
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sortedRequests.length > 0 ? sortedRequests.map(req => {
-                const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
-                const requester = users.find(u => u.id === req.requestedById);
-                const assignee = users.find(u => u.id === req.assignedToId);
+        <CardContent className="pt-6">
+            <DataTable columns={columns} data={tableData}>
+                <DataTableToolbar
+                    table={table}
+                    filterColumn="jobOrderNumber"
+                    statuses={statuses}
+                >
+                    <div className="flex items-center space-x-2">
+                        <Popover>
+                            <PopoverTrigger asChild>
+                            <Button
+                                id="date"
+                                variant={"outline"}
+                                className={cn(
+                                "w-[300px] justify-start text-left font-normal",
+                                !date && "text-muted-foreground"
+                                )}
+                            >
+                                <CalendarIcon className="mr-2 h-4 w-4" />
+                                {date?.from ? (
+                                date.to ? (
+                                    <>
+                                    {format(date.from, "LLL dd, y")} -{" "}
+                                    {format(date.to, "LLL dd, y")}
+                                    </>
+                                ) : (
+                                    format(date.from, "LLL dd, y")
+                                )
+                                ) : (
+                                <span>Pick a date</span>
+                                )}
+                            </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                                initialFocus
+                                mode="range"
+                                defaultMonth={date?.from}
+                                selected={date}
+                                onSelect={setDate}
+                                numberOfMonths={2}
+                            />
+                            </PopoverContent>
+                        </Popover>
 
-                return (
-                  <TableRow key={req.id}>
-                    <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
-                    <TableCell>#{jobOrder?.jobOrderNumber || 'N/A'}</TableCell>
-                    <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
-                    <TableCell>{requester?.name || 'N/A'}</TableCell>
-                    <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
-                    {isPrivilegedUser && <TableCell>{currency}{req.totalCost.toFixed(2)}</TableCell>}
-                    <TableCell><Badge variant={req.status === 'Approved' ? 'default' : 'outline'}>{req.status}</Badge></TableCell>
-                    <TableCell className="text-right">
-                       <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog(req)}><Printer className="mr-2 h-4 w-4" /> Print</DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                )
-              }) : (
-                <TableRow><TableCell colSpan={isPrivilegedUser ? 8 : 7} className="h-24 text-center">No job-specific requests found.</TableCell></TableRow>
-              )}
-            </TableBody>
-          </Table>
+                        <Button onClick={() => handleExport(table)} variant="outline" size="sm" className="ml-auto hidden h-8 lg:flex">
+                           <Download className="mr-2 h-4 w-4" />
+                           Export
+                        </Button>
+
+                        <Button onClick={() => handleOpenRequestDialog(null)} size="sm">
+                            <PlusCircle className="mr-2 h-4 w-4" /> New Request
+                        </Button>
+                    </div>
+                </DataTableToolbar>
+            </DataTable>
         </CardContent>
       </Card>
       
