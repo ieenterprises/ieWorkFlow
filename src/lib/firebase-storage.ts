@@ -83,7 +83,8 @@ export function uploadFile(
     onProgress: (progress: number) => void
 ): Promise<void> {
     return new Promise((resolve, reject) => {
-        const fullPath = [businessId, path, file.name].filter(Boolean).join('/');
+        // Corrected path construction
+        const fullPath = `${businessId}/${path}/${file.name}`;
         const storageRef = ref(storage, fullPath);
         const uploadTask: UploadTask = uploadBytesResumable(storageRef, file);
 
@@ -148,7 +149,7 @@ export async function renameItem(businessId: string, item: FileItem, newName: st
 
 // 6. Get public URL for a file
 export async function getPublicUrl(businessId: string, path: string): Promise<string> {
-    const fullPath = [businessId, path].filter(Boolean).join('/');
+    const fullPath = `${businessId}/${path}`;
     const fileRef = ref(storage, fullPath);
     return getDownloadURL(fileRef);
 }
@@ -206,5 +207,3 @@ export async function copyItem(businessId: string, fromPath: string, toPath: str
         }
     }
 }
-
-    

@@ -254,13 +254,14 @@ export default function InventoryPage() {
     
     const isNewItem = !editingItem.id;
     
-    const itemData: Omit<InventoryItem, 'id' | 'businessId'> = {
+    const itemData: Omit<InventoryItem, 'id'> = {
       name: editingItem.name || "",
       quantity: editingItem.quantity || 0,
       price: editingItem.price || 0,
       inventoryCategoryId: editingItem.inventoryCategoryId || "",
       imageUrl: editingItem.imageUrl || null,
       invoicePath: editingItem.invoicePath || null,
+      businessId: loggedInUser.businessId,
     };
     
     const itemId = editingItem.id || doc(collection(db, 'inventory')).id;
@@ -284,7 +285,7 @@ export default function InventoryPage() {
 
     try {
       if (isNewItem) {
-        await setDoc(doc(db, 'inventory', itemId), { ...itemData, businessId: loggedInUser.businessId });
+        await setDoc(doc(db, 'inventory', itemId), itemData);
         toast({ title: "Item Created" });
 
         // Auto-generate a requisition
@@ -713,7 +714,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-
-
-    
