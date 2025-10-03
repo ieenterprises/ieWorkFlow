@@ -49,17 +49,19 @@ export function DataTableToolbar<TData extends {id: string}>({
 
   const handleExport = () => {
     const dataToExport = table.getFilteredRowModel().rows.map(row => {
-        const original = row.original as any;
-        // A more generic export approach
         const exportedRow: {[key: string]: any} = {};
-        table.getAllColumns().forEach(column => {
-            if (column.getCanHide() && column.id !== 'actions' && column.id !== 'select') {
-                const header = typeof column.columnDef.header === 'string' 
-                    ? column.columnDef.header 
+        
+        row.getVisibleCells().forEach(cell => {
+            const column = cell.column;
+            // Only export columns that can be hidden (i.e., data columns, not actions/select)
+            if (column.getCanHide()) {
+                const header = typeof column.columnDef.header === 'string'
+                    ? column.columnDef.header
                     : column.id;
-                exportedRow[header] = column.getValue();
+                exportedRow[header] = cell.getValue();
             }
         });
+
         return exportedRow;
     });
 
