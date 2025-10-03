@@ -24,30 +24,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return requests.filter(r => r.jobOrderId === jobOrder.id);
     }, [requests, jobOrder.id]);
 
-    const lineItems = useMemo(() => {
-        const items: {description: string, quantity: number, price: number, total: number}[] = [];
-        
-        jobOrderRequests.forEach(req => {
-            req.items.forEach(item => {
-                const qty = item.utilizedQuantity ?? 0;
-                if (qty > 0) {
-                    items.push({
-                        description: item.name,
-                        quantity: qty,
-                        price: item.price,
-                        total: qty * item.price
-                    });
-                }
-            });
-        });
-        
-        return items;
-
-    }, [jobOrderRequests]);
-
     const totalCost = useMemo(() => {
-        return lineItems.reduce((acc, item) => acc + item.total, 0);
-    }, [lineItems]);
+        return jobOrderRequests.reduce((acc, req) => {
+            const usedCost = req.items.reduce((itemAcc, item) => {
+                const quantityToUse = item.utilizedQuantity ?? 0;
+                return itemAcc + (item.price * quantityToUse);
+            }, 0);
+            return acc + usedCost;
+        }, 0);
+    }, [jobOrderRequests]);
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
@@ -91,31 +76,27 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-100">
-                <TableHead className="w-[50%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
+                <TableHead className="w-[80%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
                 <TableHead className="text-center">Quantity</TableHead>
-                {type !== 'Waybill' && <TableHead className="text-right">Unit Price</TableHead>}
-                {type !== 'Waybill' && <TableHead className="text-right">Total Price</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {lineItems.map((item, index) => (
+              {jobOrder.items.map((item, index) => (
                 <TableRow key={index}>
                   <TableCell className="font-medium">{item.description}</TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
-                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>}
-                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{item.total.toFixed(2)}</TableCell>}
                 </TableRow>
               ))}
-              {lineItems.length === 0 && (
+              {jobOrder.items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={type === 'Waybill' ? 2 : 4} className="text-center py-8 text-gray-500">No items utilized for this job.</TableCell>
+                  <TableCell colSpan={2} className="text-center py-8 text-gray-500">No items listed for this job.</TableCell>
                 </TableRow>
               )}
             </TableBody>
             {type !== 'Waybill' && (
                 <TableFooter>
                     <TableRow className="font-bold text-base bg-gray-50">
-                        <TableCell colSpan={3} className="text-right">Grand Total</TableCell>
+                        <TableCell className="text-right">Grand Total</TableCell>
                         <TableCell className="text-right">{currency}{totalCost.toFixed(2)}</TableCell>
                     </TableRow>
                 </TableFooter>
