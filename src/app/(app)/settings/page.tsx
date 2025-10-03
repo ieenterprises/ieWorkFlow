@@ -31,7 +31,6 @@ const settingsNav = [
   { id: "workshop", label: "Workshop", icon: Wrench },
   { id: "taxes_currency", label: "Taxes & Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
-  { id: "security", label: "Security", icon: KeyRound },
 ];
 
 const currencies = [
@@ -614,17 +613,6 @@ export default function SettingsPage() {
                         </Table>
                     </CardContent>
                 </Card>
-            )}
-            
-            {activeSection === 'security' && (
-                <div className="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Security</CardTitle>
-                            <CardDescription>Manage security settings for your staff.</CardDescription>
-                        </CardHeader>
-                    </Card>
-                </div>
             )}
         </main>
       </div>
