@@ -12,12 +12,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon } from 'lucide-react';
-import { doc, setDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, collection, addDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { InventoryItem } from '@/lib/types';
+import { InventoryItem, Request } from '@/lib/types';
 
 export default function QuickInventoryPage() {
     const { inventoryCategories, loggedInUser } = useSettings();
@@ -132,16 +132,16 @@ export default function QuickInventoryPage() {
             // Convert data URL to Blob
             const response = await fetch(capturedImage);
             const blob = await response.blob();
-            const fileName = `quick-inventory-${Date.now()}.jpg`;
+            const newItemId = doc(collection(db, 'inventory')).id;
+            const fileName = `quick-inventory-${newItemId}.jpg`;
             const imageFile = new File([blob], fileName, { type: 'image/jpeg' });
 
             // Upload image
-            const filePath = `inventory_images/${imageFile.name}`;
-            await uploadFile(loggedInUser.businessId, 'inventory_images', imageFile, setUploadProgress);
+            const filePath = `inventory_images/${newItemId}/${imageFile.name}`;
+            await uploadFile(loggedInUser.businessId, `inventory_images/${newItemId}`, imageFile, setUploadProgress);
             const imageUrl = await getPublicUrl(loggedInUser.businessId, filePath);
 
             // Save inventory item
-            const newItemId = doc(collection(db, 'inventory')).id;
             const itemData: Omit<InventoryItem, 'id'> = {
                 name,
                 quantity,
@@ -152,8 +152,26 @@ export default function QuickInventoryPage() {
             };
 
             await setDoc(doc(db, 'inventory', newItemId), itemData);
-
             toast({ title: "Item Saved!", description: `${name} has been added to your inventory.` });
+
+             // Auto-generate a requisition
+            const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+                requestedById: loggedInUser.id,
+                date: new Date().toISOString(),
+                status: 'Pending',
+                items: [{
+                    id: `item_${Date.now()}`,
+                    name: itemData.name,
+                    quantity: itemData.quantity,
+                    price: itemData.price,
+                    inventoryItemId: newItemId
+                }],
+                totalCost: itemData.quantity * itemData.price,
+                description: `Auto-generated from Quick Add for new stock item: ${itemData.name}`
+            };
+            await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
+            toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
+
             router.push('/inventory');
 
         } catch (error: any) {
@@ -247,4 +265,3 @@ export default function QuickInventoryPage() {
         </div>
     );
 }
-

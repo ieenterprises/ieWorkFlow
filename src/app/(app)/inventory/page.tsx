@@ -52,7 +52,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { InventoryItem, InventoryCategory } from "@/lib/types";
+import { InventoryItem, InventoryCategory, Request } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -209,6 +209,8 @@ export default function InventoryPage() {
 
     setIsSaving(true);
     
+    const isNewItem = !editingItem.id;
+    
     const itemData: Omit<InventoryItem, 'id' | 'businessId'> = {
       name: editingItem.name || "",
       quantity: editingItem.quantity || 0,
@@ -221,10 +223,10 @@ export default function InventoryPage() {
 
     if (uploadFileState) {
         try {
-            const filePath = `inventory_images/${uploadFileState.name}`;
+            const filePath = `inventory_images/${itemId}/${uploadFileState.name}`;
             await uploadFile(
                 loggedInUser.businessId,
-                'inventory_images',
+                `inventory_images/${itemId}`,
                 uploadFileState,
                 setUploadProgress
             );
@@ -236,14 +238,32 @@ export default function InventoryPage() {
         }
     }
 
-
     try {
-      if (editingItem.id) {
-        await updateDoc(doc(db, 'inventory', editingItem.id), itemData as any);
-        toast({ title: "Item Updated" });
-      } else {
+      if (isNewItem) {
         await setDoc(doc(db, 'inventory', itemId), { ...itemData, businessId: loggedInUser.businessId });
         toast({ title: "Item Created" });
+
+        // Auto-generate a requisition
+        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+            requestedById: loggedInUser.id,
+            date: new Date().toISOString(),
+            status: 'Pending',
+            items: [{
+                id: `item_${Date.now()}`,
+                name: itemData.name,
+                quantity: itemData.quantity,
+                price: itemData.price,
+                inventoryItemId: itemId
+            }],
+            totalCost: itemData.quantity * itemData.price,
+            description: `Auto-generated for new stock item: ${itemData.name}`
+        };
+        await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
+        toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
+        
+      } else {
+        await updateDoc(doc(db, 'inventory', editingItem.id!), itemData as any);
+        toast({ title: "Item Updated" });
       }
       setIsItemDialogOpen(false);
     } catch (error: any) {
