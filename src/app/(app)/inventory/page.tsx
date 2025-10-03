@@ -433,8 +433,10 @@ export default function InventoryPage() {
     setIsSaving(true);
 
     try {
-      const folderPath = `inventory_invoices`;
-      const filePath = `${folderPath}/${Date.now()}-${invoiceFile.name}`;
+      const invoiceId = `shared_${Date.now()}`;
+      const folderPath = `inventory_invoices/${invoiceId}`;
+      const filePath = `${folderPath}/${invoiceFile.name}`;
+      
       await uploadFile(loggedInUser.businessId, folderPath, invoiceFile, setUploadProgress);
 
       const batch = writeBatch(db);
@@ -462,7 +464,12 @@ export default function InventoryPage() {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
       try {
           const url = await getPublicUrl(loggedInUser.businessId, item.invoicePath);
-          const fileType = item.invoicePath.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
+          // Infer file type from path for better preview handling
+          const extension = item.invoicePath.split('.').pop()?.toLowerCase();
+          let fileType = 'application/octet-stream'; // Default type
+          if (extension === 'pdf') fileType = 'application/pdf';
+          else if (['jpg', 'jpeg', 'png', 'gif'].includes(extension || '')) fileType = `image/${extension}`;
+          
           setPreviewFile({
               url,
               name: item.invoicePath.split('/').pop() || 'Invoice',
