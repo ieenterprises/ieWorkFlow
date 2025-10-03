@@ -34,6 +34,8 @@ import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { uploadFile } from "@/lib/firebase-storage";
+import { Progress } from "@/components/ui/progress";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
