@@ -2,7 +2,7 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { format } from "date-fns"
+import { format, isWithinInterval } from "date-fns"
 import { MoreHorizontal, Edit, Trash2, Printer } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -56,6 +56,15 @@ export const getColumns = (
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as Date[];
+      // Adjust endDate to be the end of the day
+      if (endDate) {
+        endDate.setHours(23, 59, 59, 999);
+      }
+      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+    },
   },
   {
     accessorKey: "jobOrderNumber",
