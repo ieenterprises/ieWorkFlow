@@ -126,10 +126,9 @@ export default function JobOrdersPage() {
         });
     }, [selectedJobOrder, requests, users]);
 
-    const totalJobCost = useMemo(() => {
-        if (selectedJobOrder?.finalCost) return selectedJobOrder.finalCost;
+    const totalAssociatedCost = useMemo(() => {
         return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
-    }, [jobOrderRequests, selectedJobOrder]);
+    }, [jobOrderRequests]);
 
     const allJobDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -200,6 +199,7 @@ export default function JobOrdersPage() {
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
             finalCost: editingJobOrder.finalCost || 0,
+            completedStages: editingJobOrder.completedStages || [],
         };
     
         try {
@@ -606,9 +606,13 @@ export default function JobOrdersPage() {
                                         ))}
                                     </div>
                                     <Separator className="my-3"/>
-                                     <div className="flex justify-between items-center p-2 font-bold">
-                                        <span>Total Job Cost</span>
-                                        <span>{currency}{totalJobCost.toFixed(2)}</span>
+                                     <div className="flex justify-between items-center p-2 text-muted-foreground">
+                                        <span>Total Associated Cost</span>
+                                        <span>{currency}{totalAssociatedCost.toFixed(2)}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center p-2 font-bold text-lg border-t">
+                                        <span>Final Billed Cost</span>
+                                        <span>{currency}{(selectedJobOrder.finalCost || 0).toFixed(2)}</span>
                                     </div>
                                 </div>
                             </div>
