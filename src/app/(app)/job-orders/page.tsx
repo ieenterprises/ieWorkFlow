@@ -93,6 +93,7 @@ export default function JobOrdersPage() {
 
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
+    const [totalCost, setTotalCost] = useState(0);
 
 
     const { toast } = useToast();
@@ -103,6 +104,11 @@ export default function JobOrdersPage() {
         const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
         return privilegedRoles.includes(loggedInUser.department);
     }, [loggedInUser]);
+
+    useEffect(() => {
+        const newTotal = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        setTotalCost(newTotal);
+    }, [costingItems]);
 
 
     const sortedJobOrders = useMemo(() => {
@@ -457,15 +463,29 @@ export default function JobOrdersPage() {
         );
     };
 
+    const handleTotalCostChange = (newTotal: number) => {
+        setTotalCost(newTotal);
+        if (costingItems.length > 0) {
+            const totalQuantity = costingItems.reduce((acc, item) => acc + item.quantity, 0);
+            if (totalQuantity > 0) {
+                setCostingItems(prevItems =>
+                    prevItems.map(item => ({
+                        ...item,
+                        price: parseFloat(((newTotal / totalQuantity) * (item.quantity / item.quantity)).toFixed(2))
+                    }))
+                );
+            }
+        }
+    };
+
     const handleSaveCosts = async () => {
         if (!selectedJobOrder) return;
-        const total = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
         try {
             await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
                 items: costingItems,
-                finalCost: total
+                finalCost: totalCost
             });
-            toast({ title: "Costs Updated", description: `The final cost for this job has been set to ${currency}${total.toFixed(2)}.` });
+            toast({ title: "Costs Updated", description: `The final cost for this job has been set to ${currency}${totalCost.toFixed(2)}.` });
             setIsCostingDialogOpen(false);
         } catch (error: any) {
             toast({ title: "Error Saving Costs", description: error.message, variant: "destructive" });
@@ -972,9 +992,17 @@ export default function JobOrdersPage() {
                             </TableBody>
                         </Table>
                     </div>
-                     <div className="flex justify-end font-bold text-lg pr-6 pt-2">
-                        Total: {currency}
-                        {costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}
+                     <div className="flex justify-end items-center gap-4 font-bold text-lg pr-6 pt-2">
+                        <Label htmlFor="total-cost" className="text-right">Total:</Label>
+                         <Input
+                            id="total-cost"
+                            type="number"
+                            step="0.01"
+                            value={totalCost.toFixed(2)}
+                            onChange={(e) => handleTotalCostChange(parseFloat(e.target.value) || 0)}
+                            className="w-40 text-right font-bold"
+                            placeholder="0.00"
+                        />
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsCostingDialogOpen(false)}>Cancel</Button>
@@ -985,3 +1013,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    
