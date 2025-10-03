@@ -294,11 +294,15 @@ export default function JobOrdersPage() {
 
     const handleUploadFiles = async () => {
         if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingJobOrder) return;
+        if (!editingJobOrder.customerName || !editingJobOrder.jobOrderNumber) {
+            toast({ variant: 'destructive', title: 'Cannot Upload', description: 'Customer Name and Job Order Number must be set before uploading files.' });
+            return;
+        }
+
         setIsUploading(true);
         setCurrentFileIndex(0);
 
-        const jobOrderId = editingJobOrder.id || `temp_${Date.now()}`;
-        const folderPath = `job_orders/${jobOrderId}`;
+        const folderPath = `${editingJobOrder.customerName}/${editingJobOrder.jobOrderNumber}`;
         let uploadedPaths: DocumentReference[] = [];
 
         for (let i = 0; i < uploadFiles.length; i++) {
@@ -344,7 +348,7 @@ export default function JobOrdersPage() {
     
     const navigateToJobOrderFolder = () => {
         if (!selectedJobOrder) return;
-        const path = `job_orders/${selectedJobOrder.id}`;
+        const path = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}`;
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
     

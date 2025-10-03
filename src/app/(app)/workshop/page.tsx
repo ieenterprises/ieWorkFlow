@@ -116,8 +116,9 @@ export default function WorkshopPage() {
         fetchDocumentUrls(allPublicDocuments);
     }, [allPublicDocuments, fetchDocumentUrls]);
     
-    const navigateToJobOrderFolder = (jobOrderId: string) => {
-        const path = `job_orders/${jobOrderId}`;
+    const navigateToJobOrderFolder = (job: JobOrder) => {
+        if (!job.customerName || !job.jobOrderNumber) return;
+        const path = `${job.customerName}/${job.jobOrderNumber}`;
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
     
@@ -252,7 +253,7 @@ export default function WorkshopPage() {
                                             <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
-                                            <DropdownMenuItem onSelect={() => navigateToJobOrderFolder(job.id)}>
+                                            <DropdownMenuItem onSelect={() => navigateToJobOrderFolder(job)}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View All Files
                                             </DropdownMenuItem>
                                         </DropdownMenuContent>
