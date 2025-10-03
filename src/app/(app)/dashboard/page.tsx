@@ -179,7 +179,7 @@ export default function DashboardPage() {
 
             <Card>
                  <CardHeader>
-                    <CardTitle>My Material Requests</CardTitle>
+                    <CardTitle>Requests Status</CardTitle>
                     <CardDescription>
                         Track the status of items you have requested.
                     </CardDescription>
