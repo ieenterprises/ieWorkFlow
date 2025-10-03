@@ -87,6 +87,7 @@ export type Request = {
     jobOrderId?: string;
     requestedById: string;
     assignedToId?: string;
+    vendorName?: string;
     date: string;
     status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
     items: RequestItem[];

@@ -77,6 +77,7 @@ const EMPTY_REQUISITION: Partial<Request> = {
   jobOrderId: "",
   requestedById: "",
   assignedToId: "",
+  vendorName: "",
   date: new Date().toISOString(),
   status: "Pending",
   items: [],
@@ -373,6 +374,7 @@ export default function RequisitionsPage() {
               <TableRow>
                 <TableHead>Date</TableHead>
                 <TableHead>Job Order</TableHead>
+                <TableHead>Vendor</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Requested By</TableHead>
                 <TableHead>Assigned To</TableHead>
@@ -391,6 +393,7 @@ export default function RequisitionsPage() {
                   <TableRow key={req.id}>
                     <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
                     <TableCell>{jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock'}</TableCell>
+                    <TableCell>{req.vendorName || 'N/A'}</TableCell>
                     <TableCell className="max-w-[200px] truncate">{req.description || "N/A"}</TableCell>
                     <TableCell>{requester?.name || 'N/A'}</TableCell>
                     <TableCell>{assignee?.name || 'Unassigned'}</TableCell>
@@ -418,7 +421,7 @@ export default function RequisitionsPage() {
                   </TableRow>
                 )
               }) : (
-                <TableRow><TableCell colSpan={isPrivilegedUser ? 8 : 7} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={isPrivilegedUser ? 9 : 8} className="h-24 text-center">No stock requisitions found.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -452,6 +455,15 @@ export default function RequisitionsPage() {
                                 ))}
                             </SelectContent>
                         </Select>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
+                        <Input 
+                            id="vendor-name"
+                            placeholder="Enter supplier name..."
+                            value={editingRequisition.vendorName || ""}
+                            onChange={(e) => setEditingRequisition(prev => ({...prev, vendorName: e.target.value}))}
+                        />
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>

@@ -51,6 +51,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span>{assignee?.name || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
+                    {type === 'Requisition' && data.vendorName && (
+                        <>
+                            <span className="font-medium text-gray-600">Vendor:</span>
+                            <span>{data.vendorName}</span>
+                        </>
+                    )}
                 </div>
             </div>
              <div>
