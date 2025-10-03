@@ -178,6 +178,7 @@ export default function InventoryPage() {
   
   const [isSaving, setIsSaving] = useState(false);
   const [uploadFileState, setUploadFileState] = useState<File | null>(null);
+  const [invoiceFileState, setInvoiceFileState] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -237,6 +238,7 @@ export default function InventoryPage() {
     const itemToEdit = item ? { ...item } : { ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId };
     setEditingItem(itemToEdit);
     setUploadFileState(null);
+    setInvoiceFileState(null);
     setUploadProgress(0);
     setIsItemDialogOpen(true);
   };
@@ -251,66 +253,65 @@ export default function InventoryPage() {
     if (!editingItem || !loggedInUser?.businessId) return;
 
     setIsSaving(true);
+    setUploadProgress(0);
     
     const isNewItem = !editingItem.id;
-    
-    const itemData: Omit<InventoryItem, 'id'> = {
-      name: editingItem.name || "",
-      quantity: editingItem.quantity || 0,
-      price: editingItem.price || 0,
-      inventoryCategoryId: editingItem.inventoryCategoryId || "",
-      imageUrl: editingItem.imageUrl || null,
-      invoicePath: editingItem.invoicePath || null,
-      businessId: loggedInUser.businessId,
-    };
-    
     const itemId = editingItem.id || doc(collection(db, 'inventory')).id;
-
-    if (uploadFileState) {
-        try {
-            const filePath = `inventory_images/${itemId}/${uploadFileState.name}`;
-            await uploadFile(
-                loggedInUser.businessId,
-                `inventory_images/${itemId}`,
-                uploadFileState,
-                setUploadProgress
-            );
-            itemData.imageUrl = await getPublicUrl(loggedInUser.businessId, filePath);
-        } catch (error) {
-            toast({ title: "Image Upload Failed", description: "Could not upload the item image. Please try again.", variant: "destructive" });
-            setIsSaving(false);
-            return;
-        }
-    }
-
+    
+    let imageUrl = editingItem.imageUrl || null;
+    let invoicePath = editingItem.invoicePath || null;
+    
     try {
-      if (isNewItem) {
-        await setDoc(doc(db, 'inventory', itemId), itemData);
-        toast({ title: "Item Created" });
-
-        // Auto-generate a requisition
-        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-            requestedById: loggedInUser.id,
-            date: new Date().toISOString(),
-            status: 'Pending',
-            items: [{
-                id: `item_${Date.now()}`,
-                name: itemData.name,
-                quantity: itemData.quantity,
-                price: itemData.price,
-                inventoryItemId: itemId
-            }],
-            totalCost: itemData.quantity * itemData.price,
-            description: `Auto-generated for new stock item: ${itemData.name}`
-        };
-        await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
-        toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
+        if (uploadFileState) {
+            const imagePath = `inventory_images/${itemId}/${uploadFileState.name}`;
+            await uploadFile(loggedInUser.businessId, `inventory_images/${itemId}`, uploadFileState, setUploadProgress);
+            imageUrl = await getPublicUrl(loggedInUser.businessId, imagePath);
+        }
         
-      } else {
-        await updateDoc(doc(db, 'inventory', editingItem.id!), itemData as any);
-        toast({ title: "Item Updated" });
-      }
-      setIsItemDialogOpen(false);
+        setUploadProgress(0);
+
+        if (invoiceFileState) {
+            const invoiceFilePath = `inventory_invoices/${itemId}/${invoiceFileState.name}`;
+            await uploadFile(loggedInUser.businessId, `inventory_invoices/${itemId}`, invoiceFileState, setUploadProgress);
+            invoicePath = invoiceFilePath;
+        }
+
+        const itemData: Omit<InventoryItem, 'id'> = {
+          name: editingItem.name || "",
+          quantity: editingItem.quantity || 0,
+          price: editingItem.price || 0,
+          inventoryCategoryId: editingItem.inventoryCategoryId || "",
+          imageUrl: imageUrl,
+          invoicePath: invoicePath,
+          businessId: loggedInUser.businessId,
+        };
+
+        if (isNewItem) {
+            await setDoc(doc(db, 'inventory', itemId), itemData);
+            toast({ title: "Item Created" });
+
+            const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+                requestedById: loggedInUser.id,
+                date: new Date().toISOString(),
+                status: 'Pending',
+                items: [{
+                    id: `item_${Date.now()}`,
+                    name: itemData.name,
+                    quantity: itemData.quantity,
+                    price: itemData.price,
+                    inventoryItemId: itemId
+                }],
+                totalCost: itemData.quantity * itemData.price,
+                description: `Auto-generated for new stock item: ${itemData.name}`
+            };
+            await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
+            toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
+            
+        } else {
+            await updateDoc(doc(db, 'inventory', editingItem.id!), itemData as any);
+            toast({ title: "Item Updated" });
+        }
+        setIsItemDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error saving item", description: error.message, variant: "destructive" });
     } finally {
@@ -559,8 +560,12 @@ export default function InventoryPage() {
                     {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={48} height={48} className="rounded-md object-cover" />}
                     <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} />
                 </div>
-                {isSaving && uploadFileState && <Progress value={uploadProgress} />}
               </div>
+               <div className="space-y-2">
+                <Label htmlFor="item-invoice">Item Invoice</Label>
+                <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} />
+              </div>
+              {isSaving && <Progress value={uploadProgress} />}
             </div>
             <DialogFooter>
               <Button variant="outline" type="button" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
