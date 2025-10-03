@@ -704,5 +704,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-    
