@@ -72,14 +72,13 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   invoicePath: null,
 };
 
-const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewInvoice, onAddStock }: { 
+const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewInvoice }: { 
     items: InventoryItem[], 
     currency: string, 
     onEdit: (item: InventoryItem) => void, 
     onDelete: (id: string) => void, 
     onMove: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
-    onAddStock: (item: InventoryItem) => void,
 }) => (
     <div className="overflow-x-auto">
         <Table>
@@ -126,7 +125,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewIn
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => onAddStock(item)}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEdit(item)}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEdit(item)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move</DropdownMenuItem>
                         <DropdownMenuSeparator />
@@ -188,10 +187,6 @@ export default function InventoryPage() {
   const [isMoveItemDialogOpen, setIsMoveItemDialogOpen] = useState(false);
   const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
   const [destinationCategoryId, setDestinationCategoryId] = useState<string>('');
-
-  const [isAddStockDialogOpen, setIsAddStockDialogOpen] = useState(false);
-  const [itemToAddStock, setItemToAddStock] = useState<InventoryItem | null>(null);
-  const [addStockQuantity, setAddStockQuantity] = useState(1);
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -398,39 +393,6 @@ export default function InventoryPage() {
       toast({ title: 'Error moving item', description: error.message, variant: 'destructive' });
     }
   };
-  
-  const handleOpenAddStockDialog = (item: InventoryItem) => {
-    setItemToAddStock(item);
-    setAddStockQuantity(1);
-    setIsAddStockDialogOpen(true);
-  };
-  
-  const handleAddStock = async () => {
-    if (!itemToAddStock || addStockQuantity <= 0 || !loggedInUser) return;
-    
-    const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-      requestedById: loggedInUser.id,
-      date: new Date().toISOString(),
-      status: 'Pending',
-      items: [{
-          id: `item_${Date.now()}`,
-          name: itemToAddStock.name,
-          quantity: addStockQuantity,
-          price: itemToAddStock.price,
-          inventoryItemId: itemToAddStock.id
-      }],
-      totalCost: addStockQuantity * itemToAddStock.price,
-      description: `Replenishment for existing stock: ${itemToAddStock.name}`
-    };
-
-    try {
-      await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
-      toast({ title: "Requisition Created", description: `A request to add ${addStockQuantity} unit(s) of ${itemToAddStock.name} has been created.` });
-      setIsAddStockDialogOpen(false);
-    } catch (error: any) {
-      toast({ title: "Error creating requisition", description: error.message, variant: "destructive" });
-    }
-  };
 
   const handlePreviewInvoice = async (item: InventoryItem) => {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
@@ -504,7 +466,6 @@ export default function InventoryPage() {
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
-                                onAddStock={handleOpenAddStockDialog}
                             />
                         </TabsContent>
                      ))}
@@ -662,34 +623,6 @@ export default function InventoryPage() {
                   <Button onClick={handleConfirmMove}>Move Item</Button>
               </DialogFooter>
           </DialogContent>
-      </Dialog>
-
-      {/* Add Stock Dialog */}
-      <Dialog open={isAddStockDialogOpen} onOpenChange={setIsAddStockDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add Stock for "{itemToAddStock?.name}"</DialogTitle>
-            <DialogDescription>
-              This will create a new requisition to purchase additional units of this item.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="add-stock-quantity">Quantity to Add</Label>
-              <Input 
-                id="add-stock-quantity"
-                type="number"
-                value={addStockQuantity}
-                onChange={(e) => setAddStockQuantity(Number(e.target.value))}
-                min="1"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddStockDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleAddStock}>Create Requisition</Button>
-          </DialogFooter>
-        </DialogContent>
       </Dialog>
 
       {/* Preview Invoice Dialog */}
