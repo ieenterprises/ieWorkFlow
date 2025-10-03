@@ -472,6 +472,34 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleRemarkChange = async (itemId: string, newRemark: string) => {
+        if (!selectedJobOrder) return;
+    
+        // Optimistic UI update
+        const updatedJobOrder = {
+            ...selectedJobOrder,
+            items: selectedJobOrder.items.map(item =>
+                item.id === itemId ? { ...item, remark: newRemark } : item
+            ),
+        };
+        setSelectedJobOrder(updatedJobOrder);
+        setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
+    
+        // Debounced database update
+        try {
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
+                items: updatedJobOrder.items,
+            });
+        } catch (error) {
+            toast({
+                title: "Error Saving Remark",
+                description: "Could not save the change. Please try again.",
+                variant: "destructive",
+            });
+            // Optional: Revert UI change on error
+        }
+    };
+
 
     return (
         <div className="flex h-full">
@@ -565,7 +593,13 @@ export default function JobOrdersPage() {
                                             <TableCell>{item.serialNumber}</TableCell>
                                             <TableCell className="font-medium">{item.description}</TableCell>
                                             <TableCell className="text-center">{item.quantity}</TableCell>
-                                            <TableCell><Badge variant="outline">{item.remark}</Badge></TableCell>
+                                            <TableCell>
+                                                <Textarea
+                                                    value={item.remark}
+                                                    onChange={(e) => handleRemarkChange(item.id, e.target.value)}
+                                                    className="w-full min-h-[40px] text-xs"
+                                                />
+                                            </TableCell>
                                         </TableRow>
                                     )) : (
                                         <TableRow><TableCell colSpan={4} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
