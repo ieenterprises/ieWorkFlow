@@ -1,4 +1,5 @@
 
+
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -214,6 +215,9 @@ export type BusinessSettings = {
     featureSettings: FeatureSettings;
     receiptSettings: Record<string, ReceiptSettings>;
     currency: string;
+    workshopSettings?: {
+        pageTitle?: string;
+    }
 };
 
 export type Tax = {

@@ -53,6 +53,8 @@ export default function SettingsPage() {
   const { 
     branches,
     workshopStages,
+    workshopSettings,
+    setWorkshopSettings,
     taxes,
     currency,
     paymentTypes,
@@ -91,6 +93,18 @@ export default function SettingsPage() {
 
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [generatedCode, setGeneratedCode] = useState<AccessCode | null>(null);
+
+  const [workshopPageTitle, setWorkshopPageTitle] = useState(workshopSettings?.pageTitle || 'Workshop');
+
+  useEffect(() => {
+    setWorkshopPageTitle(workshopSettings?.pageTitle || 'Workshop');
+  }, [workshopSettings]);
+
+  const handleWorkshopTitleChange = () => {
+    setWorkshopSettings({ ...workshopSettings, pageTitle: workshopPageTitle });
+    toast({ title: 'Workshop title updated' });
+  };
+
 
   // Branch Handlers
   const handleOpenBranchDialog = (branch: Partial<BranchType> | null) => {
@@ -313,55 +327,80 @@ export default function SettingsPage() {
             )}
 
             {activeSection === 'workshop' && (
-                <Card>
-                    <CardHeader className="flex flex-row items-start justify-between">
-                        <div>
-                            <CardTitle>Workshop Stages</CardTitle>
-                            <CardDescription>Define the steps in your production workflow.</CardDescription>
-                        </div>
-                        <Button onClick={() => handleOpenWorkshopStageDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4"/> Add Stage
-                        </Button>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Stage Name</TableHead>
-                                    <TableHead>Order</TableHead>
-                                    <TableHead><span className="sr-only">Actions</span></TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {sortedWorkshopStages.map(stage => (
-                                    <TableRow key={stage.id}>
-                                        <TableCell className="font-medium">{stage.name}</TableCell>
-                                        <TableCell>{stage.order}</TableCell>
-                                        <TableCell className="text-right">
-                                             <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                <Button aria-haspopup="true" size="icon" variant="ghost">
-                                                    <MoreHorizontal className="h-4 w-4" />
-                                                </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                                    <DropdownMenuItem onClick={() => handleOpenWorkshopStageDialog(stage)}>
-                                                        <Edit className="mr-2 h-4 w-4" /> Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteWorkshopStage(stage.id)}>
-                                                        <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </TableCell>
+                <div className="space-y-6">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Workshop Settings</CardTitle>
+                            <CardDescription>Customize your workshop workflow and display.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="workshop-title">Page Title</Label>
+                                <div className="flex items-center gap-2">
+                                    <Input 
+                                        id="workshop-title" 
+                                        value={workshopPageTitle}
+                                        onChange={(e) => setWorkshopPageTitle(e.target.value)}
+                                        placeholder="e.g., Production Floor"
+                                    />
+                                    <Button onClick={handleWorkshopTitleChange}>Save</Button>
+                                </div>
+                                <p className="text-sm text-muted-foreground">This title will appear in the sidebar and on the workshop page.</p>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader className="flex flex-row items-start justify-between">
+                            <div>
+                                <CardTitle>Workflow Stages</CardTitle>
+                                <CardDescription>Define the steps in your production process.</CardDescription>
+                            </div>
+                            <Button onClick={() => handleOpenWorkshopStageDialog(null)}>
+                                <PlusCircle className="mr-2 h-4 w-4"/> Add Stage
+                            </Button>
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Stage Name</TableHead>
+                                        <TableHead>Order</TableHead>
+                                        <TableHead><span className="sr-only">Actions</span></TableHead>
                                     </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                </TableHeader>
+                                <TableBody>
+                                    {sortedWorkshopStages.map(stage => (
+                                        <TableRow key={stage.id}>
+                                            <TableCell className="font-medium">{stage.name}</TableCell>
+                                            <TableCell>{stage.order}</TableCell>
+                                            <TableCell className="text-right">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger asChild>
+                                                    <Button aria-haspopup="true" size="icon" variant="ghost">
+                                                        <MoreHorizontal className="h-4 w-4" />
+                                                    </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent align="end">
+                                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                                        <DropdownMenuItem onClick={() => handleOpenWorkshopStageDialog(stage)}>
+                                                            <Edit className="mr-2 h-4 w-4" /> Edit
+                                                        </DropdownMenuItem>
+                                                        <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteWorkshopStage(stage.id)}>
+                                                            <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                                        </DropdownMenuItem>
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </CardContent>
+                    </Card>
+                </div>
             )}
+
 
             {activeSection === 'taxes_currency' && (
                  <div className="space-y-6">

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -37,7 +38,7 @@ import type { AnyPermission } from "@/lib/permissions";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IELogo } from "./ie-logo";
 import { Separator } from "./ui/separator";
 import {
@@ -56,6 +57,7 @@ type NavItem = {
   href: string;
   icon: React.ElementType;
   label: string;
+  dynamicLabelKey?: 'workshopPageTitle';
   permission?: AnyPermission | AnyPermission[];
   featureFlag?: string;
   offlineDisabled?: boolean;
@@ -65,7 +67,7 @@ type NavItem = {
 const navItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
-  { href: "/workshop", icon: Wrench, label: "Workshop" },
+  { href: "/workshop", icon: Wrench, label: "Workshop", dynamicLabelKey: 'workshopPageTitle' },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
@@ -76,7 +78,7 @@ const navItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { loggedInUser, logout, featureSettings, selectedBranch, selectedDevice } = useSettings();
+  const { loggedInUser, logout, featureSettings, selectedBranch, selectedDevice, workshopSettings } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
   const wasOffline = useRef(!isOnline);
@@ -135,9 +137,20 @@ export function AppSidebar() {
     return featureSettings[featureFlag] === true;
   };
   
-  const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
+  const getDynamicLabel = (item: NavItem) => {
+    if (item.dynamicLabelKey === 'workshopPageTitle') {
+        return workshopSettings?.pageTitle || item.label;
+    }
+    return item.label;
+  }
 
-  const visibleNavItems = navItems.filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag));
+  const visibleNavItems = useMemo(() => {
+    return navItems
+      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
+      .map(item => ({ ...item, label: getDynamicLabel(item) }));
+  }, [loggedInUser, featureSettings, workshopSettings]);
+  
+  const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
 
   return (
     <Sidebar collapsible="icon">

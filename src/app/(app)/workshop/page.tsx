@@ -31,7 +31,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 
 export default function WorkshopPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -229,7 +229,7 @@ export default function WorkshopPage() {
     return (
         <div className="space-y-8">
             <PageHeader
-                title="Workshop"
+                title={workshopSettings?.pageTitle || "Workshop"}
                 description="Overview of all jobs currently in progress."
             />
 

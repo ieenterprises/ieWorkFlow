@@ -1,10 +1,11 @@
 
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -49,9 +50,11 @@ type SettingsContextType = {
     openTickets: OpenTicket[];
     shifts: Shift[];
     accessCodes: AccessCode[];
+    workshopSettings: BusinessSettings['workshopSettings'];
     
     // Data setters (now write to DB)
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
+    setWorkshopSettings: (value: React.SetStateAction<BusinessSettings['workshopSettings']>) => void;
     addBranch: (branch: Omit<BranchType, 'id' | 'businessId'>) => Promise<void>;
     updateBranch: (id: string, branch: Partial<BranchType>) => Promise<void>;
     deleteBranch: (id: string) => Promise<void>;
@@ -176,6 +179,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [shifts, setShiftsState] = useState<Shift[]>([]);
     const [currency, setCurrencyState] = useState<string>('$');
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
+    const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'Workshop' });
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -305,6 +309,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                             setFeatureSettingsState(settingsData.featureSettings || {});
                             setReceiptSettingsState(settingsData.receiptSettings || {});
                             setCurrencyState(settingsData.currency || '$');
+                            setWorkshopSettingsState(settingsData.workshopSettings || { pageTitle: 'Workshop' });
                         }
                     });
                     subscriptions.push(settingsUnsub);
@@ -374,6 +379,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setFeatureSettings = createSetterWithDbSync(featureSettings, setFeatureSettingsState, 'featureSettings');
     const setReceiptSettings = createSetterWithDbSync(receiptSettings, setReceiptSettingsState, 'receiptSettings');
     const setCurrency = createSetterWithDbSync(currency, setCurrencyState, 'currency');
+    const setWorkshopSettings = createSetterWithDbSync(workshopSettings, setWorkshopSettingsState, 'workshopSettings');
     
     const generateAccessCode = async (): Promise<AccessCode | null> => {
         if (!loggedInUser?.businessId) return null;
@@ -603,7 +609,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         featureSettings, setFeatureSettings,
         branches, addBranch, updateBranch, deleteBranch,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
-        printers, addPrinter, updatePrinter, deletePrinter,
+        printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
         receiptSettings, setReceiptSettings,
         paymentTypes, addPaymentType, updatePaymentType, deletePaymentType,
@@ -624,6 +630,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         openTickets, setOpenTickets,
         shifts,
         accessCodes,
+        workshopSettings, setWorkshopSettings,
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,
