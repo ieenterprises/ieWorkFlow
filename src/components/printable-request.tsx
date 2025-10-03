@@ -114,10 +114,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div className="grid grid-cols-2 gap-16">
                 <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
+                    <p className="font-semibold text-sm text-black">{assignee?.name || '____________________'}</p>
                     <p>Approved By</p>
                 </div>
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
+                    <p className="font-semibold text-sm text-black">{requester?.name || '____________________'}</p>
                     <p>Received By</p>
                 </div>
             </div>
