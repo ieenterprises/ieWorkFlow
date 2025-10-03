@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -157,6 +157,36 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
     </div>
 );
 
+
+const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
+    const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
+
+    if (fileType.startsWith('image/')) {
+        return <img src={fileUrl} alt="File preview" className="max-w-full max-h-[80vh] mx-auto" />;
+    }
+    if (fileType.startsWith('video/')) {
+        return <video controls src={fileUrl} className="w-full max-h-[80vh]" />;
+    }
+    if (fileType.startsWith('audio/')) {
+        return <audio controls src={fileUrl} className="w-full" />;
+    }
+    if (isOfficeDoc) {
+        const googleDocsUrl = `https://docs.google.com/gview?url=${encodeURIComponent(fileUrl)}&embedded=true`;
+        return <iframe src={googleDocsUrl} className="w-full h-full border-0" title="Document Preview" />;
+    }
+
+    return (
+        <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <p className="text-lg font-semibold mb-4">Preview not available</p>
+            <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
+            <Button asChild>
+                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                </a>
+            </Button>
+        </div>
+    );
+};
 
 export default function InventoryPage() {
   const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory } = useSettings();
@@ -432,10 +462,11 @@ export default function InventoryPage() {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
       try {
           const url = await getPublicUrl(loggedInUser.businessId, item.invoicePath);
+          const fileType = item.invoicePath.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
           setPreviewFile({
               url,
               name: item.invoicePath.split('/').pop() || 'Invoice',
-              type: 'application/pdf', // Assuming PDF, can be enhanced
+              type: fileType, 
           });
           setIsPreviewDialogOpen(true);
       } catch (error: any) {
@@ -690,7 +721,7 @@ export default function InventoryPage() {
                             <DialogTitle>{previewFile.name}</DialogTitle>
                         </DialogHeader>
                         <div className="mt-4 flex-1 overflow-auto">
-                            <iframe src={previewFile.url} className="w-full h-full border-0" title="Invoice Preview" />
+                            <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
                         </div>
                         <DialogFooter className="mt-4 flex-shrink-0">
                             <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
@@ -719,3 +750,5 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
+    
