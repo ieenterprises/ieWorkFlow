@@ -120,26 +120,6 @@ export function DataTableToolbar<TData extends {id: string}>({
               />
             </PopoverContent>
         </Popover>
-        {table.getColumn("status") && statuses.length > 0 && (
-          <DataTableFacetedFilter
-            column={table.getColumn("status")}
-            title="Status"
-            options={statuses}
-          />
-        )}
-        {isFiltered && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-                table.resetColumnFilters();
-                setDate(undefined);
-            }}
-            className="h-8 px-2 lg:px-3"
-          >
-            Reset
-            <X className="ml-2 h-4 w-4" />
-          </Button>
-        )}
       </div>
       <div className="flex items-center space-x-2">
         {table.getFilteredSelectedRowModel().rows.length > 0 && onDelete && (
