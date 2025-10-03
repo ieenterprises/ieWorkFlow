@@ -60,8 +60,6 @@ import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
-import { Checkbox } from "@/components/ui/checkbox";
-import { RowSelectionState } from "@tanstack/react-table";
 import FileIconComponent from '@/components/file-icon';
 
 
@@ -74,29 +72,18 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   invoicePath: null,
 };
 
-const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, rowSelection, onPreviewInvoice }: { 
+const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewInvoice }: { 
     items: InventoryItem[], 
     currency: string, 
     onEdit: (item: InventoryItem) => void, 
     onDelete: (id: string) => void, 
     onMove: (item: InventoryItem) => void,
-    onSelect: (id: string, isSelected: boolean) => void,
-    rowSelection: RowSelectionState,
     onPreviewInvoice: (item: InventoryItem) => void,
 }) => (
     <div className="overflow-x-auto">
         <Table>
             <TableHeader>
             <TableRow>
-                <TableHead padding="checkbox">
-                    <Checkbox
-                        checked={Object.keys(rowSelection).length === items.length && items.length > 0}
-                        onCheckedChange={(value) => {
-                            items.forEach(item => onSelect(item.id, !!value));
-                        }}
-                        aria-label="Select all"
-                    />
-                </TableHead>
                 <TableHead>Image</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead className="text-right">Unit Price</TableHead>
@@ -109,14 +96,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
             <TableBody>
             {items.length > 0 ? (
                 items.map((item) => (
-                <TableRow key={item.id} data-state={rowSelection[item.id] ? "selected" : ""}>
-                    <TableCell padding="checkbox">
-                        <Checkbox
-                            checked={!!rowSelection[item.id]}
-                            onCheckedChange={(value) => onSelect(item.id, !!value)}
-                            aria-label="Select row"
-                        />
-                    </TableCell>
+                <TableRow key={item.id}>
                     <TableCell>
                         <Avatar>
                             <AvatarImage src={item.imageUrl || "https://placehold.co/40x40.png"} alt={item.name} />
@@ -155,7 +135,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
@@ -215,10 +195,6 @@ export default function InventoryPage() {
   const [uploadFileState, setUploadFileState] = useState<File | null>(null);
   const [invoiceFileState, setInvoiceFileState] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
-  
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [isInvoiceUploadDialogOpen, setIsInvoiceUploadDialogOpen] = useState(false);
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
@@ -417,54 +393,6 @@ export default function InventoryPage() {
     }
   };
 
-  const handleRowSelection = (id: string, isSelected: boolean) => {
-      setRowSelection(prev => {
-          const newSelection = {...prev};
-          if (isSelected) {
-              newSelection[id] = true;
-          } else {
-              delete newSelection[id];
-          }
-          return newSelection;
-      });
-  };
-
-  const handleUploadInvoice = async () => {
-    if (!invoiceFile || !loggedInUser?.businessId || Object.keys(rowSelection).length === 0) {
-      toast({ variant: 'destructive', title: 'Missing Information', description: 'Please select a file and at least one item.' });
-      return;
-    }
-
-    setIsSaving(true);
-
-    try {
-      const invoiceId = `shared_${Date.now()}`;
-      const folderPath = `inventory_invoices/${invoiceId}`;
-      
-      await uploadFile(loggedInUser.businessId, folderPath, invoiceFile, setUploadProgress);
-      const filePath = `${folderPath}/${invoiceFile.name}`;
-
-      const batch = writeBatch(db);
-      const selectedItemIds = Object.keys(rowSelection);
-
-      selectedItemIds.forEach(itemId => {
-        const itemRef = doc(db, 'inventory', itemId);
-        batch.update(itemRef, { invoicePath: filePath });
-      });
-
-      await batch.commit();
-
-      toast({ title: "Invoice Uploaded", description: `Invoice associated with ${selectedItemIds.length} item(s).` });
-      setIsInvoiceUploadDialogOpen(false);
-      setInvoiceFile(null);
-      setRowSelection({});
-    } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Error Uploading Invoice', description: error.message });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-  
   const handlePreviewInvoice = async (item: InventoryItem) => {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
       try {
@@ -526,12 +454,6 @@ export default function InventoryPage() {
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                 />
                             </div>
-                            {Object.keys(rowSelection).length > 0 && (
-                                <Button size="sm" variant="outline" onClick={() => setIsInvoiceUploadDialogOpen(true)}>
-                                    <FileUp className="mr-2 h-4 w-4" />
-                                    Upload Invoice ({Object.keys(rowSelection).length})
-                                </Button>
-                            )}
                         </div>
                     </div>
                      {inventoryCategories.map(cat => (
@@ -542,8 +464,6 @@ export default function InventoryPage() {
                                 onEdit={handleOpenItemDialog} 
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}
-                                onSelect={handleRowSelection}
-                                rowSelection={rowSelection}
                                 onPreviewInvoice={handlePreviewInvoice}
                             />
                         </TabsContent>
@@ -702,29 +622,6 @@ export default function InventoryPage() {
                   <Button onClick={handleConfirmMove}>Move Item</Button>
               </DialogFooter>
           </DialogContent>
-      </Dialog>
-      
-      {/* Upload Invoice Dialog */}
-      <Dialog open={isInvoiceUploadDialogOpen} onOpenChange={setIsInvoiceUploadDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Upload Shared Invoice</DialogTitle>
-            <DialogDescription>
-              This invoice will be associated with {Object.keys(rowSelection).length} selected item(s).
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <Label htmlFor="invoice-file">Invoice File</Label>
-            <Input id="invoice-file" type="file" onChange={(e) => setInvoiceFile(e.target.files?.[0] || null)} />
-            {isSaving && <Progress value={uploadProgress} />}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsInvoiceUploadDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleUploadInvoice} disabled={!invoiceFile || isSaving}>
-              {isSaving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</> : 'Upload and Associate'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
       </Dialog>
 
       {/* Preview Invoice Dialog */}
