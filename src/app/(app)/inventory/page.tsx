@@ -1,8 +1,7 @@
 
-
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Image from "next/image";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -75,7 +74,7 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
 const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewInvoice }: { 
     items: InventoryItem[], 
     currency: string, 
-    onEdit: (item: InventoryItem) => void, 
+    onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
     onDelete: (id: string) => void, 
     onMove: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
@@ -125,8 +124,8 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewIn
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => onEdit(item)}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onEdit(item)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEdit(item, 'edit')}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move</DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
@@ -177,8 +176,10 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 export default function InventoryPage() {
   const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+  const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
   
   const [editingItem, setEditingItem] = useState<Partial<InventoryItem>>(EMPTY_INVENTORY_ITEM);
+  const [originalItem, setOriginalItem] = useState<InventoryItem | null>(null);
   const [totalPrice, setTotalPrice] = useState(0);
 
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
@@ -245,10 +246,19 @@ export default function InventoryPage() {
     );
   }, [inventory, searchTerm, activeTab]);
   
-  const handleOpenItemDialog = (item: Partial<InventoryItem> | null) => {
-    const defaultCategoryId = activeTab || inventoryCategories[0]?.id;
-    const itemToEdit = item ? { ...item } : { ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId };
-    setEditingItem(itemToEdit);
+  const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new') => {
+    setDialogMode(mode);
+
+    if (mode === 'new') {
+        const defaultCategoryId = activeTab || inventoryCategories[0]?.id;
+        setEditingItem({ ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId });
+        setOriginalItem(null);
+    } else if (item) {
+        setOriginalItem(item as InventoryItem);
+        // For 'add-stock', we open the dialog with the item's info but clear the quantity to be added.
+        setEditingItem({ ...item, quantity: mode === 'add-stock' ? 0 : item.quantity });
+    }
+    
     setUploadFileState(null);
     setInvoiceFileState(null);
     setUploadProgress(0);
@@ -267,11 +277,9 @@ export default function InventoryPage() {
     setIsSaving(true);
     setUploadProgress(0);
     
-    const isNewItem = !editingItem.id;
-    const itemId = editingItem.id || doc(collection(db, 'inventory')).id;
-    
-    let imageUrl = editingItem.imageUrl || null;
-    let invoicePath = editingItem.invoicePath || null;
+    const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
+    let imageUrl = originalItem?.imageUrl || null;
+    let invoicePath = originalItem?.invoicePath || null;
     
     try {
         if (uploadFileState) {
@@ -288,41 +296,63 @@ export default function InventoryPage() {
             invoicePath = `${invoiceFilePath}/${invoiceFileState.name}`;
         }
 
-        const itemData: Omit<InventoryItem, 'id'> = {
-          name: editingItem.name || "",
-          quantity: editingItem.quantity || 0,
-          price: editingItem.price || 0,
-          inventoryCategoryId: editingItem.inventoryCategoryId || "",
-          imageUrl: imageUrl,
-          invoicePath: invoicePath,
-          businessId: loggedInUser.businessId,
-        };
+        const quantityToAdd = editingItem.quantity || 0;
+        let finalQuantity;
+        let finalItemData;
 
-        if (isNewItem) {
-            await setDoc(doc(db, 'inventory', itemId), itemData);
+        if (dialogMode === 'add-stock' && originalItem) {
+            finalQuantity = (originalItem.quantity || 0) + quantityToAdd;
+            finalItemData = {
+                ...originalItem,
+                name: editingItem.name || originalItem.name,
+                price: editingItem.price || originalItem.price,
+                inventoryCategoryId: editingItem.inventoryCategoryId || originalItem.inventoryCategoryId,
+                imageUrl: imageUrl,
+                invoicePath: invoicePath,
+                quantity: finalQuantity,
+            };
+        } else {
+             finalItemData = {
+              name: editingItem.name || "",
+              quantity: editingItem.quantity || 0,
+              price: editingItem.price || 0,
+              inventoryCategoryId: editingItem.inventoryCategoryId || "",
+              imageUrl: imageUrl,
+              invoicePath: invoicePath,
+              businessId: loggedInUser.businessId,
+            };
+        }
+        
+        const { id, ...dataToSave } = finalItemData;
+
+        if (dialogMode === 'new') {
+            await setDoc(doc(db, 'inventory', itemId), dataToSave);
             toast({ title: "Item Created" });
+        } else {
+            await updateDoc(doc(db, 'inventory', itemId), dataToSave);
+            toast({ title: `Item ${dialogMode === 'edit' ? 'Updated' : 'Stock Added'}` });
+        }
 
+        // Auto-generate requisition only if a quantity was added
+        if (quantityToAdd > 0) {
             const requisitionData: Omit<Request, 'id' | 'businessId'> = {
                 requestedById: loggedInUser.id,
                 date: new Date().toISOString(),
                 status: 'Pending',
                 items: [{
                     id: `item_${Date.now()}`,
-                    name: itemData.name,
-                    quantity: itemData.quantity,
-                    price: itemData.price,
+                    name: finalItemData.name,
+                    quantity: quantityToAdd,
+                    price: finalItemData.price,
                     inventoryItemId: itemId
                 }],
-                totalCost: itemData.quantity * itemData.price,
-                description: `Auto-generated for new stock item: ${itemData.name}`
+                totalCost: quantityToAdd * finalItemData.price,
+                description: `Auto-generated for ${dialogMode === 'new' ? 'new' : 'added'} stock: ${finalItemData.name}`
             };
             await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
             toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
-            
-        } else {
-            await updateDoc(doc(db, 'inventory', editingItem.id!), itemData as any);
-            toast({ title: "Item Updated" });
         }
+
         setIsItemDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error saving item", description: error.message, variant: "destructive" });
@@ -330,6 +360,7 @@ export default function InventoryPage() {
       setIsSaving(false);
     }
   };
+
 
   const handleDeleteItem = async (itemId: string) => {
     try {
@@ -417,6 +448,16 @@ export default function InventoryPage() {
           toast({ variant: 'destructive', title: 'Error loading invoice', description: error.message });
       }
   };
+  
+  const getDialogTitle = () => {
+    switch (dialogMode) {
+      case 'new': return 'Add New Item';
+      case 'edit': return 'Edit Item';
+      case 'add-stock': return `Add Stock to "${originalItem?.name}"`;
+      default: return 'Inventory Item';
+    }
+  };
+
 
   return (
     <div className="space-y-8">
@@ -430,7 +471,7 @@ export default function InventoryPage() {
             </div>
             <div className="flex gap-2">
                 <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm"><Settings className="mr-2 h-4 w-4" />Manage Categories</Button>
-                <Button onClick={() => handleOpenItemDialog(null)} size="sm" disabled={inventoryCategories.length === 0}>
+                <Button onClick={() => handleOpenItemDialog(null, 'new')} size="sm" disabled={inventoryCategories.length === 0}>
                     <PlusCircle className="mr-2 h-4 w-4" />Add Item
                 </Button>
             </div>
@@ -462,7 +503,7 @@ export default function InventoryPage() {
                             <InventoryTable 
                                 items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} 
                                 currency={currency} 
-                                onEdit={handleOpenItemDialog} 
+                                onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
@@ -487,17 +528,17 @@ export default function InventoryPage() {
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleSaveItem}>
             <DialogHeader>
-              <DialogTitle>{editingItem?.id ? 'Edit Item' : 'Add New Item'}</DialogTitle>
+              <DialogTitle>{getDialogTitle()}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="item-name">Name</Label>
-                <Input id="item-name" name="name" value={editingItem?.name || ''} onChange={e => setEditingItem(prev => ({...prev!, name: e.target.value}))} required />
+                <Input id="item-name" name="name" value={editingItem?.name || ''} onChange={e => setEditingItem(prev => ({...prev!, name: e.target.value}))} required disabled={dialogMode === 'add-stock'} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                    <Label htmlFor="item-quantity">Quantity</Label>
-                    <Input id="item-quantity" name="quantity" type="number" value={editingItem?.quantity || 0} onChange={handleQuantityChange} required />
+                    <Label htmlFor="item-quantity">{dialogMode === 'add-stock' ? 'Quantity to Add' : 'Quantity'}</Label>
+                    <Input id="item-quantity" name="quantity" type="number" value={editingItem?.quantity || ''} onChange={handleQuantityChange} required placeholder="0" />
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="item-price">Unit Price</Label>
@@ -510,7 +551,7 @@ export default function InventoryPage() {
                 </div>
                <div className="space-y-2">
                 <Label htmlFor="item-category">Category</Label>
-                 <Select name="inventoryCategoryId" required value={editingItem?.inventoryCategoryId} onValueChange={value => setEditingItem(prev => ({...prev!, inventoryCategoryId: value}))}>
+                 <Select name="inventoryCategoryId" required value={editingItem?.inventoryCategoryId} onValueChange={value => setEditingItem(prev => ({...prev!, inventoryCategoryId: value}))} disabled={dialogMode === 'add-stock'}>
                     <SelectTrigger>
                         <SelectValue placeholder="Select a category" />
                     </SelectTrigger>
@@ -663,3 +704,5 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
+    
