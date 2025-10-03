@@ -106,7 +106,7 @@ export default function DashboardPage() {
             <Card>
                 <CardHeader>
                     <div className="flex justify-between items-center">
-                        <CardTitle>My Assigned Requests</CardTitle>
+                        <CardTitle>Assigned Requests</CardTitle>
                     </div>
                     <CardDescription>
                         These are material and service requests assigned to you for approval or processing.
