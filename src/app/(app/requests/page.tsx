@@ -397,20 +397,7 @@ export default function RequestsPage() {
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="status">Status</Label>
-                        <Select
-                            value={editingRequest.status}
-                            onValueChange={(value) => setEditingRequest(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected'}))}
-                        >
-                            <SelectTrigger id="status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Pending">Pending</SelectItem>
-                                <SelectItem value="Approved">Approved</SelectItem>
-                                <SelectItem value="Rejected">Rejected</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
+                    
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -571,3 +558,5 @@ export default function RequestsPage() {
     </div>
   );
 }
+
+    
