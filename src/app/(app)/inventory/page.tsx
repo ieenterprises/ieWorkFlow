@@ -298,9 +298,9 @@ export default function InventoryPage() {
     
     try {
         if (uploadFileState) {
-            const imagePath = `inventory_images/${itemId}/${uploadFileState.name}`;
-            await uploadFile(loggedInUser.businessId, `inventory_images/${itemId}`, uploadFileState, setUploadProgress);
-            imageUrl = await getPublicUrl(loggedInUser.businessId, imagePath);
+            const imagePath = `inventory_images/${itemId}`;
+            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, setUploadProgress);
+            imageUrl = await getPublicUrl(loggedInUser.businessId, `${imagePath}/${uploadFileState.name}`);
         }
         
         setUploadProgress(0);
@@ -469,11 +469,14 @@ export default function InventoryPage() {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
       try {
           const url = await getPublicUrl(loggedInUser.businessId, item.invoicePath);
+          // Infer content type from file extension for the previewer
           const extension = item.invoicePath.split('.').pop()?.toLowerCase();
-          let fileType = 'application/octet-stream';
+          let fileType = 'application/octet-stream'; // default
           if (extension === 'pdf') fileType = 'application/pdf';
-          else if (['jpg', 'jpeg', 'png', 'gif'].includes(extension || '')) fileType = `image/${extension}`;
-          else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/msword';
+          else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+          else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+          else if (['xls', 'xlsx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+          else if (['ppt', 'pptx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
           
           setPreviewFile({
               url,
@@ -765,3 +768,6 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
 
     
 
+
+
+    
