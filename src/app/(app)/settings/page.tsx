@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench } from "lucide-react";
+import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -20,9 +20,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage } from "@/hooks/use-settings";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { Textarea } from "@/components/ui/textarea";
+import { Progress } from "@/components/ui/progress";
 
 
 const settingsNav = [
+  { id: "profile", label: "Business Profile", icon: Building },
   { id: "branches", label: "Branches", icon: Store },
   { id: "workshop", label: "Workshop", icon: Wrench },
   { id: "taxes_currency", label: "Taxes & Currency", icon: DollarSign },
@@ -51,6 +55,9 @@ const EMPTY_WORKSHOP_STAGE: Partial<WorkshopStage> = { name: '', order: 1 };
 
 export default function SettingsPage() {
   const { 
+    businessProfile,
+    updateBusinessProfile,
+    loggedInUser,
     branches,
     workshopStages,
     workshopSettings,
@@ -75,7 +82,7 @@ export default function SettingsPage() {
     deletePaymentType,
   } = useSettings();
   
-  const [activeSection, setActiveSection] = useState("branches");
+  const [activeSection, setActiveSection] = useState("profile");
   
   const { toast } = useToast();
 
@@ -95,14 +102,59 @@ export default function SettingsPage() {
   const [generatedCode, setGeneratedCode] = useState<AccessCode | null>(null);
 
   const [workshopPageTitle, setWorkshopPageTitle] = useState(workshopSettings?.pageTitle || 'Workshop');
+  
+  const [editingBusinessName, setEditingBusinessName] = useState('');
+  const [editingBusinessAddress, setEditingBusinessAddress] = useState('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   useEffect(() => {
     setWorkshopPageTitle(workshopSettings?.pageTitle || 'Workshop');
   }, [workshopSettings]);
+  
+  useEffect(() => {
+    if (businessProfile) {
+      setEditingBusinessName(businessProfile.name || '');
+      setEditingBusinessAddress(businessProfile.address || '');
+    }
+  }, [businessProfile]);
+
 
   const handleWorkshopTitleChange = () => {
     setWorkshopSettings({ ...workshopSettings, pageTitle: workshopPageTitle });
     toast({ title: 'Workshop title updated' });
+  };
+  
+  const handleSaveProfile = async () => {
+    if (!loggedInUser?.businessId || !businessProfile) return;
+    
+    setIsSavingProfile(true);
+    let logoUrl = businessProfile.logoUrl;
+
+    try {
+      if (logoFile) {
+        setUploadProgress(0);
+        const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
+        await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, setUploadProgress);
+        logoUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+      }
+
+      const profileData = {
+        name: editingBusinessName,
+        address: editingBusinessAddress,
+        logoUrl: logoUrl
+      };
+
+      await updateBusinessProfile(profileData);
+      toast({ title: "Business Profile Updated" });
+      setLogoFile(null);
+
+    } catch (error: any) {
+      toast({ title: "Error saving profile", description: error.message, variant: "destructive" });
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
 
@@ -275,6 +327,39 @@ export default function SettingsPage() {
         </aside>
 
         <main className="md:col-span-3">
+             {activeSection === 'profile' && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Business Profile</CardTitle>
+                        <CardDescription>Update your company's name, address, and logo for printable documents.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-6">
+                        <div className="space-y-2">
+                            <Label htmlFor="business-name">Business Name</Label>
+                            <Input id="business-name" value={editingBusinessName} onChange={(e) => setEditingBusinessName(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="business-address">Business Address</Label>
+                            <Textarea id="business-address" value={editingBusinessAddress} onChange={(e) => setEditingBusinessAddress(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="business-logo">Business Logo</Label>
+                          <div className="flex items-center gap-4">
+                            {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                            <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
+                          </div>
+                           {isSavingProfile && logoFile && <Progress value={uploadProgress} className="mt-2" />}
+                        </div>
+                    </CardContent>
+                    <CardHeader>
+                        <Button onClick={handleSaveProfile} disabled={isSavingProfile}>
+                            {isSavingProfile ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                            Save Profile
+                        </Button>
+                    </CardHeader>
+                </Card>
+            )}
+
             {activeSection === 'branches' && (
                 <Card>
                     <CardHeader className="flex flex-row items-start justify-between">

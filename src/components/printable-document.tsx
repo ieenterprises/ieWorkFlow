@@ -8,7 +8,7 @@ import type { JobOrder, Request } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
-import { IELogo } from "./ie-logo";
+import Image from "next/image";
 
 type DocumentType = 'Invoice' | 'Waybill' | 'Quote';
 
@@ -19,7 +19,7 @@ type PrintableDocumentProps = {
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
   ({ data: jobOrder, type }, ref) => {
-    const { users, requests, currency } = useSettings();
+    const { users, requests, currency, businessProfile } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
         return requests.filter(r => r.jobOrderId === jobOrder.id);
@@ -37,11 +37,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         {/* Header */}
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
-            <IELogo className="w-16 h-16" />
+            {businessProfile?.logoUrl && (
+                <div className="relative w-16 h-16">
+                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                </div>
+            )}
             <div>
-              <h1 className="text-2xl font-bold">ieWorkFlow</h1>
-              <p className="text-sm text-gray-600">Your Business Address, Anytown</p>
-              <p className="text-sm text-gray-600">your.email@example.com | (123) 456-7890</p>
+              <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+              <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address, Anytown'}</p>
             </div>
           </div>
           <div className="text-right">

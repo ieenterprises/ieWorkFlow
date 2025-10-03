@@ -5,12 +5,13 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
+import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Department, UserDepartment } from '@/lib/types';
 
@@ -27,6 +28,7 @@ export const MOCK_INITIAL_DEPARTMENTS: Omit<Department, 'businessId' | 'id'>[] =
 type SettingsContextType = {
     // Data states
     featureSettings: FeatureSettings;
+    businessProfile: Business | null;
     branches: BranchType[];
     posDevices: PosDeviceType[];
     printers: PrinterType[];
@@ -54,6 +56,7 @@ type SettingsContextType = {
     
     // Data setters (now write to DB)
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
+    updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     setWorkshopSettings: (value: React.SetStateAction<BusinessSettings['workshopSettings']>) => void;
     addBranch: (branch: Omit<BranchType, 'id' | 'businessId'>) => Promise<void>;
     updateBranch: (id: string, branch: Partial<BranchType>) => Promise<void>;
@@ -155,6 +158,7 @@ const useLocalStorage = <T,>(key: string, defaultValue: T): [T, React.Dispatch<R
 export function SettingsProvider({ children }: { children: ReactNode }) {
     // States for data fetched from Firestore
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
+    const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
     const [branches, setBranches] = useState<BranchType[]>([]);
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
@@ -302,6 +306,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         subscriptions.push(unsubscribe);
                     });
 
+                    // Fetch business profile
+                    const businessDocRef = doc(db, 'businesses', businessId);
+                    const businessUnsub = onSnapshot(businessDocRef, (doc) => {
+                        if (doc.exists()) {
+                            setBusinessProfile({ id: doc.id, ...doc.data() } as Business);
+                        }
+                    });
+                    subscriptions.push(businessUnsub);
+
                     const settingsDocRef = doc(db, 'settings', businessId);
                     const settingsUnsub = onSnapshot(settingsDocRef, (doc) => {
                         if (doc.exists()) {
@@ -318,6 +331,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoggedInUser(null);
                 setLoadingUser(false);
                 // Clear all data on logout
+                setBusinessProfile(null);
                 const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
@@ -374,6 +388,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             setter(updatedValue);
             setSettingsDoc({ [dbField]: updatedValue });
         };
+    };
+
+    const updateBusinessProfile = async (data: Partial<Business>) => {
+        if (!businessProfile?.id) return;
+        const businessDocRef = doc(db, 'businesses', businessProfile.id);
+        await updateDoc(businessDocRef, data);
     };
 
     const setFeatureSettings = createSetterWithDbSync(featureSettings, setFeatureSettingsState, 'featureSettings');
@@ -607,6 +627,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const value: SettingsContextType = {
         featureSettings, setFeatureSettings,
+        businessProfile, updateBusinessProfile,
         branches, addBranch, updateBranch, deleteBranch,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 

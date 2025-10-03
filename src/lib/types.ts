@@ -7,6 +7,8 @@ export type Business = {
     name: string;
     owner_id: string;
     created_at: string;
+    address?: string;
+    logoUrl?: string | null;
 }
 
 export type OfflineAction = {

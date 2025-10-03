@@ -6,7 +6,7 @@ import type { Request } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
-import { IELogo } from "./ie-logo";
+import Image from "next/image";
 
 type PrintableRequestProps = {
   data: Request;
@@ -15,7 +15,7 @@ type PrintableRequestProps = {
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
   ({ data, type }, ref) => {
-    const { users, jobOrders, currency } = useSettings();
+    const { users, jobOrders, currency, businessProfile } = useSettings();
     
     const requester = users.find(u => u.id === data.requestedById);
     const assignee = users.find(u => u.id === data.assignedToId);
@@ -27,11 +27,14 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
-            <IELogo className="w-16 h-16" />
+            {businessProfile?.logoUrl && (
+                <div className="relative w-16 h-16">
+                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                </div>
+            )}
             <div>
-              {/* You can replace this with your actual business name from settings if available */}
-              <h1 className="text-2xl font-bold">ieWorkFlow</h1>
-              <p className="text-sm text-gray-600">Your Business Address, Anytown</p>
+              <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+              <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address'}</p>
             </div>
           </div>
           <div className="text-right">
