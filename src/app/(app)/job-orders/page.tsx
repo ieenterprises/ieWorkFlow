@@ -65,7 +65,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, customers, loggedInUser, requests, currency, users, setRequests } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -194,7 +194,7 @@ export default function JobOrdersPage() {
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
-            status: editingJobOrder.status || 'Not Started',
+            status: 'Not Started', // Status is now automated
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
@@ -224,6 +224,17 @@ export default function JobOrdersPage() {
     const handleMoveToWorkshop = async (jobOrderId: string) => {
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { status: 'In Progress' });
+            
+            // Optimistic UI update
+            setJobOrders(prevJobOrders => 
+                prevJobOrders.map(jo => 
+                    jo.id === jobOrderId ? { ...jo, status: 'In Progress' } : jo
+                )
+            );
+            if (selectedJobOrder?.id === jobOrderId) {
+                setSelectedJobOrder(prev => prev ? { ...prev, status: 'In Progress' } : null);
+            }
+
             toast({ title: "Job Moved to Workshop", description: "The job order status has been updated to 'In Progress'." });
         } catch (error: any) {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
@@ -949,5 +960,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    

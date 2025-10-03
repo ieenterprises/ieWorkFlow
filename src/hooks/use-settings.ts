@@ -58,9 +58,6 @@ type SettingsContextType = {
     addPosDevice: (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => Promise<void>;
     updatePosDevice: (id: string, device: Partial<PosDeviceType>) => Promise<void>;
     deletePosDevice: (id: string) => Promise<void>;
-    addPrinter: (printer: Omit<PrinterType, 'id' | 'businessId'>) => Promise<void>;
-    updatePrinter: (id: string, printer: Partial<PrinterType>) => Promise<void>;
-    deletePrinter: (id: string) => Promise<void>;
     addWorkshopStage: (stage: Omit<WorkshopStage, 'id' | 'businessId'>) => Promise<void>;
     updateWorkshopStage: (id: string, stage: Partial<WorkshopStage>) => Promise<void>;
     deleteWorkshopStage: (id: string) => Promise<boolean>;
@@ -106,18 +103,18 @@ type SettingsContextType = {
 
 
     // Direct state setters for complex pages
-    setProducts: (value: React.SetStateAction<Product[]>) => Promise<void>;
-    setInventory: (value: React.SetStateAction<InventoryItem[]>) => Promise<void>;
-    setRequests: (value: React.SetStateAction<Request[]>) => Promise<void>;
-    setCategories: (value: React.SetStateAction<Category[]>) => Promise<void>;
-    setCustomers: (value: React.SetStateAction<Customer[]>) => Promise<void>;
-    setJobOrders: (value: React.SetStateAction<JobOrder[]>) => Promise<void>;
-    setSales: (value: React.SetStateAction<Sale[]>) => Promise<void>;
-    setReservations: (value: React.SetStateAction<Reservation[]>) => Promise<void>;
-    setOpenTickets: (value: React.SetStateAction<OpenTicket[]>) => Promise<void>;
-    setVoidedLogs: (value: React.SetStateAction<VoidedLog[]>) => Promise<void>;
-    setDebts: (value: React.SetStateAction<Debt[]>) => Promise<void>;
-    setDepartments: (value: React.SetStateAction<Department[]>) => Promise<void>;
+    setProducts: (value: React.SetStateAction<Product[]>) => void;
+    setInventory: (value: React.SetStateAction<InventoryItem[]>) => void;
+    setRequests: (value: React.SetStateAction<Request[]>) => void;
+    setCategories: (value: React.SetStateAction<Category[]>) => void;
+    setCustomers: (value: React.SetStateAction<Customer[]>) => void;
+    setJobOrders: React.Dispatch<React.SetStateAction<JobOrder[]>>;
+    setSales: (value: React.SetStateAction<Sale[]>) => void;
+    setReservations: (value: React.SetStateAction<Reservation[]>) => void;
+    setOpenTickets: (value: React.SetStateAction<OpenTicket[]>) => void;
+    setVoidedLogs: (value: React.SetStateAction<VoidedLog[]>) => void;
+    setDebts: (value: React.SetStateAction<Debt[]>) => void;
+    setDepartments: (value: React.SetStateAction<Department[]>) => void;
     setUsers: (value: React.SetStateAction<User[]>) => void;
 
     // Voiding and ticket logic
@@ -468,46 +465,22 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
 
-    const createBatchSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
-        async (value: React.SetStateAction<T[]>) => {
-        if (!loggedInUser?.businessId) return;
-        
-        let newItems: T[];
-        localSetter(prevState => {
-            newItems = typeof value === 'function' ? value(prevState) : value;
-            return newItems;
-        });
-
-        // This function now only handles creations and updates. Deletions are separate.
-        // It's still useful for batching updates from complex pages like Sales.
-        const batch = writeBatch(db);
-        newItems!.forEach(item => {
-            if (item.id) {
-                 const ref = doc(db, collectionName, item.id);
-                 batch.set(ref, { ...item, businessId: loggedInUser.businessId }, { merge: true });
-            }
-        });
-        
-        try {
-            // REMOVED: if (isOnline) 
-            await batch.commit();
-        } catch (error) {
-            console.error(`Error during batch write to ${collectionName}:`, error);
-        }
+    const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
+        (value: React.SetStateAction<T[]>) => {
+        localSetter(value);
     };
 
-    const setProducts = createBatchSetter('products', setProductsState);
-    const setInventory = createBatchSetter('inventory', setInventoryState);
-    const setRequests = createBatchSetter('requests', setRequestsState);
-    const setCategories = createBatchSetter('categories', setCategoriesState);
-    const setCustomers = createBatchSetter('customers', setCustomersState);
-    const setJobOrders = createBatchSetter('job_orders', setJobOrdersState);
-    const setSales = createBatchSetter('sales', setSalesState);
-    const setReservations = createBatchSetter('reservations', setReservationsState);
-    const setDebts = createBatchSetter('debts', setDebtsState);
-    const setOpenTickets = createBatchSetter('open_tickets', setOpenTicketsState);
-    const setVoidedLogs = createBatchSetter('voided_logs', setVoidedLogsState);
-    const setDepartments = createBatchSetter('departments', setDepartmentsState);
+    const setProducts = createSetter('products', setProductsState);
+    const setInventory = createSetter('inventory', setInventoryState);
+    const setRequests = createSetter('requests', setRequestsState);
+    const setCategories = createSetter('categories', setCategoriesState);
+    const setCustomers = createSetter('customers', setCustomersState);
+    const setSales = createSetter('sales', setSalesState);
+    const setReservations = createSetter('reservations', setReservationsState);
+    const setDebts = createSetter('debts', setDebtsState);
+    const setOpenTickets = createSetter('open_tickets', setOpenTicketsState);
+    const setVoidedLogs = createSetter('voided_logs', setVoidedLogsState);
+    const setDepartments = createSetter('departments', setDepartmentsState);
 
 
      const createOfflineDeleter = (collectionName: string, localSetter: React.Dispatch<React.SetStateAction<any[]>>) => 
@@ -643,7 +616,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         requests, setRequests,
         categories, setCategories,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
-        jobOrders, setJobOrders,
+        jobOrders, setJobOrders: setJobOrdersState,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
