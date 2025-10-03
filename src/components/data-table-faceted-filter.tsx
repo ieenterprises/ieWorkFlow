@@ -15,6 +15,7 @@ import {
   CommandInput,
   CommandList,
   CommandSeparator,
+  CommandItem,
 } from "@/components/ui/command"
 import {
   Popover,

@@ -1,17 +1,9 @@
 
 "use client";
 
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { format, subDays, addDays } from "date-fns";
+import { useState, useMemo, useEffect } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -31,25 +23,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, InventoryItem, DocumentReference } from "@/lib/types";
+import { Request, RequestItem, DocumentReference } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, Calendar as CalendarIcon, Download } from "lucide-react";
-import { Progress } from "@/components/ui/progress";
-import { uploadFile } from "@/lib/firebase-storage";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { PrintableRequest } from "@/components/printable-request";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { DateRange } from "react-day-picker";
-import Papa from "papaparse";
-
+import { getColumns, type RequestRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getColumns, RequestRow } from "./columns";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
-import { cn } from "@/lib/utils";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -73,17 +55,11 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
   inventoryItemId: null,
 };
 
-const statuses = [
-  { value: "Pending", label: "Pending" },
-  { value: "Approved", label: "Approved" },
-  { value: "Rejected", label: "Rejected" },
-  { value: "Completed", label: "Completed" },
-];
-
 export default function RequestsPage() {
   const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency } = useSettings();
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<Partial<Request> | null>(null);
+  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -97,33 +73,17 @@ export default function RequestsPage() {
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
 
-  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-  const [requestToPrint, setRequestToPrint] = useState<Request | null>(null);
-  const printRef = useRef<HTMLDivElement>(null);
-
   const { toast } = useToast();
-  
-  const [date, setDate] = React.useState<DateRange | undefined>({
-    from: subDays(new Date(), 29),
-    to: new Date(),
-  })
-  
-  const [filteredData, setFilteredData] = useState<RequestRow[]>([]);
-  const [globalFilter, setGlobalFilter] = useState('');
 
-  const tableData = useMemo(() => {
-    return requests.map(req => ({
-      ...req,
-      jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
-      requesterName: users.find(u => u.id === req.requestedById)?.name,
-      assigneeName: users.find(u => u.id === req.assignedToId)?.name,
-    }));
-  }, [requests, jobOrders, users]);
-  
   const handleOpenRequestDialog = (request: Partial<Request> | null) => {
     const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
     setEditingRequest(initialRequest);
     setIsRequestDialogOpen(true);
+  };
+
+  const handleOpenPrintDialog = (request: Request) => {
+    // Logic to handle printing will be added here
+    toast({ title: "Print action triggered", description: "Printing functionality is not yet implemented." });
   };
   
   const handleSaveRequest = async () => {
@@ -163,47 +123,27 @@ export default function RequestsPage() {
         toast({ title: "Error deleting request", description: error.message, variant: "destructive" });
     }
   };
-  
+
   const handleBulkDelete = async (selectedIds: string[]) => {
-    if (selectedIds.length === 0) return;
     const batch = writeBatch(db);
     selectedIds.forEach(id => {
-      batch.delete(doc(db, 'requests', id));
+      batch.delete(doc(db, "requests", id));
     });
+
     try {
       await batch.commit();
-      toast({ title: `${selectedIds.length} request(s) deleted`, variant: 'destructive' });
+      toast({
+        title: `${selectedIds.length} request(s) deleted`,
+        variant: "destructive",
+      });
     } catch (error: any) {
-      toast({ title: "Error during bulk delete", description: error.message, variant: "destructive" });
+      toast({
+        title: "Error deleting requests",
+        description: error.message,
+        variant: "destructive",
+      });
     }
   };
-
-  const handleExport = (table: any) => {
-    const dataToExport = table.getFilteredRowModel().rows.map((row: any) => {
-        const original = row.original;
-        return {
-            Date: format(new Date(original.date), 'yyyy-MM-dd'),
-            'Job Order': original.jobOrderNumber,
-            Description: original.description,
-            'Requested By': original.requesterName,
-            'Assigned To': original.assigneeName,
-            'Total Cost': original.totalCost.toFixed(2),
-            Status: original.status,
-        };
-    });
-
-    const csv = Papa.unparse(dataToExport);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", `requests_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast({ title: "Export Complete", description: "Request list has been downloaded." });
-  };
-
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
@@ -311,10 +251,11 @@ export default function RequestsPage() {
     setUploadFiles(null);
     setIsUploadDialogOpen(false);
   };
-  
+
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
     if (manual && editingItem) {
+        // Give a clean slate
         setEditingItem(prev => ({
             ...prev!,
             name: '',
@@ -324,98 +265,39 @@ export default function RequestsPage() {
         setItemTotalPrice(0);
     }
   };
-
-  const handleOpenPrintDialog = (request: Request) => {
-    setRequestToPrint(request);
-    setIsPrintDialogOpen(true);
-  };
-
-  const handlePrint = () => {
-    const content = printRef.current;
-    if (content) {
-      const printWindow = window.open('', '', 'height=800,width=800');
-      if (printWindow) {
-        printWindow.document.write('<html><head><title>Print Request</title>');
-        printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
-        printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
-        printWindow.document.write('</head><body>');
-        printWindow.document.write(content.innerHTML);
-        printWindow.document.write('</body></html>');
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => {
-          printWindow.print();
-          printWindow.close();
-        }, 250);
-      }
-    }
-  };
   
+  const tableData = useMemo<RequestRow[]>(() => {
+    return requests.map(req => ({
+        ...req,
+        jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
+        requesterName: users.find(u => u.id === req.requestedById)?.name,
+        assigneeName: users.find(u => u.id === req.assignedToId)?.name,
+    }));
+  }, [requests, jobOrders, users]);
+
   const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
   return (
     <div className="space-y-8">
       <PageHeader title="Job Requests" description="Create and manage requests for materials for a specific job." />
-      <Card>
-        <CardContent className="pt-6">
-            <DataTable columns={columns} data={tableData}>
-                <DataTableToolbar
-                    table={table}
-                    filterColumn="jobOrderNumber"
-                    statuses={statuses}
-                >
-                    <div className="flex items-center space-x-2">
-                        <Popover>
-                            <PopoverTrigger asChild>
-                            <Button
-                                id="date"
-                                variant={"outline"}
-                                className={cn(
-                                "w-[300px] justify-start text-left font-normal",
-                                !date && "text-muted-foreground"
-                                )}
-                            >
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {date?.from ? (
-                                date.to ? (
-                                    <>
-                                    {format(date.from, "LLL dd, y")} -{" "}
-                                    {format(date.to, "LLL dd, y")}
-                                    </>
-                                ) : (
-                                    format(date.from, "LLL dd, y")
-                                )
-                                ) : (
-                                <span>Pick a date</span>
-                                )}
-                            </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                            <Calendar
-                                initialFocus
-                                mode="range"
-                                defaultMonth={date?.from}
-                                selected={date}
-                                onSelect={setDate}
-                                numberOfMonths={2}
-                            />
-                            </PopoverContent>
-                        </Popover>
-
-                        <Button onClick={() => handleExport(table)} variant="outline" size="sm" className="ml-auto hidden h-8 lg:flex">
-                           <Download className="mr-2 h-4 w-4" />
-                           Export
-                        </Button>
-
-                        <Button onClick={() => handleOpenRequestDialog(null)} size="sm">
-                            <PlusCircle className="mr-2 h-4 w-4" /> New Request
-                        </Button>
-                    </div>
-                </DataTableToolbar>
-            </DataTable>
-        </CardContent>
-      </Card>
       
+      <DataTable
+        columns={columns}
+        data={tableData}
+      >
+        <DataTableToolbar
+          filterColumn="description"
+          statuses={[
+            { value: "Pending", label: "Pending" },
+            { value: "Approved", label: "Approved" },
+            { value: "Completed", label: "Completed" },
+          ]}
+          onDelete={handleBulkDelete}
+        >
+            <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
+        </DataTableToolbar>
+      </DataTable>
+
       {/* Add/Edit Request Dialog */}
       <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
         <DialogContent className="max-w-4xl">
@@ -468,6 +350,7 @@ export default function RequestsPage() {
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
+                    
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -624,27 +507,6 @@ export default function RequestsPage() {
                   </Button>
               </DialogFooter>
           </DialogContent>
-      </Dialog>
-
-      {/* Print Dialog */}
-      <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
-        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle>Print Preview</DialogTitle>
-            <DialogDescription>Review the document before printing.</DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 min-h-0">
-            <ScrollArea className="h-full bg-secondary rounded-md p-4">
-              <div className="flex justify-center">
-                {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Request" />}
-              </div>
-            </ScrollArea>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
-          </DialogFooter>
-        </DialogContent>
       </Dialog>
     </div>
   );

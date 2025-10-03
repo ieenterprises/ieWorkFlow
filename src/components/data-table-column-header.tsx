@@ -3,7 +3,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ChevronsUpDownIcon,
-  EyeOff,
 } from "lucide-react"
 import { Column } from "@tanstack/react-table"
 
