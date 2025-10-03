@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2 } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -25,6 +25,8 @@ import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
+import { PrintableDocument } from "@/components/printable-document";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -82,6 +84,10 @@ export default function JobOrdersPage() {
     const [itemUsageOpen, setItemUsageOpen] = useState(false);
     const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+
+    const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' } | null>(null);
+    const printRef = useRef<HTMLDivElement>(null);
 
 
     const { toast } = useToast();
@@ -392,6 +398,32 @@ export default function JobOrdersPage() {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
+    
+    const handleOpenPrintDialog = (jobOrder: JobOrder, type: 'Invoice' | 'Waybill' | 'Quote') => {
+        setDocumentToPrint({ jobOrder, type });
+        setIsPrintDialogOpen(true);
+    };
+
+    const handlePrint = () => {
+        const content = printRef.current;
+        if (content) {
+            const printWindow = window.open('', '', 'height=800,width=800');
+            if (printWindow) {
+                printWindow.document.write('<html><head><title>Print Document</title>');
+                printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
+                printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 0; } }</style>');
+                printWindow.document.write('</head><body>');
+                printWindow.document.write(content.innerHTML);
+                printWindow.document.write('</body></html>');
+                printWindow.document.close();
+                printWindow.focus();
+                setTimeout(() => {
+                    printWindow.print();
+                    printWindow.close();
+                }, 250);
+            }
+        }
+    };
 
 
     return (
@@ -450,8 +482,12 @@ export default function JobOrdersPage() {
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem>
-                                                <Printer className="mr-2 h-4 w-4" /> Print
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                <Printer className="mr-2 h-4 w-4" /> Generate Invoice
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Waybill')} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder.id)}>
@@ -807,6 +843,27 @@ export default function JobOrdersPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveItemUsage}>Save</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Print Dialog */}
+            <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+                <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+                    <DialogHeader>
+                        <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
+                        <DialogDescription>Review the document before printing.</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex-1 min-h-0">
+                        <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                            <div className="flex justify-center">
+                                {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.jobOrder} type={documentToPrint.type} />}
+                            </div>
+                        </ScrollArea>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
