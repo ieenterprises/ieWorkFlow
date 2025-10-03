@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type RequestRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
+import { PrintableRequest } from "@/components/printable-request";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -59,7 +61,10 @@ export default function RequestsPage() {
   const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency } = useSettings();
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<Partial<Request> | null>(null);
+  
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+  const [requestToPrint, setRequestToPrint] = useState<Request | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -79,11 +84,6 @@ export default function RequestsPage() {
     const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
     setEditingRequest(initialRequest);
     setIsRequestDialogOpen(true);
-  };
-
-  const handleOpenPrintDialog = (request: Request) => {
-    // Logic to handle printing will be added here
-    toast({ title: "Print action triggered", description: "Printing functionality is not yet implemented." });
   };
   
   const handleSaveRequest = async () => {
@@ -274,6 +274,32 @@ export default function RequestsPage() {
         assigneeName: users.find(u => u.id === req.assignedToId)?.name,
     }));
   }, [requests, jobOrders, users]);
+  
+  const handleOpenPrintDialog = (request: Request) => {
+    setRequestToPrint(request);
+    setIsPrintDialogOpen(true);
+  };
+
+  const handlePrint = () => {
+    const content = printRef.current;
+    if (content) {
+      const printWindow = window.open('', '', 'height=800,width=800');
+      if (printWindow) {
+        printWindow.document.write('<html><head><title>Print Request</title>');
+        printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
+        printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
+        printWindow.document.write('</head><body>');
+        printWindow.document.write(content.innerHTML);
+        printWindow.document.write('</body></html>');
+        printWindow.document.close();
+        printWindow.focus();
+        setTimeout(() => {
+          printWindow.print();
+          printWindow.close();
+        }, 250);
+      }
+    }
+  };
 
   const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
@@ -507,6 +533,27 @@ export default function RequestsPage() {
                   </Button>
               </DialogFooter>
           </DialogContent>
+      </Dialog>
+      
+      {/* Print Dialog */}
+      <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+          <DialogHeader>
+              <DialogTitle>Print Preview</DialogTitle>
+              <DialogDescription>Review the document before printing.</DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 min-h-0">
+              <ScrollArea className="h-full bg-secondary rounded-md p-4">
+              <div className="flex justify-center">
+                  {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Request" />}
+              </div>
+              </ScrollArea>
+          </div>
+          <DialogFooter>
+              <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+              <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </div>
   );
