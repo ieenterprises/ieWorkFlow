@@ -105,14 +105,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
         {/* Footer */}
         <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
-            {type === 'Invoice' && (
-                 <div className="text-sm">
-                    <h3 className="font-semibold mb-2">Payment Instructions:</h3>
-                    <p>Please make payment to the account below within 15 days.</p>
-                    <p className="mt-1">Bank: Your Bank Name</p>
-                    <p>Account Number: 1234567890</p>
-                </div>
-            )}
             <div className="grid grid-cols-2 gap-16">
                 <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
