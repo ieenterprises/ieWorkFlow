@@ -101,6 +101,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
                 <TableHead>Name</TableHead>
                 <TableHead className="text-right">Unit Price</TableHead>
                 <TableHead className="text-right">Quantity</TableHead>
+                <TableHead>Invoice</TableHead>
                 <TableHead className="text-right">Total Price</TableHead>
                 <TableHead><span className="sr-only">Actions</span></TableHead>
             </TableRow>
@@ -125,6 +126,15 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
                     <TableCell className="text-right">{item.quantity}</TableCell>
+                    <TableCell>
+                        {item.invoicePath ? (
+                             <Button variant="outline" size="sm" onClick={() => onPreviewInvoice(item)}>
+                                <FileIcon className="mr-2 h-4 w-4" /> View
+                            </Button>
+                        ) : (
+                            <span className="text-xs text-muted-foreground">N/A</span>
+                        )}
+                    </TableCell>
                     <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                     <DropdownMenu>
@@ -137,11 +147,6 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuItem onClick={() => onEdit(item)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move</DropdownMenuItem>
-                        {item.invoicePath && (
-                            <DropdownMenuItem onClick={() => onPreviewInvoice(item)}>
-                                <FileIcon className="mr-2 h-4 w-4" /> View Invoice
-                            </DropdownMenuItem>
-                        )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -150,7 +155,7 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onSelect, r
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={7} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
@@ -301,9 +306,9 @@ export default function InventoryPage() {
         setUploadProgress(0);
 
         if (invoiceFileState) {
-            const invoiceFilePath = `inventory_invoices/${itemId}/${invoiceFileState.name}`;
-            await uploadFile(loggedInUser.businessId, `inventory_invoices/${itemId}`, invoiceFileState, setUploadProgress);
-            invoicePath = invoiceFilePath;
+            const invoiceFilePath = `inventory_invoices/${itemId}`;
+            await uploadFile(loggedInUser.businessId, invoiceFilePath, invoiceFileState, setUploadProgress);
+            invoicePath = `${invoiceFilePath}/${invoiceFileState.name}`;
         }
 
         const itemData: Omit<InventoryItem, 'id'> = {
@@ -435,9 +440,9 @@ export default function InventoryPage() {
     try {
       const invoiceId = `shared_${Date.now()}`;
       const folderPath = `inventory_invoices/${invoiceId}`;
-      const filePath = `${folderPath}/${invoiceFile.name}`;
       
       await uploadFile(loggedInUser.businessId, folderPath, invoiceFile, setUploadProgress);
+      const filePath = `${folderPath}/${invoiceFile.name}`;
 
       const batch = writeBatch(db);
       const selectedItemIds = Object.keys(rowSelection);
@@ -464,11 +469,11 @@ export default function InventoryPage() {
       if (!item.invoicePath || !loggedInUser?.businessId) return;
       try {
           const url = await getPublicUrl(loggedInUser.businessId, item.invoicePath);
-          // Infer file type from path for better preview handling
           const extension = item.invoicePath.split('.').pop()?.toLowerCase();
-          let fileType = 'application/octet-stream'; // Default type
+          let fileType = 'application/octet-stream';
           if (extension === 'pdf') fileType = 'application/pdf';
           else if (['jpg', 'jpeg', 'png', 'gif'].includes(extension || '')) fileType = `image/${extension}`;
+          else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/msword';
           
           setPreviewFile({
               url,
@@ -759,3 +764,4 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
 );
 
     
+
