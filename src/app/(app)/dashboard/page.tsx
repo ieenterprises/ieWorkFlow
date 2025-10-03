@@ -1,15 +1,13 @@
 
 "use client";
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import Link from 'next/link';
 import { ArrowRight, Check, X, CheckCircle } from 'lucide-react';
 import {
   AlertDialog,
@@ -32,6 +30,9 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion"
 import { Separator } from '@/components/ui/separator';
+import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
+import { getDashboardColumns, type DashboardRequestRow } from "./columns";
 
 export default function DashboardPage() {
     const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
@@ -49,7 +50,7 @@ export default function DashboardPage() {
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
 
-    const myMaterialRequests = useMemo(() => {
+    const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
             .filter(req => req.requestedById === loggedInUser.id && (req.status === 'Approved' || req.status === 'Completed'))
@@ -87,6 +88,9 @@ export default function DashboardPage() {
             toast({ title: 'Error updating status', description: error.message, variant: 'destructive' });
         }
     };
+
+    const dashboardColumns = useMemo(() => getDashboardColumns(handleMarkAsReceived), []);
+
 
     if (!loggedInUser) {
         return <p>Loading user data...</p>;
@@ -181,58 +185,18 @@ export default function DashboardPage() {
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                     <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Date</TableHead>
-                                <TableHead>Job Order</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead>Approved By</TableHead>
-                                <TableHead className="text-right">Action</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {myMaterialRequests.length > 0 ? (
-                                myMaterialRequests.map(req => (
-                                    <TableRow key={req.id}>
-                                        <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
-                                        <TableCell>{req.jobOrder ? `#${req.jobOrder.jobOrderNumber}` : 'For Stock'}</TableCell>
-                                        <TableCell>
-                                            <Badge variant={req.status === 'Approved' ? 'default' : 'secondary'}>{req.status}</Badge>
-                                        </TableCell>
-                                        <TableCell>{req.assignee?.name || 'N/A'}</TableCell>
-                                        <TableCell className="text-right">
-                                            {req.status === 'Approved' && (
-                                                <AlertDialog>
-                                                    <AlertDialogTrigger asChild>
-                                                        <Button size="sm" variant="outline">
-                                                            <CheckCircle className="mr-2 h-4 w-4" /> Mark as Received
-                                                        </Button>
-                                                    </AlertDialogTrigger>
-                                                    <AlertDialogContent>
-                                                        <AlertDialogHeader>
-                                                            <AlertDialogTitle>Confirm Receipt</AlertDialogTitle>
-                                                            <AlertDialogDescription>
-                                                                Are you sure you have received all items for this request? This action will mark the request as completed.
-                                                            </AlertDialogDescription>
-                                                        </AlertDialogHeader>
-                                                        <AlertDialogFooter>
-                                                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                            <AlertDialogAction onClick={() => handleMarkAsReceived(req.id)}>Confirm</AlertDialogAction>
-                                                        </AlertDialogFooter>
-                                                    </AlertDialogContent>
-                                                </AlertDialog>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            ) : (
-                                <TableRow>
-                                    <TableCell colSpan={5} className="h-24 text-center">You have not made any requests yet.</TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
+                     <DataTable
+                        columns={dashboardColumns}
+                        data={myMaterialRequests}
+                     >
+                        <DataTableToolbar
+                            filterColumn="jobOrder"
+                            statuses={[
+                                { value: "Approved", label: "Approved" },
+                                { value: "Completed", label: "Completed" },
+                            ]}
+                        />
+                     </DataTable>
                 </CardContent>
             </Card>
         </div>
