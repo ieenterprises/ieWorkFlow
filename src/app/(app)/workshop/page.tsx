@@ -1,10 +1,11 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
+import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -26,10 +27,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
 
 
 export default function WorkshopPage() {
-    const { jobOrders, loggedInUser, requests, users, currency } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -52,6 +54,11 @@ export default function WorkshopPage() {
             .filter(jo => jo.status === 'In Progress')
             .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }, [jobOrders]);
+    
+    const sortedWorkshopStages = useMemo(() => {
+        return [...workshopStages].sort((a, b) => a.order - b.order);
+    }, [workshopStages]);
+
 
     const jobOrderDetails = useMemo(() => {
         return inProgressJobs.map(job => {
@@ -191,6 +198,32 @@ export default function WorkshopPage() {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
+    
+    const handleStageToggle = async (jobId: string, stageId: string, isChecked: boolean) => {
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) return;
+    
+        const currentCompleted = job.completedStages || [];
+        const newCompletedStages = isChecked
+            ? [...currentCompleted, stageId]
+            : currentCompleted.filter(id => id !== stageId);
+            
+        const jobRef = doc(db, 'job_orders', jobId);
+
+        // Check if the last stage was just completed
+        const lastStage = sortedWorkshopStages[sortedWorkshopStages.length - 1];
+        if (isChecked && stageId === lastStage.id && newCompletedStages.length === sortedWorkshopStages.length) {
+            await updateDoc(jobRef, {
+                completedStages: newCompletedStages,
+                status: 'Completed'
+            });
+            toast({ title: `Job #${job.jobOrderNumber} Completed`, description: 'The job status has been updated.' });
+        } else {
+            await updateDoc(jobRef, {
+                completedStages: newCompletedStages,
+            });
+        }
+    };
 
 
     return (
@@ -228,6 +261,29 @@ export default function WorkshopPage() {
                                 </div>
                             </CardHeader>
                             <CardContent>
+                                <div className="mb-6">
+                                    <h3 className="text-lg font-semibold mb-3">Workflow Status</h3>
+                                    <div className="flex flex-wrap items-center gap-4 sm:gap-8 p-4 border rounded-lg">
+                                        {sortedWorkshopStages.map((stage, index) => (
+                                            <div key={stage.id} className="flex items-center space-x-2">
+                                                <Checkbox
+                                                    id={`${job.id}-${stage.id}`}
+                                                    checked={(job.completedStages || []).includes(stage.id)}
+                                                    onCheckedChange={(checked) => handleStageToggle(job.id, stage.id, !!checked)}
+                                                />
+                                                <label
+                                                    htmlFor={`${job.id}-${stage.id}`}
+                                                    className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                                                >
+                                                    {stage.name}
+                                                </label>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                                
+                                <Separator className="my-6" />
+
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                     <div>
                                         <h3 className="text-lg font-semibold mb-4">Items</h3>

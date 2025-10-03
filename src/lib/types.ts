@@ -1,5 +1,4 @@
 
-
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -39,7 +38,7 @@ export type JobOrderItem = {
     description: string;
     quantity: number;
     status: 'Pending' | 'In Progress' | 'Completed' | 'On Hold';
-    price?: number; // Added for final job costing
+    price?: number;
 };
 
 export type JobOrder = {
@@ -54,6 +53,7 @@ export type JobOrder = {
     requestDocuments?: DocumentReference[];
     deadline?: string;
     finalCost?: number;
+    completedStages?: string[];
 };
 
 export type InventoryCategory = {
@@ -97,6 +97,12 @@ export type Request = {
     description?: string;
 }
 
+export type WorkshopStage = {
+    id: string;
+    name: string;
+    order: number;
+    businessId: string;
+};
 
 export type BranchProduct = {
   id: string;
@@ -719,5 +725,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    

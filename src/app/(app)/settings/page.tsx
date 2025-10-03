@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign } from "lucide-react";
+import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,11 +19,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User } from "@/hooks/use-settings";
+import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage } from "@/hooks/use-settings";
 
 
 const settingsNav = [
   { id: "branches", label: "Branches", icon: Store },
+  { id: "workshop", label: "Workshop", icon: Wrench },
   { id: "taxes_currency", label: "Taxes & Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
   { id: "security", label: "Security", icon: KeyRound },
@@ -46,10 +47,12 @@ const currencies = [
 const EMPTY_BRANCH: Partial<BranchType> = { name: '', address: '' };
 const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: false };
 const EMPTY_PAYMENT_TYPE: Partial<PaymentType> = { name: '', type: 'Other' };
+const EMPTY_WORKSHOP_STAGE: Partial<WorkshopStage> = { name: '', order: 1 };
 
 export default function SettingsPage() {
   const { 
     branches,
+    workshopStages,
     taxes,
     currency,
     paymentTypes,
@@ -58,6 +61,9 @@ export default function SettingsPage() {
     addBranch,
     updateBranch,
     deleteBranch,
+    addWorkshopStage,
+    updateWorkshopStage,
+    deleteWorkshopStage,
     addTax,
     updateTax,
     deleteTax,
@@ -79,6 +85,9 @@ export default function SettingsPage() {
 
   const [isPaymentTypeDialogOpen, setIsPaymentTypeDialogOpen] = useState(false);
   const [editingPaymentType, setEditingPaymentType] = useState<Partial<PaymentType> | null>(null);
+  
+  const [isWorkshopStageDialogOpen, setIsWorkshopStageDialogOpen] = useState(false);
+  const [editingWorkshopStage, setEditingWorkshopStage] = useState<Partial<WorkshopStage> | null>(null);
 
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [generatedCode, setGeneratedCode] = useState<AccessCode | null>(null);
@@ -111,6 +120,41 @@ export default function SettingsPage() {
       }
       setIsBranchDialogOpen(false);
   }
+  
+  // Workshop Stage Handlers
+  const handleOpenWorkshopStageDialog = (stage: Partial<WorkshopStage> | null) => {
+    const nextOrder = workshopStages.length > 0 ? Math.max(...workshopStages.map(s => s.order)) + 1 : 1;
+    setEditingWorkshopStage(stage ? { ...stage } : { ...EMPTY_WORKSHOP_STAGE, order: nextOrder });
+    setIsWorkshopStageDialogOpen(true);
+  };
+
+  const handleDeleteWorkshopStage = async (stageId: string) => {
+    const success = await deleteWorkshopStage(stageId);
+    if (success) {
+      toast({ title: "Workshop Stage Deleted" });
+    } else {
+      toast({ title: "Error", description: "Could not delete stage.", variant: "destructive" });
+    }
+  };
+  
+  const handleWorkshopStageFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const stageData = {
+      name: formData.get('name') as string,
+      order: parseInt(formData.get('order') as string, 10),
+    };
+
+    if (editingWorkshopStage?.id) {
+      updateWorkshopStage(editingWorkshopStage.id, stageData);
+      toast({ title: "Workshop Stage Updated" });
+    } else {
+      addWorkshopStage(stageData);
+      toast({ title: "Workshop Stage Added" });
+    }
+    setIsWorkshopStageDialogOpen(false);
+  };
+
 
   // Tax Handlers
   const handleOpenTaxDialog = (tax: Partial<Tax> | null) => {
@@ -183,6 +227,10 @@ export default function SettingsPage() {
     setIsGeneratingCode(false);
   };
 
+  const sortedWorkshopStages = useMemo(() => {
+    return [...workshopStages].sort((a, b) => a.order - b.order);
+  }, [workshopStages]);
+
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
@@ -251,6 +299,57 @@ export default function SettingsPage() {
                                                         <Edit className="mr-2 h-4 w-4" /> Edit
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteBranch(branch.id)}>
+                                                        <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+            )}
+
+            {activeSection === 'workshop' && (
+                <Card>
+                    <CardHeader className="flex flex-row items-start justify-between">
+                        <div>
+                            <CardTitle>Workshop Stages</CardTitle>
+                            <CardDescription>Define the steps in your production workflow.</CardDescription>
+                        </div>
+                        <Button onClick={() => handleOpenWorkshopStageDialog(null)}>
+                            <PlusCircle className="mr-2 h-4 w-4"/> Add Stage
+                        </Button>
+                    </CardHeader>
+                    <CardContent>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Stage Name</TableHead>
+                                    <TableHead>Order</TableHead>
+                                    <TableHead><span className="sr-only">Actions</span></TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {sortedWorkshopStages.map(stage => (
+                                    <TableRow key={stage.id}>
+                                        <TableCell className="font-medium">{stage.name}</TableCell>
+                                        <TableCell>{stage.order}</TableCell>
+                                        <TableCell className="text-right">
+                                             <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                <Button aria-haspopup="true" size="icon" variant="ghost">
+                                                    <MoreHorizontal className="h-4 w-4" />
+                                                </Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                                    <DropdownMenuItem onClick={() => handleOpenWorkshopStageDialog(stage)}>
+                                                        <Edit className="mr-2 h-4 w-4" /> Edit
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteWorkshopStage(stage.id)}>
                                                         <Trash2 className="mr-2 h-4 w-4" /> Delete
                                                     </DropdownMenuItem>
                                                 </DropdownMenuContent>
@@ -490,6 +589,27 @@ export default function SettingsPage() {
             </div>
             <DialogFooter><Button type="submit">Save</Button></DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      
+      <Dialog open={isWorkshopStageDialogOpen} onOpenChange={setIsWorkshopStageDialogOpen}>
+        <DialogContent>
+            <form onSubmit={handleWorkshopStageFormSubmit}>
+                <DialogHeader>
+                    <DialogTitle>{editingWorkshopStage?.id ? 'Edit Stage' : 'Add Stage'}</DialogTitle>
+                </DialogHeader>
+                <div className="py-4 grid gap-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="name">Stage Name</Label>
+                        <Input id="name" name="name" defaultValue={editingWorkshopStage?.name} required />
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="order">Order</Label>
+                        <Input id="order" name="order" type="number" defaultValue={editingWorkshopStage?.order} required />
+                    </div>
+                </div>
+                <DialogFooter><Button type="submit">Save</Button></DialogFooter>
+            </form>
         </DialogContent>
       </Dialog>
     </div>

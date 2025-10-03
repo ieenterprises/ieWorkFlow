@@ -1,11 +1,10 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -30,6 +29,7 @@ type SettingsContextType = {
     branches: BranchType[];
     posDevices: PosDeviceType[];
     printers: PrinterType[];
+    workshopStages: WorkshopStage[];
     receiptSettings: Record<string, ReceiptSettings>;
     paymentTypes: PaymentType[];
     taxes: Tax[];
@@ -61,6 +61,9 @@ type SettingsContextType = {
     addPrinter: (printer: Omit<PrinterType, 'id' | 'businessId'>) => Promise<void>;
     updatePrinter: (id: string, printer: Partial<PrinterType>) => Promise<void>;
     deletePrinter: (id: string) => Promise<void>;
+    addWorkshopStage: (stage: Omit<WorkshopStage, 'id' | 'businessId'>) => Promise<void>;
+    updateWorkshopStage: (id: string, stage: Partial<WorkshopStage>) => Promise<void>;
+    deleteWorkshopStage: (id: string) => Promise<boolean>;
     setReceiptSettings: (value: React.SetStateAction<Record<string, ReceiptSettings>>) => void;
     addPaymentType: (pt: Omit<PaymentType, 'id' | 'businessId'>) => Promise<void>;
     updatePaymentType: (id: string, pt: Partial<PaymentType>) => Promise<void>;
@@ -155,6 +158,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [branches, setBranches] = useState<BranchType[]>([]);
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
+    const [workshopStages, setWorkshopStagesState] = useState<WorkshopStage[]>([]);
     const [receiptSettings, setReceiptSettingsState] = useState<Record<string, ReceiptSettings>>({});
     const [paymentTypes, setPaymentTypesState] = useState<PaymentType[]>([]);
     const [taxes, setTaxesState] = useState<Tax[]>([]);
@@ -279,6 +283,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         branches: setBranches,
                         pos_devices: setPosDevices,
                         printers: setPrintersState,
+                        workshop_stages: setWorkshopStagesState,
                         taxes: setTaxesState,
                         payment_types: setPaymentTypesState,
                         shifts: setShiftsState,
@@ -311,7 +316,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoggedInUser(null);
                 setLoadingUser(false);
                 // Clear all data on logout
-                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
+                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
         });
@@ -432,6 +437,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addPrinter = addDocFactory('printers');
     const updatePrinter = updateDocFactory('printers');
     const deletePrinter = deleteDocFactory('printers');
+    const addWorkshopStage = addDocFactory('workshop_stages');
+    const updateWorkshopStage = updateDocFactory('workshop_stages');
+    const deleteWorkshopStage = async (id: string): Promise<boolean> => {
+        // In a real app, you might check if the stage is in use.
+        await deleteDoc(doc(db, 'workshop_stages', id));
+        return true;
+    };
     const addPaymentType = addDocFactory('payment_types');
     const updatePaymentType = updateDocFactory('payment_types');
     const deletePaymentType = deleteDocFactory('payment_types');
@@ -619,6 +631,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         branches, addBranch, updateBranch, deleteBranch,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, addPrinter, updatePrinter, deletePrinter,
+        workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
         receiptSettings, setReceiptSettings,
         paymentTypes, addPaymentType, updatePaymentType, deletePaymentType,
         taxes, addTax, updateTax, deleteTax,

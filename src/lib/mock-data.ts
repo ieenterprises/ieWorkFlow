@@ -1,5 +1,4 @@
 
-
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import { MOCK_INITIAL_DEPARTMENTS as initialMockDepartments } from "@/hooks/use-settings";
@@ -44,6 +43,12 @@ const MOCK_PAYMENT_TYPES = [
     { name: 'Cash', type: 'Cash' },
     { name: 'Card', type: 'Card' },
     { name: 'Credit', type: 'Credit' },
+];
+
+const MOCK_WORKSHOP_STAGES = [
+    { name: "Machining", order: 1 },
+    { name: "Finishing", order: 2 },
+    { name: "Inspection", order: 3 },
 ];
 
 const MOCK_JOB_ORDER_ITEMS: Omit<JobOrderItem, 'id'>[] = [
@@ -110,6 +115,8 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
 
   MOCK_TAXES.forEach(item => addWithBusinessId("taxes", item));
   MOCK_PAYMENT_TYPES.forEach(item => addWithBusinessId("payment_types", item));
+  MOCK_WORKSHOP_STAGES.forEach(item => addWithBusinessId("workshop_stages", item));
+
 
   // --- Add initial customers ---
   const cisconCustomer = addWithBusinessId("customers", MOCK_CUSTOMERS[0]);
@@ -125,6 +132,7 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
       status: "Not Started",
       items: jobOrderItems,
       requestDocuments: [],
+      completedStages: [],
   };
   addWithBusinessId("job_orders", jobOrder);
 
