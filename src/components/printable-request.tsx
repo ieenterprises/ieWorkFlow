@@ -1,0 +1,124 @@
+"use client";
+
+import React from "react";
+import { format } from "date-fns";
+import type { Request } from "@/lib/types";
+import { useSettings } from "@/hooks/use-settings";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Separator } from "@/components/ui/separator";
+import { IELogo } from "./ie-logo";
+
+type PrintableRequestProps = {
+  data: Request;
+  type: 'Request' | 'Requisition';
+};
+
+export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
+  ({ data, type }, ref) => {
+    const { users, jobOrders, currency } = useSettings();
+    
+    const requester = users.find(u => u.id === data.requestedById);
+    const assignee = users.find(u => u.id === data.assignedToId);
+    const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
+
+    const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
+
+    return (
+      <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
+        <header className="flex justify-between items-start pb-4 border-b">
+          <div className="flex items-center gap-4">
+            <IELogo className="w-16 h-16" />
+            <div>
+              {/* You can replace this with your actual business name from settings if available */}
+              <h1 className="text-2xl font-bold">ieWorkFlow</h1>
+              <p className="text-sm text-gray-600">Your Business Address, Anytown</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+            <p className="text-sm">Ref ID: {data.id.substring(0, 8)}...</p>
+            <p className="text-sm">Date: {format(new Date(data.date), "PPP")}</p>
+          </div>
+        </header>
+
+        <section className="my-6 grid grid-cols-2 gap-8 text-sm">
+            <div>
+                <h3 className="font-semibold mb-2 text-base">Details:</h3>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                    <span className="font-medium text-gray-600">Requested By:</span>
+                    <span>{requester?.name || 'N/A'}</span>
+                    <span className="font-medium text-gray-600">Assigned To:</span>
+                    <span>{assignee?.name || 'Unassigned'}</span>
+                     <span className="font-medium text-gray-600">Status:</span>
+                    <span>{data.status}</span>
+                </div>
+            </div>
+             <div>
+                <h3 className="font-semibold mb-2 text-base">Job Association:</h3>
+                {jobOrder ? (
+                     <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                        <span className="font-medium text-gray-600">Job Order #:</span>
+                        <span>{jobOrder.jobOrderNumber}</span>
+                        <span className="font-medium text-gray-600">Customer:</span>
+                        <span>{jobOrder.customerName}</span>
+                    </div>
+                ) : (
+                    <p className="text-gray-600">This requisition is for general stock.</p>
+                )}
+            </div>
+        </section>
+
+        {data.description && (
+            <section className="my-4 text-sm">
+                <h3 className="font-semibold mb-2 text-base">Description:</h3>
+                <p className="text-gray-700 p-3 border rounded-md bg-gray-50">{data.description}</p>
+            </section>
+        )}
+
+        <section className="my-6 flex-1">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-gray-100">
+                <TableHead className="w-1/2">Item Description</TableHead>
+                <TableHead className="text-center">Quantity</TableHead>
+                <TableHead className="text-right">Unit Price</TableHead>
+                <TableHead className="text-right">Total Price</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.items.map((item, index) => (
+                <TableRow key={item.id}>
+                  <TableCell className="font-medium">{item.name}</TableCell>
+                  <TableCell className="text-center">{item.quantity}</TableCell>
+                  <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
+                  <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <TableFooter>
+                <TableRow className="font-bold text-base bg-gray-50">
+                    <TableCell colSpan={3} className="text-right">Grand Total</TableCell>
+                    <TableCell className="text-right">{currency}{data.totalCost.toFixed(2)}</TableCell>
+                </TableRow>
+            </TableFooter>
+          </Table>
+        </section>
+
+        <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
+            <div className="grid grid-cols-2 gap-16">
+                <div className="text-center">
+                    <Separator className="bg-black h-[1px] mb-2"/>
+                    <p>Approved By</p>
+                </div>
+                 <div className="text-center">
+                    <Separator className="bg-black h-[1px] mb-2"/>
+                    <p>Received By</p>
+                </div>
+            </div>
+          <p className="text-center">Thank you for your business!</p>
+        </footer>
+      </div>
+    );
+  }
+);
+PrintableRequest.displayName = "PrintableRequest";

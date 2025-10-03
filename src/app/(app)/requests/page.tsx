@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import {
   Dialog,
@@ -50,12 +51,14 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, InventoryItem, DocumentReference } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { PrintableRequest } from "@/components/printable-request";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -96,6 +99,10 @@ export default function RequestsPage() {
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
 
+  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+  const [requestToPrint, setRequestToPrint] = useState<Request | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
+
   const { toast } = useToast();
 
   const isPrivilegedUser = useMemo(() => {
@@ -131,7 +138,7 @@ export default function RequestsPage() {
 
     try {
         if (editingRequest.id) {
-            await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
+            await updateDoc(doc(db, 'requests', editingRequest.id), requestData as any);
             toast({ title: "Request Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requestData);
@@ -173,7 +180,7 @@ export default function RequestsPage() {
       const newQuantity = parseInt(e.target.value, 10) || 0;
       if (editingItem) {
         setEditingItem(prev => ({...prev!, quantity: newQuantity}));
-        setItemTotalPrice(newQuantity * editingItem.price);
+        setItemTotalPrice(newQuantity * (editingItem.price || 0));
       }
   };
   
@@ -260,17 +267,45 @@ export default function RequestsPage() {
     setIsUploadDialogOpen(false);
   };
   
-  const canModifyRequest = useMemo(() => {
-    if (!loggedInUser) return () => false;
-    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-    
-    return (request: Request) => {
-        if (privilegedRoles.includes(loggedInUser.department)) {
-            return true;
-        }
-        return request.status !== 'Approved';
+  const handleSetManualItem = (manual: boolean) => {
+    setIsManualItem(manual);
+    if (manual && editingItem) {
+        setEditingItem(prev => ({
+            ...prev!,
+            name: '',
+            price: 0,
+            inventoryItemId: null
+        }));
+        setItemTotalPrice(0);
     }
-  }, [loggedInUser]);
+  };
+
+  const handleOpenPrintDialog = (request: Request) => {
+    setRequestToPrint(request);
+    setIsPrintDialogOpen(true);
+  };
+
+  const handlePrint = () => {
+    const content = printRef.current;
+    if (content) {
+      const printWindow = window.open('', '', 'height=800,width=800');
+      if (printWindow) {
+        printWindow.document.write('<html><head><title>Print Request</title>');
+        // You might need to link your stylesheet for production
+        printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
+        printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
+        printWindow.document.write('</head><body>');
+        printWindow.document.write(content.innerHTML);
+        printWindow.document.write('</body></html>');
+        printWindow.document.close();
+        printWindow.focus();
+        setTimeout(() => {
+          printWindow.print();
+          printWindow.close();
+        }, 250);
+      }
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -301,7 +336,6 @@ export default function RequestsPage() {
                 const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
-                const isModifiable = canModifyRequest(req);
 
                 return (
                   <TableRow key={req.id}>
@@ -316,8 +350,10 @@ export default function RequestsPage() {
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)} disabled={!isModifiable}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenRequestDialog(req)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog(req)}><Printer className="mr-2 h-4 w-4" /> Print</DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequest(req.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </TableCell>
@@ -382,20 +418,6 @@ export default function RequestsPage() {
                             value={editingRequest.description || ""}
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                         />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="status">Status</Label>
-                        <Select
-                            value={editingRequest.status}
-                            onValueChange={(value) => setEditingRequest(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected'}))}
-                        >
-                            <SelectTrigger id="status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Pending">Pending</SelectItem>
-                                <SelectItem value="Approved">Approved</SelectItem>
-                                <SelectItem value="Rejected">Rejected</SelectItem>
-                            </SelectContent>
-                        </Select>
                     </div>
                      <Separator />
                      <div className="space-y-2">
@@ -469,9 +491,9 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => setIsManualItem(false)} />
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
                           <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => setIsManualItem(true)} />
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
                           <Label htmlFor="manual">Add Manually</Label>
                       </div>
                       
@@ -553,6 +575,27 @@ export default function RequestsPage() {
                   </Button>
               </DialogFooter>
           </DialogContent>
+      </Dialog>
+
+      {/* Print Dialog */}
+      <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Print Preview</DialogTitle>
+            <DialogDescription>Review the document before printing.</DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 min-h-0">
+            <ScrollArea className="h-full bg-secondary rounded-md p-4">
+              <div className="flex justify-center">
+                {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Request" />}
+              </div>
+            </ScrollArea>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </div>
   );

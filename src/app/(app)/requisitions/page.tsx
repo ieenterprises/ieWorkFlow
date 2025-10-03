@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -62,12 +62,14 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { PrintableRequest } from "@/components/printable-request";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -108,6 +110,10 @@ export default function RequisitionsPage() {
 
   const [isMoveToInventoryDialogOpen, setIsMoveToInventoryDialogOpen] = useState(false);
   const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
+
+  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+  const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
 
   const { toast } = useToast();
 
@@ -265,17 +271,6 @@ export default function RequisitionsPage() {
     setUploadFiles(null);
     setIsUploadDialogOpen(false);
   };
-  
-  const canModifyRequisition = useMemo(() => {
-    if (!loggedInUser) return () => false;
-    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-    return (requisition: Request) => {
-      if (privilegedRoles.includes(loggedInUser.department)) {
-        return true;
-      }
-      return requisition.status !== 'Approved';
-    };
-  }, [loggedInUser]);
 
   const handleOpenMoveToInventoryDialog = (requisition: Request) => {
       setRequisitionToMove(requisition);
@@ -336,6 +331,31 @@ export default function RequisitionsPage() {
     }
 };
 
+  const handleOpenPrintDialog = (requisition: Request) => {
+    setRequisitionToPrint(requisition);
+    setIsPrintDialogOpen(true);
+  };
+
+  const handlePrint = () => {
+    const content = printRef.current;
+    if (content) {
+      const printWindow = window.open('', '', 'height=800,width=800');
+      if (printWindow) {
+        printWindow.document.write('<html><head><title>Print Requisition</title>');
+        printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
+        printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
+        printWindow.document.write('</head><body>');
+        printWindow.document.write(content.innerHTML);
+        printWindow.document.write('</body></html>');
+        printWindow.document.close();
+        printWindow.focus();
+        setTimeout(() => {
+          printWindow.print();
+          printWindow.close();
+        }, 250);
+      }
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -366,7 +386,6 @@ export default function RequisitionsPage() {
                 const requester = users.find(u => u.id === req.requestedById);
                 const assignee = users.find(u => u.id === req.assignedToId);
                 const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
-                const isModifiable = canModifyRequisition(req);
 
                 return (
                   <TableRow key={req.id}>
@@ -381,17 +400,18 @@ export default function RequisitionsPage() {
                        <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent>
-                                <DropdownMenuItem onSelect={() => handleOpenRequisitionDialog(req)} disabled={!isModifiable}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenRequisitionDialog(req)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog(req)}><Printer className="mr-2 h-4 w-4" /> Print</DropdownMenuItem>
                                 {req.status === 'Approved' && (
                                   <>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => handleOpenMoveToInventoryDialog(req)}>
                                       <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                                     </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
                                   </>
                                 )}
-                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequisition(req.id)} disabled={!isModifiable}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteRequisition(req.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </TableCell>
@@ -457,21 +477,6 @@ export default function RequisitionsPage() {
                             value={editingRequisition.description || ""}
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                         />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="status">Status</Label>
-                        <Select
-                            value={editingRequisition.status}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, status: value as 'Pending' | 'Approved' | 'Rejected' | 'Completed'}))}
-                        >
-                            <SelectTrigger id="status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Pending">Pending</SelectItem>
-                                <SelectItem value="Approved">Approved</SelectItem>
-                                <SelectItem value="Rejected">Rejected</SelectItem>
-                                <SelectItem value="Completed">Completed</SelectItem>
-                            </SelectContent>
-                        </Select>
                     </div>
                      <Separator />
                      <div className="space-y-2">
@@ -636,6 +641,27 @@ export default function RequisitionsPage() {
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
+
+        {/* Print Dialog */}
+        <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+            <DialogHeader>
+                <DialogTitle>Print Preview</DialogTitle>
+                <DialogDescription>Review the document before printing.</DialogDescription>
+            </DialogHeader>
+            <div className="flex-1 min-h-0">
+                <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                <div className="flex justify-center">
+                    {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" />}
+                </div>
+                </ScrollArea>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
+            </DialogFooter>
+            </DialogContent>
+      </Dialog>
     </div>
   );
 }
