@@ -10,7 +10,7 @@ import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { ArrowRight, Check, X } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +31,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
+import { Separator } from '@/components/ui/separator';
 
 export default function DashboardPage() {
     const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
@@ -39,11 +40,23 @@ export default function DashboardPage() {
     const assignedRequests = useMemo(() => {
         if (!loggedInUser) return [];
         return requests
-            .filter(req => req.assignedToId === loggedInUser.id)
+            .filter(req => req.assignedToId === loggedInUser.id && req.status === 'Pending')
             .map(req => ({
                 ...req,
                 jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
                 requester: users.find(u => u.id === req.requestedById),
+            }))
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [loggedInUser, requests, jobOrders, users]);
+
+    const myMaterialRequests = useMemo(() => {
+        if (!loggedInUser) return [];
+        return requests
+            .filter(req => req.requestedById === loggedInUser.id && (req.status === 'Approved' || req.status === 'Completed'))
+            .map(req => ({
+                ...req,
+                jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
+                assignee: users.find(u => u.id === req.assignedToId),
             }))
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
@@ -63,6 +76,15 @@ export default function DashboardPage() {
             toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
+        }
+    };
+
+    const handleMarkAsReceived = async (requestId: string) => {
+        try {
+            await updateDoc(doc(db, 'requests', requestId), { status: 'Completed' });
+            toast({ title: 'Items Received', description: 'The request has been marked as completed.' });
+        } catch (error: any) {
+            toast({ title: 'Error updating status', description: error.message, variant: 'destructive' });
         }
     };
 
@@ -146,6 +168,71 @@ export default function DashboardPage() {
                             </div>
                         )}
                     </Accordion>
+                </CardContent>
+            </Card>
+
+            <Separator />
+
+            <Card>
+                 <CardHeader>
+                    <CardTitle>My Material Requests</CardTitle>
+                    <CardDescription>
+                        Track the status of items you have requested.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                     <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>Date</TableHead>
+                                <TableHead>Job Order</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Approved By</TableHead>
+                                <TableHead className="text-right">Action</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {myMaterialRequests.length > 0 ? (
+                                myMaterialRequests.map(req => (
+                                    <TableRow key={req.id}>
+                                        <TableCell>{format(new Date(req.date), 'MMM d, yyyy')}</TableCell>
+                                        <TableCell>{req.jobOrder ? `#${req.jobOrder.jobOrderNumber}` : 'For Stock'}</TableCell>
+                                        <TableCell>
+                                            <Badge variant={req.status === 'Approved' ? 'default' : 'secondary'}>{req.status}</Badge>
+                                        </TableCell>
+                                        <TableCell>{req.assignee?.name || 'N/A'}</TableCell>
+                                        <TableCell className="text-right">
+                                            {req.status === 'Approved' && (
+                                                <AlertDialog>
+                                                    <AlertDialogTrigger asChild>
+                                                        <Button size="sm" variant="outline">
+                                                            <CheckCircle className="mr-2 h-4 w-4" /> Mark as Received
+                                                        </Button>
+                                                    </AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader>
+                                                            <AlertDialogTitle>Confirm Receipt</AlertDialogTitle>
+                                                            <AlertDialogDescription>
+                                                                Are you sure you have received all items for this request? This action will mark the request as completed.
+                                                            </AlertDialogDescription>
+                                                        </AlertDialogHeader>
+                                                        <AlertDialogFooter>
+                                                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                            <AlertDialogAction onClick={() => handleMarkAsReceived(req.id)}>Confirm</AlertDialogAction>
+                                                        </AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            )}
+                                        </TableCell>
+                                    </TableRow>
+                                ))
+                            ) : (
+                                <TableRow>
+                                    <TableCell colSpan={5} className="h-24 text-center">You have not made any requests yet.</TableCell>
+                                </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
                 </CardContent>
             </Card>
         </div>
