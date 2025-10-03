@@ -74,6 +74,7 @@ export type InventoryItem = {
     inventoryCategoryId: string;
     imageUrl?: string | null;
     type?: 'Raw Material' | 'Finished Good';
+    invoicePath?: string | null;
 }
 
 export type RequestItem = {
