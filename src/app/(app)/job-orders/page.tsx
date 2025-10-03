@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -9,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -40,6 +41,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     status: 'Not Started',
     items: [],
     requestDocuments: [],
+    finalCost: 0,
 };
 
 const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
@@ -48,6 +50,7 @@ const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
     description: '',
     quantity: 1,
     status: 'Pending',
+    price: 0,
 };
 
 const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
@@ -89,6 +92,9 @@ export default function JobOrdersPage() {
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' } | null>(null);
     const printRef = useRef<HTMLDivElement>(null);
 
+    const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
+    const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
+
 
     const { toast } = useToast();
     const router = useRouter();
@@ -121,8 +127,9 @@ export default function JobOrdersPage() {
     }, [selectedJobOrder, requests, users]);
 
     const totalJobCost = useMemo(() => {
+        if (selectedJobOrder?.finalCost) return selectedJobOrder.finalCost;
         return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
-    }, [jobOrderRequests]);
+    }, [jobOrderRequests, selectedJobOrder]);
 
     const allJobDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -192,6 +199,7 @@ export default function JobOrdersPage() {
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
+            finalCost: editingJobOrder.finalCost || 0,
         };
     
         try {
@@ -424,6 +432,35 @@ export default function JobOrdersPage() {
             }
         }
     };
+    
+    const handleOpenCostingDialog = () => {
+        if (!selectedJobOrder) return;
+        setCostingItems(selectedJobOrder.items.map(item => ({ ...item })));
+        setIsCostingDialogOpen(true);
+    };
+
+    const handleCostingItemChange = (itemId: string, newPrice: number) => {
+        setCostingItems(prevItems =>
+            prevItems.map(item =>
+                item.id === itemId ? { ...item, price: newPrice } : item
+            )
+        );
+    };
+
+    const handleSaveCosts = async () => {
+        if (!selectedJobOrder) return;
+        const total = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        try {
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
+                items: costingItems,
+                finalCost: total
+            });
+            toast({ title: "Costs Updated", description: `The final cost for this job has been set to ${currency}${total.toFixed(2)}.` });
+            setIsCostingDialogOpen(false);
+        } catch (error: any) {
+            toast({ title: "Error Saving Costs", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -478,6 +515,9 @@ export default function JobOrdersPage() {
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={() => handleMoveToWorkshop(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
                                                 <Wrench className="mr-2 h-4 w-4" /> Move to Workshop
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem onSelect={handleOpenCostingDialog} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                <DollarSign className="mr-2 h-4 w-4" /> Set Final Costs
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
@@ -556,7 +596,7 @@ export default function JobOrdersPage() {
                                             <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-2">
-                                                        <DollarSign className="h-4 w-4 text-muted-foreground" />
+                                                        <FileUp className="h-4 w-4 text-muted-foreground" />
                                                         <span>Request from {req.requesterName}</span>
                                                     </div>
                                                     <span className="font-medium">{currency}{req.usedCost.toFixed(2)}</span>
@@ -743,7 +783,7 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
             
-            {/* This dialog is now used by the main Job Order dialog */}
+            {/* This dialog is used by the main Job Order dialog */}
             <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -867,6 +907,57 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* Final Costing Dialog */}
+            <Dialog open={isCostingDialogOpen} onOpenChange={setIsCostingDialogOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Set Final Job Costs</DialogTitle>
+                        <DialogDescription>
+                            Enter the final price for each item on this job order to calculate the invoice total.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 max-h-[60vh] overflow-y-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Item Description</TableHead>
+                                    <TableHead className="w-20 text-center">Qty</TableHead>
+                                    <TableHead className="w-40 text-right">Final Price</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {costingItems.map(item => (
+                                    <TableRow key={item.id}>
+                                        <TableCell className="font-medium">{item.description}</TableCell>
+                                        <TableCell className="text-center">{item.quantity}</TableCell>
+                                        <TableCell className="text-right">
+                                            <Input
+                                                type="number"
+                                                step="0.01"
+                                                value={item.price || ''}
+                                                onChange={(e) => handleCostingItemChange(item.id, parseFloat(e.target.value) || 0)}
+                                                className="text-right"
+                                                placeholder="0.00"
+                                            />
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
+                     <div className="flex justify-end font-bold text-lg pr-6 pt-2">
+                        Total: {currency}
+                        {costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsCostingDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveCosts}>Save Costs</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
+
+    

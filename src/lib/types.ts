@@ -39,6 +39,7 @@ export type JobOrderItem = {
     description: string;
     quantity: number;
     status: 'Pending' | 'In Progress' | 'Completed' | 'On Hold';
+    price?: number; // Added for final job costing
 };
 
 export type JobOrder = {
@@ -52,6 +53,7 @@ export type JobOrder = {
     businessId: string;
     requestDocuments?: DocumentReference[];
     deadline?: string;
+    finalCost?: number;
 };
 
 export type InventoryCategory = {
@@ -716,3 +718,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    

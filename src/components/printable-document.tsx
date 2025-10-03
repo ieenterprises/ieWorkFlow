@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React, { useMemo } from "react";
@@ -25,14 +26,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     }, [requests, jobOrder.id]);
 
     const totalCost = useMemo(() => {
-        return jobOrderRequests.reduce((acc, req) => {
-            const usedCost = req.items.reduce((itemAcc, item) => {
-                const quantityToUse = item.utilizedQuantity ?? 0;
-                return itemAcc + (item.price * quantityToUse);
-            }, 0);
-            return acc + usedCost;
-        }, 0);
-    }, [jobOrderRequests]);
+        return jobOrder.finalCost ?? 0;
+    }, [jobOrder]);
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
@@ -76,8 +71,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-100">
-                <TableHead className="w-[80%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
+                <TableHead className="w-[60%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
                 <TableHead className="text-center">Quantity</TableHead>
+                {type !== 'Waybill' && <TableHead className="text-right">Unit Price</TableHead>}
+                {type !== 'Waybill' && <TableHead className="text-right">Total Price</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -85,18 +82,20 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <TableRow key={index}>
                   <TableCell className="font-medium">{item.description}</TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
+                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell>}
+                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>}
                 </TableRow>
               ))}
               {jobOrder.items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={2} className="text-center py-8 text-gray-500">No items listed for this job.</TableCell>
+                  <TableCell colSpan={type === 'Waybill' ? 2 : 4} className="text-center py-8 text-gray-500">No items listed for this job.</TableCell>
                 </TableRow>
               )}
             </TableBody>
             {type !== 'Waybill' && (
                 <TableFooter>
                     <TableRow className="font-bold text-base bg-gray-50">
-                        <TableCell className="text-right">Grand Total</TableCell>
+                        <TableCell colSpan={3} className="text-right">Grand Total</TableCell>
                         <TableCell className="text-right">{currency}{totalCost.toFixed(2)}</TableCell>
                     </TableRow>
                 </TableFooter>
@@ -132,3 +131,4 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 );
 PrintableDocument.displayName = "PrintableDocument";
 
+    
