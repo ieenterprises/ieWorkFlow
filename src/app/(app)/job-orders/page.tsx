@@ -452,6 +452,8 @@ export default function JobOrdersPage() {
     const handleOpenCostingDialog = () => {
         if (!selectedJobOrder) return;
         setCostingItems(selectedJobOrder.items.map(item => ({ ...item })));
+        // Use existing finalCost if available, otherwise calculate from items
+        setTotalCost(selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0));
         setIsCostingDialogOpen(true);
     };
 
@@ -465,17 +467,6 @@ export default function JobOrdersPage() {
 
     const handleTotalCostChange = (newTotal: number) => {
         setTotalCost(newTotal);
-        if (costingItems.length > 0) {
-            const totalQuantity = costingItems.reduce((acc, item) => acc + item.quantity, 0);
-            if (totalQuantity > 0) {
-                setCostingItems(prevItems =>
-                    prevItems.map(item => ({
-                        ...item,
-                        price: parseFloat(((newTotal / totalQuantity) * (item.quantity / item.quantity)).toFixed(2))
-                    }))
-                );
-            }
-        }
     };
 
     const handleSaveCosts = async () => {
@@ -1013,5 +1004,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    
