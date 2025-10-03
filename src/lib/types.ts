@@ -37,7 +37,7 @@ export type JobOrderItem = {
     serialNumber: string;
     description: string;
     quantity: number;
-    status: 'Pending' | 'In Progress' | 'Completed' | 'On Hold';
+    remark: string;
     price?: number;
 };
 

@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -49,7 +48,7 @@ const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
     serialNumber: '1',
     description: '',
     quantity: 1,
-    status: 'Pending',
+    remark: 'Pending',
     price: 0,
 };
 
@@ -557,7 +556,7 @@ export default function JobOrdersPage() {
                                         <TableHead className="w-16">S/N</TableHead>
                                         <TableHead>Equipment Description</TableHead>
                                         <TableHead className="text-center">Qty</TableHead>
-                                        <TableHead>Status</TableHead>
+                                        <TableHead>Remark</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -566,7 +565,7 @@ export default function JobOrdersPage() {
                                             <TableCell>{item.serialNumber}</TableCell>
                                             <TableCell className="font-medium">{item.description}</TableCell>
                                             <TableCell className="text-center">{item.quantity}</TableCell>
-                                            <TableCell><Badge variant="outline">{item.status}</Badge></TableCell>
+                                            <TableCell><Badge variant="outline">{item.remark}</Badge></TableCell>
                                         </TableRow>
                                     )) : (
                                         <TableRow><TableCell colSpan={4} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
@@ -765,16 +764,8 @@ export default function JobOrdersPage() {
                             <Input id="item-qty" type="number" value={editingItem?.quantity || 1} onChange={(e) => setEditingItem(prev => prev ? {...prev, quantity: parseInt(e.target.value)} : null)} />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="item-status">Status</Label>
-                            <Select value={editingItem?.status} onValueChange={(value) => setEditingItem(prev => prev ? {...prev, status: value as JobOrderItem['status']} : null)}>
-                                <SelectTrigger><SelectValue/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="Pending">Pending</SelectItem>
-                                    <SelectItem value="In Progress">In Progress</SelectItem>
-                                    <SelectItem value="Completed">Completed</SelectItem>
-                                    <SelectItem value="On Hold">On Hold</SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <Label htmlFor="item-remark">Remark</Label>
+                            <Textarea id="item-remark" value={editingItem?.remark || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, remark: e.target.value} : null)} />
                         </div>
                     </div>
                     <DialogFooter>
