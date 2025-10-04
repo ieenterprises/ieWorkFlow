@@ -2,14 +2,14 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
-import { format } from "date-fns";
+import { format, isWithinInterval, startOfDay } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -27,6 +27,10 @@ import { useRouter } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { DateRange } from "react-day-picker";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { Calendar } from "@/components/ui/calendar";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -95,6 +99,11 @@ export default function JobOrdersPage() {
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
     const [totalCost, setTotalCost] = useState(0);
 
+    const [date, setDate] = useState<DateRange | undefined>({
+      from: startOfDay(new Date()),
+      to: new Date(),
+    });
+
 
     const { toast } = useToast();
     const router = useRouter();
@@ -112,8 +121,16 @@ export default function JobOrdersPage() {
 
 
     const sortedJobOrders = useMemo(() => {
-        return [...jobOrders].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    }, [jobOrders]);
+        return [...jobOrders]
+            .filter(jo => {
+                if (!date?.from) return true;
+                const joDate = new Date(jo.date);
+                const toDate = date.to ? new Date(date.to) : new Date(date.from);
+                toDate.setHours(23, 59, 59, 999);
+                return isWithinInterval(joDate, { start: date.from, end: toDate });
+            })
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [jobOrders, date]);
     
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -517,36 +534,77 @@ export default function JobOrdersPage() {
 
 
     return (
-        <div className="flex h-full">
+        <div className="flex h-full flex-col md:flex-row">
             {/* Master View */}
-            <Card className="w-1/3 h-full flex flex-col">
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
+            <Card className="w-full md:w-1/3 h-full flex flex-col">
+                <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <div className="flex-1">
                         <CardTitle>Job Orders</CardTitle>
                         <CardDescription>All jobs for your company.</CardDescription>
                     </div>
-                    <Button size="sm" onClick={handleAddNewJobOrder}><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                    <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
                 </CardHeader>
+                <div className="px-6 pb-4">
+                     <Popover>
+                        <PopoverTrigger asChild>
+                        <Button
+                            id="date"
+                            variant={"outline"}
+                            className={cn(
+                                "w-full justify-start text-left font-normal",
+                                !date && "text-muted-foreground"
+                            )}
+                        >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {date?.from ? (
+                                date.to ? (
+                                    <>
+                                    {format(date.from, "LLL dd, y")} -{" "}
+                                    {format(date.to, "LLL dd, y")}
+                                    </>
+                                ) : (
+                                    format(date.from, "LLL dd, y")
+                                )
+                                ) : (
+                                <span>Pick a date</span>
+                                )}
+                        </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                        <Calendar
+                            initialFocus
+                            mode="range"
+                            defaultMonth={date?.from}
+                            selected={date}
+                            onSelect={setDate}
+                            numberOfMonths={2}
+                        />
+                        </PopoverContent>
+                    </Popover>
+                </div>
                 <CardContent className="flex-1 overflow-auto p-0">
-                    <div className="divide-y">
-                        {sortedJobOrders.map(job => (
-                            <button key={job.id} onClick={() => handleSelectJobOrder(job)} className={`w-full text-left p-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
-                                <div className="flex justify-between items-start">
-                                    <div className="font-semibold">{job.customerName}</div>
-                                    <div className="text-xs text-muted-foreground">{format(new Date(job.date), 'MMM d, yyyy')}</div>
-                                </div>
-                                <div className="flex justify-between items-center mt-1">
-                                    <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
-                                    <JobStatusBadge status={job.status} />
-                                </div>
-                            </button>
-                        ))}
-                    </div>
+                    <ScrollArea className="h-full">
+                        <div className="divide-y">
+                            {sortedJobOrders.map(job => (
+                                <button key={job.id} onClick={() => handleSelectJobOrder(job)} className={`w-full text-left p-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
+                                    <div className="flex justify-between items-start">
+                                        <div className="font-semibold">{job.customerName}</div>
+                                        <div className="text-xs text-muted-foreground">{format(new Date(job.date), 'MMM d, yyyy')}</div>
+                                    </div>
+                                    <div className="flex justify-between items-center mt-1">
+                                        <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
+                                        <JobStatusBadge status={job.status} />
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </ScrollArea>
                 </CardContent>
             </Card>
 
             {/* Detail View */}
-            <div className="w-2/3 h-full p-6">
+            <div className="w-full md:w-2/3 h-full overflow-y-auto">
+              <div className="p-0 md:p-6 h-full">
                 {selectedJobOrder ? (
                     <Card className="h-full flex flex-col">
                         <CardHeader>
@@ -624,7 +682,7 @@ export default function JobOrdersPage() {
 
                             <Separator className="my-6" />
 
-                            <div className="grid grid-cols-2 gap-6">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                 <div>
                                     <h3 className="text-lg font-semibold mb-2">All Documents</h3>
                                     {allJobDocuments.length > 0 ? (
@@ -682,6 +740,7 @@ export default function JobOrdersPage() {
                         <p>Select a job order to view its details or create a new one.</p>
                     </div>
                 )}
+              </div>
             </div>
 
             {/* New/Edit Job Order Dialog */}
@@ -1008,3 +1067,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    
