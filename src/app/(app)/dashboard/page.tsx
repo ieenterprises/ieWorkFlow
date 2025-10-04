@@ -32,13 +32,13 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getDashboardColumns, type DashboardRequestRow } from "./columns";
+import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
 
 export default function DashboardPage() {
     const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
     const { toast } = useToast();
 
-    const assignedRequests = useMemo(() => {
+    const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
             .filter(req => req.assignedToId === loggedInUser.id && req.status === 'Pending')
@@ -89,6 +89,7 @@ export default function DashboardPage() {
         }
     };
 
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject), []);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleMarkAsReceived), []);
 
 
@@ -105,73 +106,20 @@ export default function DashboardPage() {
 
             <Card>
                 <CardHeader>
-                    <div className="flex justify-between items-center">
-                        <CardTitle>Assigned Requests</CardTitle>
-                    </div>
+                    <CardTitle>Assigned Requests</CardTitle>
                     <CardDescription>
                         These are material and service requests assigned to you for approval or processing.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <Accordion type="single" collapsible className="w-full">
-                        {assignedRequests.length > 0 ? (
-                            assignedRequests.map(req => (
-                                <AccordionItem value={req.id} key={req.id}>
-                                    <AccordionTrigger className="hover:no-underline">
-                                        <div className="grid grid-cols-5 gap-4 text-sm text-left w-full pr-4">
-                                            <div className="font-medium">{format(new Date(req.date), 'MMM d, yyyy')}</div>
-                                            <div>{req.jobOrder ? `#${req.jobOrder.jobOrderNumber}` : 'N/A'}</div>
-                                            <div>{req.requester?.name || 'N/A'}</div>
-                                            <div>{currency}{req.totalCost.toFixed(2)}</div>
-                                            <div>
-                                                <Badge variant={req.status === 'Approved' ? 'default' : req.status === 'Rejected' ? 'destructive' : 'outline'}>
-                                                    {req.status}
-                                                </Badge>
-                                            </div>
-                                        </div>
-                                    </AccordionTrigger>
-                                    <AccordionContent>
-                                        <div className="p-4 bg-muted/50 rounded-md">
-                                            <h4 className="font-semibold mb-2">Request Details</h4>
-                                            <p className="text-sm text-muted-foreground mb-4">
-                                                {req.description || 'No description provided.'}
-                                            </p>
-                                            <div className="flex justify-end gap-2">
-                                                {req.status === 'Pending' && (
-                                                    <>
-                                                        <Button size="sm" variant="outline" onClick={() => handleApprove(req.id)}>
-                                                            <Check className="mr-2 h-4 w-4" /> Approve
-                                                        </Button>
-                                                        <AlertDialog>
-                                                            <AlertDialogTrigger asChild>
-                                                                <Button size="sm" variant="destructive">
-                                                                    <X className="mr-2 h-4 w-4" /> Reject
-                                                                </Button>
-                                                            </AlertDialogTrigger>
-                                                            <AlertDialogContent>
-                                                                <AlertDialogHeader>
-                                                                    <AlertDialogTitle>Are you sure you want to reject?</AlertDialogTitle>
-                                                                    <AlertDialogDescription>This will permanently delete the request. This action cannot be undone.</AlertDialogDescription>
-                                                                </AlertDialogHeader>
-                                                                <AlertDialogFooter>
-                                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                                    <AlertDialogAction onClick={() => handleReject(req.id)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
-                                                                </AlertDialogFooter>
-                                                            </AlertDialogContent>
-                                                        </AlertDialog>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </AccordionContent>
-                                </AccordionItem>
-                            ))
-                        ) : (
-                             <div className="h-24 text-center text-muted-foreground flex items-center justify-center">
-                                You have no requests assigned to you.
-                            </div>
-                        )}
-                    </Accordion>
+                     <DataTable
+                        columns={assignedRequestsColumns}
+                        data={assignedRequests}
+                     >
+                        <DataTableToolbar
+                            filterColumn="jobOrder"
+                        />
+                     </DataTable>
                 </CardContent>
             </Card>
 
@@ -179,7 +127,7 @@ export default function DashboardPage() {
 
             <Card>
                  <CardHeader>
-                    <CardTitle>Requests Status</CardTitle>
+                    <CardTitle>My Requests Status</CardTitle>
                     <CardDescription>
                         Track the status of items you have requested.
                     </CardDescription>
