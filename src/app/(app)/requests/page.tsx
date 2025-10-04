@@ -270,7 +270,7 @@ export default function RequestsPage() {
   
   const tableData = useMemo<RequestRow[]>(() => {
     return requests
-      .filter(req => req.jobOrderId && req.items.every(item => item.inventoryItemId !== null))
+      .filter(req => req.jobOrderId) // Show all requests linked to a job order
       .map(req => ({
         ...req,
         jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
