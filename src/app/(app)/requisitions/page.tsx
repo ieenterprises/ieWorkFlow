@@ -130,7 +130,7 @@ export default function RequisitionsPage() {
     
     const requisitionData = {
         ...editingRequisition,
-        jobOrderId: editingRequisition.jobOrderId === 'none' ? '' : editingRequisition.jobOrderId,
+        jobOrderId: editingRequisition.jobOrderId === 'none' ? '' : editingRequisition.jobOrderId || '',
         totalCost,
         businessId: loggedInUser.businessId,
     };
