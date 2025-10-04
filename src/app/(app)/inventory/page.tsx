@@ -197,6 +197,7 @@ export default function InventoryPage() {
   const [multiUpdateQuantities, setMultiUpdateQuantities] = useState<Record<string, number>>({});
   const [multiUpdatePrices, setMultiUpdatePrices] = useState<Record<string, number>>({});
   const [multiUpdateTotalPrices, setMultiUpdateTotalPrices] = useState<Record<string, number>>({});
+  const [multiUpdateInvoices, setMultiUpdateInvoices] = useState<Record<string, File>>({});
 
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
@@ -482,11 +483,28 @@ export default function InventoryPage() {
     for (const item of itemsToUpdate) {
         const quantityToAdd = multiUpdateQuantities[item.id] || 0;
         const newPrice = multiUpdatePrices[item.id] !== undefined ? multiUpdatePrices[item.id] : item.price;
+        const invoiceFile = multiUpdateInvoices[item.id];
+        let newInvoicePath = item.invoicePath;
+
+        if (invoiceFile) {
+            try {
+                const invoiceFilePath = `inventory_invoices/${item.id}/${invoiceFile.name}`;
+                await uploadFile(loggedInUser.businessId, `inventory_invoices/${item.id}`, invoiceFile, () => {}); // No progress tracking for now in batch
+                newInvoicePath = invoiceFilePath;
+            } catch (error) {
+                 toast({ title: `Invoice Upload Failed`, description: `Could not upload invoice for ${item.name}.`, variant: "destructive" });
+                 // Continue to update stock even if invoice fails
+            }
+        }
         
         if (quantityToAdd > 0) {
             const newTotalQuantity = item.quantity + quantityToAdd;
             const itemRef = doc(db, 'inventory', item.id);
-            batch.update(itemRef, { quantity: newTotalQuantity, price: newPrice });
+            batch.update(itemRef, { 
+                quantity: newTotalQuantity, 
+                price: newPrice,
+                invoicePath: newInvoicePath // Update invoice path
+            });
 
             requisitionItems.push({
                 id: `item_${Date.now()}_${item.id}`,
@@ -520,6 +538,7 @@ export default function InventoryPage() {
         setMultiUpdateQuantities({});
         setMultiUpdatePrices({});
         setMultiUpdateTotalPrices({});
+        setMultiUpdateInvoices({});
     } catch (error: any) {
         toast({ title: "Error updating stock", description: error.message, variant: "destructive" });
     } finally {
@@ -555,10 +574,24 @@ export default function InventoryPage() {
 
   const handleMultiQuantityChange = (itemId: string, value: number) => {
     const newQuantity = value;
-    const unitPrice = multiUpdatePrices[itemId] || 0;
+    const unitPrice = multiUpdatePrices[itemId] || itemsToUpdate.find(i => i.id === itemId)?.price || 0;
     const newTotalPrice = newQuantity * unitPrice;
     setMultiUpdateQuantities(prev => ({ ...prev, [itemId]: newQuantity }));
-    setMultiUpdateTotalPrices(prev => ({ ...prev, [itemId]: newTotalPrice }));
+    if(multiUpdatePrices[itemId] !== undefined) {
+      setMultiUpdateTotalPrices(prev => ({ ...prev, [itemId]: newTotalPrice }));
+    }
+  };
+  
+  const handleMultiInvoiceChange = (itemId: string, file: File | null) => {
+    setMultiUpdateInvoices(prev => {
+      const newInvoices = { ...prev };
+      if (file) {
+        newInvoices[itemId] = file;
+      } else {
+        delete newInvoices[itemId];
+      }
+      return newInvoices;
+    });
   };
 
   return (
@@ -773,7 +806,7 @@ export default function InventoryPage() {
 
       {/* Multiple Stock Update Dialog */}
       <Dialog open={isMultiUpdateDialogOpen} onOpenChange={setIsMultiUpdateDialogOpen}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>Multiple Stock Update</DialogTitle>
             <DialogDescription>Select items from your inventory to update their stock levels and prices.</DialogDescription>
@@ -840,7 +873,7 @@ export default function InventoryPage() {
                                     step="0.01"
                                     placeholder={item.price.toFixed(2)}
                                     className="h-8"
-                                    value={multiUpdatePrices[item.id] ?? ''}
+                                    value={multiUpdatePrices[item.id] ?? item.price}
                                     onChange={(e) => handleMultiPriceChange(item.id, 'unit', Number(e.target.value))}
                                 />
                             </div>
@@ -853,6 +886,15 @@ export default function InventoryPage() {
                                     className="h-8"
                                     value={multiUpdateTotalPrices[item.id] ?? ''}
                                     onChange={(e) => handleMultiPriceChange(item.id, 'total', Number(e.target.value))}
+                                />
+                            </div>
+                            <div className="col-span-12 sm:col-span-11 sm:col-start-4 space-y-1">
+                                <Label htmlFor={`invoice-${item.id}`} className="text-xs">Invoice</Label>
+                                <Input
+                                    id={`invoice-${item.id}`}
+                                    type="file"
+                                    className="h-8"
+                                    onChange={(e) => handleMultiInvoiceChange(item.id, e.target.files ? e.target.files[0] : null)}
                                 />
                             </div>
                             <div className="col-span-2 sm:col-span-1 text-right">
