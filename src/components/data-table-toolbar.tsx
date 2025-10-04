@@ -5,7 +5,7 @@ import * as React from "react"
 import { X, Trash2, Download } from "lucide-react"
 import { Table } from "@tanstack/react-table"
 import { DateRange } from "react-day-picker"
-import { addDays, format } from "date-fns"
+import { addDays, format, startOfDay } from "date-fns"
 import Papa from "papaparse"
 
 import { Button } from "@/components/ui/button"
@@ -34,16 +34,19 @@ export function DataTableToolbar<TData extends {id: string}>({
 }: DataTableToolbarProps<TData>) {
   const isFiltered = table.getState().columnFilters.length > 0
   const [date, setDate] = React.useState<DateRange | undefined>({
-    from: addDays(new Date(), -30),
+    from: startOfDay(new Date()),
     to: new Date(),
   })
   
   React.useEffect(() => {
-    if (date?.from && date?.to) {
-        table.setColumnFilters(prev => ([...prev.filter(f => f.id !== 'date'), {
-            id: 'date',
-            value: [date.from, date.to]
-        }]));
+    const dateColumn = table.getColumn('date');
+    if (dateColumn) {
+        if (date?.from && date?.to) {
+            dateColumn.setFilterValue([date.from, date.to]);
+        } else {
+            // If date is cleared, remove the filter
+            dateColumn.setFilterValue(undefined);
+        }
     }
   }, [date, table]);
 
@@ -123,6 +126,23 @@ export function DataTableToolbar<TData extends {id: string}>({
               />
             </PopoverContent>
         </Popover>
+         {statuses.length > 0 && table.getColumn("status") && (
+          <DataTableFacetedFilter
+            column={table.getColumn("status")}
+            title="Status"
+            options={statuses}
+          />
+        )}
+        {isFiltered && (
+          <Button
+            variant="ghost"
+            onClick={() => table.resetColumnFilters()}
+            className="h-8 px-2 lg:px-3"
+          >
+            Reset
+            <X className="ml-2 h-4 w-4" />
+          </Button>
+        )}
       </div>
       <div className="flex items-center space-x-2">
         {table.getFilteredSelectedRowModel().rows.length > 0 && onDelete && (
