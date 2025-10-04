@@ -32,7 +32,6 @@ export function DataTableToolbar<TData extends {id: string}>({
   onDelete,
   children,
 }: DataTableToolbarProps<TData>) {
-  const isFiltered = table.getState().columnFilters.length > 0
   const [date, setDate] = React.useState<DateRange | undefined>({
     from: startOfDay(new Date()),
     to: new Date(),
@@ -132,16 +131,6 @@ export function DataTableToolbar<TData extends {id: string}>({
             title="Status"
             options={statuses}
           />
-        )}
-        {isFiltered && (
-          <Button
-            variant="ghost"
-            onClick={() => table.resetColumnFilters()}
-            className="h-8 px-2 lg:px-3"
-          >
-            Reset
-            <X className="ml-2 h-4 w-4" />
-          </Button>
         )}
       </div>
       <div className="flex items-center space-x-2">
