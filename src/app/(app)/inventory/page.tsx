@@ -196,6 +196,7 @@ export default function InventoryPage() {
   const [itemsToUpdate, setItemsToUpdate] = useState<InventoryItem[]>([]);
   const [multiUpdateQuantities, setMultiUpdateQuantities] = useState<Record<string, number>>({});
   const [multiUpdatePrices, setMultiUpdatePrices] = useState<Record<string, number>>({});
+  const [multiUpdateTotalPrices, setMultiUpdateTotalPrices] = useState<Record<string, number>>({});
 
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
@@ -518,6 +519,7 @@ export default function InventoryPage() {
         setItemsToUpdate([]);
         setMultiUpdateQuantities({});
         setMultiUpdatePrices({});
+        setMultiUpdateTotalPrices({});
     } catch (error: any) {
         toast({ title: "Error updating stock", description: error.message, variant: "destructive" });
     } finally {
@@ -535,6 +537,29 @@ export default function InventoryPage() {
     }
   };
 
+  const handleMultiPriceChange = (itemId: string, field: 'unit' | 'total', value: number) => {
+    const qty = multiUpdateQuantities[itemId] || 0;
+
+    if (field === 'unit') {
+        const newUnitPrice = value;
+        const newTotalPrice = qty * newUnitPrice;
+        setMultiUpdatePrices(prev => ({ ...prev, [itemId]: newUnitPrice }));
+        setMultiUpdateTotalPrices(prev => ({ ...prev, [itemId]: newTotalPrice }));
+    } else { // field === 'total'
+        const newTotalPrice = value;
+        const newUnitPrice = qty > 0 ? parseFloat((newTotalPrice / qty).toFixed(2)) : 0;
+        setMultiUpdatePrices(prev => ({ ...prev, [itemId]: newUnitPrice }));
+        setMultiUpdateTotalPrices(prev => ({ ...prev, [itemId]: newTotalPrice }));
+    }
+  };
+
+  const handleMultiQuantityChange = (itemId: string, value: number) => {
+    const newQuantity = value;
+    const unitPrice = multiUpdatePrices[itemId] || 0;
+    const newTotalPrice = newQuantity * unitPrice;
+    setMultiUpdateQuantities(prev => ({ ...prev, [itemId]: newQuantity }));
+    setMultiUpdateTotalPrices(prev => ({ ...prev, [itemId]: newTotalPrice }));
+  };
 
   return (
     <div className="space-y-8">
@@ -748,7 +773,7 @@ export default function InventoryPage() {
 
       {/* Multiple Stock Update Dialog */}
       <Dialog open={isMultiUpdateDialogOpen} onOpenChange={setIsMultiUpdateDialogOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>Multiple Stock Update</DialogTitle>
             <DialogDescription>Select items from your inventory to update their stock levels and prices.</DialogDescription>
@@ -794,9 +819,9 @@ export default function InventoryPage() {
                 <ScrollArea className="h-64 pr-4">
                     <div className="space-y-3">
                     {itemsToUpdate.map((item) => (
-                        <div key={item.id} className="grid grid-cols-12 gap-2 items-center p-2 border rounded-md">
-                            <span className="col-span-4 truncate font-medium">{item.name}</span>
-                            <div className="col-span-3 space-y-1">
+                        <div key={item.id} className="grid grid-cols-12 gap-2 items-start p-3 border rounded-md">
+                            <span className="col-span-12 sm:col-span-3 truncate font-medium pt-2">{item.name}</span>
+                            <div className="col-span-6 sm:col-span-2 space-y-1">
                                 <Label htmlFor={`qty-${item.id}`} className="text-xs">Qty to Add</Label>
                                 <Input
                                     id={`qty-${item.id}`}
@@ -804,10 +829,10 @@ export default function InventoryPage() {
                                     placeholder="0"
                                     className="h-8"
                                     value={multiUpdateQuantities[item.id] || ''}
-                                    onChange={(e) => setMultiUpdateQuantities(prev => ({ ...prev, [item.id]: Number(e.target.value) }))}
+                                    onChange={(e) => handleMultiQuantityChange(item.id, Number(e.target.value))}
                                 />
                             </div>
-                            <div className="col-span-4 space-y-1">
+                            <div className="col-span-6 sm:col-span-3 space-y-1">
                                 <Label htmlFor={`price-${item.id}`} className="text-xs">New Unit Price</Label>
                                 <Input
                                     id={`price-${item.id}`}
@@ -815,12 +840,23 @@ export default function InventoryPage() {
                                     step="0.01"
                                     placeholder={item.price.toFixed(2)}
                                     className="h-8"
-                                    value={multiUpdatePrices[item.id] || ''}
-                                    onChange={(e) => setMultiUpdatePrices(prev => ({ ...prev, [item.id]: Number(e.target.value) }))}
+                                    value={multiUpdatePrices[item.id] ?? ''}
+                                    onChange={(e) => handleMultiPriceChange(item.id, 'unit', Number(e.target.value))}
                                 />
                             </div>
-                            <div className="col-span-1 text-right">
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMultiUpdateSelection(item)}>
+                             <div className="col-span-10 sm:col-span-3 space-y-1">
+                                <Label htmlFor={`total-price-${item.id}`} className="text-xs">Total Price</Label>
+                                <Input
+                                    id={`total-price-${item.id}`}
+                                    type="number"
+                                    step="0.01"
+                                    className="h-8"
+                                    value={multiUpdateTotalPrices[item.id] ?? ''}
+                                    onChange={(e) => handleMultiPriceChange(item.id, 'total', Number(e.target.value))}
+                                />
+                            </div>
+                            <div className="col-span-2 sm:col-span-1 text-right">
+                                <Button variant="ghost" size="icon" className="h-7 w-7 mt-5" onClick={() => handleMultiUpdateSelection(item)}>
                                     <XCircle className="h-4 w-4 text-destructive" />
                                 </Button>
                             </div>
@@ -884,5 +920,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-    
