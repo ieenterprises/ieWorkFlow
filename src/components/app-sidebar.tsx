@@ -67,7 +67,7 @@ type NavItem = {
 const navItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
-  { href: "/workshop", icon: Wrench, label: "Workshop", dynamicLabelKey: 'workshopPageTitle' },
+  { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle' },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },

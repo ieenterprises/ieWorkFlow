@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -243,7 +244,7 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleMoveToWorkshop = async (jobOrderId: string) => {
+    const handleMoveToWorkFlow = async (jobOrderId: string) => {
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { status: 'In Progress' });
             
@@ -257,7 +258,7 @@ export default function JobOrdersPage() {
                 setSelectedJobOrder(prev => prev ? { ...prev, status: 'In Progress' } : null);
             }
 
-            toast({ title: "Job Moved to Workshop", description: "The job order status has been updated to 'In Progress'." });
+            toast({ title: "Job Moved to WorkFlow", description: "The job order status has been updated to 'In Progress'." });
         } catch (error: any) {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
         }
@@ -624,8 +625,8 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
-                                             <DropdownMenuItem onSelect={() => handleMoveToWorkshop(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
-                                                <Wrench className="mr-2 h-4 w-4" /> Move to Workshop
+                                             <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
+                                                <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={handleOpenCostingDialog} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <DollarSign className="mr-2 h-4 w-4" /> Set Final Costs

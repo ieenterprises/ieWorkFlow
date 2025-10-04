@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
@@ -29,7 +30,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 
 
-export default function WorkshopPage() {
+export default function WorkFlowPage() {
     const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
@@ -229,7 +230,7 @@ export default function WorkshopPage() {
     return (
         <div className="space-y-8">
             <PageHeader
-                title={workshopSettings?.pageTitle || "Workshop"}
+                title={workshopSettings?.pageTitle || "WorkFlow"}
                 description="Overview of all jobs currently in progress."
             />
 
@@ -262,7 +263,7 @@ export default function WorkshopPage() {
                             </CardHeader>
                             <CardContent>
                                 <div className="mb-6">
-                                    <h3 className="text-lg font-semibold mb-3">Workflow Status</h3>
+                                    <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
                                     <div className="flex flex-wrap items-center gap-4 sm:gap-8 p-4 border rounded-lg">
                                         {sortedWorkshopStages.map((stage, index) => (
                                             <div key={stage.id} className="flex items-center space-x-2">
@@ -365,7 +366,7 @@ export default function WorkshopPage() {
                     <Card className="h-64 flex items-center justify-center">
                         <div className="text-center text-muted-foreground">
                             <h3 className="text-lg font-semibold">No Jobs in Progress</h3>
-                            <p>Move a job order to the workshop to see it here.</p>
+                            <p>Move a job order to the WorkFlow to see it here.</p>
                         </div>
                     </Card>
                 )}

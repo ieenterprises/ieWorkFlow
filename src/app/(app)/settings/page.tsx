@@ -100,7 +100,7 @@ export default function SettingsPage() {
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [generatedCode, setGeneratedCode] = useState<AccessCode | null>(null);
 
-  const [workshopPageTitle, setWorkshopPageTitle] = useState(workshopSettings?.pageTitle || 'Workshop');
+  const [workshopPageTitle, setWorkshopPageTitle] = useState(workshopSettings?.pageTitle || 'WorkFlow');
   
   const [editingBusinessName, setEditingBusinessName] = useState('');
   const [editingBusinessAddress, setEditingBusinessAddress] = useState('');
@@ -109,7 +109,7 @@ export default function SettingsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
 
   useEffect(() => {
-    setWorkshopPageTitle(workshopSettings?.pageTitle || 'Workshop');
+    setWorkshopPageTitle(workshopSettings?.pageTitle || 'WorkFlow');
   }, [workshopSettings]);
   
   useEffect(() => {
@@ -122,7 +122,7 @@ export default function SettingsPage() {
 
   const handleWorkshopTitleChange = () => {
     setWorkshopSettings({ ...workshopSettings, pageTitle: workshopPageTitle });
-    toast({ title: 'Workflow title updated' });
+    toast({ title: 'WorkFlow title updated' });
   };
   
   const handleSaveProfile = async () => {
@@ -186,7 +186,7 @@ export default function SettingsPage() {
       setIsBranchDialogOpen(false);
   }
   
-  // Workshop Stage Handlers
+  // WorkFlow Stage Handlers
   const handleOpenWorkshopStageDialog = (stage: Partial<WorkshopStage> | null) => {
     const nextOrder = workshopStages.length > 0 ? Math.max(...workshopStages.map(s => s.order)) + 1 : 1;
     setEditingWorkshopStage(stage ? { ...stage } : { ...EMPTY_WORKSHOP_STAGE, order: nextOrder });
@@ -196,7 +196,7 @@ export default function SettingsPage() {
   const handleDeleteWorkshopStage = async (stageId: string) => {
     const success = await deleteWorkshopStage(stageId);
     if (success) {
-      toast({ title: "Workflow Stage Deleted" });
+      toast({ title: "WorkFlow Stage Deleted" });
     } else {
       toast({ title: "Error", description: "Could not delete stage.", variant: "destructive" });
     }
@@ -212,10 +212,10 @@ export default function SettingsPage() {
 
     if (editingWorkshopStage?.id) {
       updateWorkshopStage(editingWorkshopStage.id, stageData);
-      toast({ title: "Workflow Stage Updated" });
+      toast({ title: "WorkFlow Stage Updated" });
     } else {
       addWorkshopStage(stageData);
-      toast({ title: "Workflow Stage Added" });
+      toast({ title: "WorkFlow Stage Added" });
     }
     setIsWorkshopStageDialogOpen(false);
   };
@@ -415,7 +415,7 @@ export default function SettingsPage() {
                     <Card>
                         <CardHeader>
                             <CardTitle>WorkFlow Settings</CardTitle>
-                            <CardDescription>Customize your workflow and display.</CardDescription>
+                            <CardDescription>Customize your WorkFlow and display.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
                             <div className="space-y-2">
@@ -655,7 +655,7 @@ export default function SettingsPage() {
                         <Label htmlFor="rate">Rate (%)</Label>
                         <Input id="rate" name="rate" type="number" step="0.01" defaultValue={editingTax?.rate} required />
                     </div>
-                     <div className="spacey-2">
+                     <div className="space-y-2">
                         <Label htmlFor="type">Tax Type</Label>
                         <Select name="type" required defaultValue={editingTax?.type}>
                             <SelectTrigger><SelectValue /></SelectTrigger>
