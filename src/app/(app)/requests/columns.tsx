@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -70,6 +70,22 @@ export const getColumns = (
     accessorKey: "jobOrderNumber",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
     cell: ({ row }) => `#${row.original.jobOrderNumber || 'N/A'}`,
+  },
+  {
+    id: "type",
+    header: "Type",
+    cell: ({ row }) => {
+        const isRequisition = row.original.items.some(item => item.inventoryItemId === null);
+        return isRequisition ? (
+            <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
+                <ShoppingCart className="h-3 w-3" /> Requisition
+            </Badge>
+        ) : (
+            <Badge variant="outline" className="flex items-center gap-1.5 w-fit">
+                <Warehouse className="h-3 w-3" /> From Stock
+            </Badge>
+        );
+    }
   },
   {
     accessorKey: "description",
