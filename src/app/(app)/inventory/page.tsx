@@ -20,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,7 +52,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { InventoryItem, InventoryCategory, Request } from "@/lib/types";
+import { InventoryItem, InventoryCategory, Request, RequestItem } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -60,6 +60,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import FileIconComponent from '@/components/file-icon';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -188,6 +191,12 @@ export default function InventoryPage() {
   const [isMoveItemDialogOpen, setIsMoveItemDialogOpen] = useState(false);
   const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
   const [destinationCategoryId, setDestinationCategoryId] = useState<string>('');
+
+  const [isMultiUpdateDialogOpen, setIsMultiUpdateDialogOpen] = useState(false);
+  const [itemsToUpdate, setItemsToUpdate] = useState<InventoryItem[]>([]);
+  const [multiUpdateQuantities, setMultiUpdateQuantities] = useState<Record<string, number>>({});
+  const [multiUpdatePrices, setMultiUpdatePrices] = useState<Record<string, number>>({});
+
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -448,6 +457,74 @@ export default function InventoryPage() {
           toast({ variant: 'destructive', title: 'Error loading invoice', description: error.message });
       }
   };
+
+  const handleMultiUpdateSelection = (item: InventoryItem) => {
+    setItemsToUpdate(prev => {
+        const isSelected = prev.some(i => i.id === item.id);
+        if (isSelected) {
+            return prev.filter(i => i.id !== item.id);
+        } else {
+            return [...prev, item];
+        }
+    });
+  };
+
+  const handleMultiStockUpdate = async () => {
+    if (itemsToUpdate.length === 0 || !loggedInUser) {
+        toast({ title: "No items selected", description: "Please select items to update.", variant: "destructive" });
+        return;
+    }
+    setIsSaving(true);
+    const batch = writeBatch(db);
+    const requisitionItems: RequestItem[] = [];
+
+    for (const item of itemsToUpdate) {
+        const quantityToAdd = multiUpdateQuantities[item.id] || 0;
+        const newPrice = multiUpdatePrices[item.id] !== undefined ? multiUpdatePrices[item.id] : item.price;
+        
+        if (quantityToAdd > 0) {
+            const newTotalQuantity = item.quantity + quantityToAdd;
+            const itemRef = doc(db, 'inventory', item.id);
+            batch.update(itemRef, { quantity: newTotalQuantity, price: newPrice });
+
+            requisitionItems.push({
+                id: `item_${Date.now()}_${item.id}`,
+                name: item.name,
+                quantity: quantityToAdd,
+                price: newPrice,
+                inventoryItemId: item.id
+            });
+        }
+    }
+    
+    if (requisitionItems.length > 0) {
+        const totalCost = requisitionItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+            requestedById: loggedInUser.id,
+            date: new Date().toISOString(),
+            status: 'Pending',
+            items: requisitionItems,
+            totalCost: totalCost,
+            description: `Auto-generated for multiple stock update`
+        };
+        const newReqRef = doc(collection(db, 'requests'));
+        batch.set(newReqRef, {...requisitionData, businessId: loggedInUser.businessId });
+    }
+
+    try {
+        await batch.commit();
+        toast({ title: "Stock Updated", description: `${itemsToUpdate.length} item(s) have been updated.` });
+        setIsMultiUpdateDialogOpen(false);
+        setItemsToUpdate([]);
+        setMultiUpdateQuantities({});
+        setMultiUpdatePrices({});
+    } catch (error: any) {
+        toast({ title: "Error updating stock", description: error.message, variant: "destructive" });
+    } finally {
+        setIsSaving(false);
+    }
+  };
+
   
   const getDialogTitle = () => {
     switch (dialogMode) {
@@ -471,6 +548,9 @@ export default function InventoryPage() {
             </div>
             <div className="flex gap-2">
                 <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm"><Settings className="mr-2 h-4 w-4" />Manage Categories</Button>
+                <Button onClick={() => setIsMultiUpdateDialogOpen(true)} variant="outline" size="sm" disabled={inventory.length === 0}>
+                    <ShoppingCart className="mr-2 h-4 w-4" /> Update Stocks
+                </Button>
                 <Button onClick={() => handleOpenItemDialog(null, 'new')} size="sm" disabled={inventoryCategories.length === 0}>
                     <PlusCircle className="mr-2 h-4 w-4" />Add Item
                 </Button>
@@ -665,6 +745,106 @@ export default function InventoryPage() {
               </DialogFooter>
           </DialogContent>
       </Dialog>
+
+      {/* Multiple Stock Update Dialog */}
+      <Dialog open={isMultiUpdateDialogOpen} onOpenChange={setIsMultiUpdateDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Multiple Stock Update</DialogTitle>
+            <DialogDescription>Select items from your inventory to update their stock levels and prices.</DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-4">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="w-full justify-start">
+                  <PlusCircle className="mr-2 h-4 w-4" /> Select Items...
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                <Command>
+                  <CommandInput placeholder="Search inventory..." />
+                  <CommandList>
+                    <CommandEmpty>No items found.</CommandEmpty>
+                    <CommandGroup>
+                      {inventory.map((item) => (
+                        <CommandItem
+                          key={item.id}
+                          onSelect={() => handleMultiUpdateSelection(item)}
+                        >
+                          {itemsToUpdate.some(i => i.id === item.id) ? (
+                            <div className="mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary bg-primary text-primary-foreground">
+                              <Check className="h-4 w-4" />
+                            </div>
+                          ) : (
+                            <div className="mr-2 h-4 w-4 rounded-sm border border-primary" />
+                          )}
+                          {item.name}
+                          <span className="ml-auto text-xs text-muted-foreground">({item.quantity} in stock)</span>
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+
+            <div className="space-y-2">
+              <h4 className="font-medium">Selected Items</h4>
+              {itemsToUpdate.length > 0 ? (
+                <ScrollArea className="h-64 pr-4">
+                    <div className="space-y-3">
+                    {itemsToUpdate.map((item) => (
+                        <div key={item.id} className="grid grid-cols-12 gap-2 items-center p-2 border rounded-md">
+                            <span className="col-span-4 truncate font-medium">{item.name}</span>
+                            <div className="col-span-3 space-y-1">
+                                <Label htmlFor={`qty-${item.id}`} className="text-xs">Qty to Add</Label>
+                                <Input
+                                    id={`qty-${item.id}`}
+                                    type="number"
+                                    placeholder="0"
+                                    className="h-8"
+                                    value={multiUpdateQuantities[item.id] || ''}
+                                    onChange={(e) => setMultiUpdateQuantities(prev => ({ ...prev, [item.id]: Number(e.target.value) }))}
+                                />
+                            </div>
+                            <div className="col-span-4 space-y-1">
+                                <Label htmlFor={`price-${item.id}`} className="text-xs">New Unit Price</Label>
+                                <Input
+                                    id={`price-${item.id}`}
+                                    type="number"
+                                    step="0.01"
+                                    placeholder={item.price.toFixed(2)}
+                                    className="h-8"
+                                    value={multiUpdatePrices[item.id] || ''}
+                                    onChange={(e) => setMultiUpdatePrices(prev => ({ ...prev, [item.id]: Number(e.target.value) }))}
+                                />
+                            </div>
+                            <div className="col-span-1 text-right">
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMultiUpdateSelection(item)}>
+                                    <XCircle className="h-4 w-4 text-destructive" />
+                                </Button>
+                            </div>
+                        </div>
+                    ))}
+                    </div>
+                </ScrollArea>
+              ) : (
+                <div className="h-24 flex items-center justify-center text-sm text-muted-foreground border rounded-md">
+                  No items selected yet.
+                </div>
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsMultiUpdateDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleMultiStockUpdate} disabled={isSaving || itemsToUpdate.length === 0}>
+                {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Save & Create Requisition
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
 
       {/* Preview Invoice Dialog */}
        <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
