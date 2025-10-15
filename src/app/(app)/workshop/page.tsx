@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -210,20 +210,17 @@ export default function WorkFlowPage() {
             : currentCompleted.filter(id => id !== stageId);
             
         const jobRef = doc(db, 'job_orders', jobId);
-
-        // Check if the last stage was just completed
-        const lastStage = sortedWorkshopStages[sortedWorkshopStages.length - 1];
-        if (isChecked && stageId === lastStage.id && newCompletedStages.length === sortedWorkshopStages.length) {
-            await updateDoc(jobRef, {
-                completedStages: newCompletedStages,
-                status: 'Completed'
-            });
-            toast({ title: `Job #${job.jobOrderNumber} Completed`, description: 'The job status has been updated.' });
-        } else {
-            await updateDoc(jobRef, {
-                completedStages: newCompletedStages,
-            });
-        }
+        await updateDoc(jobRef, {
+            completedStages: newCompletedStages,
+        });
+    };
+    
+    const handleCompleteJob = async (jobId: string) => {
+        const jobRef = doc(db, 'job_orders', jobId);
+        await updateDoc(jobRef, {
+            status: 'Completed'
+        });
+        toast({ title: "Job Completed", description: "The job status has been updated." });
     };
 
 
@@ -236,132 +233,142 @@ export default function WorkFlowPage() {
 
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
-                    jobOrderDetails.map(job => (
-                        <Card key={job.id}>
-                            <CardHeader>
-                                <div className="flex justify-between items-start">
-                                    <div>
-                                        <CardTitle>Job Order #{job.jobOrderNumber}</CardTitle>
-                                        <CardDescription>For {job.customerName}</CardDescription>
-                                        {job.deadline && (
-                                            <p className="text-sm text-muted-foreground mt-1">
-                                                Deadline: {format(new Date(job.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(job.deadline), { addSuffix: true })})
-                                            </p>
-                                        )}
+                    jobOrderDetails.map(job => {
+                        const allStagesCompleted = sortedWorkshopStages.length > 0 && (job.completedStages?.length || 0) === sortedWorkshopStages.length;
+                        return (
+                            <Card key={job.id}>
+                                <CardHeader>
+                                    <div className="flex justify-between items-start">
+                                        <div>
+                                            <CardTitle>Job Order #{job.jobOrderNumber}</CardTitle>
+                                            <CardDescription>For {job.customerName}</CardDescription>
+                                            {job.deadline && (
+                                                <p className="text-sm text-muted-foreground mt-1">
+                                                    Deadline: {format(new Date(job.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(job.deadline), { addSuffix: true })})
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            {allStagesCompleted && (
+                                                <Button onClick={() => handleCompleteJob(job.id)}>
+                                                    <CheckCircle className="mr-2 h-4 w-4" /> Mark as Completed
+                                                </Button>
+                                            )}
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent>
+                                                    <DropdownMenuItem onSelect={() => navigateToJobOrderFolder(job)}>
+                                                        <FolderOpen className="mr-2 h-4 w-4" /> View All Files
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
+                                        </div>
                                     </div>
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent>
-                                            <DropdownMenuItem onSelect={() => navigateToJobOrderFolder(job)}>
-                                                <FolderOpen className="mr-2 h-4 w-4" /> View All Files
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
-                                </div>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="mb-6">
-                                    <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
-                                    <div className="flex flex-wrap items-center gap-4 sm:gap-8 p-4 border rounded-lg">
-                                        {sortedWorkshopStages.map((stage, index) => (
-                                            <div key={stage.id} className="flex items-center space-x-2">
-                                                <Checkbox
-                                                    id={`${job.id}-${stage.id}`}
-                                                    checked={(job.completedStages || []).includes(stage.id)}
-                                                    onCheckedChange={(checked) => handleStageToggle(job.id, stage.id, !!checked)}
-                                                />
-                                                <label
-                                                    htmlFor={`${job.id}-${stage.id}`}
-                                                    className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                                                >
-                                                    {stage.name}
-                                                </label>
-                                            </div>
-                                        ))}
+                                </CardHeader>
+                                <CardContent>
+                                    <div className="mb-6">
+                                        <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
+                                        <div className="flex flex-wrap items-center gap-4 sm:gap-8 p-4 border rounded-lg">
+                                            {sortedWorkshopStages.map((stage, index) => (
+                                                <div key={stage.id} className="flex items-center space-x-2">
+                                                    <Checkbox
+                                                        id={`${job.id}-${stage.id}`}
+                                                        checked={(job.completedStages || []).includes(stage.id)}
+                                                        onCheckedChange={(checked) => handleStageToggle(job.id, stage.id, !!checked)}
+                                                    />
+                                                    <label
+                                                        htmlFor={`${job.id}-${stage.id}`}
+                                                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                                                    >
+                                                        {stage.name}
+                                                    </label>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
-                                </div>
-                                
-                                <Separator className="my-6" />
+                                    
+                                    <Separator className="my-6" />
 
-                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                    <div>
-                                        <h3 className="text-lg font-semibold mb-4">Items</h3>
-                                        <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead className="w-16">S/N</TableHead>
-                                                    <TableHead>Equipment Description</TableHead>
-                                                    <TableHead className="text-center">Qty</TableHead>
-                                                    <TableHead>Status</TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {job.items.length > 0 ? job.items.map(item => (
-                                                    <TableRow key={item.id}>
-                                                        <TableCell>{item.serialNumber}</TableCell>
-                                                        <TableCell className="font-medium">{item.description}</TableCell>
-                                                        <TableCell className="text-center">{item.quantity}</TableCell>
-                                                        <TableCell><Badge variant="outline">{item.status}</Badge></TableCell>
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                        <div>
+                                            <h3 className="text-lg font-semibold mb-4">Items</h3>
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="w-16">S/N</TableHead>
+                                                        <TableHead>Equipment Description</TableHead>
+                                                        <TableHead className="text-center">Qty</TableHead>
+                                                        <TableHead>Status</TableHead>
                                                     </TableRow>
-                                                )) : (
-                                                    <TableRow><TableCell colSpan={4} className="h-24 text-center">No items for this job.</TableCell></TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {job.items.length > 0 ? job.items.map(item => (
+                                                        <TableRow key={item.id}>
+                                                            <TableCell>{item.serialNumber}</TableCell>
+                                                            <TableCell className="font-medium">{item.description}</TableCell>
+                                                            <TableCell className="text-center">{item.quantity}</TableCell>
+                                                            <TableCell><Badge variant="outline">{item.status}</Badge></TableCell>
+                                                        </TableRow>
+                                                    )) : (
+                                                        <TableRow><TableCell colSpan={4} className="h-24 text-center">No items for this job.</TableCell></TableRow>
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        </div>
+                                        <div>
+                                            <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                            <div className="space-y-2">
+                                                {job.requests.length > 0 ? (
+                                                    job.requests.map(req => (
+                                                        <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
+                                                            <div className="flex items-center gap-2">
+                                                                <FileText className="h-4 w-4 text-muted-foreground" />
+                                                                <span>Request from {req.requesterName}</span>
+                                                            </div>
+                                                            <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
+                                                        </button>
+                                                    ))
+                                                ) : (
+                                                    <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
                                                 )}
-                                            </TableBody>
-                                        </Table>
+                                            </div>
+                                        </div>
                                     </div>
+                                    
+                                    <Separator className="my-6" />
+
                                     <div>
-                                        <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                        <h3 className="text-lg font-semibold mb-4">All Documents</h3>
                                         <div className="space-y-2">
-                                            {job.requests.length > 0 ? (
-                                                job.requests.map(req => (
-                                                    <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                        <div className="flex items-center gap-2">
-                                                            <FileText className="h-4 w-4 text-muted-foreground" />
-                                                            <span>Request from {req.requesterName}</span>
+                                            {job.documents.length > 0 ? (
+                                                job.documents.map(doc => (
+                                                    <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
+                                                        <div className="flex items-center gap-2 text-sm overflow-hidden">
+                                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                            <div className="flex flex-col overflow-hidden">
+                                                                <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
+                                                                <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                            </div>
                                                         </div>
-                                                        <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
-                                                    </button>
+                                                        {documentUrls[doc.path] ? (
+                                                            <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
+                                                                <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                            </Button>
+                                                        ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
+                                                    </div>
                                                 ))
                                             ) : (
-                                                <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
+                                                <p className="text-sm text-muted-foreground text-center pt-4">No public documents for this job.</p>
                                             )}
                                         </div>
                                     </div>
-                                </div>
-                                
-                                <Separator className="my-6" />
 
-                                <div>
-                                    <h3 className="text-lg font-semibold mb-4">All Documents</h3>
-                                    <div className="space-y-2">
-                                        {job.documents.length > 0 ? (
-                                            job.documents.map(doc => (
-                                                <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
-                                                    <div className="flex items-center gap-2 text-sm overflow-hidden">
-                                                        <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                        <div className="flex flex-col overflow-hidden">
-                                                            <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
-                                                            <span className="text-xs text-muted-foreground">{doc.source}</span>
-                                                        </div>
-                                                    </div>
-                                                    {documentUrls[doc.path] ? (
-                                                        <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                            <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                        </Button>
-                                                    ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
-                                                </div>
-                                            ))
-                                        ) : (
-                                            <p className="text-sm text-muted-foreground text-center pt-4">No public documents for this job.</p>
-                                        )}
-                                    </div>
-                                </div>
-
-                            </CardContent>
-                        </Card>
-                    ))
+                                </CardContent>
+                            </Card>
+                        )
+                    })
                 ) : (
                     <Card className="h-64 flex items-center justify-center">
                         <div className="text-center text-muted-foreground">
