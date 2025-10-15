@@ -215,13 +215,17 @@ export default function JobOrdersPage() {
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
         
+        // Preserve status if editing a completed job unless it's a callback
+        const isEditingCompletedJob = editingJobOrder.id && jobOrders.find(jo => jo.id === editingJobOrder.id)?.status === 'Completed';
+        const finalStatus = isEditingCompletedJob ? 'Completed' : (editingJobOrder.status || 'Not Started');
+
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
             customerId: '', // Manual entry, no ID needed
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
-            status: 'Not Started', // Status is now automated
+            status: finalStatus,
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
@@ -665,7 +669,7 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
-                                             <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
+                                             <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
                                                 <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
