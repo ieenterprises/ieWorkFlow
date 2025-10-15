@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -261,6 +261,19 @@ export default function JobOrdersPage() {
             toast({ title: "Job Moved to WorkFlow", description: "The job order status has been updated to 'In Progress'." });
         } catch (error: any) {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
+        }
+    };
+    
+    const handleCallBackJob = async (jobOrderId: string) => {
+        try {
+            await updateDoc(doc(db, 'job_orders', jobOrderId), { 
+                status: 'In Progress',
+                completedStages: [] // Reset workflow stages
+            });
+
+            toast({ title: "Job Called Back", description: "The job is now 'In Progress' and available in the workflow." });
+        } catch (error: any) {
+            toast({ title: "Error Calling Back Job", description: error.message, variant: "destructive" });
         }
     };
 
@@ -627,6 +640,9 @@ export default function JobOrdersPage() {
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
                                                 <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem onSelect={() => handleCallBackJob(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={handleOpenCostingDialog} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <DollarSign className="mr-2 h-4 w-4" /> Set Final Costs
