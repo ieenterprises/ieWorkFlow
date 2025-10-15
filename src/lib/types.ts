@@ -108,6 +108,17 @@ export type WorkshopStage = {
     businessId: string;
 };
 
+export type Complaint = {
+    id: string;
+    jobOrderId: string;
+    customerId: string;
+    complaint: string;
+    date: string;
+    status: 'Open' | 'Resolved';
+    businessId: string;
+};
+
+
 export type BranchProduct = {
   id: string;
   branch_id: string;

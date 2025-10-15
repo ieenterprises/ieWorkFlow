@@ -10,9 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -69,7 +69,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, addComplaint } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -99,6 +99,10 @@ export default function JobOrdersPage() {
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
     const [totalCost, setTotalCost] = useState(0);
+
+    const [isCallbackDialogOpen, setIsCallbackDialogOpen] = useState(false);
+    const [jobToCallBack, setJobToCallBack] = useState<JobOrder | null>(null);
+    const [complaintText, setComplaintText] = useState("");
 
     const [date, setDate] = useState<DateRange | undefined>({
       from: startOfDay(new Date()),
@@ -233,7 +237,7 @@ export default function JobOrdersPage() {
             } else {
                 // Create new
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
-                // After creating, we select it to see details immediately.
+                // After creating, we select it to see immediately.
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
                 handleSelectJobOrder(newJobOrder);
             }
@@ -263,15 +267,38 @@ export default function JobOrdersPage() {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
         }
     };
+
+    const handleOpenCallbackDialog = (job: JobOrder) => {
+        setJobToCallBack(job);
+        setComplaintText('');
+        setIsCallbackDialogOpen(true);
+    };
     
-    const handleCallBackJob = async (jobOrderId: string) => {
+    const handleConfirmCallback = async () => {
+        if (!jobToCallBack || !complaintText) {
+            toast({ title: "Complaint Required", description: "Please enter the customer's complaint before calling back the job.", variant: 'destructive' });
+            return;
+        }
+
         try {
-            await updateDoc(doc(db, 'job_orders', jobOrderId), { 
+            const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
+                jobOrderId: jobToCallBack.id,
+                customerId: jobToCallBack.customerId,
+                complaint: complaintText,
+                date: new Date().toISOString(),
+                status: 'Open',
+            };
+            await addComplaint(complaintData);
+            
+            await updateDoc(doc(db, 'job_orders', jobToCallBack.id), { 
                 status: 'In Progress',
                 completedStages: [] // Reset workflow stages
             });
 
-            toast({ title: "Job Called Back", description: "The job is now 'In Progress' and available in the workflow." });
+            toast({ title: "Job Called Back", description: "Complaint has been logged and the job is now 'In Progress'." });
+            setIsCallbackDialogOpen(false);
+            setJobToCallBack(null);
+
         } catch (error: any) {
             toast({ title: "Error Calling Back Job", description: error.message, variant: "destructive" });
         }
@@ -641,7 +668,7 @@ export default function JobOrdersPage() {
                                              <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress'}>
                                                 <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleCallBackJob(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                            <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={handleOpenCostingDialog} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
@@ -1078,6 +1105,32 @@ export default function JobOrdersPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsCostingDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveCosts}>Save Costs</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Call Back Job Dialog */}
+            <Dialog open={isCallbackDialogOpen} onOpenChange={setIsCallbackDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Log Customer Complaint</DialogTitle>
+                        <DialogDescription>
+                            Record the customer's feedback for job order #{jobToCallBack?.jobOrderNumber} before moving it back to the workflow.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2">
+                        <Label htmlFor="complaint-text">Customer Complaint</Label>
+                        <Textarea
+                            id="complaint-text"
+                            value={complaintText}
+                            onChange={(e) => setComplaintText(e.target.value)}
+                            placeholder="Describe the issue or reason for the callback..."
+                            rows={4}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsCallbackDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmCallback} disabled={!complaintText}>Log Complaint & Call Back</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
