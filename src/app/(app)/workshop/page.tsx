@@ -254,16 +254,6 @@ export default function WorkFlowPage() {
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Mark as Completed
                                                 </Button>
                                             )}
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent>
-                                                    <DropdownMenuItem onSelect={() => navigateToJobOrderFolder(job)}>
-                                                        <FolderOpen className="mr-2 h-4 w-4" /> View All Files
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
                                         </div>
                                     </div>
                                 </CardHeader>
