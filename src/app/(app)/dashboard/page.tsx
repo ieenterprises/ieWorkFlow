@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Check, X, CheckCircle } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +35,7 @@ import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
 
 export default function DashboardPage() {
-    const { loggedInUser, requests, jobOrders, currency, users } = useSettings();
+    const { loggedInUser, requests, jobOrders, currency, users, logout } = useSettings();
     const { toast } = useToast();
 
     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
@@ -99,10 +99,29 @@ export default function DashboardPage() {
 
     return (
         <div className="space-y-8">
-            <PageHeader 
-                title={`Welcome back, ${loggedInUser.name}!`}
-                description="Here's a quick overview of your assigned tasks and notifications."
-            />
+            <div className="flex justify-between items-start">
+                <PageHeader 
+                    title={`Welcome back, ${loggedInUser.name}!`}
+                    description="Here's a quick overview of your assigned tasks and notifications."
+                />
+                 <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                       <Button variant="outline"><ArrowRightLeft className="mr-2 h-4 w-4" /> Switch User</Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Are you sure you want to switch user?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                This will log you out and take you to the sign-in page.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={logout}>Confirm</AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            </div>
 
             <Card>
                 <CardHeader>
