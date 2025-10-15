@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
@@ -11,9 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getPublicUrl } from "@/lib/firebase-storage";
+import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -28,10 +27,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
 
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -42,6 +42,14 @@ export default function WorkFlowPage() {
     const [itemUsageOpen, setItemUsageOpen] = useState(false);
     const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+
+    const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+    const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
+    const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const [currentFileIndex, setCurrentFileIndex] = useState(0);
+    const [isUploading, setIsUploading] = useState(false);
+
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
@@ -223,6 +231,57 @@ export default function WorkFlowPage() {
         toast({ title: "Job Completed", description: "The job status has been updated." });
     };
 
+    const handleOpenUploadDialog = (job: JobOrder) => {
+        setSelectedJobForUpload(job);
+        setUploadFiles(null);
+        setIsUploading(false);
+        setUploadProgress(0);
+        setIsUploadDialogOpen(true);
+    };
+
+    const handleUploadFiles = async () => {
+        if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !selectedJobForUpload) return;
+
+        setIsUploading(true);
+        setCurrentFileIndex(0);
+
+        const job = selectedJobForUpload;
+        const folderPath = `${job.customerName}/${job.jobOrderNumber}`;
+        let uploadedPaths: DocumentReference[] = [];
+
+        for (let i = 0; i < uploadFiles.length; i++) {
+            const file = uploadFiles[i];
+            setCurrentFileIndex(i);
+            setUploadProgress(0);
+            try {
+                const filePath = `${folderPath}/${file.name}`;
+                await uploadFile(
+                    loggedInUser.businessId,
+                    folderPath,
+                    file,
+                    (progress) => setUploadProgress(progress)
+                );
+                uploadedPaths.push({ path: filePath, isPrivate: false });
+                toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded` });
+            } catch (err: any) {
+                toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: err.message });
+            }
+        }
+        
+        // Update the job order document in Firestore
+        const updatedDocs = [...(job.requestDocuments || []), ...uploadedPaths];
+        await updateDoc(doc(db, 'job_orders', job.id), { requestDocuments: updatedDocs });
+        
+        // Optimistically update local state to reflect the change immediately
+        setJobOrders(prev => prev.map(jo => jo.id === job.id ? { ...jo, requestDocuments: updatedDocs } : jo));
+
+        setIsUploading(false);
+        setUploadFiles(null);
+        setIsUploadDialogOpen(false);
+        setSelectedJobForUpload(null);
+        toast({ title: 'Upload Complete', description: 'All files have been added to the job order.' });
+    };
+
 
     return (
         <div className="space-y-8">
@@ -254,6 +313,9 @@ export default function WorkFlowPage() {
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Mark as Completed
                                                 </Button>
                                             )}
+                                            <Button variant="outline" size="sm" onClick={() => handleOpenUploadDialog(job)}>
+                                                <UploadCloud className="mr-2 h-4 w-4" /> Upload Document
+                                            </Button>
                                         </div>
                                     </div>
                                 </CardHeader>
@@ -433,6 +495,40 @@ export default function WorkFlowPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveItemUsage}>Save</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+             {/* Upload Document Dialog */}
+            <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Upload Document</DialogTitle>
+                        <DialogDescription>Select files to upload for Job Order #{selectedJobForUpload?.jobOrderNumber}.</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                        <Label htmlFor="file-upload-dialog">Files</Label>
+                        <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
+                        {isUploading && uploadFiles && (
+                            <div className="space-y-2">
+                                <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
+                                <Progress value={uploadProgress} />
+                            </div>
+                        )}
+                        {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
+                            <div className="space-y-2 text-sm text-muted-foreground">
+                                <p>Selected files:</p>
+                                <ul className="list-disc pl-5">
+                                    {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
+                                </ul>
+                            </div>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
+                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
