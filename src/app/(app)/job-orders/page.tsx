@@ -196,11 +196,24 @@ export default function JobOrdersPage() {
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [selectedJobOrder, complaints]);
 
-    const totalAssociatedCost = useMemo(() => {
+    const associatedCost = useMemo(() => {
         if (!selectedJobOrder) return 0;
-        const itemsTotal = selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-        return selectedJobOrder.finalCost || itemsTotal;
+        return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
+    }, [selectedJobOrder, jobOrderRequests]);
+    
+    const finalBilledCost = useMemo(() => {
+        if (!selectedJobOrder) return 0;
+        return selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
     }, [selectedJobOrder]);
+    
+    const totalPaid = useMemo(() => {
+        if (!selectedJobOrder?.payments) return 0;
+        return selectedJobOrder.payments.reduce((acc, p) => acc + p.amount, 0);
+    }, [selectedJobOrder]);
+
+    const balanceDue = useMemo(() => {
+        return finalBilledCost - totalPaid;
+    }, [finalBilledCost, totalPaid]);
 
     const allJobDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -261,14 +274,11 @@ export default function JobOrdersPage() {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const finalCost = editingJobOrder.finalCost || 0;
+        const finalCost = editingJobOrder.finalCost || (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
         
-        let paymentStatus: PaymentStatus = 'Unpaid';
+        let paymentStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Unpaid';
         
-        // Prioritize manual status override
-        if (editingJobOrder.paymentStatus) {
-            paymentStatus = editingJobOrder.paymentStatus;
-        } else { // Auto-calculate if not manually set
+        if (!editingJobOrder.paymentStatus) { // Auto-calculate only if not manually set
              if (finalCost > 0 && totalPaid >= finalCost) {
                 paymentStatus = 'Fully Paid';
             } else if (totalPaid > 0) {
@@ -291,7 +301,7 @@ export default function JobOrdersPage() {
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
-            finalCost: editingJobOrder.finalCost || 0,
+            finalCost: finalCost,
             completedStages: editingJobOrder.completedStages || [],
         };
     
@@ -875,8 +885,8 @@ export default function JobOrdersPage() {
                                 </TableBody>
                                 <TableFooter>
                                     <TableRow>
-                                        <TableCell colSpan={5} className="text-right font-bold text-lg">Grand Total</TableCell>
-                                        <TableCell className="text-right font-bold text-lg font-mono">{currency}{totalAssociatedCost.toFixed(2)}</TableCell>
+                                        <TableCell colSpan={5} className="text-right font-bold">Grand Total</TableCell>
+                                        <TableCell className="text-right font-bold font-mono">{currency}{finalBilledCost.toFixed(2)}</TableCell>
                                     </TableRow>
                                 </TableFooter>
                             </Table>
@@ -943,29 +953,40 @@ export default function JobOrdersPage() {
                                     ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
                                 </div>
                                 <div>
-                                    <h3 className="text-lg font-semibold mb-2">Associated Costs</h3>
-                                    <div className="space-y-2">
-                                        {jobOrderRequests.map(req => (
-                                            <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2">
-                                                        <FileUp className="h-4 w-4 text-muted-foreground" />
-                                                        <span>Request from {req.requesterName}</span>
+                                    <h3 className="text-lg font-semibold mb-2">Cost & Payment Summary</h3>
+                                    <div className="p-4 border rounded-md space-y-3">
+                                        <div className="flex justify-between items-center text-sm text-muted-foreground">
+                                            <span>Total Associated Cost (Internal)</span>
+                                            <span>{currency}{associatedCost.toFixed(2)}</span>
+                                        </div>
+
+                                        {(selectedJobOrder.payments || []).length > 0 && (
+                                            <>
+                                            <Separator/>
+                                            <div className="space-y-1 text-sm">
+                                                {(selectedJobOrder.payments || []).map(p => (
+                                                    <div key={p.id} className="flex justify-between items-center text-muted-foreground">
+                                                        <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
+                                                        <span>{currency}{p.amount.toFixed(2)}</span>
                                                     </div>
-                                                    <span className="font-medium">{currency}{req.usedCost.toFixed(2)}</span>
-                                                </div>
-                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <Separator className="my-3"/>
-                                     <div className="flex justify-between items-center p-2 text-muted-foreground">
-                                        <span>Total Associated Cost</span>
-                                        <span>{currency}{jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0).toFixed(2)}</span>
-                                    </div>
-                                    <div className="flex justify-between items-center p-2 font-bold text-lg border-t">
-                                        <span>Final Billed Cost</span>
-                                        <span>{currency}{(selectedJobOrder.finalCost || 0).toFixed(2)}</span>
+                                                ))}
+                                            </div>
+                                            </>
+                                        )}
+
+                                        <Separator/>
+                                        <div className="flex justify-between items-center font-semibold">
+                                            <span>Total Paid</span>
+                                            <span>{currency}{totalPaid.toFixed(2)}</span>
+                                        </div>
+                                         <div className="flex justify-between items-center font-bold text-lg pt-1">
+                                            <span>Final Billed Cost</span>
+                                            <span>{currency}{finalBilledCost.toFixed(2)}</span>
+                                        </div>
+                                        <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
+                                            <span>Balance Due</span>
+                                            <span>{currency}{balanceDue.toFixed(2)}</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1422,5 +1443,6 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
