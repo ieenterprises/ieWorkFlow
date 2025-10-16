@@ -33,6 +33,7 @@ import { getColumns, type ComplaintRow } from "./columns";
 const EMPTY_COMPLAINT: Partial<Complaint> = {
   jobOrderId: "",
   customerId: "",
+  subject: "",
   complaint: "",
   date: new Date().toISOString(),
   status: "Open",
@@ -51,8 +52,8 @@ export default function ComplaintsPage() {
   };
   
   const handleSaveComplaint = async () => {
-    if (!editingComplaint || !loggedInUser?.businessId || !editingComplaint.jobOrderId || !editingComplaint.complaint) {
-        toast({ title: "Missing Information", description: "Please select a job order and enter a complaint.", variant: "destructive" });
+    if (!editingComplaint || !loggedInUser?.businessId || !editingComplaint.jobOrderId || !editingComplaint.complaint || !editingComplaint.subject) {
+        toast({ title: "Missing Information", description: "Please select a job order, enter a subject, and a complaint.", variant: "destructive" });
         return;
     }
 
@@ -61,6 +62,7 @@ export default function ComplaintsPage() {
     const complaintData = {
         jobOrderId: editingComplaint.jobOrderId,
         customerId: selectedJob?.customerId || '',
+        subject: editingComplaint.subject,
         complaint: editingComplaint.complaint,
         date: editingComplaint.id ? editingComplaint.date : new Date().toISOString(),
         status: editingComplaint.status || 'Open',
@@ -116,7 +118,7 @@ export default function ComplaintsPage() {
         data={tableData}
       >
         <DataTableToolbar
-          filterColumn="complaint"
+          filterColumn="subject"
           statuses={[
             { value: "Open", label: "Open" },
             { value: "Resolved", label: "Resolved" },
@@ -150,6 +152,15 @@ export default function ComplaintsPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                  <Label htmlFor="subject">Subject</Label>
+                  <Input
+                    id="subject"
+                    placeholder="e.g., 'Incorrect Threading'"
+                    value={editingComplaint.subject || ""}
+                    onChange={(e) => setEditingComplaint(prev => ({...prev, subject: e.target.value}))}
+                  />
               </div>
               <div className="space-y-2">
                   <Label htmlFor="complaint">Complaint Details</Label>

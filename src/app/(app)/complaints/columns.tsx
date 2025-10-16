@@ -47,6 +47,10 @@ export const getColumns = (
     header: "Customer",
   },
   {
+    accessorKey: "subject",
+    header: "Subject",
+  },
+  {
     accessorKey: "complaint",
     header: "Complaint Details",
     cell: ({ row }) => <p className="truncate max-w-xs">{row.original.complaint}</p>
