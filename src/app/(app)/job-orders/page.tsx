@@ -564,13 +564,17 @@ export default function JobOrdersPage() {
 
     const handleSaveCosts = async () => {
         if (!selectedJobOrder) return;
-        
+    
         const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
-        if (totalPaid >= totalCost && totalCost > 0) {
-            paymentStatus = 'Fully Paid';
-        } else if (totalPaid > 0) {
-            paymentStatus = 'Partially Paid';
+        if (totalCost > 0) {
+             if (totalPaid >= totalCost) {
+                paymentStatus = 'Fully Paid';
+            } else if (totalPaid > 0) {
+                paymentStatus = 'Partially Paid';
+            } else {
+                paymentStatus = 'Unpaid';
+            }
         } else {
             paymentStatus = 'Unpaid';
         }
@@ -584,7 +588,6 @@ export default function JobOrdersPage() {
         try {
             await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), updatedData);
             
-            // Optimistically update local state
             const updatedJobOrder = { ...selectedJobOrder, ...updatedData };
             setSelectedJobOrder(updatedJobOrder);
             setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
@@ -632,13 +635,15 @@ export default function JobOrdersPage() {
     };
     
     const canGenerateInvoice = (job: JobOrder) => {
-        const isJobComplete = job.status === 'Completed' || job.status === 'Billed';
-        if (!isJobComplete) return false;
-
-        const isPaid = job.paymentStatus === 'Partially Paid' || job.paymentStatus === 'Fully Paid';
+        const isCompleted = job.status === 'Completed' || job.status === 'Billed';
+        const hasPayment = job.paymentStatus === 'Partially Paid' || job.paymentStatus === 'Fully Paid';
         const hasFinalCost = (job.finalCost || 0) > 0;
-
-        return isPaid || hasFinalCost;
+    
+        // A job must be completed to generate an invoice
+        if (!isCompleted) return false;
+    
+        // An invoice can be generated if a final cost is set OR a payment has been made.
+        return hasFinalCost || hasPayment;
     };
 
     const handleAddPayment = () => {
