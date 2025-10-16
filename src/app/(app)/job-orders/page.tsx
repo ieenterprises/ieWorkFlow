@@ -1,5 +1,6 @@
 
 
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -300,7 +301,6 @@ export default function JobOrdersPage() {
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
             finalCost: finalCost,
-            completedStages: editingJobOrder.completedStages || [],
         };
     
         try {
@@ -347,6 +347,10 @@ export default function JobOrdersPage() {
         if (jobOrders.find(jo => jo.id === jobOrderId)?.type === 'Order') return;
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { type: 'Order' });
+            setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, type: 'Order' } : jo));
+            if (selectedJobOrder?.id === jobOrderId) {
+                setSelectedJobOrder(prev => prev ? { ...prev, type: 'Order' } : null);
+            }
             toast({ title: "Converted to Order", description: "This quote is now a confirmed order." });
         } catch (error: any) {
             toast({ title: "Error Converting", description: error.message, variant: "destructive" });
@@ -379,7 +383,6 @@ export default function JobOrdersPage() {
             
             await updateDoc(doc(db, 'job_orders', jobToCallBack.id), { 
                 status: 'In Progress',
-                completedStages: [] 
             });
 
             toast({ title: "Job Called Back", description: "Complaint has been logged and the job is now 'In Progress'." });
@@ -653,26 +656,30 @@ export default function JobOrdersPage() {
 
     const handleRemarkChange = async (itemId: string, newRemark: string) => {
         if (!selectedJobOrder) return;
+
+        const updatedItems = selectedJobOrder.items.map(item =>
+            item.id === itemId ? { ...item, remark: newRemark } : item
+        );
     
         const updatedJobOrder = {
             ...selectedJobOrder,
-            items: selectedJobOrder.items.map(item =>
-                item.id === itemId ? { ...item, remark: newRemark } : item
-            ),
+            items: updatedItems,
         };
         setSelectedJobOrder(updatedJobOrder);
-        setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
     
         try {
             await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
-                items: updatedJobOrder.items,
+                items: updatedItems,
             });
+             setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
         } catch (error) {
             toast({
                 title: "Error Saving Remark",
                 description: "Could not save the change. Please try again.",
                 variant: "destructive",
             });
+            // Revert optimistic update
+            setSelectedJobOrder(selectedJobOrder);
         }
     };
     
@@ -810,15 +817,12 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
-                                             {selectedJobOrder.type === 'Quote' ? (
-                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
-                                                    <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
-                                                </DropdownMenuItem>
-                                             ) : (
-                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
-                                                    <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
-                                                </DropdownMenuItem>
-                                             )}
+                                            <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
+                                                <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
+                                                <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
+                                            </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                             </DropdownMenuItem>
@@ -1461,6 +1465,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 

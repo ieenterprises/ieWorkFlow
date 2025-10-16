@@ -5,7 +5,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,12 +21,6 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { doc, updateDoc, runTransaction, collection, query, where, getDocs, limit } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 
@@ -212,22 +206,31 @@ export default function WorkFlowPage() {
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
-    
-    const handleStageToggle = async (jobId: string, stageId: string, isChecked: boolean) => {
+
+    const handleStageToggle = async (jobId: string, itemId: string, stageId: string, isChecked: boolean) => {
         const job = jobOrders.find(j => j.id === jobId);
         if (!job) return;
-    
-        const currentCompleted = job.completedStages || [];
+        const item = job.items.find(i => i.id === itemId);
+        if (!item) return;
+
+        const currentCompleted = item.completedStages || [];
         const newCompletedStages = isChecked
             ? [...currentCompleted, stageId]
             : currentCompleted.filter(id => id !== stageId);
             
+        const updatedItems = job.items.map(i => 
+            i.id === itemId ? { ...i, completedStages: newCompletedStages } : i
+        );
+
         const jobRef = doc(db, 'job_orders', jobId);
         await updateDoc(jobRef, {
-            completedStages: newCompletedStages,
+            items: updatedItems,
         });
+        
+        // Optimistically update local state
+        setJobOrders(prev => prev.map(j => j.id === jobId ? {...j, items: updatedItems} : j));
     };
-    
+
     const handleCompleteJob = async (jobId: string) => {
         const jobRef = doc(db, 'job_orders', jobId);
         await updateDoc(jobRef, {
@@ -308,7 +311,7 @@ export default function WorkFlowPage() {
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
-                        const allStagesCompleted = sortedWorkshopStages.length > 0 && (job.completedStages?.length || 0) === sortedWorkshopStages.length;
+                        const allItemsCompleted = job.items.every(item => (item.completedStages?.length || 0) === sortedWorkshopStages.length);
                         return (
                             <Card key={job.id}>
                                 <CardHeader>
@@ -323,7 +326,7 @@ export default function WorkFlowPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            {allStagesCompleted && (
+                                            {allItemsCompleted && (
                                                 <Button onClick={() => handleCompleteJob(job.id)}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Mark as Completed
                                                 </Button>
@@ -335,32 +338,10 @@ export default function WorkFlowPage() {
                                     </div>
                                 </CardHeader>
                                 <CardContent>
-                                    <div className="mb-6">
-                                        <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
-                                        <div className="flex flex-wrap items-center gap-4 sm:gap-8 p-4 border rounded-lg">
-                                            {sortedWorkshopStages.map((stage, index) => (
-                                                <div key={stage.id} className="flex items-center space-x-2">
-                                                    <Checkbox
-                                                        id={`${job.id}-${stage.id}`}
-                                                        checked={(job.completedStages || []).includes(stage.id)}
-                                                        onCheckedChange={(checked) => handleStageToggle(job.id, stage.id, !!checked)}
-                                                    />
-                                                    <label
-                                                        htmlFor={`${job.id}-${stage.id}`}
-                                                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                                                    >
-                                                        {stage.name}
-                                                    </label>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                    
                                     {job.complaints.length > 0 && (
                                         <>
-                                        <Separator className="my-6" />
                                         <div>
-                                            <h3 className="text-lg font-semibold mb-4">Callback & Complaint History</h3>
+                                            <h3 className="text-lg font-semibold mb-4 text-destructive">Callback & Complaint History</h3>
                                             <div className="space-y-4">
                                                 {job.complaints.map(complaint => (
                                                     <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
@@ -388,54 +369,56 @@ export default function WorkFlowPage() {
                                                 ))}
                                             </div>
                                         </div>
+                                        <Separator className="my-6" />
                                         </>
                                     )}
 
-                                    <Separator className="my-6" />
-
-                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                        <div>
-                                            <h3 className="text-lg font-semibold mb-4">Items</h3>
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead className="w-16">S/N</TableHead>
-                                                        <TableHead>Equipment Description</TableHead>
-                                                        <TableHead className="text-center">Qty</TableHead>
-                                                        <TableHead>Status</TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {job.items.length > 0 ? job.items.map(item => (
-                                                        <TableRow key={item.id}>
-                                                            <TableCell>{item.serialNumber}</TableCell>
-                                                            <TableCell className="font-medium">{item.description}</TableCell>
-                                                            <TableCell className="text-center">{item.quantity}</TableCell>
-                                                            <TableCell><Badge variant="outline">{item.remark}</Badge></TableCell>
-                                                        </TableRow>
-                                                    )) : (
-                                                        <TableRow><TableCell colSpan={4} className="h-24 text-center">No items for this job.</TableCell></TableRow>
-                                                    )}
-                                                </TableBody>
-                                            </Table>
-                                        </div>
-                                        <div>
-                                            <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
-                                            <div className="space-y-2">
-                                                {job.requests.length > 0 ? (
-                                                    job.requests.map(req => (
-                                                        <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                            <div className="flex items-center gap-2">
-                                                                <FileText className="h-4 w-4 text-muted-foreground" />
-                                                                <span>Request from {req.requesterName}</span>
+                                    <div className="mb-6">
+                                        <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
+                                        <div className="space-y-4">
+                                            {job.items.map(item => (
+                                                <div key={item.id} className="p-4 border rounded-lg">
+                                                    <p className="font-medium mb-3">{item.description} (Qty: {item.quantity})</p>
+                                                    <div className="flex flex-wrap items-center gap-4 sm:gap-8">
+                                                        {sortedWorkshopStages.map((stage) => (
+                                                            <div key={stage.id} className="flex items-center space-x-2">
+                                                                <Checkbox
+                                                                    id={`${job.id}-${item.id}-${stage.id}`}
+                                                                    checked={(item.completedStages || []).includes(stage.id)}
+                                                                    onCheckedChange={(checked) => handleStageToggle(job.id, item.id, stage.id, !!checked)}
+                                                                />
+                                                                <label
+                                                                    htmlFor={`${job.id}-${item.id}-${stage.id}`}
+                                                                    className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                                                                >
+                                                                    {stage.name}
+                                                                </label>
                                                             </div>
-                                                            <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
-                                                        </button>
-                                                    ))
-                                                ) : (
-                                                    <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
-                                                )}
-                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    
+                                    <Separator className="my-6" />
+                                    
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                        <div className="space-y-2">
+                                            {job.requests.length > 0 ? (
+                                                job.requests.map(req => (
+                                                    <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
+                                                        <div className="flex items-center gap-2">
+                                                            <FileText className="h-4 w-4 text-muted-foreground" />
+                                                            <span>Request from {req.requesterName}</span>
+                                                        </div>
+                                                        <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
+                                                    </button>
+                                                ))
+                                            ) : (
+                                                <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
+                                            )}
                                         </div>
                                     </div>
                                     
@@ -585,3 +568,4 @@ export default function WorkFlowPage() {
         </div>
     );
 }
+

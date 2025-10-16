@@ -42,6 +42,7 @@ export type JobOrderItem = {
     quantity: number;
     remark: string;
     price?: number;
+    completedStages?: string[];
 };
 
 export type Payment = {
@@ -68,7 +69,6 @@ export type JobOrder = {
     requestDocuments?: DocumentReference[];
     deadline?: string;
     finalCost?: number;
-    completedStages?: string[];
 };
 
 export type InventoryCategory = {
