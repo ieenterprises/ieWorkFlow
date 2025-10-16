@@ -190,7 +190,7 @@ export default function JobOrdersPage() {
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
         return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [selectedJobOrder, complaints]);
 
     const totalAssociatedCost = useMemo(() => {
@@ -796,7 +796,7 @@ export default function JobOrdersPage() {
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
                                              {selectedJobOrder.type === 'Quote' ? (
-                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)}>
+                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                                 </DropdownMenuItem>
                                              ) : (
