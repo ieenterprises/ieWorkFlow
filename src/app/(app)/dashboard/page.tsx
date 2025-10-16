@@ -106,7 +106,7 @@ export default function DashboardPage() {
     const sentReminders = useMemo(() => {
         if (!loggedInUser) return [];
         return reminders
-          .filter(r => r.createdBy === loggedInUser.id)
+          .filter(r => r.createdBy === loggedInUser.id && r.assignedTo !== loggedInUser.id)
           .map(r => ({
             ...r,
             assignedToInfo: users.find(u => u.id === r.assignedTo),
