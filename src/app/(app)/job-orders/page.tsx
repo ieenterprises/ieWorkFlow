@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -32,6 +32,7 @@ import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
+import { Checkbox } from "@/components/ui/checkbox";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -81,7 +82,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, complaints, addComplaint } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, complaints, addComplaint, updateComplaint } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -598,6 +599,16 @@ export default function JobOrdersPage() {
         }
     };
     
+    const handleToggleComplaintStatus = async (complaintId: string, currentStatus: 'Open' | 'Resolved') => {
+        const newStatus = currentStatus === 'Open' ? 'Resolved' : 'Open';
+        try {
+            await updateComplaint(complaintId, { status: newStatus });
+            toast({ title: `Complaint marked as ${newStatus}` });
+        } catch (error: any) {
+            toast({ title: "Error updating status", description: error.message, variant: "destructive" });
+        }
+    };
+    
     const canGenerateInvoice = (job: JobOrder) => {
         const isJobComplete = job.status === 'Completed' || job.status === 'Billed';
         if (!isJobComplete) return false;
@@ -769,11 +780,21 @@ export default function JobOrdersPage() {
                                     <div className="space-y-4">
                                         {jobComplaints.map(complaint => (
                                             <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
-                                                <CardHeader className="pb-2">
-                                                    <CardTitle className="text-base flex justify-between">
-                                                        <span>{complaint.subject}</span>
-                                                        <span className="text-sm font-normal text-muted-foreground">{format(new Date(complaint.date), 'MMM d, yyyy')}</span>
-                                                    </CardTitle>
+                                                <CardHeader className="pb-2 flex-row justify-between items-start">
+                                                    <div>
+                                                        <CardTitle className="text-base flex justify-between">
+                                                            <span>{complaint.subject}</span>
+                                                        </CardTitle>
+                                                        <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
+                                                    </div>
+                                                    <div className="flex items-center space-x-2 pt-1">
+                                                        <Checkbox 
+                                                            id={`complaint-${complaint.id}`}
+                                                            checked={complaint.status === 'Resolved'}
+                                                            onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
+                                                        />
+                                                        <Label htmlFor={`complaint-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
+                                                    </div>
                                                 </CardHeader>
                                                 <CardContent>
                                                     <p className="text-sm">{complaint.complaint}</p>

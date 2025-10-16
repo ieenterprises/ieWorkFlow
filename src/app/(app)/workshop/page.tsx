@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
@@ -10,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,7 @@ import { Progress } from "@/components/ui/progress";
 
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -285,6 +286,16 @@ export default function WorkFlowPage() {
         setSelectedJobForUpload(null);
         toast({ title: 'Upload Complete', description: 'All files have been added to the job order.' });
     };
+    
+    const handleToggleComplaintStatus = async (complaintId: string, currentStatus: 'Open' | 'Resolved') => {
+        const newStatus = currentStatus === 'Open' ? 'Resolved' : 'Open';
+        try {
+            await updateComplaint(complaintId, { status: newStatus });
+            toast({ title: `Complaint marked as ${newStatus}` });
+        } catch (error: any) {
+            toast({ title: "Error updating status", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -353,11 +364,21 @@ export default function WorkFlowPage() {
                                             <div className="space-y-4">
                                                 {job.complaints.map(complaint => (
                                                     <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
-                                                        <CardHeader className="pb-2">
-                                                            <CardTitle className="text-base flex justify-between">
-                                                                <span>{complaint.subject}</span>
-                                                                <span className="text-sm font-normal text-muted-foreground">{format(new Date(complaint.date), 'MMM d, yyyy')}</span>
-                                                            </CardTitle>
+                                                        <CardHeader className="pb-2 flex-row justify-between items-start">
+                                                            <div>
+                                                                <CardTitle className="text-base flex justify-between">
+                                                                    <span>{complaint.subject}</span>
+                                                                </CardTitle>
+                                                                <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
+                                                            </div>
+                                                            <div className="flex items-center space-x-2 pt-1">
+                                                                <Checkbox 
+                                                                    id={`complaint-ws-${complaint.id}`}
+                                                                    checked={complaint.status === 'Resolved'}
+                                                                    onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
+                                                                />
+                                                                <Label htmlFor={`complaint-ws-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
+                                                            </div>
                                                         </CardHeader>
                                                         <CardContent>
                                                             <p className="text-sm">{complaint.complaint}</p>
