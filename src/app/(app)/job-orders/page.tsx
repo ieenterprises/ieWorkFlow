@@ -890,6 +890,27 @@ export default function JobOrdersPage() {
                                     </TableRow>
                                 </TableFooter>
                             </Table>
+                            
+                             <Separator className="my-6" />
+
+                            <div>
+                                <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                <div className="space-y-2">
+                                    {jobOrderRequests.length > 0 ? (
+                                        jobOrderRequests.map(req => (
+                                            <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
+                                                <div className="flex items-center gap-2">
+                                                    <FileText className="h-4 w-4 text-muted-foreground" />
+                                                    <span>Request from {req.requesterName}</span>
+                                                </div>
+                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
+                                            </button>
+                                        ))
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground text-center pt-4">No material or service requests have been made for this job.</p>
+                                    )}
+                                </div>
+                            </div>
 
                             {jobComplaints.length > 0 && (
                                 <>
@@ -1443,6 +1464,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
