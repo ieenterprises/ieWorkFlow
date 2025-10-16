@@ -26,7 +26,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     }, [requests, jobOrder.id]);
 
     const totalCost = useMemo(() => {
-        return jobOrder.finalCost ?? 0;
+        if (jobOrder.finalCost && jobOrder.finalCost > 0) {
+            return jobOrder.finalCost;
+        }
+        return jobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
     }, [jobOrder]);
     
     const documentTitle = type;
