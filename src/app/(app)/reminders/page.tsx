@@ -235,12 +235,12 @@ export default function RemindersPage() {
                <div className="space-y-2">
                 <Label htmlFor="relatedRequest">Related Request (Optional)</Label>
                 <Select
-                  value={editingReminder.relatedRequestId}
-                  onValueChange={(value) => setEditingReminder(prev => ({...prev, relatedRequestId: value}))}
+                  value={editingReminder.relatedRequestId || 'none'}
+                  onValueChange={(value) => setEditingReminder(prev => ({...prev, relatedRequestId: value === 'none' ? '' : value}))}
                 >
                   <SelectTrigger id="relatedRequest"><SelectValue placeholder="Link to a request..."/></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">None</SelectItem>
+                    <SelectItem value="none">None</SelectItem>
                     {requests.map(req => (
                       <SelectItem key={req.id} value={req.id}>
                         #{req.id.substring(0, 5)}... ({req.description || 'No description'})
