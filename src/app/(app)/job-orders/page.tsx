@@ -116,6 +116,7 @@ export default function JobOrdersPage() {
 
     const [isCallbackDialogOpen, setIsCallbackDialogOpen] = useState(false);
     const [jobToCallBack, setJobToCallBack] = useState<JobOrder | null>(null);
+    const [complaintSubject, setComplaintSubject] = useState("");
     const [complaintText, setComplaintText] = useState("");
 
     const [date, setDate] = useState<DateRange | undefined>({
@@ -285,13 +286,14 @@ export default function JobOrdersPage() {
 
     const handleOpenCallbackDialog = (job: JobOrder) => {
         setJobToCallBack(job);
+        setComplaintSubject('');
         setComplaintText('');
         setIsCallbackDialogOpen(true);
     };
     
     const handleConfirmCallback = async () => {
-        if (!jobToCallBack || !complaintText) {
-            toast({ title: "Complaint Required", description: "Please enter the customer's complaint before calling back the job.", variant: 'destructive' });
+        if (!jobToCallBack || !complaintText || !complaintSubject) {
+            toast({ title: "Complaint Subject & Details Required", description: "Please enter a subject and describe the customer's complaint.", variant: 'destructive' });
             return;
         }
 
@@ -299,6 +301,7 @@ export default function JobOrdersPage() {
             const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
                 jobOrderId: jobToCallBack.id,
                 customerId: jobToCallBack.customerId,
+                subject: complaintSubject,
                 complaint: complaintText,
                 date: new Date().toISOString(),
                 status: 'Open',
@@ -1171,19 +1174,30 @@ export default function JobOrdersPage() {
                             Record the customer's feedback for job order #{jobToCallBack?.jobOrderNumber} before moving it back to the workflow.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 space-y-2">
-                        <Label htmlFor="complaint-text">Customer Complaint</Label>
-                        <Textarea
-                            id="complaint-text"
-                            value={complaintText}
-                            onChange={(e) => setComplaintText(e.target.value)}
-                            placeholder="Describe the issue or reason for the callback..."
-                            rows={4}
-                        />
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="complaint-subject">Subject</Label>
+                            <Input 
+                                id="complaint-subject"
+                                value={complaintSubject}
+                                onChange={(e) => setComplaintSubject(e.target.value)}
+                                placeholder="e.g., 'Threading Issue on Crossover'"
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="complaint-text">Complaint Details</Label>
+                            <Textarea
+                                id="complaint-text"
+                                value={complaintText}
+                                onChange={(e) => setComplaintText(e.target.value)}
+                                placeholder="Describe the issue or reason for the callback..."
+                                rows={4}
+                            />
+                        </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsCallbackDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleConfirmCallback} disabled={!complaintText}>Log Complaint & Call Back</Button>
+                        <Button onClick={handleConfirmCallback} disabled={!complaintText || !complaintSubject}>Log Complaint & Call Back</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
