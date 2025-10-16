@@ -844,8 +844,10 @@ export default function JobOrdersPage() {
                                     <TableRow>
                                         <TableHead className="w-16">S/N</TableHead>
                                         <TableHead>Equipment Description</TableHead>
-                                        <TableHead className="text-center">Qty</TableHead>
-                                        <TableHead>Remark</TableHead>
+                                        <TableHead className="text-center w-20">Qty</TableHead>
+                                        <TableHead className="w-48">Remark</TableHead>
+                                        <TableHead className="text-right w-32">Unit Price</TableHead>
+                                        <TableHead className="text-right w-32">Total</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -861,9 +863,11 @@ export default function JobOrdersPage() {
                                                     className="w-full min-h-[40px] text-xs"
                                                 />
                                             </TableCell>
+                                            <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>
+                                            <TableCell className="text-right font-mono">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>
                                         </TableRow>
                                     )) : (
-                                        <TableRow><TableCell colSpan={4} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
+                                        <TableRow><TableCell colSpan={6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
                                     )}
                                 </TableBody>
                             </Table>
@@ -1409,3 +1413,4 @@ export default function JobOrdersPage() {
 
 
     
+
