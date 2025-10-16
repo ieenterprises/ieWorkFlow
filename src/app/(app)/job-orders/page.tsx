@@ -190,7 +190,7 @@ export default function JobOrdersPage() {
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
         return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [selectedJobOrder, complaints]);
 
     const totalAssociatedCost = useMemo(() => {
@@ -1144,9 +1144,15 @@ export default function JobOrdersPage() {
                             <Label htmlFor="item-desc">Equipment Description</Label>
                             <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} />
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="item-qty">Quantity</Label>
-                            <Input id="item-qty" type="number" value={editingItem?.quantity || 1} onChange={(e) => setEditingItem(prev => prev ? {...prev, quantity: parseInt(e.target.value)} : null)} />
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="item-qty">Quantity</Label>
+                                <Input id="item-qty" type="number" value={editingItem?.quantity || 1} onChange={(e) => setEditingItem(prev => prev ? {...prev, quantity: parseInt(e.target.value)} : null)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-price">Price</Label>
+                                <Input id="item-price" type="number" step="0.01" value={editingItem?.price || 0} onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value)} : null)} />
+                            </div>
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="item-remark">Remark</Label>
@@ -1392,3 +1398,6 @@ export default function JobOrdersPage() {
 
 
 
+
+
+    
