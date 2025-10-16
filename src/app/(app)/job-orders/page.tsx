@@ -687,12 +687,8 @@ export default function JobOrdersPage() {
     };
     
     const canGenerateInvoice = (job: JobOrder) => {
-        const isCompleted = job.status === 'Completed' || job.status === 'Billed';
         const hasPayment = job.paymentStatus === 'Partially Paid' || job.paymentStatus === 'Fully Paid';
         const hasFinalCost = (job.finalCost || 0) > 0;
-    
-        if (!isCompleted) return false;
-    
         return hasFinalCost || hasPayment;
     };
 
@@ -1465,6 +1461,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
