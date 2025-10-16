@@ -247,15 +247,25 @@ export default function JobOrdersPage() {
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const finalCost = editingJobOrder.finalCost || 0;
         
-        let paymentStatus: PaymentStatus = 'Unpaid';
-        if (totalPaid > 0) {
-            paymentStatus = (finalCost > 0 && totalPaid >= finalCost) ? 'Fully Paid' : 'Partially Paid';
+        let paymentStatus: PaymentStatus;
+        
+        // Prioritize manual status override
+        if (editingJobOrder.paymentStatus) {
+            paymentStatus = editingJobOrder.paymentStatus;
+        } else { // Auto-calculate if not manually set
+             if (finalCost > 0 && totalPaid >= finalCost) {
+                paymentStatus = 'Fully Paid';
+            } else if (totalPaid > 0) {
+                paymentStatus = 'Partially Paid';
+            } else {
+                paymentStatus = 'Unpaid';
+            }
         }
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
             customerId: '', // Manual entry, no ID needed
-            customerName: editingJobo_orderName || 'N/A',
+            customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             status: editingJobOrder.status || 'Not Started',
@@ -568,11 +578,14 @@ export default function JobOrdersPage() {
         const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
     
-        if (totalCost > 0 && paymentStatus !== 'Unpaid') { // Only auto-update if a payment status is already set
-             if (totalPaid >= totalCost) {
+        // Recalculate based on total cost vs total paid only if a manual status isn't already 'Fully Paid' or 'Unpaid'
+        if (paymentStatus === 'Partially Paid' || totalPaid > 0) {
+             if (totalCost > 0 && totalPaid >= totalCost) {
                 paymentStatus = 'Fully Paid';
             } else if (totalPaid > 0) {
                 paymentStatus = 'Partially Paid';
+            } else {
+                paymentStatus = 'Unpaid';
             }
         }
         
@@ -766,13 +779,16 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={handleOpenCostingDialog} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                            <DropdownMenuItem onSelect={handleOpenCostingDialog}>
                                                 <DollarSign className="mr-2 h-4 w-4" /> Set Final Costs
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Quote')}>
+                                                <FileText className="mr-2 h-4 w-4" /> Generate Quote
+                                            </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                             </DropdownMenuItem>
@@ -941,6 +957,24 @@ export default function JobOrdersPage() {
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="deadline" className="text-right">Deadline</Label>
                                     <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="payment-status" className="text-right">Payment Status</Label>
+                                    <Select
+                                        value={editingJobOrder.paymentStatus}
+                                        onValueChange={(value: PaymentStatus) =>
+                                            setEditingJobOrder((prev) => ({ ...prev, paymentStatus: value }))
+                                        }
+                                    >
+                                        <SelectTrigger id="payment-status" className="col-span-3">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                            <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                            <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                                 
                                 <Separator />
