@@ -352,7 +352,7 @@ export default function WorkFlowPage() {
                                             <h3 className="text-lg font-semibold mb-4">Callback & Complaint History</h3>
                                             <div className="space-y-4">
                                                 {job.complaints.map(complaint => (
-                                                    <Card key={complaint.id} className="bg-destructive/10 border-destructive">
+                                                    <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
                                                         <CardHeader className="pb-2">
                                                             <CardTitle className="text-base flex justify-between">
                                                                 <span>{complaint.subject}</span>
@@ -361,6 +361,7 @@ export default function WorkFlowPage() {
                                                         </CardHeader>
                                                         <CardContent>
                                                             <p className="text-sm">{complaint.complaint}</p>
+                                                            <Badge variant={complaint.status === 'Resolved' ? 'default' : 'destructive'} className="mt-2">{complaint.status}</Badge>
                                                         </CardContent>
                                                     </Card>
                                                 ))}

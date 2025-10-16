@@ -107,7 +107,7 @@ export default function ComplaintsPage() {
     }));
   }, [complaints, jobOrders, customers]);
   
-  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteComplaint), []);
+  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteComplaint), [handleOpenDialog, handleDeleteComplaint]);
 
   return (
     <div className="space-y-8">
