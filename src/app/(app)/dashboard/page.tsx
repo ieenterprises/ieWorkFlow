@@ -389,7 +389,7 @@ export default function DashboardPage() {
                           <SelectTrigger id="relatedRequest"><SelectValue placeholder="Link to a request..."/></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
-                            {requests.map(req => (
+                            {requests.filter(req => req.status === 'Pending').map(req => (
                               <SelectItem key={req.id} value={req.id}>
                                 #{req.id.substring(0, 5)}... ({req.description || 'No description'})
                               </SelectItem>
