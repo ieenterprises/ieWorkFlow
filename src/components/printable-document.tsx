@@ -1,9 +1,10 @@
 
+
 "use client";
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { JobOrder, Request } from "@/lib/types";
+import type { JobOrder, Request, WorkshopStage } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -18,7 +19,7 @@ type PrintableDocumentProps = {
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
   ({ data: jobOrder, type }, ref) => {
-    const { users, requests, currency, businessProfile } = useSettings();
+    const { users, requests, currency, businessProfile, workshopStages } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
         return requests.filter(r => r.jobOrderId === jobOrder.id);
@@ -39,6 +40,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
+    
+    const itemsToDisplay = useMemo(() => {
+        if (type === 'Waybill') {
+            return jobOrder.items.filter(item => (item.completedStages?.length || 0) === workshopStages.length);
+        }
+        return jobOrder.items;
+    }, [jobOrder.items, type, workshopStages.length]);
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
@@ -47,7 +55,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
                 <div className="relative w-16 h-16">
-                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill={{objectFit: 'contain'}} />
+                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
                 </div>
             )}
             <div>
@@ -89,7 +97,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
               </TableRow>
             </TableHeader>
             <TableBody>
-              {jobOrder.items.map((item, index) => (
+              {itemsToDisplay.map((item, index) => (
                 <TableRow key={index}>
                   <TableCell className="font-medium">{item.description}</TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
@@ -97,9 +105,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                   {type !== 'Waybill' && <TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>}
                 </TableRow>
               ))}
-              {jobOrder.items.length === 0 && (
+              {itemsToDisplay.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={type === 'Waybill' ? 2 : 4} className="text-center py-8 text-gray-500">No items listed for this job.</TableCell>
+                  <TableCell colSpan={type === 'Waybill' ? 2 : 4} className="text-center py-8 text-gray-500">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
                 </TableRow>
               )}
             </TableBody>
