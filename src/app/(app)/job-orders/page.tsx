@@ -10,9 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -45,7 +45,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     status: 'Not Started',
     paymentStatus: 'Unpaid',
-    amountPaid: 0,
+    payments: [],
     items: [],
     requestDocuments: [],
     finalCost: 0,
@@ -59,6 +59,13 @@ const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
     remark: 'Pending',
     price: 0,
 };
+
+const EMPTY_PAYMENT: Payment = {
+    id: uid(),
+    amount: 0,
+    date: new Date().toISOString(),
+    method: 'Cash',
+}
 
 const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
@@ -82,7 +89,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, complaints, addComplaint, updateComplaint } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -237,8 +244,13 @@ export default function JobOrdersPage() {
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
         
-        const isEditingCompletedJob = editingJobOrder.id && jobOrders.find(jo => jo.id === editingJobOrder.id)?.status === 'Completed';
-        const finalStatus = isEditingCompletedJob ? 'Completed' : (editingJobOrder.status || 'Not Started');
+        const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const finalCost = editingJobOrder.finalCost || 0;
+        
+        let paymentStatus: PaymentStatus = 'Unpaid';
+        if (totalPaid > 0) {
+            paymentStatus = (finalCost > 0 && totalPaid >= finalCost) ? 'Fully Paid' : 'Partially Paid';
+        }
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
@@ -246,9 +258,9 @@ export default function JobOrdersPage() {
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
-            status: finalStatus,
-            paymentStatus: editingJobOrder.paymentStatus || 'Unpaid',
-            amountPaid: editingJobOrder.amountPaid || 0,
+            status: editingJobOrder.status || 'Not Started',
+            paymentStatus: paymentStatus,
+            payments: editingJobOrder.payments || [],
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
@@ -553,10 +565,20 @@ export default function JobOrdersPage() {
     const handleSaveCosts = async () => {
         if (!selectedJobOrder) return;
         
+        const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        let paymentStatus: PaymentStatus = costingPaymentStatus;
+        if (totalPaid >= totalCost && totalCost > 0) {
+            paymentStatus = 'Fully Paid';
+        } else if (totalPaid > 0) {
+            paymentStatus = 'Partially Paid';
+        } else {
+            paymentStatus = 'Unpaid';
+        }
+
         const updatedData = {
             items: costingItems,
             finalCost: totalCost,
-            paymentStatus: costingPaymentStatus,
+            paymentStatus: paymentStatus,
         };
 
         try {
@@ -617,7 +639,30 @@ export default function JobOrdersPage() {
         const hasFinalCost = (job.finalCost || 0) > 0;
 
         return isPaid || hasFinalCost;
-    }
+    };
+
+    const handleAddPayment = () => {
+        if (!editingJobOrder) return;
+        const newPayments = [...(editingJobOrder.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
+        setEditingJobOrder(prev => ({ ...prev, payments: newPayments }));
+    };
+
+    const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
+        if (!editingJobOrder) return;
+        const updatedPayments = (editingJobOrder.payments || []).map(p => {
+            if (p.id === paymentId) {
+                return { ...p, [field]: value };
+            }
+            return p;
+        });
+        setEditingJobOrder(prev => ({ ...prev, payments: updatedPayments }));
+    };
+
+    const handleRemovePayment = (paymentId: string) => {
+        if (!editingJobOrder) return;
+        const updatedPayments = (editingJobOrder.payments || []).filter(p => p.id !== paymentId);
+        setEditingJobOrder(prev => ({ ...prev, payments: updatedPayments }));
+    };
 
 
     return (
@@ -877,7 +922,7 @@ export default function JobOrdersPage() {
                     </DialogHeader>
                     {editingJobOrder && (
                         <>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                             <div className="space-y-4">
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-number" className="text-right">Job #</Label>
@@ -897,22 +942,29 @@ export default function JobOrdersPage() {
                                 </div>
                                 
                                 <Separator />
-                                <h4 className="font-medium">Payment Details</h4>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                        <Label htmlFor="payment-status">Payment Status</Label>
-                                        <Select value={editingJobOrder?.paymentStatus} onValueChange={(value: PaymentStatus) => setEditingJobOrder(prev => ({...prev, paymentStatus: value}))}>
-                                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                                            </SelectContent>
-                                        </Select>
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center">
+                                        <Label>Payment History</Label>
+                                        <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
+                                            <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                                        </Button>
                                     </div>
-                                     <div className="space-y-2">
-                                        <Label htmlFor="amount-paid">Amount Paid</Label>
-                                        <Input id="amount-paid" type="number" value={editingJobOrder.amountPaid} onChange={(e) => setEditingJobOrder(prev => ({...prev, amountPaid: parseFloat(e.target.value) || 0}))} />
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                        {(editingJobOrder.payments || []).length > 0 ? (
+                                            (editingJobOrder.payments || []).map(p => (
+                                                <div key={p.id} className="flex items-center gap-2">
+                                                    <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                    <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
+                                                        <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                                        <SelectContent>
+                                                            {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                                </div>
+                                            ))
+                                        ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                                     </div>
                                 </div>
                                 <Separator />

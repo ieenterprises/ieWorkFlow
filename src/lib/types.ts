@@ -44,6 +44,13 @@ export type JobOrderItem = {
     price?: number;
 };
 
+export type Payment = {
+    id: string;
+    amount: number;
+    date: string;
+    method: string;
+};
+
 export type PaymentStatus = 'Unpaid' | 'Partially Paid' | 'Fully Paid';
 
 export type JobOrder = {
@@ -54,7 +61,7 @@ export type JobOrder = {
     date: string;
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
     paymentStatus: PaymentStatus;
-    amountPaid: number;
+    payments: Payment[];
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: DocumentReference[];
