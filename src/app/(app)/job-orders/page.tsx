@@ -7,7 +7,7 @@ import { format, isWithinInterval, startOfDay } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown } from "lucide-react";
@@ -197,8 +197,10 @@ export default function JobOrdersPage() {
     }, [selectedJobOrder, complaints]);
 
     const totalAssociatedCost = useMemo(() => {
-        return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
-    }, [jobOrderRequests]);
+        if (!selectedJobOrder) return 0;
+        const itemsTotal = selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        return selectedJobOrder.finalCost || itemsTotal;
+    }, [selectedJobOrder]);
 
     const allJobDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -329,6 +331,7 @@ export default function JobOrdersPage() {
     };
 
     const handleConvertToOrder = async (jobOrderId: string) => {
+        if (jobOrders.find(jo => jo.id === jobOrderId)?.type === 'Order') return;
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { type: 'Order' });
             toast({ title: "Converted to Order", description: "This quote is now a confirmed order." });
@@ -870,6 +873,12 @@ export default function JobOrdersPage() {
                                         <TableRow><TableCell colSpan={6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
                                     )}
                                 </TableBody>
+                                <TableFooter>
+                                    <TableRow>
+                                        <TableCell colSpan={5} className="text-right font-bold text-lg">Grand Total</TableCell>
+                                        <TableCell className="text-right font-bold text-lg font-mono">{currency}{totalAssociatedCost.toFixed(2)}</TableCell>
+                                    </TableRow>
+                                </TableFooter>
                             </Table>
 
                             {jobComplaints.length > 0 && (
@@ -952,7 +961,7 @@ export default function JobOrdersPage() {
                                     <Separator className="my-3"/>
                                      <div className="flex justify-between items-center p-2 text-muted-foreground">
                                         <span>Total Associated Cost</span>
-                                        <span>{currency}{totalAssociatedCost.toFixed(2)}</span>
+                                        <span>{currency}{jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0).toFixed(2)}</span>
                                     </div>
                                     <div className="flex justify-between items-center p-2 font-bold text-lg border-t">
                                         <span>Final Billed Cost</span>
@@ -1413,4 +1422,5 @@ export default function JobOrdersPage() {
 
 
     
+
 
