@@ -111,6 +111,8 @@ export default function JobOrdersPage() {
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
     const [totalCost, setTotalCost] = useState(0);
+    const [costingPaymentStatus, setCostingPaymentStatus] = useState<PaymentStatus>('Unpaid');
+
 
     const [isCallbackDialogOpen, setIsCallbackDialogOpen] = useState(false);
     const [jobToCallBack, setJobToCallBack] = useState<JobOrder | null>(null);
@@ -227,7 +229,6 @@ export default function JobOrdersPage() {
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
         
-        // Preserve status if editing a completed job unless it's a callback
         const isEditingCompletedJob = editingJobOrder.id && jobOrders.find(jo => jo.id === editingJobOrder.id)?.status === 'Completed';
         const finalStatus = isEditingCompletedJob ? 'Completed' : (editingJobOrder.status || 'Not Started');
 
@@ -249,13 +250,10 @@ export default function JobOrdersPage() {
     
         try {
             if (editingJobOrder.id) {
-                // Update existing
                 await updateDoc(doc(db, 'job_orders', editingJobOrder.id), jobOrderData as any);
                 toast({ title: "Job Order Updated" });
             } else {
-                // Create new
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
-                // After creating, we select it to see immediately.
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
                 handleSelectJobOrder(newJobOrder);
             }
@@ -270,7 +268,6 @@ export default function JobOrdersPage() {
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { status: 'In Progress' });
             
-            // Optimistic UI update
             setJobOrders(prevJobOrders => 
                 prevJobOrders.map(jo => 
                     jo.id === jobOrderId ? { ...jo, status: 'In Progress' } : jo
@@ -310,7 +307,7 @@ export default function JobOrdersPage() {
             
             await updateDoc(doc(db, 'job_orders', jobToCallBack.id), { 
                 status: 'In Progress',
-                completedStages: [] // Reset workflow stages
+                completedStages: [] 
             });
 
             toast({ title: "Job Called Back", description: "Complaint has been logged and the job is now 'In Progress'." });
@@ -334,7 +331,6 @@ export default function JobOrdersPage() {
         }
     };
     
-    // Item handlers now work on the `editingJobOrder` state
     const handleOpenItemDialog = (item: JobOrderItem | null) => {
         if (!editingJobOrder) return;
         const serialNumber = ((editingJobOrder.items?.length || 0) + 1).toString();
@@ -461,12 +457,8 @@ export default function JobOrdersPage() {
                         : item
                 );
     
-                // Note: The main totalCost on the request document is NOT updated here.
-                // It stays as the originally requested cost. The "usedCost" is calculated dynamically.
-    
                 transaction.update(requestRef, { items: updatedItems });
     
-                // If the requisition was completed, retroactively adjust inventory
                 if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
                     const q = query(
                         collection(db, "inventory"),
@@ -489,7 +481,6 @@ export default function JobOrdersPage() {
                         transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }
-                 // Optimistically update local state for immediate feedback
                 const updatedRequest = { ...currentRequestData, items: updatedItems };
                 setSelectedRequest(updatedRequest);
             });
@@ -532,8 +523,8 @@ export default function JobOrdersPage() {
     const handleOpenCostingDialog = () => {
         if (!selectedJobOrder) return;
         setCostingItems(selectedJobOrder.items.map(item => ({ ...item })));
-        // Use existing finalCost if available, otherwise calculate from items
         setTotalCost(selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0));
+        setCostingPaymentStatus(selectedJobOrder.paymentStatus);
         setIsCostingDialogOpen(true);
     };
 
@@ -551,11 +542,21 @@ export default function JobOrdersPage() {
 
     const handleSaveCosts = async () => {
         if (!selectedJobOrder) return;
+        
+        const updatedData = {
+            items: costingItems,
+            finalCost: totalCost,
+            paymentStatus: costingPaymentStatus,
+        };
+
         try {
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
-                items: costingItems,
-                finalCost: totalCost
-            });
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), updatedData);
+            
+            // Optimistically update local state
+            const updatedJobOrder = { ...selectedJobOrder, ...updatedData };
+            setSelectedJobOrder(updatedJobOrder);
+            setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
+            
             toast({ title: "Costs Updated", description: `The final cost for this job has been set to ${currency}${totalCost.toFixed(2)}.` });
             setIsCostingDialogOpen(false);
         } catch (error: any) {
@@ -566,7 +567,6 @@ export default function JobOrdersPage() {
     const handleRemarkChange = async (itemId: string, newRemark: string) => {
         if (!selectedJobOrder) return;
     
-        // Optimistic UI update
         const updatedJobOrder = {
             ...selectedJobOrder,
             items: selectedJobOrder.items.map(item =>
@@ -576,7 +576,6 @@ export default function JobOrdersPage() {
         setSelectedJobOrder(updatedJobOrder);
         setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
     
-        // Debounced database update
         try {
             await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
                 items: updatedJobOrder.items,
@@ -587,7 +586,6 @@ export default function JobOrdersPage() {
                 description: "Could not save the change. Please try again.",
                 variant: "destructive",
             });
-            // Optional: Revert UI change on error
         }
     };
     
@@ -604,7 +602,6 @@ export default function JobOrdersPage() {
 
     return (
         <div className="flex h-full flex-col md:flex-row">
-            {/* Master View */}
             <Card className="w-full md:w-1/3 h-full flex flex-col">
                 <CardHeader className="flex flex-row items-start justify-between gap-4">
                     <div className="flex-1">
@@ -674,7 +671,6 @@ export default function JobOrdersPage() {
                 </CardContent>
             </Card>
 
-            {/* Detail View */}
             <div className="w-full md:w-2/3 h-full overflow-y-auto">
               <div className="p-0 md:p-6 h-full">
                 {selectedJobOrder ? (
@@ -819,7 +815,6 @@ export default function JobOrdersPage() {
               </div>
             </div>
 
-            {/* New/Edit Job Order Dialog */}
             <Dialog open={isJobOrderDialogOpen} onOpenChange={setIsJobOrderDialogOpen}>
                 <DialogContent className="max-w-4xl">
                     <DialogHeader>
@@ -828,7 +823,6 @@ export default function JobOrdersPage() {
                     {editingJobOrder && (
                         <>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
-                            {/* Left Side: Details */}
                             <div className="space-y-4">
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-number" className="text-right">Job #</Label>
@@ -899,7 +893,6 @@ export default function JobOrdersPage() {
                                 </div>
                             </div>
 
-                            {/* Right Side: Items */}
                             <div className="space-y-2">
                                 <div className="flex justify-between items-center">
                                     <Label>Items</Label>
@@ -949,7 +942,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
 
-             {/* Add/Edit Job Item Dialog */}
              <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -980,7 +972,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
             
-            {/* This dialog is used by the main Job Order dialog */}
             <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -1014,8 +1005,7 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
             
-             {/* Request Details Dialog */}
-            <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
+             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>Request Details</DialogTitle>
@@ -1058,7 +1048,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
             
-            {/* Item Usage Dialog */}
             <Dialog open={itemUsageOpen} onOpenChange={setItemUsageOpen}>
                 <DialogContent className="sm:max-w-xs">
                     <DialogHeader>
@@ -1084,7 +1073,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Print Dialog */}
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
                 <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
                     <DialogHeader>
@@ -1105,16 +1093,15 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Final Costing Dialog */}
             <Dialog open={isCostingDialogOpen} onOpenChange={setIsCostingDialogOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>Set Final Job Costs</DialogTitle>
                         <DialogDescription>
-                            Enter the final price for each item on this job order to calculate the invoice total.
+                            Enter the final price for each item and update payment status to calculate the invoice total.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 max-h-[60vh] overflow-y-auto">
+                    <div className="py-4 max-h-[50vh] overflow-y-auto space-y-4">
                         <Table>
                             <TableHeader>
                                 <TableRow>
@@ -1142,18 +1129,32 @@ export default function JobOrdersPage() {
                                 ))}
                             </TableBody>
                         </Table>
-                    </div>
-                     <div className="flex justify-end items-center gap-4 font-bold text-lg pr-6 pt-2">
-                        <Label htmlFor="total-cost" className="text-right">Total:</Label>
-                         <Input
-                            id="total-cost"
-                            type="number"
-                            step="0.01"
-                            value={totalCost.toFixed(2)}
-                            onChange={(e) => handleTotalCostChange(parseFloat(e.target.value) || 0)}
-                            className="w-40 text-right font-bold"
-                            placeholder="0.00"
-                        />
+                        <Separator />
+                        <div className="grid grid-cols-2 gap-4 px-1 pt-2">
+                             <div className="space-y-2">
+                                <Label htmlFor="total-cost">Total Billed Cost</Label>
+                                <Input
+                                    id="total-cost"
+                                    type="number"
+                                    step="0.01"
+                                    value={totalCost.toFixed(2)}
+                                    onChange={(e) => handleTotalCostChange(parseFloat(e.target.value) || 0)}
+                                    className="font-bold"
+                                    placeholder="0.00"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="costing-payment-status">Payment Status</Label>
+                                <Select value={costingPaymentStatus} onValueChange={(value: PaymentStatus) => setCostingPaymentStatus(value)}>
+                                    <SelectTrigger id="costing-payment-status"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                        <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                        <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsCostingDialogOpen(false)}>Cancel</Button>
@@ -1162,7 +1163,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Call Back Job Dialog */}
             <Dialog open={isCallbackDialogOpen} onOpenChange={setIsCallbackDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
