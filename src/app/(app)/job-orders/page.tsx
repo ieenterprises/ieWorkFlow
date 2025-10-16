@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -43,6 +43,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     customerName: '',
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
+    type: 'Order',
     status: 'Not Started',
     paymentStatus: 'Unpaid',
     payments: [],
@@ -66,6 +67,16 @@ const EMPTY_PAYMENT: Payment = {
     date: new Date().toISOString(),
     method: 'Cash',
 }
+
+const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
+    const isQuote = type === 'Quote';
+    return (
+        <Badge variant={isQuote ? 'outline' : 'secondary'} className="flex items-center gap-1.5">
+            {isQuote ? <FileSignature className="h-3 w-3" /> : <Briefcase className="h-3 w-3" />}
+            {type}
+        </Badge>
+    );
+};
 
 const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
@@ -247,7 +258,7 @@ export default function JobOrdersPage() {
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const finalCost = editingJobOrder.finalCost || 0;
         
-        let paymentStatus: PaymentStatus;
+        let paymentStatus: PaymentStatus = 'Unpaid';
         
         // Prioritize manual status override
         if (editingJobOrder.paymentStatus) {
@@ -268,6 +279,7 @@ export default function JobOrdersPage() {
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
+            type: editingJobOrder.type || 'Order',
             status: editingJobOrder.status || 'Not Started',
             paymentStatus: paymentStatus,
             payments: editingJobOrder.payments || [],
@@ -310,6 +322,15 @@ export default function JobOrdersPage() {
             toast({ title: "Job Moved to WorkFlow", description: "The job order status has been updated to 'In Progress'." });
         } catch (error: any) {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handleConvertToOrder = async (jobOrderId: string) => {
+        try {
+            await updateDoc(doc(db, 'job_orders', jobOrderId), { type: 'Order' });
+            toast({ title: "Converted to Order", description: "This quote is now a confirmed order." });
+        } catch (error: any) {
+            toast({ title: "Error Converting", description: error.message, variant: "destructive" });
         }
     };
 
@@ -685,7 +706,7 @@ export default function JobOrdersPage() {
             <Card className="w-full md:w-1/3 h-full flex flex-col">
                 <CardHeader className="flex flex-row items-start justify-between gap-4">
                     <div className="flex-1">
-                        <CardTitle>Job Orders</CardTitle>
+                        <CardTitle>Job Orders & Quotes</CardTitle>
                         <CardDescription>All jobs for your company.</CardDescription>
                     </div>
                     <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
@@ -740,6 +761,7 @@ export default function JobOrdersPage() {
                                     <div className="flex justify-between items-center mt-1">
                                         <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
                                         <div className="flex items-center gap-2">
+                                            <JobTypeBadge type={job.type || 'Order'} />
                                             <PaymentStatusBadge status={job.paymentStatus} />
                                             <JobStatusBadge status={job.status} />
                                         </div>
@@ -758,7 +780,7 @@ export default function JobOrdersPage() {
                         <CardHeader>
                             <div className="flex justify-between items-start">
                                 <div>
-                                    <CardTitle className="text-2xl">Job Order #{selectedJobOrder.jobOrderNumber}</CardTitle>
+                                    <CardTitle className="text-2xl">{selectedJobOrder.type === 'Quote' ? 'Quote' : 'Job Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
                                     <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
                                      {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
                                 </div>
@@ -773,9 +795,15 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                 <Edit className="mr-2 h-4 w-4" /> Edit Details
                                             </DropdownMenuItem>
-                                             <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
-                                                <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
-                                            </DropdownMenuItem>
+                                             {selectedJobOrder.type === 'Quote' ? (
+                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)}>
+                                                    <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
+                                                </DropdownMenuItem>
+                                             ) : (
+                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
+                                                    <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
+                                                </DropdownMenuItem>
+                                             )}
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                             </DropdownMenuItem>
@@ -942,6 +970,23 @@ export default function JobOrdersPage() {
                         <>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                             <div className="space-y-4">
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="job-type" className="text-right">Job Type</Label>
+                                    <Select
+                                        value={editingJobOrder.type}
+                                        onValueChange={(value: 'Quote' | 'Order') =>
+                                            setEditingJobOrder((prev) => ({ ...prev, type: value }))
+                                        }
+                                    >
+                                        <SelectTrigger id="job-type" className="col-span-3">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="Order">Order</SelectItem>
+                                            <SelectItem value="Quote">Quote</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-number" className="text-right">Job #</Label>
                                     <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} className="col-span-3" />
@@ -1344,4 +1389,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 

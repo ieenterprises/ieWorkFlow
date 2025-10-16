@@ -59,6 +59,7 @@ export type JobOrder = {
     customerId: string;
     customerName: string;
     date: string;
+    type: 'Quote' | 'Order';
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
     paymentStatus: PaymentStatus;
     payments: Payment[];
