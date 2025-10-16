@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -33,6 +33,8 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -126,6 +128,7 @@ export default function JobOrdersPage() {
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' } | null>(null);
     const printRef = useRef<HTMLDivElement>(null);
+    const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
@@ -552,26 +555,31 @@ export default function JobOrdersPage() {
         setIsPrintDialogOpen(true);
     };
 
-    const handlePrint = () => {
-        const content = printRef.current;
-        if (content) {
-            const printWindow = window.open('', '', 'height=800,width=800');
-            if (printWindow) {
-                printWindow.document.write('<html><head><title>Print Document</title>');
-                printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
-                printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 0; } }</style>');
-                printWindow.document.write('</head><body>');
-                printWindow.document.write(content.innerHTML);
-                printWindow.document.write('</body></html>');
-                printWindow.document.close();
-                printWindow.focus();
-                setTimeout(() => {
-                    printWindow.print();
-                    printWindow.close();
-                }, 250);
-            }
+    const handleGeneratePdf = async () => {
+        if (!printRef.current || !documentToPrint) return;
+    
+        setIsGeneratingPdf(true);
+        try {
+          const canvas = await html2canvas(printRef.current, { scale: 2 });
+          const imgData = canvas.toDataURL('image/png');
+    
+          const pdf = new jsPDF('p', 'mm', 'a4');
+          const pdfWidth = 210;
+          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+          
+          pdf.save(`${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`);
+          
+        } catch (error) {
+          toast({
+            title: "Error Generating PDF",
+            description: "An unexpected error occurred while creating the PDF.",
+            variant: "destructive"
+          });
+        } finally {
+          setIsGeneratingPdf(false);
         }
-    };
+      };
     
     const handleOpenCostingDialog = () => {
         if (!selectedJobOrder) return;
@@ -599,7 +607,6 @@ export default function JobOrdersPage() {
         const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
     
-        // Recalculate based on total cost vs total paid only if a manual status isn't already 'Fully Paid' or 'Unpaid'
         if (paymentStatus === 'Partially Paid' || totalPaid > 0) {
              if (totalCost > 0 && totalPaid >= totalCost) {
                 paymentStatus = 'Fully Paid';
@@ -670,10 +677,8 @@ export default function JobOrdersPage() {
         const hasPayment = job.paymentStatus === 'Partially Paid' || job.paymentStatus === 'Fully Paid';
         const hasFinalCost = (job.finalCost || 0) > 0;
     
-        // A job must be completed to generate an invoice
         if (!isCompleted) return false;
     
-        // An invoice can be generated if a final cost is set OR a payment has been made.
         return hasFinalCost || hasPayment;
     };
 
@@ -1271,7 +1276,7 @@ export default function JobOrdersPage() {
                 <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
                     <DialogHeader>
                         <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
-                        <DialogDescription>Review the document before printing.</DialogDescription>
+                        <DialogDescription>Review the document before printing or downloading.</DialogDescription>
                     </DialogHeader>
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
@@ -1282,7 +1287,10 @@ export default function JobOrdersPage() {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
+                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

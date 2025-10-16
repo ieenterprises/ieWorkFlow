@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -26,7 +27,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type RequestRow } from "./columns";
@@ -36,6 +37,8 @@ import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Progress } from "@/components/ui/progress";
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -67,6 +70,7 @@ export default function RequestsPage() {
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requestToPrint, setRequestToPrint] = useState<Request | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -284,24 +288,29 @@ export default function RequestsPage() {
     setIsPrintDialogOpen(true);
   };
 
-  const handlePrint = () => {
-    const content = printRef.current;
-    if (content) {
-      const printWindow = window.open('', '', 'height=800,width=800');
-      if (printWindow) {
-        printWindow.document.write('<html><head><title>Print Request</title>');
-        printWindow.document.write('<link rel="stylesheet" href="/globals.css" type="text/css" />');
-        printWindow.document.write('<style>@media print { body { -webkit-print-color-adjust: exact; } @page { size: A4; margin: 20mm; } }</style>');
-        printWindow.document.write('</head><body>');
-        printWindow.document.write(content.innerHTML);
-        printWindow.document.write('</body></html>');
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => {
-          printWindow.print();
-          printWindow.close();
-        }, 250);
-      }
+  const handleGeneratePdf = async () => {
+    if (!printRef.current || !requestToPrint) return;
+
+    setIsGeneratingPdf(true);
+    try {
+      const canvas = await html2canvas(printRef.current, { scale: 2 });
+      const imgData = canvas.toDataURL('image/png');
+
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = 210;
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+      
+      pdf.save(`request-${requestToPrint.id.substring(0, 7)}.pdf`);
+      
+    } catch (error) {
+      toast({
+        title: "Error Generating PDF",
+        description: "An unexpected error occurred while creating the PDF.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -544,7 +553,7 @@ export default function RequestsPage() {
         <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
           <DialogHeader>
               <DialogTitle>Print Preview</DialogTitle>
-              <DialogDescription>Review the document before printing.</DialogDescription>
+              <DialogDescription>Review the document before printing or downloading.</DialogDescription>
           </DialogHeader>
           <div className="flex-1 min-h-0">
               <ScrollArea className="h-full bg-secondary rounded-md p-4">
@@ -555,7 +564,10 @@ export default function RequestsPage() {
           </div>
           <DialogFooter>
               <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-              <Button onClick={handlePrint}><Printer className="mr-2 h-4 w-4" /> Print Document</Button>
+              <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+              </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

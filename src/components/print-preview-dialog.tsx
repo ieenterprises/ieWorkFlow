@@ -8,7 +8,7 @@ import { useOnlineStatus } from '@/hooks/use-online-status';
 import { PrintableReceipt } from '@/components/printable-receipt';
 import { PrintableA4Receipt } from '@/components/printable-a4-receipt';
 import { Button } from '@/components/ui/button';
-import { Printer, Loader2, Bluetooth } from 'lucide-react';
+import { Printer, Loader2, Bluetooth, FileDown } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from './ui/scroll-area';
@@ -20,7 +20,7 @@ import { useToast } from '@/hooks/use-toast';
 
 const storage = getStorage(app);
 
-// Function to format receipt data as plain text for thermal printers
+// Function to format receipt data for plain text printers
 const formatTextForBluetoothPrinter = (data: any, type: 'receipt' | 'ticket', currency: string, branch: any) => {
     let text = '';
     const isSale = type === 'receipt';
@@ -113,30 +113,11 @@ export function PrintPreviewDialog() {
                 pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
             }
             
-            const pdfBlob = pdf.output('blob');
-
-            if (isOnline && loggedInUser?.businessId) {
-                // Online: Upload to Firebase Storage and redirect
-                const fileName = `receipt-${printableData.order_number}-${Date.now()}.pdf`;
-                const filePath = `${loggedInUser.businessId}/receipts/${fileName}`;
-                const fileRef = storageRef(storage, filePath);
-                
-                await uploadBytes(fileRef, pdfBlob);
-                const downloadURL = await getDownloadURL(fileRef);
-                
-                sessionStorage.setItem('pdfUrl', downloadURL);
-                router.push('/pdf-viewer');
-            } else {
-                // Offline: Create a blob URL and redirect to the viewer page
-                const pdfUrl = URL.createObjectURL(pdfBlob);
-                sessionStorage.setItem('pdfUrl', pdfUrl);
-                router.push('/pdf-viewer');
-            }
-
-            handleClose();
+            pdf.save(`receipt-${printableData.order_number}.pdf`);
 
         } catch (error) {
             console.error("Error generating PDF:", error);
+            toast({ variant: 'destructive', title: 'Error Generating PDF', description: 'Could not generate the PDF file.' });
         } finally {
             setIsGenerating(false);
         }
@@ -165,7 +146,6 @@ export function PrintPreviewDialog() {
             const server = await device.gatt.connect();
             toast({ title: "Connected", description: `Connected to ${device.name}.`});
             
-            // Get the Serial Port Profile service after connecting
             const service = await server.getPrimaryService('00001101-0000-1000-8000-00805f9b34fb');
             
             if (!service) {
@@ -185,7 +165,6 @@ export function PrintPreviewDialog() {
             const encoder = new TextEncoder();
             const data = encoder.encode(receiptText);
             
-            // Writing data in chunks to avoid size limits
             const chunkSize = 100;
             for (let i = 0; i < data.length; i += chunkSize) {
                 const chunk = data.slice(i, i + chunkSize);
@@ -201,7 +180,6 @@ export function PrintPreviewDialog() {
 
         } catch (error: any) {
             if (error.name === 'NotFoundError') {
-                // This is the specific error when a user cancels the device picker.
                 console.log("Bluetooth device selection cancelled by user.");
             } else {
                 console.error("Bluetooth printing error:", error);
@@ -261,20 +239,15 @@ export function PrintPreviewDialog() {
                             ) : (
                                 <Bluetooth className="mr-2 h-4 w-4" />
                             )}
-                            Connect & Print
+                            Bluetooth Print
                         </Button>
                         <Button onClick={handleGeneratePdf} disabled={isGenerating}>
                             {isGenerating ? (
-                                <>
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Generating...
-                                </>
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                             ) : (
-                                <>
-                                    <Printer className="mr-2 h-4 w-4" />
-                                    Generate PDF
-                                </>
+                                <FileDown className="mr-2 h-4 w-4" />
                             )}
+                            Download PDF
                         </Button>
                     </div>
                 </DialogFooter>
