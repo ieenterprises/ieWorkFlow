@@ -590,6 +590,16 @@ export default function JobOrdersPage() {
             // Optional: Revert UI change on error
         }
     };
+    
+    const canGenerateInvoice = (job: JobOrder) => {
+        const isJobComplete = job.status === 'Completed' || job.status === 'Billed';
+        if (!isJobComplete) return false;
+
+        const isPaid = job.paymentStatus === 'Partially Paid' || job.paymentStatus === 'Fully Paid';
+        const hasFinalCost = (job.finalCost || 0) > 0;
+
+        return isPaid || hasFinalCost;
+    }
 
 
     return (
@@ -700,7 +710,7 @@ export default function JobOrdersPage() {
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Waybill')} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
