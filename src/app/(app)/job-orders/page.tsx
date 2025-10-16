@@ -278,14 +278,12 @@ export default function JobOrdersPage() {
         
         let paymentStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Unpaid';
         
-        if (!editingJobOrder.paymentStatus) { // Auto-calculate only if not manually set
-             if (finalCost > 0 && totalPaid >= finalCost) {
-                paymentStatus = 'Fully Paid';
-            } else if (totalPaid > 0) {
-                paymentStatus = 'Partially Paid';
-            } else {
-                paymentStatus = 'Unpaid';
-            }
+        if (finalCost > 0 && totalPaid >= finalCost) {
+            paymentStatus = 'Fully Paid';
+        } else if (totalPaid > 0) {
+            paymentStatus = 'Partially Paid';
+        } else {
+            paymentStatus = 'Unpaid';
         }
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
@@ -307,11 +305,16 @@ export default function JobOrdersPage() {
     
         try {
             if (editingJobOrder.id) {
-                await updateDoc(doc(db, 'job_orders', editingJobOrder.id), jobOrderData as any);
+                const jobOrderId = editingJobOrder.id;
+                await updateDoc(doc(db, 'job_orders', jobOrderId), jobOrderData as any);
+                const updatedJobOrder = { ...jobOrderData, id: jobOrderId } as JobOrder;
+                setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? updatedJobOrder : jo));
+                setSelectedJobOrder(updatedJobOrder);
                 toast({ title: "Job Order Updated" });
             } else {
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
+                setJobOrders(prev => [newJobOrder, ...prev]);
                 handleSelectJobOrder(newJobOrder);
             }
             setIsJobOrderDialogOpen(false);
@@ -620,14 +623,12 @@ export default function JobOrdersPage() {
         const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
     
-        if (paymentStatus === 'Partially Paid' || totalPaid > 0) {
-             if (totalCost > 0 && totalPaid >= totalCost) {
-                paymentStatus = 'Fully Paid';
-            } else if (totalPaid > 0) {
-                paymentStatus = 'Partially Paid';
-            } else {
-                paymentStatus = 'Unpaid';
-            }
+        if (totalCost > 0 && totalPaid >= totalCost) {
+            paymentStatus = 'Fully Paid';
+        } else if (totalPaid > 0) {
+            paymentStatus = 'Partially Paid';
+        } else {
+            paymentStatus = 'Unpaid';
         }
         
         const updatedData = {
@@ -1464,6 +1465,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
