@@ -122,6 +122,18 @@ export type Complaint = {
     businessId: string;
 };
 
+export type Reminder = {
+    id: string;
+    businessId: string;
+    createdBy: string;
+    assignedTo: string;
+    message: string;
+    dueDate: string;
+    status: 'Pending' | 'Completed';
+    relatedRequestId?: string;
+    createdAt: string;
+}
+
 
 export type BranchProduct = {
   id: string;
@@ -740,7 +752,7 @@ export type Enums<
     | keyof Database["public"]["Enums"]
     | { schema: keyof Database },
   EnumName extends PublicEnumNameOrOptions extends { schema: keyof Database }
-    ? keyof Database[PublicEnumNameOrOptions["schema"]]["Enums"]
+    ? keyof Database[PublicTableNameOrOptions["schema"]]["Enums"]
     : never = never
 > = PublicEnumNameOrOptions extends { schema: keyof Database }
   ? Database[PublicEnumNameOrOptions["schema"]]["Enums"][EnumName]

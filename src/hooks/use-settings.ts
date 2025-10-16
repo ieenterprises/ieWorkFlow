@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -46,6 +46,7 @@ type SettingsContextType = {
     customers: Customer[];
     jobOrders: JobOrder[];
     complaints: Complaint[];
+    reminders: Reminder[];
     sales: Sale[];
     reservations: Reservation[];
     debts: Debt[];
@@ -84,6 +85,9 @@ type SettingsContextType = {
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
     deleteComplaint: (id: string) => Promise<void>;
+    addReminder: (reminder: Omit<Reminder, 'id' | 'businessId'>) => Promise<void>;
+    updateReminder: (id: string, reminder: Partial<Reminder>) => Promise<void>;
+    deleteReminder: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
     updateUserTempAccess: (userId: string, hasAccess: boolean) => Promise<void>;
@@ -180,6 +184,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [customers, setCustomersState] = useState<Customer[]>([]);
     const [jobOrders, setJobOrdersState] = useState<JobOrder[]>([]);
     const [complaints, setComplaintsState] = useState<Complaint[]>([]);
+    const [reminders, setRemindersState] = useState<Reminder[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
     const [debts, setDebtsState] = useState<Debt[]>([]);
@@ -286,6 +291,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         customers: setCustomersState,
                         job_orders: setJobOrdersState,
                         complaints: setComplaintsState,
+                        reminders: setRemindersState,
                         sales: setSalesState,
                         reservations: setReservationsState,
                         open_tickets: setOpenTicketsState,
@@ -338,7 +344,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoadingUser(false);
                 // Clear all data on logout
                 setBusinessProfile(null);
-                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setComplaintsState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
+                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
         });
@@ -498,6 +504,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addComplaint = addDocFactory('complaints');
     const updateComplaint = updateDocFactory('complaints');
     const deleteComplaint = deleteDocFactory('complaints');
+    const addReminder = addDocFactory('reminders');
+    const updateReminder = updateDocFactory('reminders');
+    const deleteReminder = deleteDocFactory('reminders');
 
 
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
@@ -654,6 +663,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         jobOrders, setJobOrders: setJobOrdersState,
         complaints, addComplaint, updateComplaint, deleteComplaint,
+        reminders, addReminder, updateReminder, deleteReminder,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
@@ -694,4 +704,3 @@ export function useSettings() {
     }
     return context;
 }
-

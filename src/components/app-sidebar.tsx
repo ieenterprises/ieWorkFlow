@@ -31,6 +31,7 @@ import {
   Wrench,
   ShoppingCart,
   MessageSquareWarning,
+  Bell,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -69,6 +70,7 @@ const navItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle' },
+  { href: "/reminders", icon: Bell, label: "Reminders" },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
@@ -324,5 +326,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-    
