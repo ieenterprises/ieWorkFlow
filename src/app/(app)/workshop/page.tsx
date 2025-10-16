@@ -311,7 +311,7 @@ export default function WorkFlowPage() {
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
-                        const anyItemCompleted = job.items.some(item => (item.completedStages?.length || 0) === sortedWorkshopStages.length);
+                        const allItemsCompleted = job.items.every(item => (item.completedStages?.length || 0) === sortedWorkshopStages.length);
                         return (
                             <Card key={job.id}>
                                 <CardHeader>
@@ -326,7 +326,7 @@ export default function WorkFlowPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            {anyItemCompleted && (
+                                            {allItemsCompleted && (
                                                 <Button onClick={() => handleCompleteJob(job.id)}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
@@ -569,3 +569,4 @@ export default function WorkFlowPage() {
     );
 }
 
+    
