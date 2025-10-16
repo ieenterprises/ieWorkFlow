@@ -4,7 +4,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage } from "@/lib/types";
+import { JobOrder, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -31,7 +31,7 @@ import { Progress } from "@/components/ui/progress";
 
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -86,13 +86,17 @@ export default function WorkFlowPage() {
 
             const allDocuments = [...jobDocuments, ...requestDocuments].filter(doc => !doc.isPrivate);
             
+            const jobComplaints = complaints.filter(c => c.jobOrderId === job.id)
+                .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
             return {
                 ...job,
                 requests: jobRequests,
-                documents: allDocuments
+                documents: allDocuments,
+                complaints: jobComplaints,
             };
         });
-    }, [inProgressJobs, requests, users]);
+    }, [inProgressJobs, requests, users, complaints]);
     
     const allPublicDocuments = useMemo(() => {
         return jobOrderDetails.flatMap(jod => jod.documents);
@@ -341,6 +345,30 @@ export default function WorkFlowPage() {
                                         </div>
                                     </div>
                                     
+                                    {job.complaints.length > 0 && (
+                                        <>
+                                        <Separator className="my-6" />
+                                        <div>
+                                            <h3 className="text-lg font-semibold mb-4">Callback & Complaint History</h3>
+                                            <div className="space-y-4">
+                                                {job.complaints.map(complaint => (
+                                                    <Card key={complaint.id} className="bg-destructive/10 border-destructive">
+                                                        <CardHeader className="pb-2">
+                                                            <CardTitle className="text-base flex justify-between">
+                                                                <span>{complaint.subject}</span>
+                                                                <span className="text-sm font-normal text-muted-foreground">{format(new Date(complaint.date), 'MMM d, yyyy')}</span>
+                                                            </CardTitle>
+                                                        </CardHeader>
+                                                        <CardContent>
+                                                            <p className="text-sm">{complaint.complaint}</p>
+                                                        </CardContent>
+                                                    </Card>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        </>
+                                    )}
+
                                     <Separator className="my-6" />
 
                                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -361,7 +389,7 @@ export default function WorkFlowPage() {
                                                             <TableCell>{item.serialNumber}</TableCell>
                                                             <TableCell className="font-medium">{item.description}</TableCell>
                                                             <TableCell className="text-center">{item.quantity}</TableCell>
-                                                            <TableCell><Badge variant="outline">{item.status}</Badge></TableCell>
+                                                            <TableCell><Badge variant="outline">{item.remark}</Badge></TableCell>
                                                         </TableRow>
                                                     )) : (
                                                         <TableRow><TableCell colSpan={4} className="h-24 text-center">No items for this job.</TableCell></TableRow>

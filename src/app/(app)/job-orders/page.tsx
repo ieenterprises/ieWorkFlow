@@ -81,7 +81,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, addComplaint } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, setRequests, complaints, addComplaint } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -167,6 +167,12 @@ export default function JobOrdersPage() {
             };
         });
     }, [selectedJobOrder, requests, users]);
+
+    const jobComplaints = useMemo(() => {
+        if (!selectedJobOrder) return [];
+        return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [selectedJobOrder, complaints]);
 
     const totalAssociatedCost = useMemo(() => {
         return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
@@ -755,6 +761,30 @@ export default function JobOrdersPage() {
                                 </TableBody>
                             </Table>
 
+                            {jobComplaints.length > 0 && (
+                                <>
+                                <Separator className="my-6" />
+                                <div>
+                                    <h3 className="text-lg font-semibold mb-4">Complaint History</h3>
+                                    <div className="space-y-4">
+                                        {jobComplaints.map(complaint => (
+                                            <Card key={complaint.id} className="bg-destructive/10 border-destructive">
+                                                <CardHeader className="pb-2">
+                                                    <CardTitle className="text-base flex justify-between">
+                                                        <span>{complaint.subject}</span>
+                                                        <span className="text-sm font-normal text-muted-foreground">{format(new Date(complaint.date), 'MMM d, yyyy')}</span>
+                                                    </CardTitle>
+                                                </CardHeader>
+                                                <CardContent>
+                                                    <p className="text-sm">{complaint.complaint}</p>
+                                                </CardContent>
+                                            </Card>
+                                        ))}
+                                    </div>
+                                </div>
+                                </>
+                            )}
+
                             <Separator className="my-6" />
 
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1204,5 +1234,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    
