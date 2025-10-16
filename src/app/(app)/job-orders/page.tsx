@@ -255,7 +255,7 @@ export default function JobOrdersPage() {
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
             customerId: '', // Manual entry, no ID needed
-            customerName: editingJobOrder.customerName || 'N/A',
+            customerName: editingJobo_orderName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             status: editingJobOrder.status || 'Not Started',
@@ -567,18 +567,15 @@ export default function JobOrdersPage() {
     
         const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
-        if (totalCost > 0) {
+    
+        if (totalCost > 0 && paymentStatus !== 'Unpaid') { // Only auto-update if a payment status is already set
              if (totalPaid >= totalCost) {
                 paymentStatus = 'Fully Paid';
             } else if (totalPaid > 0) {
                 paymentStatus = 'Partially Paid';
-            } else {
-                paymentStatus = 'Unpaid';
             }
-        } else {
-            paymentStatus = 'Unpaid';
         }
-
+        
         const updatedData = {
             items: costingItems,
             finalCost: totalCost,
@@ -1313,3 +1310,4 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
