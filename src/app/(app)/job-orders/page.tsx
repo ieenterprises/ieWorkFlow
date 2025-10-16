@@ -1,6 +1,5 @@
 
 
-
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -103,7 +102,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopStages } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -204,7 +203,7 @@ export default function JobOrdersPage() {
     
     const finalBilledCost = useMemo(() => {
         if (!selectedJobOrder) return 0;
-        return selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        return selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
     }, [selectedJobOrder]);
     
     const totalPaid = useMemo(() => {
@@ -660,26 +659,25 @@ export default function JobOrdersPage() {
         const updatedItems = selectedJobOrder.items.map(item =>
             item.id === itemId ? { ...item, remark: newRemark } : item
         );
-    
+
         const updatedJobOrder = {
             ...selectedJobOrder,
             items: updatedItems,
         };
-        setSelectedJobOrder(updatedJobOrder);
-    
+
+        const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
+
         try {
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
-                items: updatedItems,
-            });
-             setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
+            await updateDoc(jobRef, { items: updatedItems });
+            setSelectedJobOrder(updatedJobOrder);
+            setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
         } catch (error) {
             toast({
                 title: "Error Saving Remark",
                 description: "Could not save the change. Please try again.",
                 variant: "destructive",
             });
-            // Revert optimistic update
-            setSelectedJobOrder(selectedJobOrder);
+            // Don't revert optimistic update in this case to allow user to retry
         }
     };
     
@@ -825,9 +823,6 @@ export default function JobOrdersPage() {
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={handleOpenCostingDialog}>
-                                                <DollarSign className="mr-2 h-4 w-4" /> Set Final Costs
                                             </DropdownMenuItem>
                                              <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
@@ -1472,3 +1467,6 @@ export default function JobOrdersPage() {
 
 
 
+
+
+    
