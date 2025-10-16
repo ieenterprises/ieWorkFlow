@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React, { useMemo } from "react";
@@ -31,6 +30,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         }
         return jobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
     }, [jobOrder]);
+
+    const totalPaid = useMemo(() => {
+        return (jobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
+    }, [jobOrder]);
+    
+    const balanceDue = totalCost - totalPaid;
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
@@ -42,7 +47,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
                 <div className="relative w-16 h-16">
-                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill={{objectFit: 'contain'}} />
                 </div>
             )}
             <div>
@@ -98,15 +103,47 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 </TableRow>
               )}
             </TableBody>
-            {type !== 'Waybill' && (
-                <TableFooter>
-                    <TableRow className="font-bold text-base bg-gray-50">
-                        <TableCell colSpan={3} className="text-right">Grand Total</TableCell>
-                        <TableCell className="text-right">{currency}{totalCost.toFixed(2)}</TableCell>
-                    </TableRow>
-                </TableFooter>
-            )}
           </Table>
+
+          {/* Totals and Payments Section */}
+          {type === 'Invoice' && (
+            <div className="flex justify-end mt-6">
+                <div className="w-1/2 space-y-3 text-sm">
+                    <div className="flex justify-between">
+                        <span className="font-semibold">Grand Total:</span>
+                        <span className="font-semibold">{currency}{totalCost.toFixed(2)}</span>
+                    </div>
+                    <Separator />
+                    {(jobOrder.payments || []).map(p => (
+                        <div key={p.id} className="flex justify-between text-gray-600">
+                            <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
+                            <span>({currency}{p.amount.toFixed(2)})</span>
+                        </div>
+                    ))}
+                    <div className="flex justify-between">
+                        <span className="font-semibold">Total Paid:</span>
+                        <span className="font-semibold">{currency}{totalPaid.toFixed(2)}</span>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-between font-bold text-lg">
+                        <span>Balance Due:</span>
+                        <span>{currency}{balanceDue.toFixed(2)}</span>
+                    </div>
+                </div>
+            </div>
+           )}
+           
+           {type === 'Quote' && (
+             <div className="flex justify-end mt-6">
+                <div className="w-1/2 space-y-3 text-sm">
+                    <div className="flex justify-between font-bold text-base">
+                        <span className="font-semibold">Grand Total:</span>
+                        <span className="font-semibold">{currency}{totalCost.toFixed(2)}</span>
+                    </div>
+                </div>
+            </div>
+           )}
+
         </section>
 
         {/* Footer */}
