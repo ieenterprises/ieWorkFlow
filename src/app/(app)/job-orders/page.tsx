@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,6 +43,8 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     status: 'Not Started',
+    paymentStatus: 'Unpaid',
+    amountPaid: 0,
     items: [],
     requestDocuments: [],
     finalCost: 0,
@@ -66,6 +68,16 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
     };
     const { variant, icon: Icon, label } = variants[status] || variants['Not Started'];
     return <Badge variant={variant} className="flex items-center gap-1.5"><Icon className="h-3 w-3" /> {label}</Badge>;
+};
+
+const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) => {
+    const variants: Record<JobOrder['paymentStatus'], { variant: "default" | "secondary" | "outline" | "destructive", label: string }> = {
+        'Unpaid': { variant: 'destructive', label: 'Unpaid' },
+        'Partially Paid': { variant: 'secondary', label: 'Partial' },
+        'Fully Paid': { variant: 'default', label: 'Paid' },
+    };
+    const { variant, label } = variants[status] || variants['Unpaid'];
+    return <Badge variant={variant}>{label}</Badge>;
 };
 
 export default function JobOrdersPage() {
@@ -226,6 +238,8 @@ export default function JobOrdersPage() {
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             status: finalStatus,
+            paymentStatus: editingJobOrder.paymentStatus || 'Unpaid',
+            amountPaid: editingJobOrder.amountPaid || 0,
             items: editingJobOrder.items || [],
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
@@ -638,7 +652,10 @@ export default function JobOrdersPage() {
                                     </div>
                                     <div className="flex justify-between items-center mt-1">
                                         <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
-                                        <JobStatusBadge status={job.status} />
+                                        <div className="flex items-center gap-2">
+                                            <PaymentStatusBadge status={job.paymentStatus} />
+                                            <JobStatusBadge status={job.status} />
+                                        </div>
                                     </div>
                                 </button>
                             ))}
@@ -661,6 +678,7 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="flex items-center gap-2">
                                      <JobStatusBadge status={selectedJobOrder.status} />
+                                     <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
                                      <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
                                             <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
@@ -818,7 +836,28 @@ export default function JobOrdersPage() {
                                     <Label htmlFor="deadline" className="text-right">Deadline</Label>
                                     <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
                                 </div>
+                                
                                 <Separator />
+                                <h4 className="font-medium">Payment Details</h4>
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="payment-status">Payment Status</Label>
+                                        <Select value={editingJobOrder?.paymentStatus} onValueChange={(value: PaymentStatus) => setEditingJobOrder(prev => ({...prev, paymentStatus: value}))}>
+                                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                     <div className="space-y-2">
+                                        <Label htmlFor="amount-paid">Amount Paid</Label>
+                                        <Input id="amount-paid" type="number" value={editingJobOrder.amountPaid} onChange={(e) => setEditingJobOrder(prev => ({...prev, amountPaid: parseFloat(e.target.value) || 0}))} />
+                                    </div>
+                                </div>
+                                <Separator />
+
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center">
                                         <Label>Request Documents</Label>
