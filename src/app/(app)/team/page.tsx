@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
@@ -20,10 +19,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { type User, type Department, type Customer } from "@/lib/types";
+import { type User, type Department } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, ShieldCheck, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon, Building } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,13 +76,6 @@ const EMPTY_DEPARTMENT: Partial<Department> = {
   permissions: [],
 };
 
-const EMPTY_CUSTOMER: Partial<Customer> = {
-  name: "",
-  email: "",
-  phone: "",
-};
-
-
 const allFileManagementPermissions = Object.keys(fileManagementPermissions) as (keyof typeof fileManagementPermissions)[];
 const allTeamManagementPermissions = Object.keys(teamManagementPermissions) as (keyof typeof teamManagementPermissions)[];
 const allSettingsPermissions = Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[];
@@ -92,7 +84,7 @@ const allSettingsPermissions = Object.keys(settingsPermissions) as (keyof typeof
 const systemDepartments = ["Owner"];
 
 export default function TeamPage() {
-  const { users, departments, customers, addCustomer, updateCustomer, deleteCustomer, getPermissionsForDepartment, loggedInUser } = useSettings();
+  const { users, departments, getPermissionsForDepartment, loggedInUser } = useSettings();
   const [loading, setLoading] = useState(true);
   
   const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
@@ -102,14 +94,10 @@ export default function TeamPage() {
   const [editingDepartment, setEditingDepartment] = useState<Partial<Department> | null>(null);
   const [selectedDepartmentPermissions, setSelectedDepartmentPermissions] = useState<AnyPermission[]>([]);
 
-  const [isCustomerDialogOpen, setIsCustomerDialogOpen] = useState(false);
-  const [editingCustomer, setEditingCustomer] = useState<Partial<Customer> | null>(null);
-
   const [passwordVisible, setPasswordVisible] = useState(false);
   
   const [userSearchTerm, setUserSearchTerm] = useState("");
   const [departmentSearchTerm, setDepartmentSearchTerm] = useState("");
-  const [customerSearchTerm, setCustomerSearchTerm] = useState("");
 
 
   const { toast } = useToast();
@@ -127,16 +115,6 @@ export default function TeamPage() {
     if (!departmentSearchTerm) return departments;
     return departments.filter(department => department.name.toLowerCase().includes(departmentSearchTerm.toLowerCase()));
   }, [departments, departmentSearchTerm]);
-  
-  const filteredCustomers = useMemo(() => {
-    if (!customerSearchTerm) return customers;
-    const lowercasedTerm = customerSearchTerm.toLowerCase();
-    return customers.filter(customer =>
-      customer.name.toLowerCase().includes(lowercasedTerm) ||
-      (customer.email && customer.email.toLowerCase().includes(lowercasedTerm)) ||
-      (customer.phone && customer.phone.includes(lowercasedTerm))
-    );
-  }, [customers, customerSearchTerm]);
 
   useEffect(() => {
     setLoading(false);
@@ -336,51 +314,6 @@ export default function TeamPage() {
       toast({ title: "Error deleting department", description: error.message, variant: "destructive" });
     }
   };
-
-  // Customer Handlers
-  const handleOpenCustomerDialog = (customer: Partial<Customer> | null) => {
-    setEditingCustomer(customer ? { ...customer } : { ...EMPTY_CUSTOMER });
-    setIsCustomerDialogOpen(true);
-  };
-  
-  const handleCustomerDialogClose = (open: boolean) => {
-    if (!open) setEditingCustomer(null);
-    setIsCustomerDialogOpen(open);
-  }
-
-  const handleSaveCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!editingCustomer || !loggedInUser?.businessId) return;
-
-    const formData = new FormData(event.currentTarget);
-    const customerData: Omit<Customer, 'id' | 'businessId' | 'created_at'> = {
-        name: formData.get("name") as string,
-        email: formData.get("email") as string,
-        phone: formData.get("phone") as string,
-    };
-
-    try {
-        if (editingCustomer.id) {
-            await updateCustomer(editingCustomer.id, customerData);
-            toast({ title: "Customer Updated" });
-        } else {
-            await addCustomer(customerData);
-            toast({ title: "Customer Created" });
-        }
-        handleCustomerDialogClose(false);
-    } catch (error: any) {
-        toast({ title: "Error saving customer", description: error.message, variant: "destructive" });
-    }
-  };
-
-  const handleDeleteCustomer = async (customerId: string) => {
-    try {
-        await deleteCustomer(customerId);
-        toast({ title: "Customer Deleted", variant: "destructive" });
-    } catch (error: any) {
-        toast({ title: "Error deleting customer", description: error.message, variant: "destructive" });
-    }
-  };
   
   const getDepartmentBadgeVariant = (department: string): BadgeProps['variant'] => {
     switch (department) {
@@ -393,26 +326,13 @@ export default function TeamPage() {
 
   const isDepartmentNameLocked = systemDepartments.includes(editingDepartment?.name || "");
 
-  const handleExport = (type: 'users' | 'customers') => {
-    let dataToExport: any[];
-    let filename: string;
-    
-    if (type === 'users') {
-        dataToExport = filteredUsers.map(u => ({
-          "Name": u.name,
-          "Email": u.email,
-          "Department": u.department,
-        }));
-        filename = `team_members_${new Date().toISOString().split('T')[0]}.csv`;
-    } else {
-        dataToExport = filteredCustomers.map(c => ({
-          "Name": c.name,
-          "Email": c.email,
-          "Phone": c.phone,
-        }));
-        filename = `customers_${new Date().toISOString().split('T')[0]}.csv`;
-    }
-
+  const handleExport = () => {
+    let dataToExport = filteredUsers.map(u => ({
+      "Name": u.name,
+      "Email": u.email,
+      "Department": u.department,
+    }));
+    let filename = `team_members_${new Date().toISOString().split('T')[0]}.csv`;
 
     const csv = Papa.unparse(dataToExport);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -423,7 +343,7 @@ export default function TeamPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast({ title: "Export Complete", description: `${type === 'users' ? 'Team list' : 'Customer list'} has been downloaded.` });
+    toast({ title: "Export Complete", description: `Team list has been downloaded.` });
   };
 
   const renderPermissions = (
@@ -474,12 +394,11 @@ export default function TeamPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Team Management" description="Manage your team members and business contacts." />
+      <PageHeader title="Team Management" description="Manage your team members and their roles." />
       <Tabs defaultValue="users">
-        <TabsList className="mb-4 grid w-full grid-cols-3">
+        <TabsList className="mb-4 grid w-full grid-cols-2">
             <TabsTrigger value="users">Users</TabsTrigger>
             <TabsTrigger value="departments">Departments</TabsTrigger>
-            <TabsTrigger value="customers">Customers</TabsTrigger>
         </TabsList>
         <TabsContent value="users">
             <Card>
@@ -490,7 +409,7 @@ export default function TeamPage() {
                             <CardDescription>A list of all users in your system.</CardDescription>
                         </div>
                         <div className="flex items-center gap-2 self-end">
-                            <Button onClick={() => handleExport('users')} variant="outline" size="sm">
+                            <Button onClick={handleExport} variant="outline" size="sm">
                                 <Download className="mr-2 h-4 w-4" /> Export
                             </Button>
                             <Button onClick={() => handleOpenUserDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add User</Button>
@@ -596,81 +515,6 @@ export default function TeamPage() {
                 </CardContent>
             </Card>
         </TabsContent>
-        <TabsContent value="customers">
-            <Card>
-                <CardHeader>
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                        <div>
-                            <CardTitle>Customers</CardTitle>
-                            <CardDescription>Manage your company's customers.</CardDescription>
-                        </div>
-                        <div className="flex items-center gap-2 self-end">
-                            <Button onClick={() => handleExport('customers')} variant="outline" size="sm">
-                                <Download className="mr-2 h-4 w-4" /> Export
-                            </Button>
-                            <Button onClick={() => handleOpenCustomerDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add Customer</Button>
-                        </div>
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    <div className="mb-4">
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                placeholder="Search customers..."
-                                className="pl-9"
-                                value={customerSearchTerm}
-                                onChange={(e) => setCustomerSearchTerm(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Email</TableHead>
-                                    <TableHead>Phone</TableHead>
-                                    <TableHead><span className="sr-only">Actions</span></TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {loading ? (
-                                    <TableRow><TableCell colSpan={4} className="h-24 text-center">Loading...</TableCell></TableRow>
-                                ) : filteredCustomers.length > 0 ? (
-                                    filteredCustomers.map((customer) => (
-                                        <TableRow key={customer.id}>
-                                            <TableCell className="font-medium">{customer.name}</TableCell>
-                                            <TableCell>{customer.email}</TableCell>
-                                            <TableCell>{customer.phone}</TableCell>
-                                            <TableCell className="text-right">
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
-                                                        <Button aria-haspopup="true" size="icon" variant="ghost">
-                                                            <MoreHorizontal className="h-4 w-4" />
-                                                            <span className="sr-only">Toggle menu</span>
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end">
-                                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                                        <DropdownMenuItem onClick={() => handleOpenCustomerDialog(customer)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                                        <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteCustomer(customer.id)}>
-                                                            <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                ) : (
-                                    <TableRow><TableCell colSpan={4} className="h-24 text-center">No customers found.</TableCell></TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                </CardContent>
-            </Card>
-        </TabsContent>
       </Tabs>
       <Dialog open={isUserDialogOpen} onOpenChange={handleUserDialogClose}>
           <DialogContent className="sm:max-w-xl">
@@ -733,33 +577,6 @@ export default function TeamPage() {
               <DialogFooter className="pt-4"><Button type="submit">Save Changes</Button></DialogFooter>
             </form>
           </DialogContent>
-      </Dialog>
-       <Dialog open={isCustomerDialogOpen} onOpenChange={handleCustomerDialogClose}>
-        <DialogContent className="sm:max-w-md">
-            <form onSubmit={handleSaveCustomer}>
-                <DialogHeader>
-                    <DialogTitle>{editingCustomer?.id ? "Edit Customer" : "Add New Customer"}</DialogTitle>
-                </DialogHeader>
-                <div className="grid gap-4 py-4">
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="customer-name" className="text-right">Name</Label>
-                        <Input id="customer-name" name="name" defaultValue={editingCustomer?.name || ''} className="col-span-3" required />
-                    </div>
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="customer-email" className="text-right">Email</Label>
-                        <Input id="customer-email" name="email" type="email" defaultValue={editingCustomer?.email || ''} className="col-span-3" />
-                    </div>
-                    <div className="grid grid-cols-4 items-center gap-4">
-                        <Label htmlFor="customer-phone" className="text-right">Phone</Label>
-                        <Input id="customer-phone" name="phone" defaultValue={editingCustomer?.phone || ''} className="col-span-3" />
-                    </div>
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => handleCustomerDialogClose(false)}>Cancel</Button>
-                    <Button type="submit">Save Customer</Button>
-                </DialogFooter>
-            </form>
-        </DialogContent>
       </Dialog>
     </div>
   );
