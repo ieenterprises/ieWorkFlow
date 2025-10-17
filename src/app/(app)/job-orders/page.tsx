@@ -1397,23 +1397,28 @@ export default function JobOrdersPage() {
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Generate Waybill</DialogTitle>
-                        <DialogDescription>Select the completed items to include in this waybill.</DialogDescription>
+                        <DialogDescription>Select the items to include in this waybill.</DialogDescription>
                     </DialogHeader>
                     <div className="py-4 space-y-2 max-h-80 overflow-y-auto">
-                        {waybillJobOrder?.items.filter(item => item.isCompleted && !item.waybilled).map(item => (
-                            <div key={item.id} className="flex items-center space-x-2 p-2 rounded-md border">
-                                <Checkbox
-                                    id={`waybill-item-${item.id}`}
-                                    checked={selectedWaybillItems[item.id] || false}
-                                    onCheckedChange={() => handleWaybillItemToggle(item.id)}
-                                />
-                                <label htmlFor={`waybill-item-${item.id}`} className="text-sm font-medium leading-none flex-1">
-                                    {item.description}
-                                </label>
+                        {waybillJobOrder?.items.filter(item => item.isCompleted).map(item => (
+                            <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
+                                <div className="flex items-center gap-2">
+                                  <Checkbox
+                                      id={`waybill-item-${item.id}`}
+                                      checked={selectedWaybillItems[item.id] || false}
+                                      onCheckedChange={() => handleWaybillItemToggle(item.id)}
+                                  />
+                                  <label htmlFor={`waybill-item-${item.id}`} className="text-sm font-medium leading-none flex-1">
+                                      {item.description}
+                                  </label>
+                                </div>
+                                {item.waybilled && (
+                                    <Badge variant="secondary">Waybilled</Badge>
+                                )}
                             </div>
                         ))}
-                        {waybillJobOrder?.items.filter(item => item.isCompleted && !item.waybilled).length === 0 && (
-                            <p className="text-sm text-muted-foreground text-center py-4">No new completed items to waybill.</p>
+                        {waybillJobOrder?.items.filter(item => item.isCompleted).length === 0 && (
+                            <p className="text-sm text-muted-foreground text-center py-4">No completed items to waybill.</p>
                         )}
                     </div>
                     <DialogFooter>
