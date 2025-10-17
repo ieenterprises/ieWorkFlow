@@ -77,8 +77,8 @@ export default function FinancialsPage() {
         </Card>
       </div>
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <Card className="col-span-1">
+      <div className="space-y-8">
+        <Card>
           <CardHeader>
             <CardTitle>Income / Revenue</CardTitle>
             <CardDescription>All payments received from customers.</CardDescription>
@@ -90,7 +90,7 @@ export default function FinancialsPage() {
           </CardContent>
         </Card>
 
-        <Card className="col-span-1">
+        <Card>
           <CardHeader>
             <CardTitle>Expenditures</CardTitle>
             <CardDescription>All approved purchase requisitions.</CardDescription>
