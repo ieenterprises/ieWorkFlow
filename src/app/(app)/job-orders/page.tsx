@@ -767,6 +767,12 @@ export default function JobOrdersPage() {
         setIsPrintDialogOpen(true);
     };
 
+    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice') => {
+      if (!selectedJobOrder) return;
+      setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
+      setIsPrintDialogOpen(true);
+    };
+
 
     return (
         <div className="flex h-full flex-col md:flex-row">
@@ -875,10 +881,10 @@ export default function JobOrdersPage() {
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
-                                            <DropdownMenuItem onSelect={() => setDocumentToPrint({ jobOrder: selectedJobOrder, type: 'Quote', items: selectedJobOrder.items })}>
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Quote')}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Quote
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => setDocumentToPrint({ jobOrder: selectedJobOrder, type: 'Invoice', items: selectedJobOrder.items })} disabled={!canGenerateInvoice(selectedJobOrder)}>
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={!canGenerateWaybill(selectedJobOrder)}>
