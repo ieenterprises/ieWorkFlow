@@ -132,7 +132,7 @@ export const getAssignedRequestsColumns = (
 ];
 
 export const getDashboardColumns = (
-    handleMarkAsReceived: (requestId: string) => void
+    onOpenRequestDetails: (request: Request) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -194,25 +194,16 @@ export const getDashboardColumns = (
             const request = row.original;
             if (request.status === 'Approved') {
                 return (
-                    <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                            <Button size="sm" variant="outline">
-                                <CheckCircle className="mr-2 h-4 w-4" /> Mark as Received
-                            </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                            <AlertDialogHeader>
-                                <AlertDialogTitle>Confirm Receipt</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                    Are you sure you have received all items for this request? This action will mark the request as completed.
-                                </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleMarkAsReceived(request.id)}>Confirm</AlertDialogAction>
-                            </AlertDialogFooter>
-                        </AlertDialogContent>
-                    </AlertDialog>
+                     <Button size="sm" variant="outline" onClick={() => onOpenRequestDetails(request)}>
+                        <CheckCircle className="mr-2 h-4 w-4" /> Mark as Received
+                    </Button>
+                )
+            }
+            if (request.status === 'Completed') {
+                return (
+                     <Button size="sm" variant="secondary" onClick={() => onOpenRequestDetails(request)}>
+                        <CheckCircle className="mr-2 h-4 w-4" /> View Usage
+                    </Button>
                 )
             }
             return null;

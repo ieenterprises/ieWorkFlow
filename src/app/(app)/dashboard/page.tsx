@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,7 +28,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, updateDoc, deleteDoc, runTransaction, collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { getPublicUrl } from '@/lib/firebase-storage';
 import { useToast } from '@/hooks/use-toast';
@@ -36,12 +36,14 @@ import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request } from "@/lib/types";
+import { Reminder, Request, InventoryItem, RequestItem } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
 
 const EMPTY_REMINDER: Partial<Reminder> = {
   assignedTo: "",
@@ -102,6 +104,19 @@ export default function DashboardPage() {
 
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+
+    const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
+    const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
+    
+    const [itemUsageOpen, setItemUsageOpen] = useState(false);
+    const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
+    const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+
+    const canUpdateUsageUnlimitedly = useMemo(() => {
+        if (!loggedInUser) return false;
+        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+        return privilegedRoles.includes(loggedInUser.department);
+    }, [loggedInUser]);
 
     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
@@ -169,12 +184,73 @@ export default function DashboardPage() {
         }
     };
 
-    const handleMarkAsReceived = async (requestId: string) => {
+    const handleOpenRequestDetails = (request: Request) => {
+        setSelectedRequest(request);
+        setRequestDetailsOpen(true);
+    };
+
+    const handleOpenItemUsageDialog = (item: RequestItem) => {
+        setEditingRequestItem(item);
+        setUtilizedQuantity(item.utilizedQuantity || 0);
+        setItemUsageOpen(true);
+    };
+
+    const handleSaveItemUsage = async () => {
+        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
+    
+        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
+        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
+    
         try {
-            await updateDoc(doc(db, 'requests', requestId), { status: 'Completed' });
-            toast({ title: 'Items Received', description: 'The request has been marked as completed.' });
+            await runTransaction(db, async (transaction) => {
+                const requestRef = doc(db, 'requests', selectedRequest!.id);
+                const requestDoc = await transaction.get(requestRef);
+                if (!requestDoc.exists()) {
+                    throw new Error("Request document not found!");
+                }
+    
+                const currentRequestData = requestDoc.data() as Request;
+    
+                const updatedItems = currentRequestData.items.map(item =>
+                    item.id === editingRequestItem!.id
+                        ? { ...item, utilizedQuantity }
+                        : item
+                );
+    
+                transaction.update(requestRef, { items: updatedItems });
+    
+                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
+                    const q = query(
+                        collection(db, "inventory"),
+                        where("businessId", "==", loggedInUser.businessId),
+                        where("name", "==", editingRequestItem.name),
+                        where("price", "==", editingRequestItem.price),
+                        limit(1)
+                    );
+                    const inventorySnapshot = await getDocs(q);
+                    
+                    if (!inventorySnapshot.empty) {
+                        const inventoryDoc = inventorySnapshot.docs[0];
+                        const inventoryItem = inventoryDoc.data() as InventoryItem;
+                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
+                        
+                        if (newQuantity < 0) {
+                             throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
+                        }
+
+                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
+                    }
+                }
+                const updatedRequest = { ...currentRequestData, items: updatedItems };
+                setSelectedRequest(updatedRequest);
+            });
+    
+            setItemUsageOpen(false);
+            setEditingRequestItem(null);
+            toast({ title: "Item usage updated" });
+    
         } catch (error: any) {
-            toast({ title: 'Error updating status', description: error.message, variant: 'destructive' });
+            toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
     
@@ -298,7 +374,7 @@ export default function DashboardPage() {
     }
 
     const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handlePreviewInvoice), []);
-    const dashboardColumns = useMemo(() => getDashboardColumns(handleMarkAsReceived), []);
+    const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
 
 
     if (!loggedInUser) {
@@ -490,6 +566,74 @@ export default function DashboardPage() {
                             </DialogFooter>
                         </>
                     )}
+                </DialogContent>
+            </Dialog>
+            
+            <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogDescription>
+                            From {selectedRequest?.requester?.name} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <p className="text-sm text-muted-foreground mb-4">{selectedRequest?.description || "No description provided."}</p>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Item</TableHead>
+                                    <TableHead className="text-right">Requested Qty</TableHead>
+                                    <TableHead className="text-center">Usage</TableHead>
+                                    <TableHead className="text-right">Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {selectedRequest?.items.map(item => {
+                                    const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
+                                    return (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="font-medium">{item.name}</TableCell>
+                                            <TableCell className="text-right">{item.quantity}</TableCell>
+                                            <TableCell className="text-center">
+                                                {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)} disabled={!canUpdate}>
+                                                    <Edit2 className="mr-2 h-3 w-3"/> Update Usage
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </DialogContent>
+            </Dialog>
+            
+            <Dialog open={itemUsageOpen} onOpenChange={setItemUsageOpen}>
+                <DialogContent className="sm:max-w-xs">
+                    <DialogHeader>
+                        <DialogTitle>Update Item Usage</DialogTitle>
+                        <DialogDescription>How many units of "{editingRequestItem?.name}" were used?</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <Label htmlFor="utilized-quantity">Utilized Quantity</Label>
+                        <Input
+                            id="utilized-quantity"
+                            type="number"
+                            value={utilizedQuantity}
+                            onChange={(e) => setUtilizedQuantity(Number(e.target.value))}
+                            max={editingRequestItem?.quantity}
+                            min={0}
+                        />
+                         <p className="text-xs text-muted-foreground mt-2">Requested: {editingRequestItem?.quantity}</p>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveItemUsage}>Save</Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>
