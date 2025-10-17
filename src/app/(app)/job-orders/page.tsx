@@ -697,6 +697,10 @@ export default function JobOrdersPage() {
         return hasFinalCost || hasPayment;
     };
 
+    const canGenerateWaybill = (job: JobOrder) => {
+        return job.items.some(item => item.isCompleted);
+    }
+
     const handleAddPayment = () => {
         if (!editingJobOrder) return;
         const newPayments = [...(editingJobOrder.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
@@ -834,7 +838,7 @@ export default function JobOrdersPage() {
                                             <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Waybill')} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Waybill')} disabled={!canGenerateWaybill(selectedJobOrder)}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
@@ -1468,5 +1472,7 @@ export default function JobOrdersPage() {
 
 
 
+
+    
 
     
