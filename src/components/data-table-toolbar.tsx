@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils"
 
 interface DataTableToolbarProps<TData> {
   table: Table<TData>
-  filterColumn: string
+  filterColumn?: string // Keep for backward compatibility, but make optional
   statuses?: { value: string, label: string }[]
   onDelete?: (selectedIds: string[]) => void
   children?: React.ReactNode
@@ -27,13 +27,13 @@ interface DataTableToolbarProps<TData> {
 
 export function DataTableToolbar<TData extends {id: string}>({
   table,
-  filterColumn,
+  filterColumn, // No longer the primary way to filter
   statuses = [],
   onDelete,
   children,
 }: DataTableToolbarProps<TData>) {
   const [date, setDate] = React.useState<DateRange | undefined>({
-    from: startOfDay(new Date()),
+    from: startOfDay(new Date(new Date().getFullYear(), 0, 1)), // Start of the current year
     to: new Date(),
   })
   
@@ -77,16 +77,20 @@ export function DataTableToolbar<TData extends {id: string}>({
     link.click();
     document.body.removeChild(link);
   }
+  
+  const filterValue = filterColumn ? (table.getColumn(filterColumn)?.getFilterValue() as string) ?? "" : table.getState().globalFilter ?? '';
+  const onFilterChange = filterColumn 
+      ? (event: React.ChangeEvent<HTMLInputElement>) => table.getColumn(filterColumn)?.setFilterValue(event.target.value)
+      : (event: React.ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value);
+
 
   return (
     <div className="flex items-center justify-between">
       <div className="flex flex-1 items-center space-x-2">
         <Input
-          placeholder={`Filter by ${filterColumn}...`}
-          value={(table.getColumn(filterColumn)?.getFilterValue() as string) ?? ""}
-          onChange={(event) =>
-            table.getColumn(filterColumn)?.setFilterValue(event.target.value)
-          }
+          placeholder={filterColumn ? `Filter by ${filterColumn}...` : "Search all columns..."}
+          value={filterValue}
+          onChange={onFilterChange}
           className="h-8 w-[150px] lg:w-[250px]"
         />
         <Popover>

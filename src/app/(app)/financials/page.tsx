@@ -77,7 +77,7 @@ export default function FinancialsPage() {
         </Card>
       </div>
 
-      <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-8">
         <Card>
           <CardHeader>
             <CardTitle>Income / Revenue</CardTitle>
@@ -85,7 +85,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <DataTable columns={incomeColumns} data={incomeData}>
-                <DataTableToolbar filterColumn="customerName" />
+                <DataTableToolbar />
             </DataTable>
           </CardContent>
         </Card>
@@ -97,7 +97,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <DataTable columns={expenditureColumns} data={expenditureData}>
-                <DataTableToolbar filterColumn="description" />
+                <DataTableToolbar />
             </DataTable>
           </CardContent>
         </Card>
