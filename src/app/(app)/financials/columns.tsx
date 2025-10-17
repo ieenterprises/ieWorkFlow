@@ -22,7 +22,7 @@ export type Expenditure = {
     requesterName: string;
     totalCost: number;
     jobOrderNumber?: string;
-    paymentStatus?: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
+    paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
     vendorName?: string;
 }
 
@@ -218,3 +218,5 @@ export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
     },
   },
 ];
+
+    

@@ -113,7 +113,7 @@ export const getColumns = ({
         {
             accessorKey: "paymentStatus",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
-            cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus || 'Unpaid'} />,
+            cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus} />,
         },
         {
             accessorKey: "status",
@@ -168,3 +168,5 @@ export const getColumns = ({
 
     return columns;
 }
+
+    
