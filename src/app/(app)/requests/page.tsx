@@ -113,7 +113,6 @@ export default function RequestsPage() {
     const requestData = {
         ...editingRequest,
         totalCost,
-        paymentStatus: 'Unpaid', // Default status as payments are handled elsewhere
         businessId: loggedInUser.businessId,
     };
 
@@ -343,11 +342,6 @@ export default function RequestsPage() {
             { value: "Approved", label: "Approved" },
             { value: "Completed", label: "Completed" },
           ]}
-           paymentStatuses={[
-              { value: "Unpaid", label: "Unpaid" },
-              { value: "Partially Paid", label: "Partially Paid" },
-              { value: "Fully Paid", label: "Fully Paid" },
-            ]}
           onDelete={handleBulkDelete}
         >
             <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
