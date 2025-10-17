@@ -126,7 +126,8 @@ export default function JobOrdersPage() {
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote'; items: JobOrderItem[] } | null>(null);
+
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
@@ -140,6 +141,10 @@ export default function JobOrdersPage() {
     const [jobToCallBack, setJobToCallBack] = useState<JobOrder | null>(null);
     const [complaintSubject, setComplaintSubject] = useState("");
     const [complaintText, setComplaintText] = useState("");
+
+    const [isWaybillDialogOpen, setIsWaybillDialogOpen] = useState(false);
+    const [waybillJobOrder, setWaybillJobOrder] = useState<JobOrder | null>(null);
+    const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
 
     const [date, setDate] = useState<DateRange | undefined>({
       from: startOfDay(new Date()),
@@ -568,11 +573,6 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleOpenPrintDialog = (jobOrder: JobOrder, type: 'Invoice' | 'Waybill' | 'Quote') => {
-        setDocumentToPrint({ jobOrder, type });
-        setIsPrintDialogOpen(true);
-    };
-
     const handleGeneratePdf = async () => {
         if (!printRef.current || !documentToPrint) return;
     
@@ -587,6 +587,18 @@ export default function JobOrdersPage() {
           pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
           
           pdf.save(`${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`);
+
+          if (documentToPrint.type === 'Waybill') {
+            const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
+                if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
+                    return { ...jobItem, waybilled: true };
+                }
+                return jobItem;
+            });
+             await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
+             setIsWaybillDialogOpen(false);
+             setWaybillJobOrder(null);
+          }
           
         } catch (error) {
           toast({
@@ -724,6 +736,37 @@ export default function JobOrdersPage() {
         setEditingJobOrder(prev => ({ ...prev, payments: updatedPayments }));
     };
 
+    const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
+        setWaybillJobOrder(jobOrder);
+        setSelectedWaybillItems({}); // Reset selections
+        setIsWaybillDialogOpen(true);
+    };
+
+    const handleWaybillItemToggle = (itemId: string) => {
+        setSelectedWaybillItems(prev => ({
+            ...prev,
+            [itemId]: !prev[itemId]
+        }));
+    };
+
+    const handleConfirmWaybillGeneration = () => {
+        if (!waybillJobOrder) return;
+
+        const itemsToWaybill = waybillJobOrder.items.filter(item => selectedWaybillItems[item.id]);
+
+        if (itemsToWaybill.length === 0) {
+            toast({ title: "No Items Selected", description: "Please select at least one item to generate a waybill.", variant: "destructive" });
+            return;
+        }
+
+        setDocumentToPrint({
+            jobOrder: waybillJobOrder,
+            type: 'Waybill',
+            items: itemsToWaybill,
+        });
+        setIsPrintDialogOpen(true);
+    };
+
 
     return (
         <div className="flex h-full flex-col md:flex-row">
@@ -832,13 +875,13 @@ export default function JobOrdersPage() {
                                                 <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Quote')}>
+                                            <DropdownMenuItem onSelect={() => setDocumentToPrint({ jobOrder: selectedJobOrder, type: 'Quote', items: selectedJobOrder.items })}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Quote
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
+                                            <DropdownMenuItem onSelect={() => setDocumentToPrint({ jobOrder: selectedJobOrder, type: 'Invoice', items: selectedJobOrder.items })} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                 <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog(selectedJobOrder, 'Waybill')} disabled={!canGenerateWaybill(selectedJobOrder)}>
+                                            <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={!canGenerateWaybill(selectedJobOrder)}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
@@ -1336,7 +1379,7 @@ export default function JobOrdersPage() {
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
-                                {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.jobOrder} type={documentToPrint.type} />}
+                                {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.jobOrder} type={documentToPrint.type} items={documentToPrint.items} />}
                             </div>
                         </ScrollArea>
                     </div>
@@ -1346,6 +1389,36 @@ export default function JobOrdersPage() {
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
                             {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
                         </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={isWaybillDialogOpen} onOpenChange={setIsWaybillDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Generate Waybill</DialogTitle>
+                        <DialogDescription>Select the completed items to include in this waybill.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2 max-h-80 overflow-y-auto">
+                        {waybillJobOrder?.items.filter(item => item.isCompleted && !item.waybilled).map(item => (
+                            <div key={item.id} className="flex items-center space-x-2 p-2 rounded-md border">
+                                <Checkbox
+                                    id={`waybill-item-${item.id}`}
+                                    checked={selectedWaybillItems[item.id] || false}
+                                    onCheckedChange={() => handleWaybillItemToggle(item.id)}
+                                />
+                                <label htmlFor={`waybill-item-${item.id}`} className="text-sm font-medium leading-none flex-1">
+                                    {item.description}
+                                </label>
+                            </div>
+                        ))}
+                        {waybillJobOrder?.items.filter(item => item.isCompleted && !item.waybilled).length === 0 && (
+                            <p className="text-sm text-muted-foreground text-center py-4">No new completed items to waybill.</p>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsWaybillDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmWaybillGeneration}>Generate Waybill</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

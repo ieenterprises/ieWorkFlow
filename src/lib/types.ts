@@ -44,6 +44,7 @@ export type JobOrderItem = {
     price?: number;
     completedStages?: string[];
     isCompleted?: boolean;
+    waybilled?: boolean;
 };
 
 export type Payment = {

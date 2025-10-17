@@ -4,7 +4,7 @@
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { JobOrder, Request, WorkshopStage } from "@/lib/types";
+import type { JobOrder, Request, WorkshopStage, JobOrderItem } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -15,10 +15,11 @@ type DocumentType = 'Invoice' | 'Waybill' | 'Quote';
 type PrintableDocumentProps = {
   data: JobOrder;
   type: DocumentType;
+  items: JobOrderItem[];
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type }, ref) => {
+  ({ data: jobOrder, type, items }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
@@ -41,12 +42,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
     
-    const itemsToDisplay = useMemo(() => {
-        if (type === 'Waybill') {
-            return jobOrder.items.filter(item => item.isCompleted);
-        }
-        return jobOrder.items;
-    }, [jobOrder.items, type]);
+    const itemsToDisplay = items;
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
