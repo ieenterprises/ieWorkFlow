@@ -300,7 +300,7 @@ export default function FinancialsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Expected Income (Accounts Receivable)</CardTitle>
+            <CardTitle>Accounts Receivable</CardTitle>
             <CardDescription>All unpaid and partially paid job orders.</CardDescription>
           </CardHeader>
           <CardContent>
