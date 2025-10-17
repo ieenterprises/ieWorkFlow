@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit } from "firebase/firestore";
+import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
@@ -154,6 +154,7 @@ export default function JobOrdersPage() {
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState('');
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
+    const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
 
 
     const { toast } = useToast();
@@ -164,6 +165,8 @@ export default function JobOrdersPage() {
         const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
         return privilegedRoles.includes(loggedInUser.department);
     }, [loggedInUser]);
+    
+    const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
     useEffect(() => {
         const newTotal = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
@@ -322,7 +325,6 @@ export default function JobOrdersPage() {
             } else {
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
-                // Prepend to the list and remove duplicates if any (defensive coding)
                 setJobOrders(prev => [newJobOrder, ...prev.filter(jo => jo.id !== newJobOrder.id)]);
                 handleSelectJobOrder(newJobOrder);
             }
@@ -821,6 +823,42 @@ export default function JobOrdersPage() {
             toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
         }
     };
+    
+    const handleJobSelectionChange = (jobId: string, isSelected: boolean) => {
+        setSelectedJobOrderIds(prev => {
+            const newSelection = new Set(prev);
+            if (isSelected) {
+                newSelection.add(jobId);
+            } else {
+                newSelection.delete(jobId);
+            }
+            return newSelection;
+        });
+    };
+    
+    const handleBulkDelete = async () => {
+        const idsToDelete = Array.from(selectedJobOrderIds);
+        if (idsToDelete.length === 0) return;
+
+        const batch = writeBatch(db);
+        idsToDelete.forEach(id => {
+            batch.delete(doc(db, "job_orders", id));
+        });
+
+        try {
+            await batch.commit();
+            toast({ title: `${idsToDelete.length} job order(s) deleted`, variant: "destructive" });
+            
+            // Clear selection and deselect if the current one was deleted
+            if (selectedJobOrder && idsToDelete.includes(selectedJobOrder.id)) {
+                setSelectedJobOrder(null);
+            }
+            setSelectedJobOrderIds(new Set());
+
+        } catch (error: any) {
+            toast({ title: "Error deleting job orders", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -831,7 +869,14 @@ export default function JobOrdersPage() {
                         <CardTitle>Job Orders & Quotes</CardTitle>
                         <CardDescription>All jobs for your company.</CardDescription>
                     </div>
-                    <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                     <div className="flex items-center gap-2">
+                        {canBulkDelete && selectedJobOrderIds.size > 0 && (
+                            <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                                <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
+                            </Button>
+                        )}
+                        <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                    </div>
                 </CardHeader>
                 <div className="px-6 pb-4">
                      <Popover>
@@ -875,20 +920,31 @@ export default function JobOrdersPage() {
                     <ScrollArea className="h-full">
                         <div className="divide-y">
                             {sortedJobOrders.map(job => (
-                                <button key={job.id} onClick={() => handleSelectJobOrder(job)} className={`w-full text-left p-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
-                                    <div className="flex justify-between items-start">
-                                        <div className="font-semibold">{job.customerName}</div>
-                                        <div className="text-xs text-muted-foreground">{format(new Date(job.date), 'MMM d, yyyy')}</div>
-                                    </div>
-                                    <div className="flex justify-between items-center mt-1">
-                                        <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
-                                        <div className="flex items-center gap-2">
-                                            <JobTypeBadge type={job.type || 'Order'} />
-                                            <PaymentStatusBadge status={job.paymentStatus} />
-                                            <JobStatusBadge status={job.status} />
+                                <div key={job.id} className={`flex items-center gap-2 p-2 pr-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
+                                    {canBulkDelete && (
+                                        <Checkbox
+                                            checked={selectedJobOrderIds.has(job.id)}
+                                            onCheckedChange={(checked) => handleJobSelectionChange(job.id, !!checked)}
+                                            onClick={(e) => e.stopPropagation()}
+                                            aria-label={`Select job order ${job.jobOrderNumber}`}
+                                            className="ml-2"
+                                        />
+                                    )}
+                                    <button onClick={() => handleSelectJobOrder(job)} className="flex-1 text-left p-2 rounded-md">
+                                        <div className="flex justify-between items-start">
+                                            <div className="font-semibold">{job.customerName}</div>
+                                            <div className="text-xs text-muted-foreground">{format(new Date(job.date), 'MMM d, yyyy')}</div>
                                         </div>
-                                    </div>
-                                </button>
+                                        <div className="flex justify-between items-center mt-1">
+                                            <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
+                                            <div className="flex items-center gap-2">
+                                                <JobTypeBadge type={job.type || 'Order'} />
+                                                <PaymentStatusBadge status={job.paymentStatus} />
+                                                <JobStatusBadge status={job.status} />
+                                            </div>
+                                        </div>
+                                    </button>
+                                </div>
                             ))}
                         </div>
                     </ScrollArea>
@@ -1663,3 +1719,4 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
