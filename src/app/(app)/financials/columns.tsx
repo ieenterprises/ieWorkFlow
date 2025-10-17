@@ -2,7 +2,7 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { format } from "date-fns"
+import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 
 export type Income = {
@@ -28,6 +28,14 @@ export const incomeColumns: ColumnDef<Income>[] = [
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as Date[];
+      if (endDate) {
+        endDate.setHours(23, 59, 59, 999);
+      }
+      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+    },
   },
   {
     accessorKey: "jobOrderNumber",
@@ -61,6 +69,14 @@ export const expenditureColumns: ColumnDef<Expenditure>[] = [
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as Date[];
+      if (endDate) {
+        endDate.setHours(23, 59, 59, 999);
+      }
+      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+    },
   },
   {
     accessorKey: "description",
