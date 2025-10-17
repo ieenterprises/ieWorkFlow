@@ -109,21 +109,11 @@ export default function RequestsPage() {
     }
 
     const totalCost = editingRequest.items?.reduce((acc, item) => acc + (item.price * item.quantity), 0) || 0;
-    const totalPaid = (editingRequest.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequest.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
-        paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-        paymentStatus = 'Partially Paid';
-    } else {
-        paymentStatus = 'Unpaid';
-    }
     
     const requestData = {
         ...editingRequest,
         totalCost,
-        paymentStatus,
+        paymentStatus: 'Unpaid', // Default status as payments are handled elsewhere
         businessId: loggedInUser.businessId,
     };
 
@@ -416,22 +406,6 @@ export default function RequestsPage() {
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="payment-status-req">Payment Status</Label>
-                        <Select
-                            value={editingRequest.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingRequest((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status-req"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -616,5 +590,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-
-    
