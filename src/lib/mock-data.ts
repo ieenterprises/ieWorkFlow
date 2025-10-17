@@ -1,4 +1,5 @@
 
+
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import { MOCK_INITIAL_DEPARTMENTS as initialMockDepartments } from "@/hooks/use-settings";

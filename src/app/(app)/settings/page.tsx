@@ -29,7 +29,7 @@ const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "branches", label: "Branches", icon: Store },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
-  { id: "taxes_currency", label: "Taxes & Currency", icon: DollarSign },
+  { id: "taxes_currency", label: "Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
 ];
 
@@ -488,58 +488,6 @@ export default function SettingsPage() {
 
             {activeSection === 'taxes_currency' && (
                  <div className="space-y-6">
-                    <Card>
-                        <CardHeader className="flex flex-row items-start justify-between">
-                            <div>
-                                <CardTitle>Taxes</CardTitle>
-                                <CardDescription>Manage taxes applied to sales or transactions.</CardDescription>
-                            </div>
-                            <Button onClick={() => handleOpenTaxDialog(null)}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Tax
-                            </Button>
-                        </CardHeader>
-                        <CardContent>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Tax Name</TableHead>
-                                        <TableHead>Rate (%)</TableHead>
-                                        <TableHead>Type</TableHead>
-                                        <TableHead>Default</TableHead>
-                                        <TableHead><span className="sr-only">Actions</span></TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {taxes.map(tax => (
-                                        <TableRow key={tax.id}>
-                                            <TableCell className="font-medium">{tax.name}</TableCell>
-                                            <TableCell>{tax.rate.toFixed(2)}%</TableCell>
-                                            <TableCell><Badge variant="outline">{tax.type}</Badge></TableCell>
-                                            <TableCell>{tax.is_default ? 'Yes' : 'No'}</TableCell>
-                                            <TableCell className="text-right">
-                                                 <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
-                                                    <Button aria-haspopup="true" size="icon" variant="ghost">
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end">
-                                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                                        <DropdownMenuItem onClick={() => handleOpenTaxDialog(tax)}>
-                                                            <Edit className="mr-2 h-4 w-4" /> Edit
-                                                        </DropdownMenuItem>
-                                                        <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteTax(tax.id)}>
-                                                            <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </CardContent>
-                    </Card>
                     <Card>
                         <CardHeader>
                             <CardTitle>Currency</CardTitle>
