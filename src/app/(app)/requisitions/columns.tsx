@@ -156,7 +156,7 @@ export const getColumns = ({
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
                             
-                            {(requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && requisition.status === 'Pending' && (
+                            {requisition.status === 'Pending' && (requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && (
                                 <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}>
                                     <Send className="mr-2 h-4 w-4" /> Move for Review
                                 </DropdownMenuItem>
