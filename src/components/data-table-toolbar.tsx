@@ -38,7 +38,8 @@ export function DataTableToolbar<TData extends {id: string}>({
   })
   
   React.useEffect(() => {
-    const dateColumn = table.getColumn('date');
+    // Check if the 'date' column exists before trying to access it
+    const dateColumn = table.getAllColumns().find(c => c.id === 'date');
     if (dateColumn) {
         if (date?.from && date?.to) {
             dateColumn.setFilterValue([date.from, date.to]);
@@ -83,6 +84,7 @@ export function DataTableToolbar<TData extends {id: string}>({
       ? (event: React.ChangeEvent<HTMLInputElement>) => table.getColumn(filterColumn)?.setFilterValue(event.target.value)
       : (event: React.ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value);
 
+  const hasDateColumn = table.getAllColumns().some(c => c.id === 'date');
 
   return (
     <div className="flex items-center justify-between">
@@ -93,42 +95,44 @@ export function DataTableToolbar<TData extends {id: string}>({
           onChange={onFilterChange}
           className="h-8 w-[150px] lg:w-[250px]"
         />
-        <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                id="date"
-                variant={"outline"}
-                className={cn(
-                  "w-[260px] justify-start text-left font-normal h-8",
-                  !date && "text-muted-foreground"
-                )}
-              >
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                {date?.from ? (
-                  date.to ? (
-                    <>
-                      {format(date.from, "LLL dd, y")} -{" "}
-                      {format(date.to, "LLL dd, y")}
-                    </>
-                  ) : (
-                    format(date.from, "LLL dd, y")
-                  )
-                ) : (
-                  <span>Pick a date</span>
-                )}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                initialFocus
-                mode="range"
-                defaultMonth={date?.from}
-                selected={date}
-                onSelect={setDate}
-                numberOfMonths={2}
-              />
-            </PopoverContent>
-        </Popover>
+        {hasDateColumn && (
+            <Popover>
+                <PopoverTrigger asChild>
+                <Button
+                    id="date"
+                    variant={"outline"}
+                    className={cn(
+                    "w-[260px] justify-start text-left font-normal h-8",
+                    !date && "text-muted-foreground"
+                    )}
+                >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {date?.from ? (
+                    date.to ? (
+                        <>
+                        {format(date.from, "LLL dd, y")} -{" "}
+                        {format(date.to, "LLL dd, y")}
+                        </>
+                    ) : (
+                        format(date.from, "LLL dd, y")
+                    )
+                    ) : (
+                    <span>Pick a date</span>
+                    )}
+                </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                    initialFocus
+                    mode="range"
+                    defaultMonth={date?.from}
+                    selected={date}
+                    onSelect={setDate}
+                    numberOfMonths={2}
+                />
+                </PopoverContent>
+            </Popover>
+        )}
          {statuses.length > 0 && table.getColumn("status") && (
           <DataTableFacetedFilter
             column={table.getColumn("status")}
