@@ -142,8 +142,8 @@ export default function ClientBasePage() {
   };
 
 
-  const customerColumns = useMemo(() => getCustomerColumns(handleOpenCustomerDialog, handleDeleteCustomer), [customers]);
-  const supplierColumns = useMemo(() => getSupplierColumns(handleOpenSupplierDialog, handleDeleteSupplier), [suppliers]);
+  const customerColumns = useMemo(() => getCustomerColumns(handleOpenCustomerDialog, handleDeleteCustomer), []);
+  const supplierColumns = useMemo(() => getSupplierColumns(handleOpenSupplierDialog, handleDeleteSupplier), []);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
