@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -68,7 +67,7 @@ type NavItem = {
   tempAccessAware?: boolean;
 };
 
-const navItems: NavItem[] = [
+const allNavItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
   { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle' },
@@ -152,7 +151,14 @@ export function AppSidebar() {
   }
 
   const visibleNavItems = useMemo(() => {
-    return navItems
+    if (loggedInUser?.department === 'Staff') {
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
+        return allNavItems
+            .filter(item => staffPages.includes(item.href))
+            .map(item => ({ ...item, label: getDynamicLabel(item) }));
+    }
+
+    return allNavItems
       .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
   }, [loggedInUser, featureSettings, workshopSettings]);
