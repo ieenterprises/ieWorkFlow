@@ -877,18 +877,18 @@ export default function JobOrdersPage() {
     return (
         <div className="flex h-full flex-col md:flex-row">
             <Card className="w-full md:w-1/3 h-full flex flex-col">
-                <CardHeader className="flex flex-row items-start justify-between gap-4">
+                <CardHeader className="flex flex-col sm:flex-row items-start justify-between gap-4">
                     <div className="flex-1">
                         <CardTitle>Job Orders & Quotes</CardTitle>
                         <CardDescription>All jobs for your company.</CardDescription>
                     </div>
-                     <div className="flex items-center gap-2">
+                     <div className="flex flex-col items-end gap-2">
+                        <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
                         {canBulkDelete && selectedJobOrderIds.size > 0 && (
-                            <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                            <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full">
                                 <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
                             </Button>
                         )}
-                        <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
                     </div>
                 </CardHeader>
                 <div className="px-6 pb-4 space-y-4">
@@ -1482,7 +1482,7 @@ export default function JobOrdersPage() {
                     <DialogHeader>
                         <DialogTitle>Request Details</DialogTitle>
                         <DialogDescription>
-                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                            From {selectedRequest?.requester?.name} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
@@ -1741,5 +1741,6 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
 
