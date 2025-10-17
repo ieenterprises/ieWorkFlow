@@ -3,22 +3,21 @@
 
 import { useMemo, useState } from "react"
 import {
-  ColumnDef,
-  flexRender,
+  useReactTable,
   getCoreRowModel,
-  getFacetedRowModel,
-  getFacetedUniqueValues,
   getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
-  useReactTable,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  flexRender,
 } from "@tanstack/react-table"
 
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
 import { DataTableToolbar } from "@/components/data-table-toolbar"
-import { incomeColumns, expenditureColumns, expectedIncomeColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
+import { incomeColumns, expenditureColumns, expectedIncomeColumns, accountsPayableColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DataTablePagination } from "@/components/data-table-pagination"
 
@@ -48,6 +47,8 @@ export default function FinancialsPage() {
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         jobOrderNumber: req.jobOrderId ? jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber : 'For Stock',
         totalCost: req.totalCost,
+        vendorName: req.vendorName || "N/A",
+        paymentStatus: req.paymentStatus || 'Unpaid',
       }))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
@@ -72,6 +73,10 @@ export default function FinancialsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [jobOrders]);
+
+  const accountsPayableData = useMemo<Expenditure[]>(() => {
+      return expenditureData.filter(e => e.paymentStatus !== 'Fully Paid');
+  }, [expenditureData]);
 
   const incomeTable = useReactTable({
     data: incomeData,
@@ -105,10 +110,22 @@ export default function FinancialsPage() {
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
   });
+  
+  const accountsPayableTable = useReactTable({
+    data: accountsPayableData,
+    columns: accountsPayableColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
 
   const filteredIncomeRows = incomeTable.getFilteredRowModel().rows;
   const filteredExpenditureRows = expenditureTable.getFilteredRowModel().rows;
   const filteredExpectedIncomeRows = expectedIncomeTable.getFilteredRowModel().rows;
+  const filteredAccountsPayableRows = accountsPayableTable.getFilteredRowModel().rows;
 
   const totalFilteredIncome = useMemo(() => {
     return filteredIncomeRows.reduce((acc, row) => acc + row.original.amount, 0);
@@ -121,6 +138,14 @@ export default function FinancialsPage() {
   const totalFilteredExpectedIncome = useMemo(() => {
     return filteredExpectedIncomeRows.reduce((acc, row) => acc + row.original.balanceDue, 0);
   }, [filteredExpectedIncomeRows]);
+  
+  const totalFilteredAccountsPayable = useMemo(() => {
+    return filteredAccountsPayableRows.reduce((acc, row) => {
+        const amountPaid = (row.original as any).payments?.reduce((pAcc: number, p: any) => pAcc + p.amount, 0) || 0;
+        return acc + (row.original.totalCost - amountPaid);
+    }, 0);
+  }, [filteredAccountsPayableRows]);
+
 
   const netFilteredResult = totalFilteredIncome - totalFilteredExpenditure;
 
@@ -164,6 +189,15 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <div className={`text-2xl font-bold ${netFilteredResult >= 0 ? 'text-green-600' : 'text-red-600'}`}>{currency}{netFilteredResult.toFixed(2)}</div>
+          </CardContent>
+        </Card>
+         <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Accounts Payable</CardTitle>
+             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-orange-600">{currency}{totalFilteredAccountsPayable.toFixed(2)}</div>
           </CardContent>
         </Card>
       </div>
@@ -306,6 +340,53 @@ export default function FinancialsPage() {
                     </Table>
                 </div>
                 <DataTablePagination table={expectedIncomeTable} />
+            </div>
+          </CardContent>
+        </Card>
+
+         <Card>
+          <CardHeader>
+            <CardTitle>Accounts Payable</CardTitle>
+            <CardDescription>All unpaid and partially paid requisitions.</CardDescription>
+          </CardHeader>
+          <CardContent>
+             <div className="space-y-4">
+                <DataTableToolbar table={accountsPayableTable} />
+                <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {accountsPayableTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {accountsPayableTable.getRowModel().rows?.length ? (
+                            accountsPayableTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={accountsPayableColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={accountsPayableTable} />
             </div>
           </CardContent>
         </Card>

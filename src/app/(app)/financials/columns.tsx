@@ -4,7 +4,7 @@
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" // Assuming you'll create this
+import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
 
 export type Income = {
     id: string;
@@ -22,6 +22,8 @@ export type Expenditure = {
     requesterName: string;
     totalCost: number;
     jobOrderNumber?: string;
+    paymentStatus?: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
+    vendorName?: string;
 }
 
 export type ExpectedIncome = {
@@ -175,6 +177,44 @@ export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
       const amount = row.original.balanceDue;
       const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
       return <div className="text-right font-medium text-destructive">{formatted}</div>;
+    },
+  },
+];
+
+export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
+  {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+     filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as Date[];
+      if (endDate) {
+        endDate.setHours(23, 59, 59, 999);
+      }
+      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+    },
+  },
+  {
+    accessorKey: "vendorName",
+    header: "Vendor",
+  },
+  {
+    accessorKey: "requesterName",
+    header: "Requested By",
+  },
+  {
+    accessorKey: "paymentStatus",
+    header: "Payment Status",
+    cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus || 'Unpaid'} />,
+  },
+  {
+    accessorKey: "totalCost",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
+    cell: ({ row }) => {
+      const amount = row.original.totalCost;
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+      return <div className="text-right font-medium">{formatted}</div>;
     },
   },
 ];

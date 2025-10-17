@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -35,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown } from "lucide-react";
@@ -60,6 +59,8 @@ const EMPTY_REQUISITION: Partial<Request> = {
   vendorName: "",
   date: new Date().toISOString(),
   status: "Pending",
+  paymentStatus: "Unpaid",
+  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
@@ -74,8 +75,15 @@ const EMPTY_REQUISITION_ITEM: RequestItem = {
   inventoryItemId: null,
 };
 
+const EMPTY_PAYMENT: Payment = {
+    id: uid(),
+    amount: 0,
+    date: new Date().toISOString(),
+    method: 'Cash',
+};
+
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -131,11 +139,22 @@ export default function RequisitionsPage() {
     if (!editingRequisition || !loggedInUser?.businessId) return;
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
+
+    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (totalCost > 0 && totalPaid >= totalCost) {
+        paymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        paymentStatus = 'Partially Paid';
+    } else {
+        paymentStatus = 'Unpaid';
+    }
     
     const requisitionData = {
         ...editingRequisition,
         jobOrderId: editingRequisition.jobOrderId === 'none' ? '' : editingRequisition.jobOrderId || '',
         totalCost,
+        paymentStatus,
         businessId: loggedInUser.businessId,
     };
 
@@ -391,6 +410,30 @@ export default function RequisitionsPage() {
     }
   };
 
+  const handleAddPayment = () => {
+    if (!editingRequisition) return;
+    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
+    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
+  };
+
+  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
+      if (!editingRequisition) return;
+      const updatedPayments = (editingRequisition.payments || []).map(p => {
+          if (p.id === paymentId) {
+              return { ...p, [field]: value };
+          }
+          return p;
+      });
+      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+  };
+
+  const handleRemovePayment = (paymentId: string) => {
+      if (!editingRequisition) return;
+      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
+      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+  };
+
+
   const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog}), [currency, isPrivilegedUser]);
 
 
@@ -416,7 +459,7 @@ export default function RequisitionsPage() {
           </DialogHeader>
           {editingRequisition && (
             <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Order (Optional)</Label>
@@ -469,6 +512,32 @@ export default function RequisitionsPage() {
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
+                     <Separator />
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Payment History</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
+                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.payments || []).length > 0 ? (
+                                (editingRequisition.payments || []).map(p => (
+                                    <div key={p.id} className="flex items-center gap-2">
+                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
+                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                    </div>
+                                ))
+                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                        </div>
+                     </div>
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">

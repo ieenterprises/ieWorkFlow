@@ -108,6 +108,8 @@ export type Request = {
     vendorName?: string;
     date: string;
     status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
+    paymentStatus?: PaymentStatus;
+    payments?: Payment[];
     items: RequestItem[];
     totalCost: number;
     businessId: string;

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request } from "@/lib/types"
+import { PaymentStatusBadge } from "@/components/job-status-badge"
 
 export type RequestRow = Request & {
   jobOrderNumber?: string;
@@ -103,6 +104,11 @@ export const getColumns = (
     accessorKey: "totalCost",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
     cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
+  },
+  {
+    accessorKey: "paymentStatus",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
+    cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus || 'Unpaid'} />,
   },
   {
     accessorKey: "status",
