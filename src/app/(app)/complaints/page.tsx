@@ -27,6 +27,8 @@ import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getColumns, type ComplaintRow } from "./columns";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { db } from "@/lib/firebase";
+import { writeBatch, doc } from "firebase/firestore";
 
 
 const EMPTY_COMPLAINT: Partial<Complaint> = {
@@ -94,6 +96,27 @@ export default function ComplaintsPage() {
     }
   };
 
+   const handleBulkDelete = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "complaints", id));
+    });
+
+    try {
+      await batch.commit();
+      toast({
+        title: `${selectedIds.length} complaint(s) deleted`,
+        variant: "destructive",
+      });
+    } catch (error: any) {
+      toast({
+        title: "Error deleting complaints",
+        description: error.message,
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleJobOrderChange = (jobOrderId: string) => {
       const selectedJob = jobOrders.find(jo => jo.id === jobOrderId);
       if (selectedJob) {
@@ -113,6 +136,8 @@ export default function ComplaintsPage() {
   
   const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteComplaint), []);
 
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
+
   return (
     <div className="space-y-8">
       <PageHeader title="Customer Complaints" description="Track and manage customer feedback and job issues." />
@@ -123,6 +148,7 @@ export default function ComplaintsPage() {
       >
         <DataTableToolbar
           filterColumn="subject"
+          onDelete={canBulkDelete ? handleBulkDelete : undefined}
           statuses={[
             { value: "Open", label: "Open" },
             { value: "Resolved", label: "Resolved" },

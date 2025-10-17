@@ -17,6 +17,7 @@ export const teamManagementPermissions = {
     MANAGE_USERS: { label: "Add, edit, and remove users" },
     VIEW_DEPARTMENTS: { label: "View departments and their permissions" },
     MANAGE_DEPARTMENTS: { label: "Create, edit, and delete departments" },
+    BULK_DELETE_RECORDS: { label: "Bulk delete records across the app" },
 };
 
 export const settingsPermissions = {

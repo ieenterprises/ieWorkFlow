@@ -12,7 +12,8 @@ import {
   getFacetedUniqueValues,
   flexRender,
 } from "@tanstack/react-table"
-
+import { writeBatch, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
@@ -20,9 +21,11 @@ import { DataTableToolbar } from "@/components/data-table-toolbar"
 import { incomeColumns, expenditureColumns, expectedIncomeColumns, accountsPayableColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DataTablePagination } from "@/components/data-table-pagination"
+import { useToast } from "@/hooks/use-toast";
 
 export default function FinancialsPage() {
-  const { jobOrders, requests, users, currency } = useSettings()
+  const { jobOrders, requests, users, currency, loggedInUser } = useSettings()
+  const { toast } = useToast();
 
   const incomeData = useMemo<Income[]>(() => {
     return jobOrders.flatMap(jo => 
@@ -78,6 +81,19 @@ export default function FinancialsPage() {
   const accountsPayableData = useMemo<Expenditure[]>(() => {
       return expenditureData.filter(e => e.paymentStatus !== 'Fully Paid');
   }, [expenditureData]);
+
+    const handleBulkDeleteExpenditures = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "requests", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} expenditure(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting expenditures", description: error.message, variant: "destructive" });
+    }
+  };
 
   const incomeTable = useReactTable({
     data: incomeData,
@@ -149,6 +165,8 @@ export default function FinancialsPage() {
 
 
   const netFilteredResult = totalFilteredIncome - totalFilteredExpenditure;
+
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
 
   return (
@@ -258,7 +276,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
              <div className="space-y-4">
-                <DataTableToolbar table={expenditureTable} />
+                <DataTableToolbar table={expenditureTable} onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined} />
                 <div className="rounded-md border">
                     <Table>
                         <TableHeader>
@@ -352,7 +370,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
              <div className="space-y-4">
-                <DataTableToolbar table={accountsPayableTable} />
+                <DataTableToolbar table={accountsPayableTable} onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined} />
                 <div className="rounded-md border">
                     <Table>
                         <TableHeader>

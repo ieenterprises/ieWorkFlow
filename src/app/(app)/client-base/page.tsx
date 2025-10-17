@@ -16,6 +16,8 @@ import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getCustomerColumns, getSupplierColumns } from "./columns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { writeBatch, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 const EMPTY_CUSTOMER: Partial<Customer> = { name: "", email: "", phone: "" };
 const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "" };
@@ -76,6 +78,19 @@ export default function ClientBasePage() {
       toast({ title: "Error deleting customer", description: error.message, variant: "destructive" });
     }
   };
+
+  const handleBulkDeleteCustomers = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "customers", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} customer(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting customers", description: error.message, variant: "destructive" });
+    }
+  };
   
   // Supplier Handlers
   const handleOpenSupplierDialog = (supplier: Partial<Supplier> | null) => {
@@ -112,9 +127,25 @@ export default function ClientBasePage() {
       toast({ title: "Error deleting supplier", description: error.message, variant: "destructive" });
     }
   };
+  
+  const handleBulkDeleteSuppliers = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "suppliers", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} supplier(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting suppliers", description: error.message, variant: "destructive" });
+    }
+  };
+
 
   const customerColumns = useMemo(() => getCustomerColumns(handleOpenCustomerDialog, handleDeleteCustomer), [customers]);
   const supplierColumns = useMemo(() => getSupplierColumns(handleOpenSupplierDialog, handleDeleteSupplier), [suppliers]);
+
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   return (
     <div className="space-y-8">
@@ -138,7 +169,7 @@ export default function ClientBasePage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={customerColumns} data={customers}>
-                <DataTableToolbar />
+                <DataTableToolbar onDelete={canBulkDelete ? handleBulkDeleteCustomers : undefined} />
               </DataTable>
             </CardContent>
           </Card>
@@ -156,7 +187,7 @@ export default function ClientBasePage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={supplierColumns} data={suppliers}>
-                <DataTableToolbar />
+                <DataTableToolbar onDelete={canBulkDelete ? handleBulkDeleteSuppliers : undefined} />
               </DataTable>
             </CardContent>
           </Card>
