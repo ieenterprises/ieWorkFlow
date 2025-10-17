@@ -18,6 +18,9 @@ import {
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request } from "@/lib/types"
 import { PaymentStatusBadge } from "@/components/job-status-badge"
+import { doc, updateDoc } from "firebase/firestore"
+import { db } from "@/lib/firebase"
+
 
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
