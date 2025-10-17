@@ -16,6 +16,7 @@ import {
   getSortedRowModel,
   useReactTable,
   getGlobalFilter,
+  Table as ReactTable,
 } from "@tanstack/react-table"
 
 import {
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/table"
 
 import { DataTablePagination } from "./data-table-pagination"
+import { DataTableToolbar } from "./data-table-toolbar"
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]
@@ -49,7 +51,7 @@ export function DataTable<TData, TValue>({
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [globalFilter, setGlobalFilter] = React.useState('')
 
-  const table = useReactTable({
+  const table: ReactTable<TData> = useReactTable({
     data,
     columns,
     state: {

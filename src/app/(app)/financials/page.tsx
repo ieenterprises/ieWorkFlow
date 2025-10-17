@@ -1,13 +1,26 @@
 
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
+import {
+  ColumnDef,
+  flexRender,
+  getCoreRowModel,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table"
+
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
-import { DataTable } from "@/components/data-table"
 import { DataTableToolbar } from "@/components/data-table-toolbar"
 import { incomeColumns, expenditureColumns, type Income, type Expenditure } from "./columns"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { DataTablePagination } from "@/components/data-table-pagination"
 
 export default function FinancialsPage() {
   const { jobOrders, requests, users, currency } = useSettings()
@@ -39,9 +52,41 @@ export default function FinancialsPage() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
 
-  const totalIncome = useMemo(() => incomeData.reduce((acc, item) => acc + item.amount, 0), [incomeData])
-  const totalExpenditure = useMemo(() => expenditureData.reduce((acc, item) => acc + item.totalCost, 0), [expenditureData])
-  const netResult = totalIncome - totalExpenditure
+  const incomeTable = useReactTable({
+    data: incomeData,
+    columns: incomeColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  })
+
+  const expenditureTable = useReactTable({
+    data: expenditureData,
+    columns: expenditureColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  })
+
+  const filteredIncomeRows = incomeTable.getFilteredRowModel().rows;
+  const filteredExpenditureRows = expenditureTable.getFilteredRowModel().rows;
+
+  const totalFilteredIncome = useMemo(() => {
+    return filteredIncomeRows.reduce((acc, row) => acc + row.original.amount, 0);
+  }, [filteredIncomeRows]);
+  
+  const totalFilteredExpenditure = useMemo(() => {
+    return filteredExpenditureRows.reduce((acc, row) => acc + row.original.totalCost, 0);
+  }, [filteredExpenditureRows]);
+
+  const netFilteredResult = totalFilteredIncome - totalFilteredExpenditure;
+
 
   return (
     <div className="space-y-8">
@@ -54,7 +99,7 @@ export default function FinancialsPage() {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{currency}{totalIncome.toFixed(2)}</div>
+            <div className="text-2xl font-bold">{currency}{totalFilteredIncome.toFixed(2)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -63,7 +108,7 @@ export default function FinancialsPage() {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{currency}{totalExpenditure.toFixed(2)}</div>
+            <div className="text-2xl font-bold">{currency}{totalFilteredExpenditure.toFixed(2)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -72,7 +117,7 @@ export default function FinancialsPage() {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
           </CardHeader>
           <CardContent>
-            <div className={`text-2xl font-bold ${netResult >= 0 ? 'text-green-600' : 'text-red-600'}`}>{currency}{netResult.toFixed(2)}</div>
+            <div className={`text-2xl font-bold ${netFilteredResult >= 0 ? 'text-green-600' : 'text-red-600'}`}>{currency}{netFilteredResult.toFixed(2)}</div>
           </CardContent>
         </Card>
       </div>
@@ -84,9 +129,44 @@ export default function FinancialsPage() {
             <CardDescription>All payments received from customers.</CardDescription>
           </CardHeader>
           <CardContent>
-            <DataTable columns={incomeColumns} data={incomeData}>
-                <DataTableToolbar />
-            </DataTable>
+            <div className="space-y-4">
+                <DataTableToolbar table={incomeTable} />
+                <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {incomeTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {incomeTable.getRowModel().rows?.length ? (
+                            incomeTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={incomeColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={incomeTable} />
+            </div>
           </CardContent>
         </Card>
 
@@ -96,9 +176,44 @@ export default function FinancialsPage() {
             <CardDescription>All approved purchase requisitions.</CardDescription>
           </CardHeader>
           <CardContent>
-            <DataTable columns={expenditureColumns} data={expenditureData}>
-                <DataTableToolbar />
-            </DataTable>
+             <div className="space-y-4">
+                <DataTableToolbar table={expenditureTable} />
+                <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {expenditureTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {expenditureTable.getRowModel().rows?.length ? (
+                            expenditureTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={expenditureColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={expenditureTable} />
+            </div>
           </CardContent>
         </Card>
       </div>
