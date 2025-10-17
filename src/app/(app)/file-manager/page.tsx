@@ -193,22 +193,15 @@ export default function FileManagerPage() {
             const itemPath = `${path ? path + '/' : ''}${item.name}`;
             const url = await getPublicUrl(businessId, itemPath);
             
-            // Fetch the file as a blob
-            const response = await fetch(url);
-            const blob = await response.blob();
-
-            // Create a temporary link to trigger the download
+            // Create a temporary link to trigger the download.
+            // This approach avoids CORS issues with fetch.
             const a = document.createElement('a');
-            const blobUrl = window.URL.createObjectURL(blob);
-            a.href = blobUrl;
+            a.href = url;
+            a.target = '_blank'; // Fallback for browsers that don't support download attribute well
             a.download = item.name;
             document.body.appendChild(a);
             a.click();
-            
-            // Clean up
-            window.URL.revokeObjectURL(blobUrl);
             document.body.removeChild(a);
-
         } catch (err: any) {
             toast({ variant: 'destructive', title: 'Error downloading file', description: err.message });
         }
@@ -420,3 +413,5 @@ export default function FileManagerPage() {
         </div>
     );
 }
+
+    
