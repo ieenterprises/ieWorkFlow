@@ -71,7 +71,11 @@ export const getAssignedRequestsColumns = (
         header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
         cell: ({ row }) => {
             const status = row.original.status;
-            return <Badge variant={'outline'}>{status}</Badge>
+            let variant: "outline" | "secondary" = "outline";
+            if (status === 'For Review') {
+                variant = "secondary";
+            }
+            return <Badge variant={variant}>{status}</Badge>
         },
         filterFn: (row, id, value) => {
           return value.includes(row.getValue(id))
@@ -198,3 +202,5 @@ export const getDashboardColumns = (
         },
     },
 ]
+
+    

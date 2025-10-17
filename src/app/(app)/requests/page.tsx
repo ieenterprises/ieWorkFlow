@@ -372,9 +372,15 @@ export default function RequestsPage() {
           filterColumn="description"
           statuses={[
             { value: "Pending", label: "Pending" },
+            { value: "For Review", label: "For Review" },
             { value: "Approved", label: "Approved" },
             { value: "Completed", label: "Completed" },
           ]}
+           paymentStatuses={[
+              { value: "Unpaid", label: "Unpaid" },
+              { value: "Partially Paid", label: "Partially Paid" },
+              { value: "Fully Paid", label: "Fully Paid" },
+            ]}
           onDelete={handleBulkDelete}
         >
             <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>

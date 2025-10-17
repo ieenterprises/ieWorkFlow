@@ -106,7 +106,7 @@ export type Request = {
     assignedToId?: string;
     vendorName?: string;
     date: string;
-    status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
+    status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
     payments: Payment[];
     items: RequestItem[];
@@ -739,3 +739,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    

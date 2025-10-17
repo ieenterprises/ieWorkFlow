@@ -117,14 +117,22 @@ export const getColumns = ({
             accessorKey: "paymentStatus",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
             cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus} />,
+             filterFn: (row, id, value) => {
+              return value.includes(row.getValue(id))
+            },
         },
         {
             accessorKey: "status",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
                 const status = row.original.status;
-                const variant = status === 'Approved' ? 'default' : status === 'Completed' ? 'secondary' : 'outline';
+                let variant: "outline" | "secondary" | "default" = "outline";
+                if (status === 'Approved') variant = 'default';
+                else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
                 return <Badge variant={variant}>{status}</Badge>
+            },
+             filterFn: (row, id, value) => {
+              return value.includes(row.getValue(id))
             },
         },
         {
@@ -149,8 +157,8 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             
                             {(requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && requisition.status === 'Pending' && (
-                                <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'Pending' })}>
-                                    <Send className="mr-2 h-4 w-4" /> Move for Review & Approval
+                                <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}>
+                                    <Send className="mr-2 h-4 w-4" /> Move for Review
                                 </DropdownMenuItem>
                             )}
 
@@ -175,3 +183,5 @@ export const getColumns = ({
 
     return columns;
 }
+
+    

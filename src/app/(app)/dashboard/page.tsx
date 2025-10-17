@@ -70,7 +70,7 @@ export default function DashboardPage() {
     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
-            .filter(req => req.assignedToId === loggedInUser.id && req.status === 'Pending')
+            .filter(req => req.assignedToId === loggedInUser.id && (req.status === 'Pending' || req.status === 'For Review'))
             .map(req => ({
                 ...req,
                 jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
@@ -295,7 +295,7 @@ export default function DashboardPage() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Assigned Requests</CardTitle>
+                    <CardTitle>Assigned Requests for Review & Approval</CardTitle>
                     <CardDescription>
                         These are material and service requests assigned to you for approval or processing.
                     </CardDescription>
@@ -307,6 +307,10 @@ export default function DashboardPage() {
                      >
                         <DataTableToolbar
                             filterColumn="jobOrder"
+                             statuses={[
+                                { value: "Pending", label: "Pending" },
+                                { value: "For Review", label: "For Review" },
+                            ]}
                         />
                      </DataTable>
                 </CardContent>
@@ -408,3 +412,5 @@ export default function DashboardPage() {
         </div>
     );
 }
+
+    
