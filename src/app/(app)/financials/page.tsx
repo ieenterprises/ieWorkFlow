@@ -27,7 +27,7 @@ export default function FinancialsPage() {
 
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
-      .filter(req => (req.status === 'Approved' || req.status === 'Completed') && req.items.some(item => item.inventoryItemId === null)) // Filter for requisitions
+      .filter(req => (req.status === 'Approved' || req.status === 'Completed'))
       .map(req => ({
         id: req.id,
         date: req.date,
