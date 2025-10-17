@@ -155,7 +155,10 @@ export const getColumns = ({
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}>
+                            <DropdownMenuItem
+                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
+                                disabled={requisition.paymentStatus === 'Unpaid'}
+                            >
                                 <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {requisition.status === 'Approved' && (
