@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -19,6 +20,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
@@ -26,7 +29,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type RequestRow } from "./columns";
@@ -39,6 +42,7 @@ import { Progress } from "@/components/ui/progress";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { format } from "date-fns";
+import { cn } from "@/lib/utils";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -46,7 +50,7 @@ const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}
 const EMPTY_REQUEST: Partial<Request> = {
   jobOrderId: "",
   requestedById: "",
-  assignedToId: "",
+  assignedToIds: [],
   date: new Date().toISOString(),
   status: "Pending",
   items: [],
@@ -84,6 +88,8 @@ export default function RequestsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
+  
+  const [popoverOpen, setPopoverOpen] = useState(false);
 
   const { toast } = useToast();
 
@@ -290,12 +296,19 @@ export default function RequestsPage() {
   const tableData = useMemo<RequestRow[]>(() => {
     return requests
       .filter(req => req.jobOrderId) // Show all requests linked to a job order
-      .map(req => ({
-        ...req,
-        jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
-        requesterName: users.find(u => u.id === req.requestedById)?.name,
-        assigneeName: users.find(u => u.id === req.assignedToId)?.name,
-    }));
+      .map(req => {
+        const assigneeNames = (req.assignedToIds || [])
+            .map(id => users.find(u => u.id === id)?.name)
+            .filter(Boolean)
+            .join(', ');
+
+        return {
+            ...req,
+            jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
+            requesterName: users.find(u => u.id === req.requestedById)?.name,
+            assigneeName: assigneeNames,
+        }
+      });
   }, [requests, jobOrders, users]);
   
   const handleOpenPrintDialog = (request: Request) => {
@@ -392,19 +405,59 @@ export default function RequestsPage() {
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
-                        <Select
-                            value={editingRequest.assignedToId}
-                            onValueChange={(value) => setEditingRequest(prev => ({...prev, assignedToId: value}))}
-                        >
-                            <SelectTrigger id="assign-to"><SelectValue placeholder="Assign to an employee..."/></SelectTrigger>
-                            <SelectContent>
-                                {users.map(user => (
-                                    <SelectItem key={user.id} value={user.id}>
-                                        {user.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={popoverOpen}
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {editingRequest.assignedToIds && editingRequest.assignedToIds.length > 0
+                                            ? editingRequest.assignedToIds
+                                                .map(id => users.find(u => u.id === id)?.name)
+                                                .filter(Boolean)
+                                                .join(', ')
+                                            : "Select employees..."}
+                                    </span>
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search employees..." />
+                                    <CommandList>
+                                        <CommandEmpty>No employees found.</CommandEmpty>
+                                        <CommandGroup>
+                                            {users.map(user => {
+                                                const isSelected = editingRequest.assignedToIds?.includes(user.id);
+                                                return (
+                                                    <CommandItem
+                                                        key={user.id}
+                                                        onSelect={() => {
+                                                            setEditingRequest(prev => {
+                                                                const newAssignedToIds = isSelected
+                                                                    ? prev?.assignedToIds?.filter(id => id !== user.id)
+                                                                    : [...(prev?.assignedToIds || []), user.id];
+                                                                return { ...prev, assignedToIds: newAssignedToIds };
+                                                            });
+                                                        }}
+                                                    >
+                                                        <Check
+                                                            className={cn(
+                                                                "mr-2 h-4 w-4",
+                                                                isSelected ? "opacity-100" : "opacity-0"
+                                                            )}
+                                                        />
+                                                        {user.name}
+                                                    </CommandItem>
+                                                )
+                                            })}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="description">Description</Label>
@@ -599,3 +652,4 @@ export default function RequestsPage() {
     </div>
   );
 }
+

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState } from 'react';
@@ -121,7 +122,7 @@ export default function DashboardPage() {
     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
-            .filter(req => req.assignedToId === loggedInUser.id && (req.status === 'Pending' || req.status === 'For Review'))
+            .filter(req => req.assignedToIds?.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review'))
             .map(req => ({
                 ...req,
                 jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
@@ -134,11 +135,18 @@ export default function DashboardPage() {
         if (!loggedInUser) return [];
         return requests
             .filter(req => req.requestedById === loggedInUser.id && (req.status === 'Approved' || req.status === 'Completed'))
-            .map(req => ({
-                ...req,
-                jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
-                assignee: users.find(u => u.id === req.assignedToId),
-            }))
+            .map(req => {
+                const assigneeNames = (req.assignedToIds || [])
+                    .map(id => users.find(u => u.id === id)?.name)
+                    .filter(Boolean)
+                    .join(', ');
+
+                return {
+                    ...req,
+                    jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
+                    assignee: { name: assigneeNames || 'N/A' },
+                }
+            })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
     
@@ -650,3 +658,4 @@ export default function DashboardPage() {
     
 
     
+
