@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -147,7 +147,7 @@ export default function JobOrdersPage() {
     const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
 
     const [date, setDate] = useState<DateRange | undefined>({
-      from: startOfDay(new Date()),
+      from: startOfDay(new Date(new Date().getFullYear(), 0, 1)),
       to: new Date(),
     });
 
@@ -335,6 +335,11 @@ export default function JobOrdersPage() {
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
                 setJobOrders(prev => [newJobOrder, ...prev.filter(jo => jo.id !== newJobOrder.id)]);
                 handleSelectJobOrder(newJobOrder);
+                
+                // Create folder in storage
+                const folderPath = `${newJobOrder.customerName}/${newJobOrder.jobOrderNumber}`;
+                await createFolder(loggedInUser.businessId, folderPath);
+                toast({ title: "Job Order Created", description: `A folder has been created in the File Manager.` });
             }
             setIsJobOrderDialogOpen(false);
             setEditingJobOrder(null);
@@ -1736,4 +1741,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
