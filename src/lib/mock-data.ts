@@ -24,10 +24,6 @@ const MOCK_CUSTOMERS: Omit<Customer, 'id'|'businessId'|'created_at'>[] = [
     { name: 'DrillTech', email: 'info@drilltech.com', phone: '987-654-3210' },
 ];
 
-const MOCK_BRANCHES = [
-    { name: "Main Branch", address: "123 Main St, Anytown, USA" },
-];
-
 const MOCK_POS_DEVICES: any[] = [
     // No default POS devices
 ];
@@ -76,19 +72,9 @@ const MOCK_JOB_ORDER_ITEMS: Omit<JobOrderItem, 'id'>[] = [
 
 
 // 2. This function now generates an empty state, not mock data
-const generateInitialBusinessData = (ownerId: string, businessName: string, branchId: string) => {
+const generateInitialBusinessData = (ownerId: string, businessName: string) => {
   const settings = {
-    receiptSettings: {
-      [branchId]: {
-        header: `Welcome to ${businessName}!`,
-        footer: "Thank you for your business!",
-        emailedLogo: null,
-        printedLogo: null,
-        showCustomerInfo: true,
-        showComments: false,
-        language: "en",
-      },
-    },
+    receiptSettings: {},
     currency: "$",
   };
 
@@ -109,10 +95,6 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
   // --- Add essential configuration data to batch ---
   initialMockDepartments.forEach(item => addWithBusinessId("departments", { name: item.name, permissions: item.permissions }));
   
-  // Create branch and get its unique ID
-  const newBranch = addWithBusinessId("branches", MOCK_BRANCHES[0]);
-  const newBranchId = newBranch.id;
-
   MOCK_TAXES.forEach(item => addWithBusinessId("taxes", item));
   MOCK_PAYMENT_TYPES.forEach(item => addWithBusinessId("payment_types", item));
   MOCK_WORKSHOP_STAGES.forEach(item => addWithBusinessId("workshop_stages", item));
@@ -139,8 +121,8 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
   };
   addWithBusinessId("job_orders", jobOrder);
 
-  // --- Add settings document, linked to the unique branch ID ---
-  const { settings } = generateInitialBusinessData(ownerId, "Your Business", newBranchId);
+  // --- Add settings document ---
+  const { settings } = generateInitialBusinessData(ownerId, "Your Business");
 
   batch.set(doc(db, "settings", businessId), settings);
 };

@@ -227,7 +227,6 @@ export type OpenTicket = Database['public']['Tables']['open_tickets']['Row'] & {
   businessId: string;
   fulfillment_status?: 'Unfulfilled' | 'Pending' | 'Fulfilled';
 };
-export type BranchType = Database['public']['Tables']['branches']['Row'] & { businessId: string };
 export type PosDeviceType = Database['public']['Tables']['pos_devices']['Row'] & { 
   businessId: string;
   in_use_by_shift_id: string | null;
@@ -439,30 +438,16 @@ export type Database = {
         Row: {
           id: string
           name: string
-          branch_id: string
-          in_use_by_shift_id: string | null
         }
         Insert: {
           id: string
           name: string
-          branch_id: string
-          in_use_by_shift_id: string | null
         }
         Update: {
           id?: string
           name?: string
-          branch_id?: string
-          in_use_by_shift_id?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "pos_devices_branch_id_fkey"
-            columns: ["branch_id"]
-            isOneToOne: false
-            referencedRelation: "branches"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       products: {
         Row: {
@@ -613,24 +598,6 @@ export type Database = {
             referencedColumns: ["id"]
           }
         ]
-      }
-      branches: {
-        Row: {
-          id: string
-          name: string
-          address: string
-        }
-        Insert: {
-          id: string
-          name: string
-          address: string
-        }
-        Update: {
-          id?: string
-          name?: string
-          address?: string
-        }
-        Relationships: []
       }
       users: {
         Row: {

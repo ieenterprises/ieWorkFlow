@@ -14,21 +14,13 @@ type PrintableReceiptProps = {
 
 export const PrintableReceipt = React.forwardRef<HTMLDivElement, PrintableReceiptProps>(
   ({ data, type }, ref) => {
-    const { branches, posDevices, receiptSettings, currency, loggedInUser } = useSettings();
+    const { receiptSettings, currency, loggedInUser } = useSettings();
     
     const isSale = (d: any): d is Sale => type === 'receipt' && 'order_number' in d;
 
-    const getBranchIdFromSale = (sale: Sale) => {
-        const device = posDevices.find(d => d.id === sale.pos_device_id);
-        if (device) return device.branch_id;
-
-        // Fallback for older sales or admin sales without a specific device
-        const mainBranch = branches.find(s => s.name.toLowerCase() === 'main branch');
-        return mainBranch?.id || branches[0]?.id || null;
-    }
-    
-    const branchId = isSale(data) ? getBranchIdFromSale(data) : (branches.find(s => s.name.toLowerCase() === 'main branch')?.id || branches[0]?.id);
-    const currentBranch = branches.find(s => s.id === branchId);
+    // Simplified logic, assumes single business entity for now
+    const currentBranch = { name: "ieWorkFlow", address: "" };
+    const branchId = 'main'; // Placeholder
 
     const defaultSettings = {
       header: `Welcome to ${currentBranch?.name || 'our branch'}!`,

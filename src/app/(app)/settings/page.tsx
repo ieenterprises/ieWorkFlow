@@ -27,7 +27,6 @@ import { Progress } from "@/components/ui/progress";
 
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
-  { id: "branches", label: "Branches", icon: Store },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
   { id: "taxes_currency", label: "Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
@@ -47,7 +46,6 @@ const currencies = [
     { value: '₦', label: 'NGN (₦) - Nigerian Naira' },
 ];
 
-const EMPTY_BRANCH: Partial<BranchType> = { name: '', address: '' };
 const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: false };
 const EMPTY_PAYMENT_TYPE: Partial<PaymentType> = { name: '', type: 'Other' };
 const EMPTY_WORKSHOP_STAGE: Partial<WorkshopStage> = { name: '', order: 1 };
@@ -57,7 +55,6 @@ export default function SettingsPage() {
     businessProfile,
     updateBusinessProfile,
     loggedInUser,
-    branches,
     workshopStages,
     workshopSettings,
     setWorkshopSettings,
@@ -66,9 +63,6 @@ export default function SettingsPage() {
     paymentTypes,
     users,
     generateAccessCode,
-    addBranch,
-    updateBranch,
-    deleteBranch,
     addWorkshopStage,
     updateWorkshopStage,
     deleteWorkshopStage,
@@ -84,9 +78,6 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState("profile");
   
   const { toast } = useToast();
-
-  const [isBranchDialogOpen, setIsBranchDialogOpen] = useState(false);
-  const [editingBranch, setEditingBranch] = useState<Partial<BranchType> | null>(null);
   
   const [isTaxDialogOpen, setIsTaxDialogOpen] = useState(false);
   const [editingTax, setEditingTax] = useState<Partial<Tax> | null>(null);
@@ -156,36 +147,6 @@ export default function SettingsPage() {
     }
   };
 
-
-  // Branch Handlers
-  const handleOpenBranchDialog = (branch: Partial<BranchType> | null) => {
-      setEditingBranch(branch ? { ...branch } : EMPTY_BRANCH);
-      setIsBranchDialogOpen(true);
-  }
-
-  const handleDeleteBranch = (branchId: string) => {
-      deleteBranch(branchId);
-      toast({ title: "Branch Deleted" });
-  }
-
-  const handleBranchFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      const formData = new FormData(e.currentTarget);
-      const branchData = {
-          name: formData.get('name') as string,
-          address: formData.get('address') as string,
-      };
-
-      if (editingBranch?.id) {
-          updateBranch(editingBranch.id, branchData);
-          toast({ title: "Branch Updated" });
-      } else {
-          addBranch(branchData);
-          toast({ title: "Branch Added" });
-      }
-      setIsBranchDialogOpen(false);
-  }
-  
   // WorkFlow Stage Handlers
   const handleOpenWorkshopStageDialog = (stage: Partial<WorkshopStage> | null) => {
     const nextOrder = workshopStages.length > 0 ? Math.max(...workshopStages.map(s => s.order)) + 1 : 1;
@@ -359,57 +320,6 @@ export default function SettingsPage() {
                 </Card>
             )}
 
-            {activeSection === 'branches' && (
-                <Card>
-                    <CardHeader className="flex flex-row items-start justify-between">
-                        <div>
-                            <CardTitle>Branches</CardTitle>
-                            <CardDescription>Manage your physical branch locations.</CardDescription>
-                        </div>
-                        <Button onClick={() => handleOpenBranchDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4"/> Add Branch
-                        </Button>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Branch Name</TableHead>
-                                    <TableHead>Address</TableHead>
-                                    <TableHead><span className="sr-only">Actions</span></TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {branches.map(branch => (
-                                    <TableRow key={branch.id}>
-                                        <TableCell className="font-medium">{branch.name}</TableCell>
-                                        <TableCell>{branch.address}</TableCell>
-                                        <TableCell className="text-right">
-                                             <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                <Button aria-haspopup="true" size="icon" variant="ghost">
-                                                    <MoreHorizontal className="h-4 w-4" />
-                                                </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                                    <DropdownMenuItem onClick={() => handleOpenBranchDialog(branch)}>
-                                                        <Edit className="mr-2 h-4 w-4" /> Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteBranch(branch.id)}>
-                                                        <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
-            )}
-
             {activeSection === 'workshop' && (
                 <div className="space-y-6">
                     <Card>
@@ -566,28 +476,6 @@ export default function SettingsPage() {
       </div>
 
       {/* Dialogs */}
-      <Dialog open={isBranchDialogOpen} onOpenChange={setIsBranchDialogOpen}>
-        <DialogContent>
-            <form onSubmit={handleBranchFormSubmit}>
-                <DialogHeader>
-                    <DialogTitle>{editingBranch?.id ? 'Edit Branch' : 'Add Branch'}</DialogTitle>
-                    <DialogDescription>Enter the details for the branch.</DialogDescription>
-                </DialogHeader>
-                <div className="py-4 grid gap-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="name">Branch Name</Label>
-                        <Input id="name" name="name" defaultValue={editingBranch?.name} required />
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="address">Address</Label>
-                        <Input id="address" name="address" defaultValue={editingBranch?.address} required />
-                    </div>
-                </div>
-                <DialogFooter><Button type="submit">Save</Button></DialogFooter>
-            </form>
-        </DialogContent>
-      </Dialog>
-      
       <Dialog open={isTaxDialogOpen} onOpenChange={setIsTaxDialogOpen}>
         <DialogContent>
             <form onSubmit={handleTaxFormSubmit}>

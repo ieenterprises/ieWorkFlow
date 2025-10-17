@@ -83,7 +83,7 @@ const navItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { loggedInUser, logout, featureSettings, selectedBranch, selectedDevice, workshopSettings } = useSettings();
+  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
   const wasOffline = useRef(!isOnline);
@@ -301,16 +301,10 @@ export function AppSidebar() {
                         </AlertDialog>
                     </div>
                 </div>
-                {shouldShowPosInfo && (selectedBranch || selectedDevice) && (
+                {shouldShowPosInfo && selectedDevice && (
                   <>
                     <Separator className="group-data-[collapsible=icon]:hidden" />
                     <div className="space-y-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-                        {selectedBranch && (
-                           <div className="flex items-center gap-2">
-                                <Store className="h-3 w-3" />
-                                <span className="truncate">Branch: {selectedBranch.name}</span>
-                           </div>
-                        )}
                         {selectedDevice && (
                            <div className="flex items-center gap-2">
                                 <HardDrive className="h-3 w-3" />

@@ -19,7 +19,6 @@ import { useToast } from '@/hooks/use-toast';
 export default function SelectDevicePage() {
     const router = useRouter();
     const { 
-        branches, 
         posDevices, 
         setSelectedBranch,
         setSelectedDevice,
@@ -46,14 +45,10 @@ export default function SelectDevicePage() {
     }, [loggedInUser, loadingUser, router]);
 
     useEffect(() => {
-        if (currentBranchId) {
-            // Filter devices for the selected branch that are not in use
-            setAvailableDevices(posDevices.filter(device => device.branch_id === currentBranchId && !device.in_use_by_shift_id));
-            setCurrentDeviceId(''); // Reset device selection when branch changes
-        } else {
-            setAvailableDevices([]);
-        }
-    }, [currentBranchId, posDevices]);
+        // Filter devices that are not in use
+        setAvailableDevices(posDevices.filter(device => !device.in_use_by_shift_id));
+        setCurrentDeviceId(''); // Reset device selection
+    }, [posDevices]);
     
     const verifyPin = useCallback(async () => {
       if (enteredPin.length !== 4) {
@@ -84,10 +79,8 @@ export default function SelectDevicePage() {
     }, [enteredPin, isPinCorrect, verifyPin]);
 
     const handleConfirm = async () => {
-        if (currentBranchId && currentDeviceId && loggedInUser && isPinCorrect) {
-            const branch = branches.find(s => s.id === currentBranchId);
+        if (currentDeviceId && loggedInUser && isPinCorrect) {
             const device = posDevices.find(d => d.id === currentDeviceId);
-            if(branch) setSelectedBranch(branch);
             if(device) setSelectedDevice(device);
 
             // Update the active shift with branch and device info
@@ -105,7 +98,6 @@ export default function SelectDevicePage() {
                     
                     // Update shift with device info
                     batch.update(doc(db, 'shifts', shiftDoc.id), {
-                        branchId: currentBranchId,
                         posDeviceId: currentDeviceId,
                     });
 
@@ -168,23 +160,8 @@ export default function SelectDevicePage() {
                         </div>
                     </div>
                     <div className="grid gap-2">
-                        <Label htmlFor="branch" className='flex items-center gap-2'><Store className='h-4 w-4' /> Select Branch</Label>
-                        <Select value={currentBranchId} onValueChange={setCurrentBranchId} disabled={!isPinCorrect}>
-                            <SelectTrigger id="branch">
-                                <SelectValue placeholder="Choose a branch..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {branches.map((branch: BranchType) => (
-                                    <SelectItem key={branch.id} value={branch.id}>
-                                        {branch.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="grid gap-2">
                         <Label htmlFor="device" className='flex items-center gap-2'><HardDrive className='h-4 w-4' /> Select POS Device</Label>
-                        <Select value={currentDeviceId} onValueChange={setCurrentDeviceId} disabled={!currentBranchId || !isPinCorrect}>
+                        <Select value={currentDeviceId} onValueChange={setCurrentDeviceId} disabled={!isPinCorrect}>
                             <SelectTrigger id="device">
                                 <SelectValue placeholder="Choose a device..." />
                             </SelectTrigger>
@@ -202,7 +179,7 @@ export default function SelectDevicePage() {
                     <Button 
                         className="w-full" 
                         onClick={handleConfirm} 
-                        disabled={!currentBranchId || !currentDeviceId || !isPinCorrect}
+                        disabled={!currentDeviceId || !isPinCorrect}
                     >
                         Start Selling
                     </Button>

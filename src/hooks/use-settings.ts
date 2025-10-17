@@ -29,7 +29,6 @@ type SettingsContextType = {
     // Data states
     featureSettings: FeatureSettings;
     businessProfile: Business | null;
-    branches: BranchType[];
     posDevices: PosDeviceType[];
     printers: PrinterType[];
     workshopStages: WorkshopStage[];
@@ -60,9 +59,6 @@ type SettingsContextType = {
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     setWorkshopSettings: (value: React.SetStateAction<BusinessSettings['workshopSettings']>) => void;
-    addBranch: (branch: Omit<BranchType, 'id' | 'businessId'>) => Promise<void>;
-    updateBranch: (id: string, branch: Partial<BranchType>) => Promise<void>;
-    deleteBranch: (id: string) => Promise<void>;
     addPosDevice: (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => Promise<void>;
     updatePosDevice: (id: string, device: Partial<PosDeviceType>) => Promise<void>;
     deletePosDevice: (id: string) => Promise<void>;
@@ -167,7 +163,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     // States for data fetched from Firestore
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
     const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
-    const [branches, setBranches] = useState<BranchType[]>([]);
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
     const [workshopStages, setWorkshopStagesState] = useState<WorkshopStage[]>([]);
@@ -297,7 +292,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         open_tickets: setOpenTicketsState,
                         voided_logs: setVoidedLogsState,
                         debts: setDebtsState,
-                        branches: setBranches,
                         pos_devices: setPosDevices,
                         printers: setPrintersState,
                         workshop_stages: setWorkshopStagesState,
@@ -344,7 +338,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoadingUser(false);
                 // Clear all data on logout
                 setBusinessProfile(null);
-                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setBranches, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
+                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
         });
@@ -460,9 +454,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { await updateDoc(doc(db, collectionName, id), data); };
     const deleteDocFactory = (collectionName: string) => async (id: string) => { await deleteDoc(doc(db, collectionName, id)); };
 
-    const addBranch = addDocFactory('branches');
-    const updateBranch = updateDocFactory('branches');
-    const deleteBranch = deleteDocFactory('branches');
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
       if (!loggedInUser?.businessId) return;
       await addDoc(collection(db, 'pos_devices'), { ...device, in_use_by_shift_id: null, businessId: loggedInUser.businessId });
@@ -646,7 +637,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const value: SettingsContextType = {
         featureSettings, setFeatureSettings,
         businessProfile, updateBusinessProfile,
-        branches, addBranch, updateBranch, deleteBranch,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
