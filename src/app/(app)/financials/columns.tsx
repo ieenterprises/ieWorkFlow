@@ -24,6 +24,7 @@ export type Expenditure = {
     jobOrderNumber?: string;
     paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
     vendorName?: string;
+    payments?: { amount: number }[];
 }
 
 export type ExpectedIncome = {
@@ -217,6 +218,25 @@ export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
       return <div className="text-right font-medium">{formatted}</div>;
     },
   },
+  {
+    accessorKey: "payments",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
+    cell: ({ row }) => {
+      const amount = (row.original.payments || []).reduce((acc, p) => acc + p.amount, 0);
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+      return <div className="text-right font-medium">{formatted}</div>;
+    },
+    accessorFn: row => (row.payments || []).reduce((acc, p) => acc + p.amount, 0),
+  },
+   {
+    id: "balanceDue",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
+    cell: ({ row }) => {
+      const totalCost = row.original.totalCost;
+      const amountPaid = (row.original.payments || []).reduce((acc, p) => acc + p.amount, 0);
+      const balance = totalCost - amountPaid;
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(balance);
+      return <div className="text-right font-medium text-destructive">{formatted}</div>;
+    },
+  },
 ];
-
-    

@@ -49,6 +49,7 @@ export default function FinancialsPage() {
         totalCost: req.totalCost,
         vendorName: req.vendorName || "N/A",
         paymentStatus: req.paymentStatus,
+        payments: req.payments || [],
       }))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
@@ -141,7 +142,7 @@ export default function FinancialsPage() {
   
   const totalFilteredAccountsPayable = useMemo(() => {
     return filteredAccountsPayableRows.reduce((acc, row) => {
-        const amountPaid = (row.original as any).payments?.reduce((pAcc: number, p: any) => pAcc + p.amount, 0) || 0;
+        const amountPaid = (row.original.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
         return acc + (row.original.totalCost - amountPaid);
     }, 0);
   }, [filteredAccountsPayableRows]);
@@ -394,5 +395,3 @@ export default function FinancialsPage() {
     </div>
   )
 }
-
-    
