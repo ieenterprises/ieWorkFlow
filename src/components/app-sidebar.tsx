@@ -233,7 +233,7 @@ export function AppSidebar() {
                       </SidebarMenuButton>
                     </div>
                   </TooltipTrigger>
-                  {!isOnline && <TooltipContent side="right" align="center"><p>Internet connection required</p></TooltipContent>}
+                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required</p></TooltipContent>}
                 </Tooltip>
             </SidebarMenuItem>
           )}

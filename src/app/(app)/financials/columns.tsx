@@ -4,6 +4,7 @@
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
+import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" // Assuming you'll create this
 
 export type Income = {
     id: string;
@@ -22,6 +23,19 @@ export type Expenditure = {
     totalCost: number;
     jobOrderNumber?: string;
 }
+
+export type ExpectedIncome = {
+    id: string;
+    date: string;
+    jobOrderNumber: string;
+    customerName: string;
+    jobStatus: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
+    paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
+    totalBilled: number;
+    amountPaid: number;
+    balanceDue: number;
+}
+
 
 export const incomeColumns: ColumnDef<Income>[] = [
   {
@@ -103,3 +117,64 @@ export const expenditureColumns: ColumnDef<Expenditure>[] = [
     },
   },
 ]
+
+export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
+  {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+     filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as Date[];
+      if (endDate) {
+        endDate.setHours(23, 59, 59, 999);
+      }
+      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+    },
+  },
+  {
+    accessorKey: "jobOrderNumber",
+    header: "Job Order",
+  },
+  {
+    accessorKey: "customerName",
+    header: "Customer",
+  },
+  {
+    accessorKey: "jobStatus",
+    header: "Job Status",
+    cell: ({ row }) => <JobStatusBadge status={row.original.jobStatus} />,
+  },
+  {
+    accessorKey: "paymentStatus",
+    header: "Payment Status",
+    cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus} />,
+  },
+  {
+    accessorKey: "totalBilled",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Billed" />,
+    cell: ({ row }) => {
+      const amount = row.original.totalBilled;
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+      return <div className="text-right font-medium">{formatted}</div>;
+    },
+  },
+  {
+    accessorKey: "amountPaid",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
+    cell: ({ row }) => {
+      const amount = row.original.amountPaid;
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+      return <div className="text-right font-medium">{formatted}</div>;
+    },
+  },
+  {
+    accessorKey: "balanceDue",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
+    cell: ({ row }) => {
+      const amount = row.original.balanceDue;
+      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+      return <div className="text-right font-medium text-destructive">{formatted}</div>;
+    },
+  },
+];
