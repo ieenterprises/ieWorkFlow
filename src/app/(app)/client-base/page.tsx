@@ -138,7 +138,7 @@ export default function ClientBasePage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={customerColumns} data={customers}>
-                <DataTableToolbar filterColumn="name" />
+                <DataTableToolbar />
               </DataTable>
             </CardContent>
           </Card>
@@ -156,7 +156,7 @@ export default function ClientBasePage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={supplierColumns} data={suppliers}>
-                <DataTableToolbar filterColumn="name" />
+                <DataTableToolbar />
               </DataTable>
             </CardContent>
           </Card>
