@@ -49,8 +49,6 @@ const EMPTY_REQUEST: Partial<Request> = {
   assignedToId: "",
   date: new Date().toISOString(),
   status: "Pending",
-  paymentStatus: "Unpaid",
-  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
@@ -63,13 +61,6 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
   quantity: 1,
   price: 0,
   inventoryItemId: null,
-};
-
-const EMPTY_PAYMENT: Payment = {
-    id: uid(),
-    amount: 0,
-    date: new Date().toISOString(),
-    method: 'Cash',
 };
 
 export default function RequestsPage() {
@@ -115,6 +106,10 @@ export default function RequestsPage() {
         totalCost,
         businessId: loggedInUser.businessId,
     };
+    
+    // Remove payment fields as they are no longer managed here
+    delete (requestData as any).payments;
+    delete (requestData as any).paymentStatus;
 
     try {
         if (editingRequest.id) {
@@ -163,9 +158,19 @@ export default function RequestsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
+
+    // Determine initial state based on items already in the request
+    let initialIsManual = true;
+    if (editingRequest?.items && editingRequest.items.length > 0) {
+      const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
+      if (hasInventoryItem) {
+        initialIsManual = false;
+      }
+    }
+    
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(!newItem.inventoryItemId);
+    setIsManualItem(item ? !item.inventoryItemId : initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -324,6 +329,16 @@ export default function RequestsPage() {
     }
   };
 
+  const { isInventorySource, isManualSource } = useMemo(() => {
+    if (!editingRequest?.items || editingRequest.items.length === 0) {
+      return { isInventorySource: false, isManualSource: false };
+    }
+    const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
+    const hasManualItem = editingRequest.items.some(i => !i.inventoryItemId);
+    return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
+  }, [editingRequest?.items]);
+
+
   const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
   return (
@@ -472,10 +487,10 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory" className={isManualSource ? 'text-muted-foreground' : ''}>Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual" className={isInventorySource ? 'text-muted-foreground' : ''}>Add Manually</Label>
                       </div>
                       
                       {!isManualItem ? (

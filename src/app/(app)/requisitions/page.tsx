@@ -241,22 +241,19 @@ export default function RequisitionsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
-    
+
+    // Determine initial state based on items already in the requisition
     let initialIsManual = true;
     if (editingRequisition?.items && editingRequisition.items.length > 0) {
       const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
-      const hasManualItem = editingRequisition.items.some(i => !i.inventoryItemId);
-
       if (hasInventoryItem) {
         initialIsManual = false;
-      } else if (hasManualItem) {
-        initialIsManual = true;
       }
     }
 
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(initialIsManual);
+    setIsManualItem(item ? !item.inventoryItemId : initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -874,5 +871,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    
