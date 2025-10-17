@@ -26,6 +26,7 @@ export type RequisitionRow = Request & {
   jobOrderNumber?: string;
   requesterName?: string;
   assigneeName?: string;
+  amountPaid: number;
 }
 
 type GetColumnsProps = {
@@ -123,11 +124,18 @@ export const getColumns = ({
     ];
 
     if (isPrivilegedUser) {
-        columns.push({
-            accessorKey: "totalCost",
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
-            cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
-        });
+        columns.push(
+            {
+                accessorKey: "totalCost",
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
+                cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
+            },
+            {
+                accessorKey: "amountPaid",
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
+                cell: ({ row }) => `${currency}${(row.original.amountPaid || 0).toFixed(2)}`,
+            },
+        );
     }
 
     columns.push(

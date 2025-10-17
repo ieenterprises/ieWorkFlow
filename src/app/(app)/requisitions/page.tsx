@@ -153,8 +153,10 @@ export default function RequisitionsPage() {
       .filter(r => !r.jobOrderId || r.items.some(item => item.inventoryItemId === null))
       .map(req => {
         const jobOrder = req.jobOrderId ? jobOrders.find(jo => jo.id === req.jobOrderId) : null;
+        const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         return {
           ...req,
+          amountPaid,
           jobOrderNumber: jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock',
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: users.find(u => u.id === req.assignedToId)?.name || 'Unassigned',
