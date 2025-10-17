@@ -147,12 +147,13 @@ export const getColumns = ({
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                             {(requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && requisition.status === 'Pending' && (
+                            
+                            {(requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && requisition.status === 'Pending' && (
                                 <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'Pending' })}>
                                     <Send className="mr-2 h-4 w-4" /> Move for Review & Approval
                                 </DropdownMenuItem>
                             )}
+
                             {requisition.status === 'Approved' && (
                                 <DropdownMenuItem onClick={() => handleOpenMoveToInventoryDialog(requisition)}>
                                     <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
