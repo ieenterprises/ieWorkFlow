@@ -304,7 +304,7 @@ export type Department = {
   businessId: string;
 };
 
-export type UserDepartment = "Owner" | "Administrator" | "Manager";
+export type UserDepartment = "Owner" | "Administrator" | "Manager" | "Staff";
 
 export type VoidedLog = {
   id: string;

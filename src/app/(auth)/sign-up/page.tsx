@@ -56,7 +56,7 @@ export default function SignUpPage() {
         seedDatabaseWithMockData(batch, businessId, user.uid);
         
         // 4. Define all permissions for the Owner
-        const ownerDepartmentPermissions: AnyPermission[] = [
+        const ownerRolePermissions: AnyPermission[] = [
           ...Object.keys(fileManagementPermissions) as (keyof typeof fileManagementPermissions)[],
           ...Object.keys(teamManagementPermissions) as (keyof typeof teamManagementPermissions)[],
           ...Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[]
@@ -69,7 +69,7 @@ export default function SignUpPage() {
           password: password, // Store password for re-authentication needs
           department: 'Owner' as const,
           avatar_url: `https://placehold.co/100x100.png?text=${ownerName.charAt(0)}`,
-          permissions: ownerDepartmentPermissions,
+          permissions: ownerRolePermissions,
           created_at: new Date().toISOString(),
           businessId: businessId, // Link user to the business
         };

@@ -19,7 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { type User, type Department } from "@/lib/types";
+import { type User, type Department as Role } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { MoreHorizontal, PlusCircle, Edit, Trash2, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon } from "lucide-react";
@@ -71,7 +71,7 @@ const EMPTY_USER: Partial<User> = {
   temp_access_given: false,
 };
 
-const EMPTY_DEPARTMENT: Partial<Department> = {
+const EMPTY_ROLE: Partial<Role> = {
   name: "",
   permissions: [],
 };
@@ -81,23 +81,23 @@ const allTeamManagementPermissions = Object.keys(teamManagementPermissions) as (
 const allSettingsPermissions = Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[];
 
 
-const systemDepartments = ["Owner"];
+const systemRoles = ["Owner"];
 
 export default function TeamPage() {
-  const { users, departments, getPermissionsForDepartment, loggedInUser } = useSettings();
+  const { users, departments: roles, getPermissionsForDepartment, loggedInUser } = useSettings();
   const [loading, setLoading] = useState(true);
   
   const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<Partial<User> | null>(null);
   
-  const [isDepartmentDialogOpen, setIsDepartmentDialogOpen] = useState(false);
-  const [editingDepartment, setEditingDepartment] = useState<Partial<Department> | null>(null);
-  const [selectedDepartmentPermissions, setSelectedDepartmentPermissions] = useState<AnyPermission[]>([]);
+  const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
+  const [selectedRolePermissions, setSelectedRolePermissions] = useState<AnyPermission[]>([]);
 
   const [passwordVisible, setPasswordVisible] = useState(false);
   
   const [userSearchTerm, setUserSearchTerm] = useState("");
-  const [departmentSearchTerm, setDepartmentSearchTerm] = useState("");
+  const [roleSearchTerm, setRoleSearchTerm] = useState("");
 
 
   const { toast } = useToast();
@@ -111,27 +111,27 @@ export default function TeamPage() {
     );
   }, [users, userSearchTerm]);
 
-  const filteredDepartments = useMemo(() => {
-    if (!departmentSearchTerm) return departments;
-    return departments.filter(department => department.name.toLowerCase().includes(departmentSearchTerm.toLowerCase()));
-  }, [departments, departmentSearchTerm]);
+  const filteredRoles = useMemo(() => {
+    if (!roleSearchTerm) return roles;
+    return roles.filter(role => role.name.toLowerCase().includes(roleSearchTerm.toLowerCase()));
+  }, [roles, roleSearchTerm]);
 
   useEffect(() => {
     setLoading(false);
   }, []);
   
   useEffect(() => {
-    if (editingDepartment) {
-        const departmentPerms = editingDepartment.permissions || [];
-        setSelectedDepartmentPermissions(departmentPerms);
+    if (editingRole) {
+        const rolePerms = editingRole.permissions || [];
+        setSelectedRolePermissions(rolePerms);
     }
-  }, [editingDepartment]);
+  }, [editingRole]);
 
   const handleOpenUserDialog = (user: Partial<User> | null) => {
     const targetUser = user ? { ...user } : { ...EMPTY_USER };
     if (!user) {
-        const defaultDepartment = departments.find(d => d.name === 'Manager');
-        targetUser.permissions = defaultDepartment?.permissions || [];
+        const defaultRole = roles.find(d => d.name === 'Manager');
+        targetUser.permissions = defaultRole?.permissions || [];
     }
     setEditingUser(targetUser);
     setPasswordVisible(false);
@@ -151,13 +151,13 @@ export default function TeamPage() {
 
     const formData = new FormData(event.currentTarget);
     const newPassword = formData.get("password") as string;
-    const departmentName = formData.get("department") as string;
+    const roleName = formData.get("department") as string;
 
     const userData: Partial<User> = {
         name: formData.get("name") as string,
         email: formData.get("email") as string,
-        department: departmentName,
-        permissions: getPermissionsForDepartment(departmentName),
+        department: roleName,
+        permissions: getPermissionsForDepartment(roleName),
         avatar_url: editingUser.avatar_url || EMPTY_USER.avatar_url!,
         businessId: loggedInUser.businessId,
         temp_access_given: editingUser.temp_access_given || false,
@@ -248,75 +248,75 @@ export default function TeamPage() {
     }
   }
 
-  const handleUserDepartmentChange = (departmentName: string) => {
+  const handleUserRoleChange = (roleName: string) => {
     if(editingUser) {
-        setEditingUser({ ...editingUser, department: departmentName });
+        setEditingUser({ ...editingUser, department: roleName });
     }
   }
   
-  // Department Handlers
-  const handleOpenDepartmentDialog = (department: Partial<Department> | null) => {
-    setEditingDepartment(department ? { ...department } : { ...EMPTY_DEPARTMENT });
-    setIsDepartmentDialogOpen(true);
+  // Role Handlers
+  const handleOpenRoleDialog = (role: Partial<Role> | null) => {
+    setEditingRole(role ? { ...role } : { ...EMPTY_ROLE });
+    setIsRoleDialogOpen(true);
   };
   
-  const handleDepartmentDialogClose = (open: boolean) => {
-    if (!open) setEditingDepartment(null);
-    setIsDepartmentDialogOpen(open);
+  const handleRoleDialogClose = (open: boolean) => {
+    if (!open) setEditingRole(null);
+    setIsRoleDialogOpen(open);
   }
   
-  const handleSaveDepartment = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSaveRole = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!editingDepartment || !loggedInUser?.businessId) return;
+    if (!editingRole || !loggedInUser?.businessId) return;
     const formData = new FormData(event.currentTarget);
-    const departmentName = formData.get("name") as string;
+    const roleName = formData.get("name") as string;
     
-    const departmentData = {
-      name: departmentName,
-      permissions: selectedDepartmentPermissions,
+    const roleData = {
+      name: roleName,
+      permissions: selectedRolePermissions,
       businessId: loggedInUser.businessId,
     };
     
     try {
-      if (editingDepartment.id) {
+      if (editingRole.id) {
           const batch = writeBatch(db);
-          const departmentDocRef = doc(db, 'departments', editingDepartment.id);
-          batch.update(departmentDocRef, departmentData);
+          const roleDocRef = doc(db, 'departments', editingRole.id);
+          batch.update(roleDocRef, roleData);
           
-          const usersQuery = query(collection(db, 'users'), where('department', '==', editingDepartment.name), where('businessId', '==', loggedInUser.businessId));
+          const usersQuery = query(collection(db, 'users'), where('department', '==', editingRole.name), where('businessId', '==', loggedInUser.businessId));
           const usersSnapshot = await getDocs(usersQuery);
           usersSnapshot.forEach(userDoc => {
-              batch.update(doc(db, 'users', userDoc.id), { permissions: selectedDepartmentPermissions, department: departmentName });
+              batch.update(doc(db, 'users', userDoc.id), { permissions: selectedRolePermissions, department: roleName });
           });
           
           await batch.commit();
-          toast({ title: "Department Updated", description: `Permissions for all users in the '${departmentName}' department have been updated.` });
+          toast({ title: "Role Updated", description: `Permissions for all users in the '${roleName}' role have been updated.` });
       } else {
-          await addDoc(collection(db, 'departments'), departmentData);
-          toast({ title: "Department Added" });
+          await addDoc(collection(db, 'departments'), roleData);
+          toast({ title: "Role Added" });
       }
-      handleDepartmentDialogClose(false);
+      handleRoleDialogClose(false);
     } catch(error: any) {
-       toast({ title: "Error Saving Department", description: error.message, variant: "destructive" });
+       toast({ title: "Error Saving Role", description: error.message, variant: "destructive" });
     }
   };
 
-  const handleDeleteDepartment = async (departmentId: string) => {
-    const departmentToDelete = departments.find(d => d.id === departmentId);
-    if (!departmentToDelete || users.some(user => user.department === departmentToDelete.name)) {
-        toast({ title: "Cannot Delete Department", description: "This department is assigned to one or more users.", variant: "destructive" });
+  const handleDeleteRole = async (roleId: string) => {
+    const roleToDelete = roles.find(d => d.id === roleId);
+    if (!roleToDelete || users.some(user => user.department === roleToDelete.name)) {
+        toast({ title: "Cannot Delete Role", description: "This role is assigned to one or more users.", variant: "destructive" });
         return;
     }
     try {
-      await deleteDoc(doc(db, 'departments', departmentId));
-      toast({ title: "Department Deleted" });
+      await deleteDoc(doc(db, 'departments', roleId));
+      toast({ title: "Role Deleted" });
     } catch (error: any) {
-      toast({ title: "Error deleting department", description: error.message, variant: "destructive" });
+      toast({ title: "Error deleting role", description: error.message, variant: "destructive" });
     }
   };
   
-  const getDepartmentBadgeVariant = (department: string): BadgeProps['variant'] => {
-    switch (department) {
+  const getRoleBadgeVariant = (role: string): BadgeProps['variant'] => {
+    switch (role) {
       case "Owner": return "destructive";
       case "Administrator": return "default";
       case "Manager": return "secondary";
@@ -324,13 +324,13 @@ export default function TeamPage() {
     }
   };
 
-  const isDepartmentNameLocked = systemDepartments.includes(editingDepartment?.name || "");
+  const isRoleNameLocked = systemRoles.includes(editingRole?.name || "");
 
   const handleExport = () => {
     let dataToExport = filteredUsers.map(u => ({
       "Name": u.name,
       "Email": u.email,
-      "Department": u.department,
+      "Role": u.department,
     }));
     let filename = `team_members_${new Date().toISOString().split('T')[0]}.csv`;
 
@@ -398,7 +398,7 @@ export default function TeamPage() {
       <Tabs defaultValue="users">
         <TabsList className="mb-4 grid w-full grid-cols-2">
             <TabsTrigger value="users">Users</TabsTrigger>
-            <TabsTrigger value="departments">Departments</TabsTrigger>
+            <TabsTrigger value="roles">Roles</TabsTrigger>
         </TabsList>
         <TabsContent value="users">
             <Card>
@@ -430,7 +430,7 @@ export default function TeamPage() {
                 </div>
                 <div className="overflow-x-auto">
                     <Table>
-                        <TableHeader><TableRow><TableHead>User</TableHead><TableHead>Department</TableHead><TableHead className="hidden md:table-cell">Email</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow><TableHead>User</TableHead><TableHead>Role</TableHead><TableHead className="hidden md:table-cell">Email</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
                         <TableBody>
                         {loading ? (
                             <TableRow><TableCell colSpan={4} className="h-24 text-center">Loading...</TableCell></TableRow>
@@ -443,7 +443,7 @@ export default function TeamPage() {
                                     <span className="font-medium">{user.name}</span>
                                     </div>
                                 </TableCell>
-                                <TableCell><Badge variant={getDepartmentBadgeVariant(user.department as string)}>{user.department}</Badge></TableCell>
+                                <TableCell><Badge variant={getRoleBadgeVariant(user.department as string)}>{user.department}</Badge></TableCell>
                                 <TableCell className="hidden md:table-cell">{user.email}</TableCell>
                                 <TableCell>
                                     <DropdownMenu>
@@ -466,15 +466,15 @@ export default function TeamPage() {
                 </CardContent>
             </Card>
         </TabsContent>
-        <TabsContent value="departments">
+        <TabsContent value="roles">
             <Card>
                 <CardHeader>
                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                         <div>
-                            <CardTitle>Departments</CardTitle>
-                            <CardDescription>Define departments and their permissions for your team.</CardDescription>
+                            <CardTitle>Roles</CardTitle>
+                            <CardDescription>Define roles and their permissions for your team.</CardDescription>
                         </div>
-                        <Button onClick={() => handleOpenDepartmentDialog(null)} size="sm" className="self-end"><PlusCircle className="mr-2 h-4 w-4" />Add Department</Button>
+                        <Button onClick={() => handleOpenRoleDialog(null)} size="sm" className="self-end"><PlusCircle className="mr-2 h-4 w-4" />Add Role</Button>
                     </div>
                 </CardHeader>
                 <CardContent>
@@ -482,32 +482,32 @@ export default function TeamPage() {
                         <div className="relative w-full max-w-sm">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <Input 
-                                placeholder="Search departments..."
+                                placeholder="Search roles..."
                                 className="pl-9"
-                                value={departmentSearchTerm}
-                                onChange={(e) => setDepartmentSearchTerm(e.target.value)}
+                                value={roleSearchTerm}
+                                onChange={(e) => setRoleSearchTerm(e.target.value)}
                             />
                         </div>
                     </div>
                     <div className="overflow-x-auto">
                         <Table>
-                            <TableHeader><TableRow><TableHead>Department Name</TableHead><TableHead>Permissions</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+                            <TableHeader><TableRow><TableHead>Role Name</TableHead><TableHead>Permissions</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
                             <TableBody>
-                            {filteredDepartments.length > 0 ? (
-                                filteredDepartments.map((department) => (
-                                    <TableRow key={department.id}>
-                                        <TableCell><Badge variant={getDepartmentBadgeVariant(department.name as string)}>{department.name}</Badge></TableCell>
-                                        <TableCell>{department.permissions.length} permissions</TableCell>
+                            {filteredRoles.length > 0 ? (
+                                filteredRoles.map((role) => (
+                                    <TableRow key={role.id}>
+                                        <TableCell><Badge variant={getRoleBadgeVariant(role.name as string)}>{role.name}</Badge></TableCell>
+                                        <TableCell>{role.permissions.length} permissions</TableCell>
                                         <TableCell className="text-right">
-                                            <Button variant="ghost" size="icon" onClick={() => handleOpenDepartmentDialog(department)}><Edit className="h-4 w-4" /></Button>
-                                            {!systemDepartments.includes(department.name) && (
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteDepartment(department.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                            <Button variant="ghost" size="icon" onClick={() => handleOpenRoleDialog(role)}><Edit className="h-4 w-4" /></Button>
+                                            {!systemRoles.includes(role.name) && (
+                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteRole(role.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                                             )}
                                         </TableCell>
                                     </TableRow>
                                 ))
                             ) : (
-                                <TableRow><TableCell colSpan={3} className="h-24 text-center">No departments found.</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={3} className="h-24 text-center">No roles found.</TableCell></TableRow>
                             )}
                             </TableBody>
                         </Table>
@@ -542,36 +542,36 @@ export default function TeamPage() {
                         </Button>
                       </div>
                   </div>
-                  <div className="space-y-2"><Label htmlFor="department">Department</Label>
-                      <Select name="department" required defaultValue={editingUser?.department} onValueChange={handleUserDepartmentChange}>
-                      <SelectTrigger id="department"><SelectValue placeholder="Select a department" /></SelectTrigger>
-                      <SelectContent>{departments.map(department => (<SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>))}</SelectContent>
+                  <div className="space-y-2"><Label htmlFor="department">Role</Label>
+                      <Select name="department" required defaultValue={editingUser?.department} onValueChange={handleUserRoleChange}>
+                      <SelectTrigger id="department"><SelectValue placeholder="Select a role" /></SelectTrigger>
+                      <SelectContent>{roles.map(role => (<SelectItem key={role.id} value={role.name}>{role.name}</SelectItem>))}</SelectContent>
                       </Select>
                   </div>
-                  <p className="text-sm text-muted-foreground pt-2">Permissions are inherited from the assigned department. To change permissions, please edit the department.</p>
+                  <p className="text-sm text-muted-foreground pt-2">Permissions are inherited from the assigned role. To change permissions, please edit the role.</p>
               </div>
               <DialogFooter className="pt-4"><Button type="submit">Save Changes</Button></DialogFooter>
             </form>
           </DialogContent>
       </Dialog>
-      <Dialog open={isDepartmentDialogOpen} onOpenChange={handleDepartmentDialogClose}>
+      <Dialog open={isRoleDialogOpen} onOpenChange={handleRoleDialogClose}>
           <DialogContent className="sm:max-w-4xl">
-            <form onSubmit={handleSaveDepartment}>
+            <form onSubmit={handleSaveRole}>
               <DialogHeader>
-                <DialogTitle>{editingDepartment?.id ? 'Edit Department' : 'Add New Department'}</DialogTitle>
-                <DialogDescription>{editingDepartment?.id ? "Update the department's details." : "Define a new department and assign permissions."}</DialogDescription>
+                <DialogTitle>{editingRole?.id ? 'Edit Role' : 'Add New Role'}</DialogTitle>
+                <DialogDescription>{editingRole?.id ? "Update the role's details." : "Define a new role and assign permissions."}</DialogDescription>
               </DialogHeader>
               <div className="grid md:grid-cols-2 gap-8 py-4">
                   <div className="space-y-4">
-                    <div className="space-y-2"><Label htmlFor="name">Department Name</Label><Input id="name" name="name" defaultValue={editingDepartment?.name} required disabled={isDepartmentNameLocked} /></div>
+                    <div className="space-y-2"><Label htmlFor="name">Role Name</Label><Input id="name" name="name" defaultValue={editingRole?.name} required disabled={isRoleNameLocked} /></div>
                   </div>
                   <div className="space-y-4">
                       <h3 className="text-lg font-medium">Permissions</h3>
-                       {renderPermissions(selectedDepartmentPermissions, (permission, checked) => {
-                          setSelectedDepartmentPermissions(prev =>
+                       {renderPermissions(selectedRolePermissions, (permission, checked) => {
+                          setSelectedRolePermissions(prev =>
                               checked ? [...prev, permission] : prev.filter(p => p !== permission)
                           );
-                      }, isDepartmentNameLocked)}
+                      }, isRoleNameLocked)}
                   </div>
               </div>
               <DialogFooter className="pt-4"><Button type="submit">Save Changes</Button></DialogFooter>

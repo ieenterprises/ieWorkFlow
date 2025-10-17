@@ -2,7 +2,7 @@
 
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
-import { MOCK_INITIAL_DEPARTMENTS as initialMockDepartments } from "@/hooks/use-settings";
+import { MOCK_INITIAL_DEPARTMENTS as initialMockRoles } from "@/hooks/use-settings";
 import type { JobOrder, JobOrderItem, Customer } from "./types";
 
 // --- MOCK DATA GENERATION ---
@@ -93,7 +93,7 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
   };
     
   // --- Add essential configuration data to batch ---
-  initialMockDepartments.forEach(item => addWithBusinessId("departments", { name: item.name, permissions: item.permissions }));
+  initialMockRoles.forEach(item => addWithBusinessId("departments", { name: item.name, permissions: item.permissions }));
   
   MOCK_TAXES.forEach(item => addWithBusinessId("taxes", item));
   MOCK_PAYMENT_TYPES.forEach(item => addWithBusinessId("payment_types", item));

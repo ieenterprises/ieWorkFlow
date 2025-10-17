@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -13,14 +13,15 @@ import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 
-export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Department, UserDepartment } from '@/lib/types';
+export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment } from '@/lib/types';
 
 export type FeatureSettings = Record<string, boolean>;
 
-export const MOCK_INITIAL_DEPARTMENTS: Omit<Department, 'businessId' | 'id'>[] = [
+export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
     { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
     { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
     { name: "Manager", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES", "APPROVE_DOCUMENTS", "VIEW_USERS", "MANAGE_USERS"] },
+    { name: "Staff", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES"] },
 ];
 
 // --- Context and Provider ---
@@ -35,7 +36,7 @@ type SettingsContextType = {
     receiptSettings: Record<string, ReceiptSettings>;
     paymentTypes: PaymentType[];
     taxes: Tax[];
-    departments: Department[];
+    departments: Role[];
     users: User[];
     products: Product[];
     inventory: InventoryItem[];
@@ -124,7 +125,7 @@ type SettingsContextType = {
     setOpenTickets: (value: React.SetStateAction<OpenTicket[]>) => void;
     setVoidedLogs: (value: React.SetStateAction<VoidedLog[]>) => void;
     setDebts: (value: React.SetStateAction<Debt[]>) => void;
-    setDepartments: (value: React.SetStateAction<Department[]>) => void;
+    setDepartments: (value: React.SetStateAction<Role[]>) => void;
     setUsers: (value: React.SetStateAction<User[]>) => void;
 
     // Voiding and ticket logic
@@ -170,7 +171,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [paymentTypes, setPaymentTypesState] = useState<PaymentType[]>([]);
     const [taxes, setTaxesState] = useState<Tax[]>([]);
     const [users, setUsersState] = useState<User[]>([]);
-    const [departments, setDepartmentsState] = useState<Department[]>([]);
+    const [departments, setDepartmentsState] = useState<Role[]>([]);
     const [products, setProductsState] = useState<Product[]>([]);
     const [inventory, setInventoryState] = useState<InventoryItem[]>([]);
     const [inventoryCategories, setInventoryCategoriesState] = useState<InventoryCategory[]>([]);
