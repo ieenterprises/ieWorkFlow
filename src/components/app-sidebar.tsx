@@ -32,6 +32,7 @@ import {
   ShoppingCart,
   MessageSquareWarning,
   Bell,
+  DollarSign,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -73,6 +74,7 @@ const navItems: NavItem[] = [
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
+  { href: "/financials", icon: DollarSign, label: "Financials" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },

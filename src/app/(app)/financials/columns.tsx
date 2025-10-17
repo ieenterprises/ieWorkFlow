@@ -1,0 +1,89 @@
+
+"use client"
+
+import { ColumnDef } from "@tanstack/react-table"
+import { format } from "date-fns"
+import { DataTableColumnHeader } from "@/components/data-table-column-header"
+
+export type Income = {
+    id: string;
+    date: string;
+    jobOrderNumber: string;
+    customerName: string;
+    method: string;
+    amount: number;
+}
+
+export type Expenditure = {
+    id: string;
+    date: string;
+    description: string;
+    requesterName: string;
+    totalCost: number;
+    jobOrderNumber?: string;
+}
+
+export const incomeColumns: ColumnDef<Income>[] = [
+  {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+  },
+  {
+    accessorKey: "jobOrderNumber",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
+    cell: ({ row }) => `#${row.original.jobOrderNumber}`,
+  },
+  {
+    accessorKey: "customerName",
+    header: "Customer",
+  },
+  {
+    accessorKey: "method",
+    header: "Payment Method",
+  },
+  {
+    accessorKey: "amount",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    cell: ({ row }) => {
+        const amount = parseFloat(row.getValue("amount"))
+        const formatted = new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: "USD", // This should ideally come from settings
+        }).format(amount)
+        return <div className="text-right font-medium">{formatted}</div>
+    },
+  },
+]
+
+export const expenditureColumns: ColumnDef<Expenditure>[] = [
+  {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+  },
+  {
+    accessorKey: "description",
+    header: "Description",
+  },
+  {
+    accessorKey: "jobOrderNumber",
+    header: "Job Association",
+  },
+  {
+    accessorKey: "requesterName",
+    header: "Requested By",
+  },
+  {
+    accessorKey: "totalCost",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    cell: ({ row }) => {
+        const amount = parseFloat(row.getValue("totalCost"))
+        const formatted = new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: "USD", // This should ideally come from settings
+        }).format(amount)
+        return <div className="text-right font-medium">{formatted}</div>
+    },
+  },
+]
