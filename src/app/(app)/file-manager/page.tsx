@@ -240,7 +240,7 @@ export default function FileManagerPage() {
         });
     }, [items, searchTerm]);
 
-    const isAllSelected = filteredAndSortedItems.length > 0 && filteredAndSortedItems.every(item => selectedItems.has(item.name));
+    const isAllSelected = filteredAndSortedItems.length > 0 && selectedItems.size === filteredAndSortedItems.length;
     const showLoading = isLoading || loadingUser;
 
     return (
