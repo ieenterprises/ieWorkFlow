@@ -36,6 +36,11 @@ import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable"
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -624,9 +629,9 @@ export default function JobOrdersPage() {
             heightLeft -= pdfHeight;
       
             while (heightLeft > 0) {
-              position = -pdfHeight * (pageHeight / heightLeft);
+              position = -pdfHeight;
               pdf.addPage();
-              pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+              pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pageHeight);
               heightLeft -= pdfHeight;
             }
           }
@@ -868,7 +873,7 @@ export default function JobOrdersPage() {
             if (isSelected) {
                 newSelection.add(jobId);
             } else {
-                newSelection.delete(jobId);
+                newSelection.delete(id);
             }
             return newSelection;
         });
@@ -900,327 +905,332 @@ export default function JobOrdersPage() {
 
 
     return (
-        <div className="flex h-full flex-col md:flex-row">
-            <Card className="w-full md:w-1/3 h-full flex flex-col">
-                <CardHeader className="flex flex-col sm:flex-row items-start justify-between gap-4">
-                    <div className="flex-1">
-                        <CardTitle>Job Orders & Quotes</CardTitle>
-                        <CardDescription>All jobs for your company.</CardDescription>
-                    </div>
-                     <div className="flex flex-col items-end gap-2">
-                        <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
-                        {canBulkDelete && selectedJobOrderIds.size > 0 && (
-                            <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full">
-                                <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
-                            </Button>
-                        )}
-                    </div>
-                </CardHeader>
-                <div className="px-6 pb-4 space-y-4">
-                     <Popover>
-                        <PopoverTrigger asChild>
-                        <Button
-                            id="date"
-                            variant={"outline"}
-                            className={cn(
-                                "w-full justify-start text-left font-normal",
-                                !date && "text-muted-foreground"
-                            )}
-                        >
-                            <CalendarIcon className="mr-2 h-4 w-4" />
-                            {date?.from ? (
-                                date.to ? (
-                                    <>
-                                    {format(date.from, "LLL dd, y")} -{" "}
-                                    {format(date.to, "LLL dd, y")}
-                                    </>
-                                ) : (
-                                    format(date.from, "LLL dd, y")
-                                )
-                                ) : (
-                                <span>Pick a date</span>
-                                )}
-                        </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                            initialFocus
-                            mode="range"
-                            defaultMonth={date?.from}
-                            selected={date}
-                            onSelect={setDate}
-                            numberOfMonths={2}
-                        />
-                        </PopoverContent>
-                    </Popover>
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder="Search by Job # or Customer..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="pl-9"
-                        />
-                    </div>
-                </div>
-                <CardContent className="flex-1 overflow-auto p-0">
-                    <ScrollArea className="h-full">
-                        <div className="divide-y">
-                            {sortedJobOrders.map(job => (
-                                <div key={job.id} className={`flex items-center gap-2 p-2 pr-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
-                                    {canBulkDelete && (
-                                        <Checkbox
-                                            checked={selectedJobOrderIds.has(job.id)}
-                                            onCheckedChange={(checked) => handleJobSelectionChange(job.id, !!checked)}
-                                            onClick={(e) => e.stopPropagation()}
-                                            aria-label={`Select job order ${job.jobOrderNumber}`}
-                                            className="ml-2"
-                                        />
-                                    )}
-                                    <button onClick={() => handleSelectJobOrder(job)} className="flex-1 text-left p-2 rounded-md">
-                                        <div className="flex justify-between items-start">
-                                            <div className="font-semibold">{job.customerName}</div>
-                                            <div className="text-xs text-muted-foreground">{format(new Date(job.date), 'MMM d, yyyy')}</div>
-                                        </div>
-                                        <div className="flex justify-between items-center mt-1">
-                                            <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
-                                            <div className="flex items-center gap-2">
-                                                <JobTypeBadge type={job.type || 'Order'} />
-                                                <PaymentStatusBadge status={job.paymentStatus} />
-                                                <JobStatusBadge status={job.status} />
-                                            </div>
-                                        </div>
-                                    </button>
-                                </div>
-                            ))}
+        <ResizablePanelGroup
+            direction="horizontal"
+            className="h-full max-h-[calc(100vh-theme(spacing.24))] w-full rounded-lg border"
+        >
+            <ResizablePanel defaultSize={30} minSize={25}>
+                <div className="flex h-full flex-col">
+                    <CardHeader className="flex flex-col sm:flex-row items-start justify-between gap-4">
+                        <div className="flex-1">
+                            <CardTitle>Job Orders & Quotes</CardTitle>
+                            <CardDescription>All jobs for your company.</CardDescription>
                         </div>
-                    </ScrollArea>
-                </CardContent>
-            </Card>
-
-            <div className="w-full md:w-2/3 h-full overflow-y-auto">
-              <div className="p-0 md:p-6 h-full">
-                {selectedJobOrder ? (
-                    <Card className="h-full flex flex-col">
-                        <CardHeader>
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <CardTitle className="text-2xl">{selectedJobOrder.type === 'Quote' ? 'Quote' : 'Job Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
-                                    <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
-                                     {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                     <JobStatusBadge status={selectedJobOrder.status} />
-                                     <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
-                                     <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent>
-                                            <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
-                                                <Edit className="mr-2 h-4 w-4" /> Edit Details
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
-                                                <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
-                                                <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
-                                                <Repeat className="mr-2 h-4 w-4" /> Call Back Job
-                                            </DropdownMenuItem>
-                                             <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
-                                                <FolderOpen className="mr-2 h-4 w-4" /> View Files
-                                            </DropdownMenuItem>
-                                            <DropdownMenuSeparator />
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Quote')}>
-                                                <FileText className="mr-2 h-4 w-4" /> Generate Quote
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
-                                                <Printer className="mr-2 h-4 w-4" /> Generate Invoice
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={!canGenerateWaybill(selectedJobOrder)}>
-                                                <FileText className="mr-2 h-4 w-4" /> Generate Waybill
-                                            </DropdownMenuItem>
-                                            <DropdownMenuSeparator />
-                                            <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder.id)}>
-                                                <Trash2 className="mr-2 h-4 w-4" /> Delete
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
-                                </div>
-                            </div>
-                        </CardHeader>
-                        <CardContent className="flex-1 overflow-auto">
-                            <h3 className="text-lg font-semibold mb-4">Items</h3>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-16">S/N</TableHead>
-                                        <TableHead>Equipment Description</TableHead>
-                                        <TableHead className="text-center w-20">Qty</TableHead>
-                                        <TableHead className="w-48">Remark</TableHead>
-                                        <TableHead className="text-right w-32">Unit Price</TableHead>
-                                        <TableHead className="text-right w-32">Total</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {selectedJobOrder.items.length > 0 ? selectedJobOrder.items.map(item => (
-                                        <TableRow key={item.id}>
-                                            <TableCell>{item.serialNumber}</TableCell>
-                                            <TableCell className="font-medium">{item.description}</TableCell>
-                                            <TableCell className="text-center">{item.quantity}</TableCell>
-                                            <TableCell>
-                                                <Textarea
-                                                    value={item.remark}
-                                                    onChange={(e) => handleRemarkChange(item.id, e.target.value)}
-                                                    className="w-full min-h-[40px] text-xs"
-                                                />
-                                            </TableCell>
-                                            <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>
-                                            <TableCell className="text-right font-mono">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>
-                                        </TableRow>
-                                    )) : (
-                                        <TableRow><TableCell colSpan={6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
-                                    )}
-                                </TableBody>
-                                <TableFooter>
-                                    <TableRow>
-                                        <TableCell colSpan={5} className="text-right font-bold">Grand Total</TableCell>
-                                        <TableCell className="text-right font-bold font-mono">{currency}{finalBilledCost.toFixed(2)}</TableCell>
-                                    </TableRow>
-                                </TableFooter>
-                            </Table>
-                            
-                             <Separator className="my-6" />
-
-                            <div>
-                                <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
-                                <div className="space-y-2">
-                                    {jobOrderRequests.length > 0 ? (
-                                        jobOrderRequests.map(req => (
-                                            <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                <div className="flex items-center gap-2">
-                                                    <FileText className="h-4 w-4 text-muted-foreground" />
-                                                    <span>Request from {req.requesterName}</span>
-                                                </div>
-                                                <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
-                                            </button>
-                                        ))
+                        <div className="flex flex-col items-end gap-2">
+                            <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                            {canBulkDelete && selectedJobOrderIds.size > 0 && (
+                                <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full">
+                                    <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
+                                </Button>
+                            )}
+                        </div>
+                    </CardHeader>
+                    <div className="px-6 pb-4 space-y-4">
+                        <Popover>
+                            <PopoverTrigger asChild>
+                            <Button
+                                id="date"
+                                variant={"outline"}
+                                className={cn(
+                                    "w-full justify-start text-left font-normal",
+                                    !date && "text-muted-foreground"
+                                )}
+                            >
+                                <CalendarIcon className="mr-2 h-4 w-4" />
+                                {date?.from ? (
+                                    date.to ? (
+                                        <>
+                                        {format(date.from, "LLL dd, y")} -{" "}
+                                        {format(date.to, "LLL dd, y")}
+                                        </>
                                     ) : (
-                                        <p className="text-sm text-muted-foreground text-center pt-4">No material or service requests have been made for this job.</p>
+                                        format(date.from, "LLL dd, y")
+                                    )
+                                    ) : (
+                                    <span>Pick a date</span>
                                     )}
-                                </div>
+                            </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                                initialFocus
+                                mode="range"
+                                defaultMonth={date?.from}
+                                selected={date}
+                                onSelect={setDate}
+                                numberOfMonths={2}
+                            />
+                            </PopoverContent>
+                        </Popover>
+                        <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <Input
+                                placeholder="Search by Job # or Customer..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="pl-9"
+                            />
+                        </div>
+                    </div>
+                    <CardContent className="flex-1 overflow-auto p-0">
+                        <ScrollArea className="h-full">
+                            <div className="divide-y">
+                                {sortedJobOrders.map(job => (
+                                    <div key={job.id} className={`flex items-center gap-2 p-2 pr-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
+                                        {canBulkDelete && (
+                                            <Checkbox
+                                                checked={selectedJobOrderIds.has(job.id)}
+                                                onCheckedChange={(checked) => handleJobSelectionChange(job.id, !!checked)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                aria-label={`Select job order ${job.jobOrderNumber}`}
+                                                className="ml-2"
+                                            />
+                                        )}
+                                        <button onClick={() => handleSelectJobOrder(job)} className="flex-1 text-left p-2 rounded-md">
+                                            <div className="flex justify-between items-start">
+                                                <div className="font-semibold truncate">{job.customerName}</div>
+                                                <div className="text-xs text-muted-foreground whitespace-nowrap">{format(new Date(job.date), 'MMM d, yyyy')}</div>
+                                            </div>
+                                            <div className="flex justify-between items-center mt-1">
+                                                <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
+                                                <div className="flex items-center gap-2">
+                                                    <JobTypeBadge type={job.type || 'Order'} />
+                                                    <PaymentStatusBadge status={job.paymentStatus} />
+                                                    <JobStatusBadge status={job.status} />
+                                                </div>
+                                            </div>
+                                        </button>
+                                    </div>
+                                ))}
                             </div>
-
-                            {jobComplaints.length > 0 && (
-                                <>
-                                <Separator className="my-6" />
-                                <div>
-                                    <h3 className="text-lg font-semibold mb-4">Complaint History</h3>
-                                    <div className="space-y-4">
-                                        {jobComplaints.map(complaint => (
-                                            <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
-                                                <CardHeader className="pb-2 flex-row justify-between items-start">
-                                                    <div>
-                                                        <CardTitle className="text-base flex justify-between">
-                                                            <span>{complaint.subject}</span>
-                                                        </CardTitle>
-                                                        <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
-                                                    </div>
-                                                    <div className="flex items-center space-x-2 pt-1">
-                                                        <Checkbox 
-                                                            id={`complaint-${complaint.id}`}
-                                                            checked={complaint.status === 'Resolved'}
-                                                            onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
-                                                        />
-                                                        <Label htmlFor={`complaint-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
-                                                    </div>
-                                                </CardHeader>
-                                                <CardContent>
-                                                    <p className="text-sm">{complaint.complaint}</p>
-                                                    <Badge variant={complaint.status === 'Resolved' ? 'default' : 'destructive'} className="mt-2">{complaint.status}</Badge>
-                                                </CardContent>
-                                            </Card>
-                                        ))}
+                        </ScrollArea>
+                    </CardContent>
+                </div>
+            </ResizablePanel>
+            <ResizableHandle withHandle />
+            <ResizablePanel defaultSize={70}>
+                <div className="h-full overflow-y-auto">
+                    {selectedJobOrder ? (
+                        <Card className="h-full flex flex-col rounded-none border-0 border-l">
+                            <CardHeader>
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <CardTitle className="text-2xl">{selectedJobOrder.type === 'Quote' ? 'Quote' : 'Job Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
+                                        <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
+                                        {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <JobStatusBadge status={selectedJobOrder.status} />
+                                        <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent>
+                                                <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
+                                                    <Edit className="mr-2 h-4 w-4" /> Edit Details
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
+                                                    <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
+                                                    <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                    <Repeat className="mr-2 h-4 w-4" /> Call Back Job
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
+                                                    <FolderOpen className="mr-2 h-4 w-4" /> View Files
+                                                </DropdownMenuItem>
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Quote')}>
+                                                    <FileText className="mr-2 h-4 w-4" /> Generate Quote
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
+                                                    <Printer className="mr-2 h-4 w-4" /> Generate Invoice
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={!canGenerateWaybill(selectedJobOrder)}>
+                                                    <FileText className="mr-2 h-4 w-4" /> Generate Waybill
+                                                </DropdownMenuItem>
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder.id)}>
+                                                    <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
                                     </div>
                                 </div>
-                                </>
-                            )}
+                            </CardHeader>
+                            <CardContent className="flex-1 overflow-auto">
+                                <h3 className="text-lg font-semibold mb-4">Items</h3>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead className="w-16">S/N</TableHead>
+                                            <TableHead>Equipment Description</TableHead>
+                                            <TableHead className="text-center w-20">Qty</TableHead>
+                                            <TableHead className="w-48">Remark</TableHead>
+                                            <TableHead className="text-right w-32">Unit Price</TableHead>
+                                            <TableHead className="text-right w-32">Total</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {selectedJobOrder.items.length > 0 ? selectedJobOrder.items.map(item => (
+                                            <TableRow key={item.id}>
+                                                <TableCell>{item.serialNumber}</TableCell>
+                                                <TableCell className="font-medium">{item.description}</TableCell>
+                                                <TableCell className="text-center">{item.quantity}</TableCell>
+                                                <TableCell>
+                                                    <Textarea
+                                                        value={item.remark}
+                                                        onChange={(e) => handleRemarkChange(item.id, e.target.value)}
+                                                        className="w-full min-h-[40px] text-xs"
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>
+                                                <TableCell className="text-right font-mono">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>
+                                            </TableRow>
+                                        )) : (
+                                            <TableRow><TableCell colSpan={6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
+                                        )}
+                                    </TableBody>
+                                    <TableFooter>
+                                        <TableRow>
+                                            <TableCell colSpan={5} className="text-right font-bold">Grand Total</TableCell>
+                                            <TableCell className="text-right font-bold font-mono">{currency}{finalBilledCost.toFixed(2)}</TableCell>
+                                        </TableRow>
+                                    </TableFooter>
+                                </Table>
+                                
+                                <Separator className="my-6" />
 
-                            <Separator className="my-6" />
-
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                 <div>
-                                    <h3 className="text-lg font-semibold mb-2">All Documents</h3>
-                                    {allJobDocuments.length > 0 ? (
-                                        <div className="space-y-2">
-                                            {allJobDocuments.map(doc => (
-                                                <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
-                                                    <div className="flex items-center gap-2 text-sm overflow-hidden">
-                                                       {doc.isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground flex-shrink-0" /> : <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
-                                                       <div className="flex flex-col overflow-hidden">
-                                                          <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
-                                                          <span className="text-xs text-muted-foreground">{doc.source}</span>
-                                                       </div>
+                                    <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                    <div className="space-y-2">
+                                        {jobOrderRequests.length > 0 ? (
+                                            jobOrderRequests.map(req => (
+                                                <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
+                                                    <div className="flex items-center gap-2">
+                                                        <FileText className="h-4 w-4 text-muted-foreground" />
+                                                        <span>Request from {req.requesterName}</span>
                                                     </div>
-                                                    {documentUrls[doc.path] ? (
-                                                        <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                            <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                        </Button>
-                                                    ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
-                                                </div>
+                                                    <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
+                                                </button>
+                                            ))
+                                        ) : (
+                                            <p className="text-sm text-muted-foreground text-center pt-4">No material or service requests have been made for this job.</p>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {jobComplaints.length > 0 && (
+                                    <>
+                                    <Separator className="my-6" />
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-4">Complaint History</h3>
+                                        <div className="space-y-4">
+                                            {jobComplaints.map(complaint => (
+                                                <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
+                                                    <CardHeader className="pb-2 flex-row justify-between items-start">
+                                                        <div>
+                                                            <CardTitle className="text-base flex justify-between">
+                                                                <span>{complaint.subject}</span>
+                                                            </CardTitle>
+                                                            <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
+                                                        </div>
+                                                        <div className="flex items-center space-x-2 pt-1">
+                                                            <Checkbox 
+                                                                id={`complaint-${complaint.id}`}
+                                                                checked={complaint.status === 'Resolved'}
+                                                                onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
+                                                            />
+                                                            <Label htmlFor={`complaint-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
+                                                        </div>
+                                                    </CardHeader>
+                                                    <CardContent>
+                                                        <p className="text-sm">{complaint.complaint}</p>
+                                                        <Badge variant={complaint.status === 'Resolved' ? 'default' : 'destructive'} className="mt-2">{complaint.status}</Badge>
+                                                    </CardContent>
+                                                </Card>
                                             ))}
                                         </div>
-                                    ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
-                                </div>
-                                <div>
-                                    <h3 className="text-lg font-semibold mb-2">Cost & Payment Summary</h3>
-                                    <div className="p-4 border rounded-md space-y-3">
-                                        <div className="flex justify-between items-center text-sm text-muted-foreground">
-                                            <span>Total Associated Cost (Internal)</span>
-                                            <span>{currency}{associatedCost.toFixed(2)}</span>
-                                        </div>
+                                    </div>
+                                    </>
+                                )}
 
-                                        {(selectedJobOrder.payments || []).length > 0 && (
-                                            <>
-                                            <Separator/>
-                                            <div className="space-y-1 text-sm">
-                                                {(selectedJobOrder.payments || []).map(p => (
-                                                    <div key={p.id} className="flex justify-between items-center text-muted-foreground">
-                                                        <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
-                                                        <span>{currency}{p.amount.toFixed(2)}</span>
+                                <Separator className="my-6" />
+
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">All Documents</h3>
+                                        {allJobDocuments.length > 0 ? (
+                                            <div className="space-y-2">
+                                                {allJobDocuments.map(doc => (
+                                                    <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
+                                                        <div className="flex items-center gap-2 text-sm overflow-hidden">
+                                                        {doc.isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground flex-shrink-0" /> : <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
+                                                        <div className="flex flex-col overflow-hidden">
+                                                            <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
+                                                            <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                        </div>
+                                                        </div>
+                                                        {documentUrls[doc.path] ? (
+                                                            <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
+                                                                <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                            </Button>
+                                                        ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
                                                     </div>
                                                 ))}
                                             </div>
-                                            </>
-                                        )}
+                                        ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Cost & Payment Summary</h3>
+                                        <div className="p-4 border rounded-md space-y-3">
+                                            <div className="flex justify-between items-center text-sm text-muted-foreground">
+                                                <span>Total Associated Cost (Internal)</span>
+                                                <span>{currency}{associatedCost.toFixed(2)}</span>
+                                            </div>
 
-                                        <Separator/>
-                                        <div className="flex justify-between items-center font-semibold">
-                                            <span>Total Paid</span>
-                                            <span>{currency}{totalPaid.toFixed(2)}</span>
-                                        </div>
-                                         <div className="flex justify-between items-center font-bold text-lg pt-1">
-                                            <span>Final Billed Cost</span>
-                                            <span>{currency}{finalBilledCost.toFixed(2)}</span>
-                                        </div>
-                                        <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
-                                            <span>Balance Due</span>
-                                            <span>{currency}{balanceDue.toFixed(2)}</span>
+                                            {(selectedJobOrder.payments || []).length > 0 && (
+                                                <>
+                                                <Separator/>
+                                                <div className="space-y-1 text-sm">
+                                                    {(selectedJobOrder.payments || []).map(p => (
+                                                        <div key={p.id} className="flex justify-between items-center text-muted-foreground">
+                                                            <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
+                                                            <span>{currency}{p.amount.toFixed(2)}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                </>
+                                            )}
+
+                                            <Separator/>
+                                            <div className="flex justify-between items-center font-semibold">
+                                                <span>Total Paid</span>
+                                                <span>{currency}{totalPaid.toFixed(2)}</span>
+                                            </div>
+                                            <div className="flex justify-between items-center font-bold text-lg pt-1">
+                                                <span>Final Billed Cost</span>
+                                                <span>{currency}{finalBilledCost.toFixed(2)}</span>
+                                            </div>
+                                            <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
+                                                <span>Balance Due</span>
+                                                <span>{currency}{balanceDue.toFixed(2)}</span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-                ) : (
-                    <div className="flex h-full items-center justify-center text-muted-foreground">
-                        <p>Select a job order to view its details or create a new one.</p>
-                    </div>
-                )}
-              </div>
-            </div>
+                            </CardContent>
+                        </Card>
+                    ) : (
+                        <div className="flex h-full items-center justify-center text-muted-foreground p-8 text-center">
+                            <p>Select a job order to view its details or create a new one.</p>
+                        </div>
+                    )}
+                </div>
+            </ResizablePanel>
 
             <Dialog open={isJobOrderDialogOpen} onOpenChange={setIsJobOrderDialogOpen}>
                 <DialogContent className="max-w-4xl">
@@ -1763,9 +1773,10 @@ export default function JobOrdersPage() {
                 </form>
               </DialogContent>
             </Dialog>
-        </div>
+        </ResizablePanelGroup>
     );
 }
+
 
 
 
