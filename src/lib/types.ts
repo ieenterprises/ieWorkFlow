@@ -43,6 +43,7 @@ export type JobOrderItem = {
     remark: string;
     price?: number;
     completedStages?: string[];
+    isCompleted?: boolean;
 };
 
 export type Payment = {
@@ -768,5 +769,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    

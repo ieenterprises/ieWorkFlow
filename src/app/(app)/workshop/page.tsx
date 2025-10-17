@@ -231,6 +231,18 @@ export default function WorkFlowPage() {
         setJobOrders(prev => prev.map(j => j.id === jobId ? {...j, items: updatedItems} : j));
     };
 
+    const handleCompleteItem = async (jobId: string, itemId: string) => {
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) return;
+
+        const updatedItems = job.items.map(i => 
+            i.id === itemId ? { ...i, isCompleted: true } : i
+        );
+
+        const jobRef = doc(db, 'job_orders', jobId);
+        await updateDoc(jobRef, { items: updatedItems });
+    };
+
     const handleCompleteJob = async (jobId: string) => {
         const jobRef = doc(db, 'job_orders', jobId);
         await updateDoc(jobRef, {
@@ -311,7 +323,7 @@ export default function WorkFlowPage() {
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
-                        const allItemsCompleted = job.items.every(item => (item.completedStages?.length || 0) === sortedWorkshopStages.length);
+                        const allItemsIndividuallyCompleted = job.items.every(item => item.isCompleted);
                         return (
                             <Card key={job.id}>
                                 <CardHeader>
@@ -326,7 +338,7 @@ export default function WorkFlowPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            {allItemsCompleted && (
+                                            {allItemsIndividuallyCompleted && (
                                                 <Button onClick={() => handleCompleteJob(job.id)}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
@@ -376,28 +388,43 @@ export default function WorkFlowPage() {
                                     <div className="mb-6">
                                         <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
                                         <div className="space-y-4">
-                                            {job.items.map(item => (
-                                                <div key={item.id} className="p-4 border rounded-lg">
-                                                    <p className="font-medium mb-3">{item.description} (Qty: {item.quantity})</p>
-                                                    <div className="flex flex-wrap items-center gap-4 sm:gap-8">
-                                                        {sortedWorkshopStages.map((stage) => (
-                                                            <div key={stage.id} className="flex items-center space-x-2">
-                                                                <Checkbox
-                                                                    id={`${job.id}-${item.id}-${stage.id}`}
-                                                                    checked={(item.completedStages || []).includes(stage.id)}
-                                                                    onCheckedChange={(checked) => handleStageToggle(job.id, item.id, stage.id, !!checked)}
-                                                                />
-                                                                <label
-                                                                    htmlFor={`${job.id}-${item.id}-${stage.id}`}
-                                                                    className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                                                                >
-                                                                    {stage.name}
-                                                                </label>
+                                            {job.items.map(item => {
+                                                const allStagesChecked = (item.completedStages?.length || 0) === sortedWorkshopStages.length;
+                                                return (
+                                                    <div key={item.id} className="p-4 border rounded-lg">
+                                                        <p className="font-medium mb-3">{item.description} (Qty: {item.quantity})</p>
+                                                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                                            <div className="flex flex-wrap items-center gap-4 sm:gap-8">
+                                                                {sortedWorkshopStages.map((stage) => (
+                                                                    <div key={stage.id} className="flex items-center space-x-2">
+                                                                        <Checkbox
+                                                                            id={`${job.id}-${item.id}-${stage.id}`}
+                                                                            checked={(item.completedStages || []).includes(stage.id)}
+                                                                            onCheckedChange={(checked) => handleStageToggle(job.id, item.id, stage.id, !!checked)}
+                                                                            disabled={item.isCompleted}
+                                                                        />
+                                                                        <label
+                                                                            htmlFor={`${job.id}-${item.id}-${stage.id}`}
+                                                                            className={`text-sm font-medium leading-none ${item.isCompleted ? 'text-muted-foreground' : ''}`}
+                                                                        >
+                                                                            {stage.name}
+                                                                        </label>
+                                                                    </div>
+                                                                ))}
                                                             </div>
-                                                        ))}
+                                                            <div>
+                                                                {item.isCompleted ? (
+                                                                    <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />Item Completed</Badge>
+                                                                ) : allStagesChecked ? (
+                                                                    <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)}>
+                                                                        Complete Item
+                                                                    </Button>
+                                                                ) : null}
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                     
@@ -568,7 +595,3 @@ export default function WorkFlowPage() {
         </div>
     );
 }
-
-    
-
-    

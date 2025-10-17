@@ -52,26 +52,26 @@ const MOCK_WORKSHOP_STAGES = [
 ];
 
 const MOCK_JOB_ORDER_ITEMS: Omit<JobOrderItem, 'id'>[] = [
-    { serialNumber: "1", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "2", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "3", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "4", description: '2-7/8" WEG 2/2-7/8" 6.5# HCS Box X HALF MULE SHOE', quantity: 1, status: 'Pending' },
-    { serialNumber: "5", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "6", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "7", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "8", description: '4.00 X 3.01, NO GO LOCATOR, 41XX (80), WITH 2-7/8" HCS BOX x 3.625-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "9", description: 'CROSSOVER: 3.625-8 STUB ACME BOX X 2-7/8" HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "10", description: 'CROSSOVER: 2-7/8" HCS BOX X 3.625-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "11", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "12", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "13", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "14", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "15", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "16", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "17", description: 'CROSSOVER: 7-5/8" BTC BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "18", description: 'CROSSOVER: 2-7/8" 6.5# HCS PIN X 5-1/2(17) BTC BOX', quantity: 1, status: 'Pending' },
-    { serialNumber: "19", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, status: 'Pending' },
-    { serialNumber: "20", description: 'CROSSOVER: 5.459-8 STUB ACME BOX x 2-7/8" HCS PIN', quantity: 1, status: 'Pending' },
+    { serialNumber: "1", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "2", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "3", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "4", description: '2-7/8" WEG 2/2-7/8" 6.5# HCS Box X HALF MULE SHOE', quantity: 1, remark: 'Pending' },
+    { serialNumber: "5", description: 'CROSSOVER: 3-1/2" 9.2# V.TOP PIN x 2-7/8" 6.5# L80 HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "6", description: 'CROSSOVER: 2-7/8" 6.5# HCS BOX X 3-1/2" 9.3# CSH PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "7", description: 'CROSSOVER: 3-1/2" 9.3# CSH BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "8", description: '4.00 X 3.01, NO GO LOCATOR, 41XX (80), WITH 2-7/8" HCS BOX x 3.625-8 STUB ACME PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "9", description: 'CROSSOVER: 3.625-8 STUB ACME BOX X 2-7/8" HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "10", description: 'CROSSOVER: 2-7/8" HCS BOX X 3.625-8 STUB ACME PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "11", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "12", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "13", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "14", description: 'CROSSOVER: 7-5/8" BTC BOX X 6-5/8" 24# BTC PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "15", description: 'CROSSOVER: 6-5/8" 24# BTC BOX X 5-1/2" 17# BTC PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "16", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "17", description: 'CROSSOVER: 7-5/8" BTC BOX X 2-7/8" 6.5# HCS PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "18", description: 'CROSSOVER: 2-7/8" 6.5# HCS PIN X 5-1/2(17) BTC BOX', quantity: 1, remark: 'Pending' },
+    { serialNumber: "19", description: '6.000 X 4.765, NO GO LOCATOR, 41XX (80), NITRILE BONDED, 5-1/2(17) BTC BOX X 5.459-8 STUB ACME PIN', quantity: 1, remark: 'Pending' },
+    { serialNumber: "20", description: 'CROSSOVER: 5.459-8 STUB ACME BOX x 2-7/8" HCS PIN', quantity: 1, remark: 'Pending' },
 ];
 
 
@@ -123,16 +123,19 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
   MOCK_CUSTOMERS.slice(1).forEach(item => addWithBusinessId("customers", item));
 
   // --- Add initial job order for Ciscon ---
-  const jobOrderItems = MOCK_JOB_ORDER_ITEMS.map(item => ({ ...item, id: uid('joi') }));
+  const jobOrderItems = MOCK_JOB_ORDER_ITEMS.map(item => ({ ...item, id: uid('joi'), isCompleted: false }));
   const jobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
       jobOrderNumber: "2024-001",
       customerId: cisconCustomer.id,
       customerName: cisconCustomer.name,
       date: new Date().toISOString(),
+      type: 'Order',
       status: "Not Started",
+      paymentStatus: 'Unpaid',
+      payments: [],
       items: jobOrderItems,
       requestDocuments: [],
-      completedStages: [],
+      finalCost: 0,
   };
   addWithBusinessId("job_orders", jobOrder);
 

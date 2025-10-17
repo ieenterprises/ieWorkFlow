@@ -43,10 +43,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     
     const itemsToDisplay = useMemo(() => {
         if (type === 'Waybill') {
-            return jobOrder.items.filter(item => (item.completedStages?.length || 0) === workshopStages.length);
+            return jobOrder.items.filter(item => item.isCompleted);
         }
         return jobOrder.items;
-    }, [jobOrder.items, type, workshopStages.length]);
+    }, [jobOrder.items, type]);
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
@@ -173,8 +173,3 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
   }
 );
 PrintableDocument.displayName = "PrintableDocument";
-
-    
-
-
-    
