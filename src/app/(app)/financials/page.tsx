@@ -11,7 +11,6 @@ import {
   getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
-  getGlobalFilter,
   useReactTable,
 } from "@tanstack/react-table"
 
@@ -83,7 +82,6 @@ export default function FinancialsPage() {
     getSortedRowModel: getSortedRowModel(),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
-    getGlobalFilter,
   })
 
   const expenditureTable = useReactTable({
@@ -95,7 +93,6 @@ export default function FinancialsPage() {
     getSortedRowModel: getSortedRowModel(),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
-    getGlobalFilter,
   })
 
   const expectedIncomeTable = useReactTable({
@@ -107,7 +104,6 @@ export default function FinancialsPage() {
     getSortedRowModel: getSortedRowModel(),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
-    getGlobalFilter,
   });
 
   const filteredIncomeRows = incomeTable.getFilteredRowModel().rows;
