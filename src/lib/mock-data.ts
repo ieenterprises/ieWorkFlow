@@ -41,8 +41,7 @@ const MOCK_TAXES = [
 
 const MOCK_PAYMENT_TYPES = [
     { name: 'Cash', type: 'Cash' },
-    { name: 'Card', type: 'Card' },
-    { name: 'Credit', type: 'Credit' },
+    { name: 'Others', type: 'Other' },
 ];
 
 const MOCK_WORKSHOP_STAGES = [
