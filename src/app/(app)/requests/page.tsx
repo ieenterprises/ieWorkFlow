@@ -335,29 +335,6 @@ export default function RequestsPage() {
     }
   };
 
-  const handleAddPayment = () => {
-    if (!editingRequest) return;
-    const newPayments = [...(editingRequest.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
-    setEditingRequest(prev => ({ ...prev, payments: newPayments }));
-  };
-
-  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
-  };
-
-  const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
-  };
-
   const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
   return (
@@ -455,32 +432,6 @@ export default function RequestsPage() {
                             </SelectContent>
                         </Select>
                     </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequest.payments || []).length > 0 ? (
-                                (editingRequest.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
