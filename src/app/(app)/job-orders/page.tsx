@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -155,6 +155,7 @@ export default function JobOrdersPage() {
     const [newCustomerName, setNewCustomerName] = useState('');
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
+    const [searchQuery, setSearchQuery] = useState('');
 
 
     const { toast } = useToast();
@@ -177,6 +178,13 @@ export default function JobOrdersPage() {
     const sortedJobOrders = useMemo(() => {
         return [...jobOrders]
             .filter(jo => {
+                const lowercasedQuery = searchQuery.toLowerCase();
+                const matchesSearch = searchQuery 
+                    ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || jo.customerName.toLowerCase().includes(lowercasedQuery)
+                    : true;
+                    
+                if (!matchesSearch) return false;
+                
                 if (!date?.from) return true;
                 const joDate = new Date(jo.date);
                 const toDate = date.to ? new Date(date.to) : new Date(date.from);
@@ -184,7 +192,7 @@ export default function JobOrdersPage() {
                 return isWithinInterval(joDate, { start: date.from, end: toDate });
             })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    }, [jobOrders, date]);
+    }, [jobOrders, date, searchQuery]);
     
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -878,7 +886,7 @@ export default function JobOrdersPage() {
                         <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
                     </div>
                 </CardHeader>
-                <div className="px-6 pb-4">
+                <div className="px-6 pb-4 space-y-4">
                      <Popover>
                         <PopoverTrigger asChild>
                         <Button
@@ -915,6 +923,15 @@ export default function JobOrdersPage() {
                         />
                         </PopoverContent>
                     </Popover>
+                    <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                            placeholder="Search by Job # or Customer..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="pl-9"
+                        />
+                    </div>
                 </div>
                 <CardContent className="flex-1 overflow-auto p-0">
                     <ScrollArea className="h-full">
