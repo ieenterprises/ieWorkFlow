@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -35,6 +35,7 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     handleOpenMoveToInventoryDialog: (req: Request) => void;
+    onPreviewInvoice: (requisition: Request) => void;
 }
 
 export const getColumns = ({
@@ -44,6 +45,7 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteRequisition,
     handleOpenMoveToInventoryDialog,
+    onPreviewInvoice,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -93,6 +95,22 @@ export const getColumns = ({
         {
             accessorKey: "description",
             header: "Description",
+        },
+        {
+            id: "invoice",
+            header: "Invoice",
+            cell: ({ row }) => {
+                const requisition = row.original;
+                const hasInvoice = requisition.requestDocuments && requisition.requestDocuments.length > 0;
+                
+                return hasInvoice ? (
+                    <Button variant="outline" size="sm" onClick={() => onPreviewInvoice(requisition)}>
+                        <FileIcon className="mr-2 h-4 w-4" /> View
+                    </Button>
+                ) : (
+                    <span className="text-xs text-muted-foreground">N/A</span>
+                );
+            }
         },
         {
             accessorKey: "requesterName",
@@ -155,7 +173,7 @@ export const getColumns = ({
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
-                            <DropdownMenuItem
+                             <DropdownMenuItem
                                 onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
                                 disabled={requisition.paymentStatus === 'Unpaid'}
                             >

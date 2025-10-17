@@ -37,9 +37,9 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown, ExternalLink } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import { uploadFile } from "@/lib/firebase-storage";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { PrintableRequest } from "@/components/printable-request";
@@ -82,6 +82,37 @@ const EMPTY_PAYMENT: Payment = {
     method: 'Cash',
 };
 
+const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
+    const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
+
+    if (fileType.startsWith('image/')) {
+        return <img src={fileUrl} alt="File preview" className="max-w-full max-h-[80vh] mx-auto" />;
+    }
+    if (fileType.startsWith('video/')) {
+        return <video controls src={fileUrl} className="w-full max-h-[80vh]" />;
+    }
+    if (fileType.startsWith('audio/')) {
+        return <audio controls src={fileUrl} className="w-full" />;
+    }
+    if (isOfficeDoc) {
+        const googleDocsUrl = `https://docs.google.com/gview?url=${encodeURIComponent(fileUrl)}&embedded=true`;
+        return <iframe src={googleDocsUrl} className="w-full h-full border-0" title="Document Preview" />;
+    }
+
+    return (
+        <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <p className="text-lg font-semibold mb-4">Preview not available</p>
+            <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
+            <Button asChild>
+                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                </a>
+            </Button>
+        </div>
+    );
+};
+
+
 export default function RequisitionsPage() {
   const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
@@ -105,6 +136,9 @@ export default function RequisitionsPage() {
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  
+  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+  const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
 
   const { toast } = useToast();
 
@@ -432,9 +466,37 @@ export default function RequisitionsPage() {
       const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
       setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
   };
+  
+  const handlePreviewInvoice = async (requisition: Request) => {
+    if (!requisition.requestDocuments || requisition.requestDocuments.length === 0 || !loggedInUser?.businessId) {
+        toast({ variant: 'destructive', title: 'No Invoice Found', description: 'This requisition does not have any documents attached.' });
+        return;
+    }
+    // Assuming the first document is the invoice
+    const invoiceDoc = requisition.requestDocuments[0];
+    const invoicePath = typeof invoiceDoc === 'string' ? invoiceDoc : invoiceDoc.path;
+
+    try {
+        const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
+        const extension = invoicePath.split('.').pop()?.toLowerCase();
+        let fileType = 'application/octet-stream'; // default
+        if (extension === 'pdf') fileType = 'application/pdf';
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        
+        setPreviewFile({
+            url,
+            name: invoicePath.split('/').pop() || 'Invoice',
+            type: fileType, 
+        });
+        setIsPreviewDialogOpen(true);
+    } catch (error: any) {
+        toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
+    }
+};
 
 
-  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog}), [currency, isPrivilegedUser]);
+  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
 
 
   return (
@@ -767,6 +829,25 @@ export default function RequisitionsPage() {
             </DialogFooter>
             </DialogContent>
       </Dialog>
+      
+       {/* Preview Invoice Dialog */}
+       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+            <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+                {previewFile && (
+                    <>
+                        <DialogHeader>
+                            <DialogTitle>{previewFile.name}</DialogTitle>
+                        </DialogHeader>
+                        <div className="mt-4 flex-1 overflow-auto">
+                            <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
+                        </div>
+                        <DialogFooter className="mt-4 flex-shrink-0">
+                            <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
+                        </DialogFooter>
+                    </>
+                )}
+            </DialogContent>
+        </Dialog>
     </div>
   );
 }

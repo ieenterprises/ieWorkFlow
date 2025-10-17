@@ -35,12 +35,14 @@ interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]
   data: TData[]
   children: React.ReactNode
+  onPreviewInvoice?: (data: TData) => void;
 }
 
 export function DataTable<TData, TValue>({
   columns,
   data,
   children,
+  onPreviewInvoice,
 }: DataTableProps<TData, TValue>) {
   const [rowSelection, setRowSelection] = React.useState({})
   const [columnVisibility, setColumnVisibility] =
@@ -60,6 +62,9 @@ export function DataTable<TData, TValue>({
       rowSelection,
       columnFilters,
       globalFilter,
+    },
+    meta: {
+      onPreviewInvoice,
     },
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,
