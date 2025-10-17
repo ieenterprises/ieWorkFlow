@@ -512,7 +512,7 @@ export default function RequisitionsPage() {
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
-                    <div className="space-y-2">
+                     <div className="space-y-2">
                         <Label htmlFor="payment-status">Payment Status</Label>
                         <Select
                             value={editingRequisition.paymentStatus}

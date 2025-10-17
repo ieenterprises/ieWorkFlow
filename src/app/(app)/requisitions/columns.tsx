@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -144,13 +144,16 @@ export const getColumns = ({
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                             {(requisition.paymentStatus === 'Partially Paid' || requisition.paymentStatus === 'Fully Paid') && requisition.status === 'Pending' && (
+                                <DropdownMenuItem onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'Pending' })}>
+                                    <Send className="mr-2 h-4 w-4" /> Move for Review & Approval
+                                </DropdownMenuItem>
+                            )}
                             {requisition.status === 'Approved' && (
-                                <>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={() => handleOpenMoveToInventoryDialog(requisition)}>
-                                        <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                                    </DropdownMenuItem>
-                                </>
+                                <DropdownMenuItem onClick={() => handleOpenMoveToInventoryDialog(requisition)}>
+                                    <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
+                                </DropdownMenuItem>
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
@@ -168,5 +171,3 @@ export const getColumns = ({
 
     return columns;
 }
-
-    
