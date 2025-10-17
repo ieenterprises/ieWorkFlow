@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2 } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -67,6 +67,7 @@ export default function FileManagerPage() {
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
 
     const [selectedItems, setSelectedItems] = useState(new Set<string>());
+    const [searchTerm, setSearchTerm] = useState('');
 
     const [dialogOpen, setDialogOpen] = useState<{ create?: boolean; upload?: boolean; preview?: boolean; }>({});
     const [previewFile, setPreviewFile] = useState<{ item: FileItem; url: string } | null>(null);
@@ -216,7 +217,7 @@ export default function FileManagerPage() {
 
     const handleSelectAll = (isChecked: boolean) => {
         if (isChecked) {
-            setSelectedItems(new Set(sortedItems.map(item => item.name)));
+            setSelectedItems(new Set(filteredAndSortedItems.map(item => item.name)));
         } else {
             setSelectedItems(new Set());
         }
@@ -227,15 +228,19 @@ export default function FileManagerPage() {
         return segments.map((segment, index) => ({ name: segment, path: segments.slice(0, index + 1).join('/') }));
     }, [path]);
 
-    const sortedItems = useMemo(() => {
-        return [...items].sort((a, b) => {
+    const filteredAndSortedItems = useMemo(() => {
+        const filtered = searchTerm
+            ? items.filter(item => item.name.toLowerCase().includes(searchTerm.toLowerCase()))
+            : items;
+
+        return [...filtered].sort((a, b) => {
             if (a.type === 'folder' && b.type !== 'folder') return -1;
             if (a.type !== 'folder' && b.type === 'folder') return 1;
             return a.name.localeCompare(b.name);
         });
-    }, [items]);
+    }, [items, searchTerm]);
 
-    const isAllSelected = sortedItems.length > 0 && sortedItems.every(item => selectedItems.has(item.name));
+    const isAllSelected = filteredAndSortedItems.length > 0 && filteredAndSortedItems.every(item => selectedItems.has(item.name));
     const showLoading = isLoading || loadingUser;
 
     return (
@@ -246,14 +251,23 @@ export default function FileManagerPage() {
                         <CardTitle className="text-2xl font-bold flex items-center gap-2">File Manager</CardTitle>
                         <CardDescription>Your organization's cloud storage powered by Firebase.</CardDescription>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                         <div className="relative flex-1 sm:flex-auto">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <Input
+                                placeholder="Search in folder..."
+                                className="pl-9"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                        </div>
                          {canBulkDelete && selectedItems.size > 0 && (
                             <Button onClick={handleBulkDelete} variant="destructive" size="sm">
                                 <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
                             </Button>
                         )}
                         <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading}><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
-                        <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading}><UploadCloud className="mr-2 h-4 w-4" /> Upload File</Button>
+                        <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading}><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
                     </div>
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
@@ -298,8 +312,8 @@ export default function FileManagerPage() {
                                             <TableCell><Skeleton className="h-8 w-8 ml-auto" /></TableCell>
                                         </TableRow>
                                     ))
-                                ) : sortedItems.length > 0 ? (
-                                    sortedItems.map((item) => (
+                                ) : filteredAndSortedItems.length > 0 ? (
+                                    filteredAndSortedItems.map((item) => (
                                         <TableRow key={item.name} data-state={selectedItems.has(item.name) && "selected"}>
                                             {canBulkDelete && (
                                                 <TableCell>
