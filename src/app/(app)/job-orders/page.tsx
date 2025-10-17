@@ -102,7 +102,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopStages } = useSettings();
+    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -873,7 +873,7 @@ export default function JobOrdersPage() {
                                                 <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
-                                                <Wrench className="mr-2 h-4 w-4" /> Move to WorkFlow
+                                                <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                             </DropdownMenuItem>
                                             <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                 <Repeat className="mr-2 h-4 w-4" /> Call Back Job
