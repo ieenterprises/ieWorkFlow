@@ -596,32 +596,57 @@ export default function JobOrdersPage() {
     
     const handleGeneratePdf = async () => {
         if (!printRef.current || !documentToPrint) return;
-    
+      
         setIsGeneratingPdf(true);
         try {
-          const canvas = await html2canvas(printRef.current, { scale: 2 });
-          const imgData = canvas.toDataURL('image/png');
-    
+          const content = printRef.current;
+          const canvas = await html2canvas(content, {
+            scale: 2,
+            useCORS: true,
+          });
+      
           const pdf = new jsPDF('p', 'mm', 'a4');
           const pdfWidth = 210;
-          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+          const pdfHeight = 297;
+          const contentWidth = canvas.width;
+          const contentHeight = canvas.height;
+          const contentAspectRatio = contentHeight / contentWidth;
+          const pageHeight = pdfWidth * contentAspectRatio;
+          let heightLeft = pageHeight;
+          let position = 0;
+      
+          const imgData = canvas.toDataURL('image/png');
           
+          if (heightLeft <= pdfHeight) {
+            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pageHeight);
+          } else {
+            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+            heightLeft -= pdfHeight;
+      
+            while (heightLeft > 0) {
+              position = -pdfHeight * (pageHeight / heightLeft);
+              pdf.addPage();
+              pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pdfHeight);
+              heightLeft -= pdfHeight;
+            }
+          }
+      
           pdf.save(`${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`);
-
+      
           if (documentToPrint.type === 'Waybill') {
             const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
-                if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
-                    return { ...jobItem, waybilled: true };
-                }
-                return jobItem;
+              if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
+                return { ...jobItem, waybilled: true };
+              }
+              return jobItem;
             });
-             await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
-             setIsWaybillDialogOpen(false);
-             setWaybillJobOrder(null);
+            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
+            setIsWaybillDialogOpen(false);
+            setWaybillJobOrder(null);
           }
-          
+      
         } catch (error) {
+          console.error("PDF Generation Error: ", error);
           toast({
             title: "Error Generating PDF",
             description: "An unexpected error occurred while creating the PDF.",
@@ -630,7 +655,7 @@ export default function JobOrdersPage() {
         } finally {
           setIsGeneratingPdf(false);
         }
-      };
+    };
     
     const handleOpenCostingDialog = () => {
         if (!selectedJobOrder) return;
@@ -1741,6 +1766,7 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
 
 
