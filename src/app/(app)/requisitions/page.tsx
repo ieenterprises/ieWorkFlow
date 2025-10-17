@@ -512,6 +512,22 @@ export default function RequisitionsPage() {
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="payment-status">Payment Status</Label>
+                        <Select
+                            value={editingRequisition.paymentStatus}
+                            onValueChange={(value: PaymentStatus) =>
+                                setEditingRequisition((prev) => ({ ...prev, paymentStatus: value }))
+                            }
+                        >
+                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
                      <Separator />
                       <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -754,5 +770,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    
