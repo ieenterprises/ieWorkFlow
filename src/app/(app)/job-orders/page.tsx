@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -30,6 +30,7 @@ import { PrintableDocument } from "@/components/printable-document";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -102,7 +103,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -136,7 +137,6 @@ export default function JobOrdersPage() {
     const [totalCost, setTotalCost] = useState(0);
     const [costingPaymentStatus, setCostingPaymentStatus] = useState<PaymentStatus>('Unpaid');
 
-
     const [isCallbackDialogOpen, setIsCallbackDialogOpen] = useState(false);
     const [jobToCallBack, setJobToCallBack] = useState<JobOrder | null>(null);
     const [complaintSubject, setComplaintSubject] = useState("");
@@ -150,6 +150,10 @@ export default function JobOrdersPage() {
       from: startOfDay(new Date()),
       to: new Date(),
     });
+
+    const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+    const [newCustomerName, setNewCustomerName] = useState('');
+    const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
 
 
     const { toast } = useToast();
@@ -293,7 +297,7 @@ export default function JobOrdersPage() {
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
-            customerId: '', // Manual entry, no ID needed
+            customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
@@ -774,6 +778,50 @@ export default function JobOrdersPage() {
       setIsPrintDialogOpen(true);
     };
 
+    const handleSelectCustomer = (customerId: string) => {
+        const customer = customers.find(c => c.id === customerId);
+        if (customer) {
+            setEditingJobOrder(prev => ({ ...prev, customerId: customer.id, customerName: customer.name }));
+        }
+        setCustomerPopoverOpen(false);
+    };
+
+    const handleCreateNewCustomer = (name: string) => {
+        setNewCustomerName(name);
+        setIsNewCustomerDialogOpen(true);
+    };
+
+    const handleSaveNewCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const name = formData.get("name") as string;
+        const email = formData.get("email") as string;
+        const phone = formData.get("phone") as string;
+
+        if (!name) {
+            toast({ title: "Name is required", variant: "destructive" });
+            return;
+        }
+        try {
+            await addCustomer({ name, email, phone });
+            toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
+            // The useSettings hook will update the customer list, we just need to select it.
+            // We'll find the newly added customer and set it.
+            // This is a bit of a workaround; a better way might be for addCustomer to return the new customer object.
+            setTimeout(() => {
+                const newCustomer = customers.find(c => c.name === name);
+                if (newCustomer) {
+                    handleSelectCustomer(newCustomer.id);
+                }
+            }, 500); // Give Firestore a moment to sync
+            
+            setIsNewCustomerDialogOpen(false);
+            setCustomerPopoverOpen(false);
+        } catch (error: any) {
+            toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
+        }
+    };
+
 
     return (
         <div className="flex h-full flex-col md:flex-row">
@@ -1103,7 +1151,49 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="customer-name" className="text-right">Customer</Label>
-                                    <Input id="customer-name" value={editingJobOrder?.customerName || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerName: e.target.value}))} className="col-span-3" placeholder="Enter customer name"/>
+                                    <div className="col-span-3">
+                                        <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                                            <PopoverTrigger asChild>
+                                                <Button
+                                                    variant="outline"
+                                                    role="combobox"
+                                                    className="w-full justify-between"
+                                                >
+                                                    <span className="truncate">
+                                                        {editingJobOrder.customerName || "Select or create customer..."}
+                                                    </span>
+                                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                                </Button>
+                                            </PopoverTrigger>
+                                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                                    <CommandInput 
+                                                        placeholder="Search or type to create..." 
+                                                        onValueChange={(search) => setNewCustomerName(search)}
+                                                    />
+                                                    <CommandList>
+                                                        <CommandEmpty>
+                                                            <Button variant="ghost" className="w-full" onClick={() => handleCreateNewCustomer(newCustomerName)}>
+                                                                Create "{newCustomerName}"
+                                                            </Button>
+                                                        </CommandEmpty>
+                                                        <CommandGroup>
+                                                            {customers.map(c => (
+                                                                <CommandItem
+                                                                    key={c.id}
+                                                                    value={c.name}
+                                                                    onSelect={() => handleSelectCustomer(c.id)}
+                                                                >
+                                                                     <Check className={cn("mr-2 h-4 w-4", editingJobOrder.customerId === c.id ? "opacity-100" : "opacity-0")}/>
+                                                                    {c.name}
+                                                                </CommandItem>
+                                                            ))}
+                                                        </CommandGroup>
+                                                    </CommandList>
+                                                </Command>
+                                            </PopoverContent>
+                                        </Popover>
+                                    </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
@@ -1540,24 +1630,36 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            
+            {/* Add New Customer Dialog */}
+            <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
+              <DialogContent>
+                <form onSubmit={handleSaveNewCustomer}>
+                  <DialogHeader>
+                    <DialogTitle>Create New Customer</DialogTitle>
+                    <DialogDescription>Add a new customer to your client base.</DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-name">Name</Label>
+                        <Input id="new-customer-name" name="name" defaultValue={newCustomerName} required />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-email">Email</Label>
+                        <Input id="new-customer-email" name="email" type="email" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-phone">Phone</Label>
+                        <Input id="new-customer-phone" name="phone" />
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>Cancel</Button>
+                    <Button type="submit">Save Customer</Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
         </div>
     );
 }
-
-
-
-
-
-    
-
-
-
-
-
-
-
-
-
-    
-
-    

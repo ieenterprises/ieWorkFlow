@@ -106,7 +106,7 @@ export type Request = {
     requestedById: string;
     assignedToIds?: string[];
     vendorName?: string;
-    vendorId?: string; // New field for linking to a supplier
+    vendorId?: string;
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;

@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown, ExternalLink, Check, ChevronsUpDown } from "lucide-react";
@@ -61,6 +61,7 @@ const EMPTY_REQUISITION: Partial<Request> = {
   requestedById: "",
   assignedToIds: [],
   vendorName: "",
+  vendorId: "",
   date: new Date().toISOString(),
   status: "Pending",
   paymentStatus: "Unpaid",
@@ -118,7 +119,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -147,6 +148,10 @@ export default function RequisitionsPage() {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
   const [inventoryPopover, setInventoryPopover] = useState(false);
+  
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
+  const [newVendorName, setNewVendorName] = useState('');
+  const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
 
   const { toast } = useToast();
 
@@ -530,6 +535,48 @@ export default function RequisitionsPage() {
   }, [editingRequisition?.items]);
 
   const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
+  
+  const handleSelectVendor = (vendorId: string) => {
+    const vendor = suppliers.find(s => s.id === vendorId);
+    if (vendor) {
+        setEditingRequisition(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
+    }
+    setVendorPopoverOpen(false);
+  };
+
+  const handleCreateNewVendor = (name: string) => {
+    setNewVendorName(name);
+    setIsNewVendorDialogOpen(true);
+  };
+  
+  const handleSaveNewVendor = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const name = formData.get("name") as string;
+    const email = formData.get("email") as string;
+    const phone = formData.get("phone") as string;
+
+    if (!name) {
+        toast({ title: "Name is required", variant: "destructive" });
+        return;
+    }
+    try {
+        await addSupplier({ name, email, phone });
+        toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
+        
+        setTimeout(() => {
+            const newSupplier = suppliers.find(s => s.name === name);
+            if (newSupplier) {
+                handleSelectVendor(newSupplier.id);
+            }
+        }, 500); 
+        
+        setIsNewVendorDialogOpen(false);
+        setVendorPopoverOpen(false);
+    } catch (error: any) {
+        toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
+    }
+  };
 
 
   return (
@@ -620,12 +667,47 @@ export default function RequisitionsPage() {
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
-                        <Input 
-                            id="vendor-name"
-                            placeholder="Enter supplier name..."
-                            value={editingRequisition.vendorName || ""}
-                            onChange={(e) => setEditingRequisition(prev => ({...prev, vendorName: e.target.value}))}
-                        />
+                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {editingRequisition.vendorName || "Select or create a supplier..."}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                    <CommandInput
+                                        placeholder="Search or type to create..."
+                                        onValueChange={(search) => setNewVendorName(search)}
+                                    />
+                                    <CommandList>
+                                        <CommandEmpty>
+                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
+                                                Create "{newVendorName}"
+                                            </Button>
+                                        </CommandEmpty>
+                                        <CommandGroup>
+                                            {suppliers.map(s => (
+                                                <CommandItem
+                                                    key={s.id}
+                                                    value={s.name}
+                                                    onSelect={() => handleSelectVendor(s.id)}
+                                                >
+                                                    <Check className={cn("mr-2 h-4 w-4", editingRequisition.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
+                                                    {s.name}
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
@@ -998,8 +1080,36 @@ export default function RequisitionsPage() {
                 )}
             </DialogContent>
         </Dialog>
+        
+        {/* Add New Vendor Dialog */}
+        <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
+            <DialogContent>
+            <form onSubmit={handleSaveNewVendor}>
+                <DialogHeader>
+                <DialogTitle>Create New Supplier</DialogTitle>
+                <DialogDescription>Add a new supplier to your client base.</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-name">Name</Label>
+                    <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-email">Email</Label>
+                    <Input id="new-vendor-email" name="email" type="email" />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-phone">Phone</Label>
+                    <Input id="new-vendor-phone" name="phone" />
+                </div>
+                </div>
+                <DialogFooter>
+                <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
+                <Button type="submit">Save Supplier</Button>
+                </DialogFooter>
+            </form>
+            </DialogContent>
+        </Dialog>
     </div>
   );
 }
-
-
