@@ -63,6 +63,7 @@ import FileIconComponent from '@/components/file-icon';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Checkbox } from "@/components/ui/checkbox";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -74,18 +75,44 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   invoicePath: null,
 };
 
-const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewInvoice }: { 
+const InventoryTable = ({ 
+    items, 
+    currency, 
+    selectedItems,
+    onSelectionChange,
+    onEdit, 
+    onDelete, 
+    onMove, 
+    onPreviewInvoice 
+}: { 
     items: InventoryItem[], 
     currency: string, 
+    selectedItems: Set<string>,
+    onSelectionChange: (id: string, isSelected: boolean) => void,
     onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
     onDelete: (id: string) => void, 
     onMove: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
-}) => (
+}) => {
+    
+    const isAllSelected = items.length > 0 && items.every(item => selectedItems.has(item.id));
+    
+    const handleSelectAll = (isChecked: boolean) => {
+        items.forEach(item => onSelectionChange(item.id, isChecked));
+    };
+
+    return (
     <div className="overflow-x-auto">
         <Table>
             <TableHeader>
             <TableRow>
+                <TableHead className="w-12">
+                   <Checkbox
+                        checked={isAllSelected}
+                        onCheckedChange={(checked) => handleSelectAll(!!checked)}
+                        aria-label="Select all"
+                    />
+                </TableHead>
                 <TableHead>Image</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead className="text-right">Unit Price</TableHead>
@@ -98,7 +125,14 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewIn
             <TableBody>
             {items.length > 0 ? (
                 items.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow key={item.id} data-state={selectedItems.has(item.id) && "selected"}>
+                     <TableCell>
+                        <Checkbox
+                            checked={selectedItems.has(item.id)}
+                            onCheckedChange={(checked) => onSelectionChange(item.id, !!checked)}
+                            aria-label="Select row"
+                        />
+                    </TableCell>
                     <TableCell>
                         <Avatar>
                             <AvatarImage src={item.imageUrl || "https://placehold.co/40x40.png"} alt={item.name} />
@@ -138,12 +172,12 @@ const InventoryTable = ({ items, currency, onEdit, onDelete, onMove, onPreviewIn
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={7} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
     </div>
-);
+)};
 
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -199,6 +233,7 @@ export default function InventoryPage() {
   const [multiUpdateTotalPrices, setMultiUpdateTotalPrices] = useState<Record<string, number>>({});
   const [multiUpdateInvoices, setMultiUpdateInvoices] = useState<Record<string, File>>({});
 
+  const [selectedItems, setSelectedItems] = useState(new Set<string>());
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -224,6 +259,8 @@ export default function InventoryPage() {
         setTotalPrice(total);
       }
   }, [editingItem]);
+  
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newPrice = parseFloat(e.target.value) || 0;
@@ -382,6 +419,24 @@ export default function InventoryPage() {
     }
   };
   
+  const handleBulkDelete = async () => {
+    const idsToDelete = Array.from(selectedItems);
+    if (idsToDelete.length === 0) return;
+
+    const batch = writeBatch(db);
+    idsToDelete.forEach(id => {
+        batch.delete(doc(db, 'inventory', id));
+    });
+
+    try {
+        await batch.commit();
+        toast({ title: `${idsToDelete.length} item(s) deleted`, variant: "destructive" });
+        setSelectedItems(new Set());
+    } catch (error: any) {
+        toast({ title: "Error deleting items", description: error.message, variant: "destructive" });
+    }
+  };
+
   const handleSaveCategory = async () => {
     if (!editingCategory?.name) return;
     try {
@@ -594,6 +649,18 @@ export default function InventoryPage() {
     });
   };
 
+   const handleSelectionChange = (id: string, isSelected: boolean) => {
+        setSelectedItems(prev => {
+            const newSelection = new Set(prev);
+            if (isSelected) {
+                newSelection.add(id);
+            } else {
+                newSelection.delete(id);
+            }
+            return newSelection;
+        });
+    };
+
   return (
     <div className="space-y-8">
       <PageHeader title="Inventory" description="Manage your stock of items and materials." />
@@ -604,7 +671,12 @@ export default function InventoryPage() {
               <CardTitle>Inventory Items</CardTitle>
               <CardDescription>All items available in your company.</CardDescription>
             </div>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+                {canBulkDelete && selectedItems.size > 0 && (
+                     <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                        <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                    </Button>
+                )}
                 <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm"><Settings className="mr-2 h-4 w-4" />Manage Categories</Button>
                 <Button onClick={() => setIsMultiUpdateDialogOpen(true)} variant="outline" size="sm" disabled={inventory.length === 0}>
                     <ShoppingCart className="mr-2 h-4 w-4" /> Update Stocks
@@ -640,7 +712,9 @@ export default function InventoryPage() {
                         <TabsContent key={cat.id} value={cat.id}>
                             <InventoryTable 
                                 items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} 
-                                currency={currency} 
+                                currency={currency}
+                                selectedItems={selectedItems}
+                                onSelectionChange={handleSelectionChange} 
                                 onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}

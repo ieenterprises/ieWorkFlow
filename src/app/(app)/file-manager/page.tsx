@@ -19,6 +19,8 @@ import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl } from '@
 import FileIcon from '@/components/file-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
+import { Checkbox } from '@/components/ui/checkbox';
+
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
     const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
@@ -64,12 +66,16 @@ export default function FileManagerPage() {
     const [isUploading, setIsUploading] = useState(false);
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
 
+    const [selectedItems, setSelectedItems] = useState(new Set<string>());
+
     const [dialogOpen, setDialogOpen] = useState<{ create?: boolean; upload?: boolean; preview?: boolean; }>({});
     const [previewFile, setPreviewFile] = useState<{ item: FileItem; url: string } | null>(null);
 
     const { toast } = useToast();
     const { loggedInUser, loadingUser } = useSettings();
     const businessId = loggedInUser?.businessId;
+    
+    const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
     const fetchItems = useCallback(async () => {
         if (!businessId) return;
@@ -145,6 +151,21 @@ export default function FileManagerPage() {
         }
     };
 
+    const handleBulkDelete = async () => {
+        if (!businessId || selectedItems.size === 0) return;
+        
+        const itemsToDelete = items.filter(item => selectedItems.has(item.name));
+
+        try {
+            await Promise.all(itemsToDelete.map(item => deleteItem(businessId, item, path)));
+            toast({ title: `${itemsToDelete.length} item(s) deleted`, variant: "destructive" });
+            setSelectedItems(new Set());
+            fetchItems(); // Refresh the list
+        } catch (err: any) {
+            toast({ variant: 'destructive', title: 'Error deleting items', description: err.message });
+        }
+    };
+
     const handleItemClick = async (item: FileItem) => {
         if (item.type === 'folder') {
             setPath(`${path ? path + '/' : ''}${item.name}`);
@@ -180,6 +201,26 @@ export default function FileManagerPage() {
             toast({ variant: 'destructive', title: 'Error downloading file', description: err.message });
         }
     };
+    
+    const handleSelectionChange = (itemName: string, isSelected: boolean) => {
+        setSelectedItems(prev => {
+            const newSelection = new Set(prev);
+            if (isSelected) {
+                newSelection.add(itemName);
+            } else {
+                newSelection.delete(itemName);
+            }
+            return newSelection;
+        });
+    };
+
+    const handleSelectAll = (isChecked: boolean) => {
+        if (isChecked) {
+            setSelectedItems(new Set(sortedItems.map(item => item.name)));
+        } else {
+            setSelectedItems(new Set());
+        }
+    };
 
     const pathSegments = useMemo(() => {
         const segments = path.split('/').filter(Boolean);
@@ -194,6 +235,7 @@ export default function FileManagerPage() {
         });
     }, [items]);
 
+    const isAllSelected = sortedItems.length > 0 && sortedItems.every(item => selectedItems.has(item.name));
     const showLoading = isLoading || loadingUser;
 
     return (
@@ -205,6 +247,11 @@ export default function FileManagerPage() {
                         <CardDescription>Your organization's cloud storage powered by Firebase.</CardDescription>
                     </div>
                     <div className="flex gap-2">
+                         {canBulkDelete && selectedItems.size > 0 && (
+                            <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                                <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                            </Button>
+                        )}
                         <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading}><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
                         <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading}><UploadCloud className="mr-2 h-4 w-4" /> Upload File</Button>
                     </div>
@@ -225,7 +272,16 @@ export default function FileManagerPage() {
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="w-[60%]">Name</TableHead>
+                                    {canBulkDelete && (
+                                        <TableHead className="w-12">
+                                            <Checkbox
+                                                checked={isAllSelected}
+                                                onCheckedChange={(checked) => handleSelectAll(!!checked)}
+                                                aria-label="Select all"
+                                            />
+                                        </TableHead>
+                                    )}
+                                    <TableHead className="w-[50%]">Name</TableHead>
                                     <TableHead>Size</TableHead>
                                     <TableHead>Last Modified</TableHead>
                                     <TableHead className="text-right">Actions</TableHead>
@@ -235,6 +291,7 @@ export default function FileManagerPage() {
                                 {showLoading ? (
                                     Array.from({ length: 5 }).map((_, i) => (
                                         <TableRow key={i}>
+                                            {canBulkDelete && <TableCell><Skeleton className="h-5 w-5" /></TableCell>}
                                             <TableCell><Skeleton className="h-5 w-48" /></TableCell>
                                             <TableCell><Skeleton className="h-5 w-20" /></TableCell>
                                             <TableCell><Skeleton className="h-5 w-32" /></TableCell>
@@ -243,7 +300,16 @@ export default function FileManagerPage() {
                                     ))
                                 ) : sortedItems.length > 0 ? (
                                     sortedItems.map((item) => (
-                                        <TableRow key={item.name}>
+                                        <TableRow key={item.name} data-state={selectedItems.has(item.name) && "selected"}>
+                                            {canBulkDelete && (
+                                                <TableCell>
+                                                    <Checkbox
+                                                        checked={selectedItems.has(item.name)}
+                                                        onCheckedChange={(checked) => handleSelectionChange(item.name, !!checked)}
+                                                        aria-label="Select row"
+                                                    />
+                                                </TableCell>
+                                            )}
                                             <TableCell className="font-medium flex items-center gap-2 cursor-pointer hover:text-primary" onClick={() => handleItemClick(item)}>
                                                 <FileIcon item={item} />
                                                 <span>{item.name}</span>
@@ -270,7 +336,7 @@ export default function FileManagerPage() {
                                         </TableRow>
                                     ))
                                 ) : (
-                                    <TableRow><TableCell colSpan={4} className="h-24 text-center text-muted-foreground">This folder is empty.</TableCell></TableRow>
+                                    <TableRow><TableCell colSpan={canBulkDelete ? 5 : 4} className="h-24 text-center text-muted-foreground">This folder is empty.</TableCell></TableRow>
                                 )}
                             </TableBody>
                         </Table>
@@ -329,7 +395,3 @@ export default function FileManagerPage() {
         </div>
     );
 }
-
-    
-
-    
