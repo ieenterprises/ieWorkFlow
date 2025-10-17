@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,19 +26,22 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { getPublicUrl } from '@/lib/firebase-storage';
 import { useToast } from '@/hooks/use-toast';
 import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder } from "@/lib/types";
+import { Reminder, Request } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 const EMPTY_REMINDER: Partial<Reminder> = {
   assignedTo: "",
@@ -46,6 +49,36 @@ const EMPTY_REMINDER: Partial<Reminder> = {
   dueDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0],
   status: "Pending",
   relatedRequestId: "",
+};
+
+const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
+    const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
+
+    if (fileType.startsWith('image/')) {
+        return <img src={fileUrl} alt="File preview" className="max-w-full max-h-[80vh] mx-auto" />;
+    }
+    if (fileType.startsWith('video/')) {
+        return <video controls src={fileUrl} className="w-full max-h-[80vh]" />;
+    }
+    if (fileType.startsWith('audio/')) {
+        return <audio controls src={fileUrl} className="w-full" />;
+    }
+    if (isOfficeDoc) {
+        const googleDocsUrl = `https://docs.google.com/gview?url=${encodeURIComponent(fileUrl)}&embedded=true`;
+        return <iframe src={googleDocsUrl} className="w-full h-full border-0" title="Document Preview" />;
+    }
+
+    return (
+        <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <p className="text-lg font-semibold mb-4">Preview not available</p>
+            <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
+            <Button asChild>
+                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                </a>
+            </Button>
+        </div>
+    );
 };
 
 
@@ -66,6 +99,9 @@ export default function DashboardPage() {
     
     const [isReminderDialogOpen, setIsReminderDialogOpen] = useState(false);
     const [editingReminder, setEditingReminder] = useState<Partial<Reminder> | null>(null);
+
+    const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+    const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
 
     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
@@ -196,6 +232,34 @@ export default function DashboardPage() {
             toast({ title: "Error updating status", description: error.message, variant: "destructive" });
         }
     };
+
+    const handlePreviewInvoice = async (request: Request) => {
+        if (!request.requestDocuments || request.requestDocuments.length === 0 || !loggedInUser?.businessId) {
+            toast({ variant: 'destructive', title: 'No Invoice Found', description: 'This request does not have any documents attached.' });
+            return;
+        }
+        // Assuming the first document is the invoice
+        const invoiceDoc = request.requestDocuments[0];
+        const invoicePath = typeof invoiceDoc === 'string' ? invoiceDoc : invoiceDoc.path;
+
+        try {
+            const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
+            const extension = invoicePath.split('.').pop()?.toLowerCase();
+            let fileType = 'application/octet-stream'; // default
+            if (extension === 'pdf') fileType = 'application/pdf';
+            else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+            else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            
+            setPreviewFile({
+                url,
+                name: invoicePath.split('/').pop() || 'Invoice',
+                type: fileType, 
+            });
+            setIsPreviewDialogOpen(true);
+        } catch (error: any) {
+            toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
+        }
+    };
     
     const ReminderCard = ({ reminder, isSent = false }: { reminder: any, isSent?: boolean }) => {
       const isOverdue = new Date(reminder.dueDate) < new Date() && reminder.status === 'Pending';
@@ -233,7 +297,7 @@ export default function DashboardPage() {
       );
     }
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject), []);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handlePreviewInvoice), []);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleMarkAsReceived), []);
 
 
@@ -409,8 +473,29 @@ export default function DashboardPage() {
                   </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+             {/* Preview Invoice Dialog */}
+            <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+                <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+                    {previewFile && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle>{previewFile.name}</DialogTitle>
+                            </DialogHeader>
+                            <div className="mt-4 flex-1 overflow-auto">
+                                <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
+                            </div>
+                            <DialogFooter className="mt-4 flex-shrink-0">
+                                <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
+
+    
 
     
