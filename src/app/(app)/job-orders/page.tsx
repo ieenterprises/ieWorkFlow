@@ -322,7 +322,8 @@ export default function JobOrdersPage() {
             } else {
                 const newDoc = await addDoc(collection(db, 'job_orders'), jobOrderData);
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
-                setJobOrders(prev => [newJobOrder, ...prev]);
+                // Prepend to the list and remove duplicates if any (defensive coding)
+                setJobOrders(prev => [newJobOrder, ...prev.filter(jo => jo.id !== newJobOrder.id)]);
                 handleSelectJobOrder(newJobOrder);
             }
             setIsJobOrderDialogOpen(false);
@@ -806,7 +807,6 @@ export default function JobOrdersPage() {
             await addCustomer({ name, email, phone });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
             // The useSettings hook will update the customer list, we just need to select it.
-            // We'll find the newly added customer and set it.
             // This is a bit of a workaround; a better way might be for addCustomer to return the new customer object.
             setTimeout(() => {
                 const newCustomer = customers.find(c => c.name === name);
