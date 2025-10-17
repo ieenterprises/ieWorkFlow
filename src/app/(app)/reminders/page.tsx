@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo } from "react";
@@ -20,16 +21,19 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Reminder, Request, User } from "@/lib/types";
-import { PlusCircle, Bell, Check, Trash2, Edit } from "lucide-react";
+import { PlusCircle, Bell, Check, Trash2, Edit, ChevronsUpDown } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 
 const EMPTY_REMINDER: Partial<Reminder> = {
   assignedTo: "",
@@ -43,6 +47,7 @@ export default function RemindersPage() {
   const { reminders, addReminder, updateReminder, deleteReminder, users, requests, loggedInUser } = useSettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingReminder, setEditingReminder] = useState<Partial<Reminder> | null>(null);
+  const [relatedRequestPopover, setRelatedRequestPopover] = useState(false);
 
   const { toast } = useToast();
 
@@ -234,20 +239,66 @@ export default function RemindersPage() {
               </div>
                <div className="space-y-2">
                 <Label htmlFor="relatedRequest">Related Request (Optional)</Label>
-                <Select
-                  value={editingReminder.relatedRequestId || 'none'}
-                  onValueChange={(value) => setEditingReminder(prev => ({...prev, relatedRequestId: value === 'none' ? '' : value}))}
-                >
-                  <SelectTrigger id="relatedRequest"><SelectValue placeholder="Link to a request..."/></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    {requests.map(req => (
-                      <SelectItem key={req.id} value={req.id}>
-                        #{req.id.substring(0, 5)}... ({req.description || 'No description'})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                 <Popover open={relatedRequestPopover} onOpenChange={setRelatedRequestPopover}>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={relatedRequestPopover}
+                            className="w-full justify-between"
+                        >
+                            <span className="truncate">
+                                {editingReminder.relatedRequestId
+                                    ? `#${requests.find(r => r.id === editingReminder.relatedRequestId)?.id.substring(0,5)}...`
+                                    : "Link to a request..."}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                        <Command>
+                            <CommandInput placeholder="Search requests..." />
+                            <CommandList>
+                                <CommandEmpty>No requests found.</CommandEmpty>
+                                <CommandGroup>
+                                    <CommandItem
+                                        value="none"
+                                        onSelect={() => {
+                                            setEditingReminder(prev => ({...prev, relatedRequestId: ''}));
+                                            setRelatedRequestPopover(false);
+                                        }}
+                                    >
+                                        <Check
+                                            className={cn(
+                                                "mr-2 h-4 w-4",
+                                                !editingReminder.relatedRequestId ? "opacity-100" : "opacity-0"
+                                            )}
+                                        />
+                                        None
+                                    </CommandItem>
+                                    {requests.map(req => (
+                                        <CommandItem
+                                            key={req.id}
+                                            value={`${req.id} ${req.description}`}
+                                            onSelect={() => {
+                                                setEditingReminder(prev => ({...prev, relatedRequestId: req.id}));
+                                                setRelatedRequestPopover(false);
+                                            }}
+                                        >
+                                            <Check
+                                                className={cn(
+                                                    "mr-2 h-4 w-4",
+                                                    editingReminder.relatedRequestId === req.id ? "opacity-100" : "opacity-0"
+                                                )}
+                                            />
+                                            #{req.id.substring(0, 5)}... ({req.description || 'No description'})
+                                        </CommandItem>
+                                    ))}
+                                </CommandGroup>
+                            </CommandList>
+                        </Command>
+                    </PopoverContent>
+                </Popover>
               </div>
             </div>
           )}
@@ -260,3 +311,4 @@ export default function RemindersPage() {
     </div>
   );
 }
+

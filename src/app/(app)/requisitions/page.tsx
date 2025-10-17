@@ -40,7 +40,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown, ExternalLink, Check } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, PackagePlus, ShoppingCart, Printer, FileDown, ExternalLink, Check, ChevronsUpDown } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -145,6 +145,8 @@ export default function RequisitionsPage() {
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [jobOrderPopover, setJobOrderPopover] = useState(false);
+  const [inventoryPopover, setInventoryPopover] = useState(false);
 
   const { toast } = useToast();
 
@@ -321,6 +323,7 @@ export default function RequisitionsPage() {
         };
         setEditingItem(updatedItem);
         setItemTotalPrice(updatedItem.price * updatedItem.quantity);
+        setInventoryPopover(false);
     }
   };
   
@@ -555,20 +558,65 @@ export default function RequisitionsPage() {
                 <div className="space-y-4">
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Order (Optional)</Label>
-                        <Select
-                            value={editingRequisition.jobOrderId || 'none'}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, jobOrderId: value}))}
-                        >
-                            <SelectTrigger id="job-order"><SelectValue/></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">None (For Stock)</SelectItem>
-                                {jobOrders.map(jo => (
-                                    <SelectItem key={jo.id} value={jo.id}>
-                                        #{jo.jobOrderNumber} - {jo.customerName}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={jobOrderPopover}
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {editingRequisition.jobOrderId && editingRequisition.jobOrderId !== 'none'
+                                            ? `#${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.customerName}`
+                                            : "None (For Stock)"}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search job orders..." />
+                                    <CommandList>
+                                        <CommandEmpty>No job orders found.</CommandEmpty>
+                                        <CommandGroup>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'none'}));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check
+                                                    className={cn(
+                                                        "mr-2 h-4 w-4",
+                                                        (editingRequisition.jobOrderId === 'none' || !editingRequisition.jobOrderId) ? "opacity-100" : "opacity-0"
+                                                    )}
+                                                />
+                                                None (For Stock)
+                                            </CommandItem>
+                                            {jobOrders.map(jo => (
+                                                <CommandItem
+                                                    key={jo.id}
+                                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                                    onSelect={() => {
+                                                        setEditingRequisition(prev => ({...prev, jobOrderId: jo.id}));
+                                                        setJobOrderPopover(false);
+                                                    }}
+                                                >
+                                                    <Check
+                                                        className={cn(
+                                                            "mr-2 h-4 w-4",
+                                                            editingRequisition.jobOrderId === jo.id ? "opacity-100" : "opacity-0"
+                                                        )}
+                                                    />
+                                                    #{jo.jobOrderNumber} - {jo.customerName}
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
@@ -767,16 +815,48 @@ export default function RequisitionsPage() {
                       {!isManualItem ? (
                           <div className="space-y-2">
                               <Label>Inventory Item</Label>
-                               <Select onValueChange={handleInventoryItemSelect} value={editingItem.inventoryItemId || undefined}>
-                                <SelectTrigger><SelectValue placeholder="Select an item..." /></SelectTrigger>
-                                <SelectContent>
-                                    {inventory.map(item => (
-                                        <SelectItem key={item.id} value={item.id}>
-                                            {item.name} ({item.quantity} in stock)
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            aria-expanded={inventoryPopover}
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                {editingItem.inventoryItemId
+                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
+                                                    : "Select an item..."}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search inventory..." />
+                                            <CommandList>
+                                                <CommandEmpty>No items found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {inventory.map(item => (
+                                                        <CommandItem
+                                                            key={item.id}
+                                                            value={item.name}
+                                                            onSelect={() => handleInventoryItemSelect(item.id)}
+                                                        >
+                                                            <Check
+                                                                className={cn(
+                                                                    "mr-2 h-4 w-4",
+                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                )}
+                                                            />
+                                                            {item.name} ({item.quantity} in stock)
+                                                        </CommandItem>
+                                                    ))}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
                           </div>
                       ) : (
                           <>
@@ -921,4 +1001,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
 

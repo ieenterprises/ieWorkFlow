@@ -13,23 +13,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Complaint } from "@/lib/types";
-import { PlusCircle, Edit, Trash2 } from "lucide-react";
+import { PlusCircle, Edit, Trash2, Check, ChevronsUpDown } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getColumns, type ComplaintRow } from "./columns";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+
 
 const EMPTY_COMPLAINT: Partial<Complaint> = {
   jobOrderId: "",
@@ -45,6 +43,7 @@ export default function ComplaintsPage() {
   const { complaints, addComplaint, updateComplaint, deleteComplaint, jobOrders, customers, loggedInUser } = useSettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingComplaint, setEditingComplaint] = useState<Partial<Complaint> | null>(null);
+  const [jobOrderPopover, setJobOrderPopover] = useState(false);
 
   const { toast } = useToast();
 
@@ -99,6 +98,7 @@ export default function ComplaintsPage() {
       const selectedJob = jobOrders.find(jo => jo.id === jobOrderId);
       if (selectedJob) {
           setEditingComplaint(prev => ({...prev, jobOrderId: jobOrderId, customerId: selectedJob.customerId, customerName: selectedJob.customerName}));
+          setJobOrderPopover(false);
       }
   }
 
@@ -111,7 +111,7 @@ export default function ComplaintsPage() {
     }));
   }, [complaints, jobOrders, customers]);
   
-  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteComplaint), [handleOpenDialog, handleDeleteComplaint]);
+  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteComplaint), []);
 
   return (
     <div className="space-y-8">
@@ -142,20 +142,48 @@ export default function ComplaintsPage() {
             <div className="space-y-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="job-order">Job Order</Label>
-                <Select
-                  required
-                  value={editingComplaint.jobOrderId}
-                  onValueChange={handleJobOrderChange}
-                >
-                  <SelectTrigger id="job-order"><SelectValue placeholder="Select a job order..."/></SelectTrigger>
-                  <SelectContent>
-                    {jobOrders.map(jo => (
-                      <SelectItem key={jo.id} value={jo.id}>
-                        #{jo.jobOrderNumber} - {jo.customerName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={jobOrderPopover}
+                            className="w-full justify-between"
+                        >
+                            <span className="truncate">
+                                {editingComplaint.jobOrderId
+                                    ? `#${jobOrders.find(jo => jo.id === editingComplaint.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingComplaint.jobOrderId)?.customerName}`
+                                    : "Select a job order..."}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                        <Command>
+                            <CommandInput placeholder="Search job orders..." />
+                            <CommandList>
+                                <CommandEmpty>No job orders found.</CommandEmpty>
+                                <CommandGroup>
+                                    {jobOrders.map(jo => (
+                                        <CommandItem
+                                            key={jo.id}
+                                            value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                            onSelect={() => handleJobOrderChange(jo.id)}
+                                        >
+                                            <Check
+                                                className={cn(
+                                                    "mr-2 h-4 w-4",
+                                                    editingComplaint.jobOrderId === jo.id ? "opacity-100" : "opacity-0"
+                                                )}
+                                            />
+                                            #{jo.jobOrderNumber} - {jo.customerName}
+                                        </CommandItem>
+                                    ))}
+                                </CommandGroup>
+                            </CommandList>
+                        </Command>
+                    </PopoverContent>
+                </Popover>
               </div>
               <div className="space-y-2">
                   <Label htmlFor="subject">Subject</Label>
@@ -200,3 +228,4 @@ export default function ComplaintsPage() {
     </div>
   );
 }
+
