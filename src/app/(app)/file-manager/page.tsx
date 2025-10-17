@@ -192,12 +192,23 @@ export default function FileManagerPage() {
         try {
             const itemPath = `${path ? path + '/' : ''}${item.name}`;
             const url = await getPublicUrl(businessId, itemPath);
+            
+            // Fetch the file as a blob
+            const response = await fetch(url);
+            const blob = await response.blob();
+
+            // Create a temporary link to trigger the download
             const a = document.createElement('a');
-            a.href = url;
+            const blobUrl = window.URL.createObjectURL(blob);
+            a.href = blobUrl;
             a.download = item.name;
             document.body.appendChild(a);
             a.click();
+            
+            // Clean up
+            window.URL.revokeObjectURL(blobUrl);
             document.body.removeChild(a);
+
         } catch (err: any) {
             toast({ variant: 'destructive', title: 'Error downloading file', description: err.message });
         }
