@@ -49,8 +49,6 @@ const EMPTY_REQUEST: Partial<Request> = {
   assignedToId: "",
   date: new Date().toISOString(),
   status: "Pending",
-  paymentStatus: "Unpaid",
-  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
@@ -63,13 +61,6 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
   quantity: 1,
   price: 0,
   inventoryItemId: null,
-};
-
-const EMPTY_PAYMENT: Payment = {
-    id: uid(),
-    amount: 0,
-    date: new Date().toISOString(),
-    method: 'Cash',
 };
 
 export default function RequestsPage() {
@@ -109,21 +100,10 @@ export default function RequestsPage() {
     }
 
     const totalCost = editingRequest.items?.reduce((acc, item) => acc + (item.price * item.quantity), 0) || 0;
-    const totalPaid = (editingRequest.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequest.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
-        paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-        paymentStatus = 'Partially Paid';
-    } else {
-        paymentStatus = 'Unpaid';
-    }
     
     const requestData = {
         ...editingRequest,
         totalCost,
-        paymentStatus,
         businessId: loggedInUser.businessId,
     };
 
@@ -174,9 +154,22 @@ export default function RequestsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
+
+    let initialIsManual = true;
+    if (editingRequest?.items && editingRequest.items.length > 0) {
+      const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
+      const hasManualItem = editingRequest.items.some(i => !i.inventoryItemId);
+
+      if (hasInventoryItem) {
+        initialIsManual = false;
+      } else if (hasManualItem) {
+        initialIsManual = true;
+      }
+    }
+    
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(!newItem.inventoryItemId);
+    setIsManualItem(initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -335,28 +328,14 @@ export default function RequestsPage() {
     }
   };
 
-  const handleAddPayment = () => {
-    if (!editingRequest) return;
-    const newPayments = [...(editingRequest.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
-    setEditingRequest(prev => ({ ...prev, payments: newPayments }));
-  };
-
-  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
-  };
-
-  const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
-  };
+  const { isInventorySource, isManualSource } = useMemo(() => {
+    if (!editingRequest?.items || editingRequest.items.length === 0) {
+      return { isInventorySource: false, isManualSource: false };
+    }
+    const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
+    const hasManualItem = editingRequest.items.some(i => !i.inventoryItemId);
+    return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
+  }, [editingRequest?.items]);
 
   const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
 
@@ -372,6 +351,7 @@ export default function RequestsPage() {
           filterColumn="description"
           statuses={[
             { value: "Pending", label: "Pending" },
+            { value: "For Review", label: "For Review" },
             { value: "Approved", label: "Approved" },
             { value: "Completed", label: "Completed" },
           ]}
@@ -433,48 +413,6 @@ export default function RequestsPage() {
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                         />
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="payment-status-req">Payment Status</Label>
-                        <Select
-                            value={editingRequest.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingRequest((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status-req"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequest.payments || []).length > 0 ? (
-                                (editingRequest.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -547,10 +485,10 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory" className={isManualSource ? 'text-muted-foreground' : ''}>Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual" className={isInventorySource ? 'text-muted-foreground' : ''}>Add Manually</Label>
                       </div>
                       
                       {!isManualItem ? (

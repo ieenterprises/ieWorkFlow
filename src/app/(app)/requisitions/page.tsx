@@ -241,9 +241,22 @@ export default function RequisitionsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
+
+    let initialIsManual = true;
+    if (editingRequisition?.items && editingRequisition.items.length > 0) {
+      const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
+      const hasManualItem = editingRequisition.items.some(i => !i.inventoryItemId);
+
+      if (hasInventoryItem) {
+        initialIsManual = false;
+      } else if (hasManualItem) {
+        initialIsManual = true;
+      }
+    }
+
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(!newItem.inventoryItemId);
+    setIsManualItem(initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -495,8 +508,16 @@ export default function RequisitionsPage() {
     } catch (error: any) {
         toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
     }
-};
+  };
 
+  const { isInventorySource, isManualSource } = useMemo(() => {
+    if (!editingRequisition?.items || editingRequisition.items.length === 0) {
+      return { isInventorySource: false, isManualSource: false };
+    }
+    const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
+    const hasManualItem = editingRequisition.items.some(i => !i.inventoryItemId);
+    return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
+  }, [editingRequisition?.items]);
 
   const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
 
@@ -690,10 +711,10 @@ export default function RequisitionsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                        <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory" className={isManualSource ? 'text-muted-foreground' : ''}>Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual" className={isInventorySource ? 'text-muted-foreground' : ''}>Add Manually</Label>
                       </div>
 
                       {!isManualItem ? (
