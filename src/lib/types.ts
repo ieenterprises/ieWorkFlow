@@ -126,6 +126,7 @@ export type Complaint = {
     id: string;
     jobOrderId: string;
     customerId: string;
+    customerName: string;
     subject: string;
     complaint: string;
     date: string;

@@ -378,6 +378,7 @@ export default function JobOrdersPage() {
             const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
                 jobOrderId: jobToCallBack.id,
                 customerId: jobToCallBack.customerId,
+                customerName: jobToCallBack.customerName,
                 subject: complaintSubject,
                 complaint: complaintText,
                 date: new Date().toISOString(),

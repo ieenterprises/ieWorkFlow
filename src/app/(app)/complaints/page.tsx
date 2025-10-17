@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo } from "react";
@@ -33,6 +34,7 @@ import { getColumns, type ComplaintRow } from "./columns";
 const EMPTY_COMPLAINT: Partial<Complaint> = {
   jobOrderId: "",
   customerId: "",
+  customerName: "",
   subject: "",
   complaint: "",
   date: new Date().toISOString(),
@@ -62,6 +64,7 @@ export default function ComplaintsPage() {
     const complaintData = {
         jobOrderId: editingComplaint.jobOrderId,
         customerId: selectedJob?.customerId || '',
+        customerName: selectedJob?.customerName || '',
         subject: editingComplaint.subject,
         complaint: editingComplaint.complaint,
         date: editingComplaint.id ? editingComplaint.date : new Date().toISOString(),
@@ -95,7 +98,7 @@ export default function ComplaintsPage() {
   const handleJobOrderChange = (jobOrderId: string) => {
       const selectedJob = jobOrders.find(jo => jo.id === jobOrderId);
       if (selectedJob) {
-          setEditingComplaint(prev => ({...prev, jobOrderId: jobOrderId, customerId: selectedJob.customerId}));
+          setEditingComplaint(prev => ({...prev, jobOrderId: jobOrderId, customerId: selectedJob.customerId, customerName: selectedJob.customerName}));
       }
   }
 
@@ -103,7 +106,8 @@ export default function ComplaintsPage() {
     return complaints.map(c => ({
         ...c,
         jobOrderNumber: jobOrders.find(jo => jo.id === c.jobOrderId)?.jobOrderNumber || 'N/A',
-        customerName: customers.find(cust => cust.id === c.customerId)?.name || 'N/A',
+        // customerName is now directly on the complaint object, but we keep a fallback just in case
+        customerName: c.customerName || customers.find(cust => cust.id === c.customerId)?.name || 'N/A',
     }));
   }, [complaints, jobOrders, customers]);
   
