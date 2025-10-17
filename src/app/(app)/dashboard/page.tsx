@@ -216,8 +216,11 @@ export default function DashboardPage() {
                         ? { ...item, utilizedQuantity }
                         : item
                 );
+                
+                const allItemsUpdated = updatedItems.every(item => item.utilizedQuantity !== undefined);
+                const newStatus = allItemsUpdated ? 'Completed' : currentRequestData.status;
     
-                transaction.update(requestRef, { items: updatedItems });
+                transaction.update(requestRef, { items: updatedItems, status: newStatus });
     
                 if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
                     const q = query(
@@ -241,8 +244,12 @@ export default function DashboardPage() {
                         transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }
-                const updatedRequest = { ...currentRequestData, items: updatedItems };
+                const updatedRequest = { ...currentRequestData, items: updatedItems, status: newStatus };
                 setSelectedRequest(updatedRequest);
+
+                if (allItemsUpdated) {
+                    setRequestDetailsOpen(false);
+                }
             });
     
             setItemUsageOpen(false);

@@ -199,13 +199,6 @@ export const getDashboardColumns = (
                     </Button>
                 )
             }
-            if (request.status === 'Completed') {
-                return (
-                     <Button size="sm" variant="secondary" onClick={() => onOpenRequestDetails(request)}>
-                        <CheckCircle className="mr-2 h-4 w-4" /> View Usage
-                    </Button>
-                )
-            }
             return null;
         },
     },
