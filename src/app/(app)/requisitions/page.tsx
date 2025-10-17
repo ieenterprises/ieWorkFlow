@@ -241,7 +241,7 @@ export default function RequisitionsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
-
+    
     let initialIsManual = true;
     if (editingRequisition?.items && editingRequisition.items.length > 0) {
       const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
@@ -874,3 +874,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    
