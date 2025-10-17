@@ -106,6 +106,7 @@ export type Request = {
     requestedById: string;
     assignedToIds?: string[];
     vendorName?: string;
+    vendorId?: string; // New field for linking to a supplier
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
@@ -191,7 +192,23 @@ export type User = Omit<Database['public']['Tables']['users']['Row'], 'permissio
     businessId: string;
     temp_access_given?: boolean;
 }
-export type Customer = Database['public']['Tables']['customers']['Row'] & { businessId: string };
+export type Customer = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  businessId: string;
+  created_at: string;
+};
+export type Supplier = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  businessId: string;
+  created_at: string;
+};
+
 export type Sale = Omit<Database['public']['Tables']['sales']['Row'], 'items' | 'payment_methods'> & {
   items: SaleItem[];
   payment_methods: string[];
@@ -740,5 +757,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    
