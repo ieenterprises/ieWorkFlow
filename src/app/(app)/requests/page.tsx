@@ -37,12 +37,13 @@ import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { uploadFile } from "@/lib/firebase-storage";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Progress } from "@/components/ui/progress";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { useRouter } from "next/navigation";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -94,6 +95,7 @@ export default function RequestsPage() {
   const [inventoryPopover, setInventoryPopover] = useState(false);
 
   const { toast } = useToast();
+  const router = useRouter();
 
   const handleOpenRequestDialog = (request: Partial<Request> | null) => {
     const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
@@ -320,53 +322,38 @@ export default function RequestsPage() {
   };
 
   const handleGeneratePdf = async () => {
-    if (!printRef.current || !requestToPrint) return;
+    if (!printRef.current || !requestToPrint || !loggedInUser?.businessId) return;
 
     setIsGeneratingPdf(true);
     try {
-      const content = printRef.current;
-      const canvas = await html2canvas(content, {
-        scale: 2,
-        useCORS: true,
-      });
+        const content = printRef.current;
+        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+        const pdfBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'application/pdf'));
 
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const pdfWidth = 210;
-      const pdfHeight = 297;
-      const contentWidth = canvas.width;
-      const contentHeight = canvas.height;
-      const contentAspectRatio = contentHeight / contentWidth;
-      let pageHeight = pdfWidth * contentAspectRatio;
-      let heightLeft = pageHeight;
-      let position = 0;
-  
-      const imgData = canvas.toDataURL('image/png');
-      
-      if (heightLeft <= pdfHeight) {
-        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pageHeight);
-      } else {
-        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-        heightLeft -= pdfHeight;
-  
-        while (heightLeft > 0) {
-          position = -pdfHeight;
-          pdf.addPage();
-          pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pageHeight);
-          heightLeft -= pdfHeight;
+        if (!pdfBlob) {
+            throw new Error("Failed to create PDF blob.");
         }
-      }
+        
+        const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
+        const filePath = `generated_documents/${fileName}`;
 
-      pdf.save(`request-${requestToPrint.id.substring(0, 7)}.pdf`);
-      
-    } catch (error) {
-        console.error("PDF Generation Error: ", error);
-      toast({
-        title: "Error Generating PDF",
-        description: "An unexpected error occurred while creating the PDF.",
-        variant: "destructive"
-      });
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+        
+        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+        sessionStorage.setItem('pdfUrl', url);
+        router.push('/pdf-viewer');
+
+    } catch (error: any) {
+        console.error("PDF Generation/Upload Error: ", error);
+        toast({
+            title: "Error Processing PDF",
+            description: `An unexpected error occurred: ${error.message}`,
+            variant: "destructive"
+        });
     } finally {
-      setIsGeneratingPdf(false);
+        setIsGeneratingPdf(false);
+        setIsPrintDialogOpen(false);
     }
   };
 
@@ -735,7 +722,7 @@ export default function RequestsPage() {
               <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
               <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
                 {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                {isGeneratingPdf ? 'Generating...' : 'Get PDF Link'}
               </Button>
           </DialogFooter>
         </DialogContent>
@@ -743,6 +730,7 @@ export default function RequestsPage() {
     </div>
   );
 }
+
 
 
 
