@@ -53,7 +53,7 @@ import { getColumns, type RequisitionRow } from "./columns";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -156,6 +156,7 @@ export default function RequisitionsPage() {
 
   const { toast } = useToast();
   const router = useRouter();
+  const pathname = usePathname();
 
   const isPrivilegedUser = useMemo(() => {
     if (!loggedInUser) return false;
@@ -471,6 +472,7 @@ export default function RequisitionsPage() {
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
         sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
 
     } catch (error: any) {

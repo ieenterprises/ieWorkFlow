@@ -19,7 +19,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { cn } from "@/lib/utils"
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage"
 import { useSettings } from "@/hooks/use-settings"
-import { useRouter } from "next/navigation"
+import { useRouter, usePathname } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
 
 interface DataTableToolbarProps<TData> {
@@ -41,6 +41,7 @@ export function DataTableToolbar<TData extends {id: string}>({
 }: DataTableToolbarProps<TData>) {
   const { loggedInUser } = useSettings();
   const router = useRouter();
+  const pathname = usePathname();
   const { toast } = useToast();
   const [isExporting, setIsExporting] = React.useState(false);
 
@@ -53,9 +54,11 @@ export function DataTableToolbar<TData extends {id: string}>({
     const dateColumn = table.getColumn("date");
     if (dateColumn) {
         if (date?.from) {
+            const fromDate = new Date(date.from);
+            fromDate.setHours(0, 0, 0, 0);
             const toDate = date.to ? new Date(date.to) : new Date(date.from);
             toDate.setHours(23, 59, 59, 999);
-            dateColumn.setFilterValue([date.from, toDate]);
+            dateColumn.setFilterValue([fromDate, toDate]);
         } else {
             dateColumn.setFilterValue(undefined);
         }
@@ -96,6 +99,7 @@ export function DataTableToolbar<TData extends {id: string}>({
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
         sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
 
     } catch (error: any) {

@@ -13,6 +13,7 @@ import Link from 'next/link';
 
 export default function PdfViewerPage() {
     const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+    const [returnPath, setReturnPath] = useState('/dashboard');
     const [isLoading, setIsLoading] = useState(true);
     const router = useRouter();
     const { toast } = useToast();
@@ -20,10 +21,15 @@ export default function PdfViewerPage() {
     useEffect(() => {
         // This effect runs only once on the client when the component mounts.
         const url = sessionStorage.getItem('pdfUrl');
+        const path = sessionStorage.getItem('returnPath');
+
         if (url) {
             setPdfUrl(url);
-            // Clean up immediately after reading to prevent re-use on refresh.
             sessionStorage.removeItem('pdfUrl');
+        }
+        if (path) {
+            setReturnPath(path);
+            sessionStorage.removeItem('returnPath');
         }
         setIsLoading(false);
     }, []); // Empty dependency array ensures this runs only once.
@@ -62,7 +68,7 @@ export default function PdfViewerPage() {
                     <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-600">
                         <CheckCircle className="h-8 w-8" />
                     </div>
-                    <CardTitle className="mt-4 text-2xl">PDF Generated Successfully!</CardTitle>
+                    <CardTitle className="mt-4 text-2xl">File Generated Successfully!</CardTitle>
                     <CardDescription>
                         Your document is ready. You can now open it, copy the link, or share it.
                     </CardDescription>
@@ -80,15 +86,15 @@ export default function PdfViewerPage() {
                     <Button asChild size="lg" className="w-full">
                         <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
                             <ExternalLink className="mr-2 h-5 w-5" />
-                            Open PDF in New Tab
+                            Open File in New Tab
                         </a>
                     </Button>
                 </CardContent>
                 <CardFooter>
                     <Button variant="ghost" className="w-full" asChild>
-                        <Link href="/dashboard">
+                        <Link href={returnPath}>
                             <ArrowLeft className="mr-2 h-4 w-4" />
-                            Back to Dashboard
+                            Back
                         </Link>
                     </Button>
                 </CardFooter>

@@ -24,7 +24,7 @@ import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -165,6 +165,7 @@ export default function JobOrdersPage() {
 
     const { toast } = useToast();
     const router = useRouter();
+    const pathname = usePathname();
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
@@ -192,9 +193,11 @@ export default function JobOrdersPage() {
                 
                 if (!date?.from) return true;
                 const joDate = new Date(jo.date);
+                const fromDate = new Date(date.from);
+                fromDate.setHours(0, 0, 0, 0);
                 const toDate = date.to ? new Date(date.to) : new Date(date.from);
                 toDate.setHours(23, 59, 59, 999);
-                return isWithinInterval(joDate, { start: date.from, end: toDate });
+                return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders, date, searchQuery]);
@@ -619,6 +622,7 @@ export default function JobOrdersPage() {
             const url = await getPublicUrl(loggedInUser.businessId, filePath);
             
             sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
 
             if (documentToPrint.type === 'Waybill') {
@@ -1760,6 +1764,7 @@ export default function JobOrdersPage() {
         </ResizablePanelGroup>
     );
 }
+
 
 
 

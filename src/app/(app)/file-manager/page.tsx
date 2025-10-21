@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -76,6 +76,7 @@ export default function FileManagerPage() {
     const { toast } = useToast();
     const { loggedInUser, loadingUser } = useSettings();
     const router = useRouter();
+    const pathname = usePathname();
     const businessId = loggedInUser?.businessId;
     
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
@@ -195,6 +196,7 @@ export default function FileManagerPage() {
             const itemPath = `${path ? path + '/' : ''}${item.name}`;
             const url = await getPublicUrl(businessId, itemPath);
             sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (err: any) {
             toast({ variant: 'destructive', title: 'Error getting file link', description: err.message });
