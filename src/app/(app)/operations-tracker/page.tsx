@@ -2,13 +2,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {
+  useReactTable,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  flexRender,
+} from "@tanstack/react-table"
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSettings } from "@/hooks/use-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getJobColumns, getExpenseColumns, type JobOrderRow, type ExpenseRow } from "./columns";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTablePagination } from "@/components/data-table-pagination";
 
 export default function OperationsTrackerPage() {
   const { jobOrders, requests, users, currency } = useSettings();
@@ -46,6 +57,50 @@ export default function OperationsTrackerPage() {
 
   const jobColumns = useMemo(() => getJobColumns(currency), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency), [currency]);
+  
+  const unpaidJobsTable = useReactTable({
+    data: unpaidJobs,
+    columns: jobColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
+
+  const unpaidExpensesTable = useReactTable({
+    data: unpaidExpenses,
+    columns: expenseColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
+
+  const paidJobsTable = useReactTable({
+    data: paidJobs,
+    columns: jobColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
+
+  const paidExpensesTable = useReactTable({
+    data: paidExpenses,
+    columns: expenseColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
 
   return (
     <div className="space-y-8">
@@ -64,16 +119,51 @@ export default function OperationsTrackerPage() {
               <CardDescription>All job orders awaiting full payment.</CardDescription>
             </CardHeader>
             <CardContent>
-              <DataTable columns={jobColumns} data={unpaidJobs}>
-                <DataTableToolbar 
-                    filterColumn="date" 
-                    statusesFilterColumn="paymentStatus"
-                    statuses={[
-                        { value: 'Unpaid', label: 'Unpaid' },
-                        { value: 'Partially Paid', label: 'Partially Paid' },
-                    ]}
+              <div className="space-y-4">
+                <DataTableToolbar
+                  table={unpaidJobsTable}
+                  statuses={[
+                      { value: 'Unpaid', label: 'Unpaid' },
+                      { value: 'Partially Paid', label: 'Partially Paid' },
+                  ]}
+                  statusesFilterColumn="paymentStatus"
                 />
-              </DataTable>
+                 <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {unpaidJobsTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {unpaidJobsTable.getRowModel().rows?.length ? (
+                            unpaidJobsTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={jobColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={unpaidJobsTable} />
+              </div>
             </CardContent>
           </Card>
           <Card>
@@ -82,16 +172,51 @@ export default function OperationsTrackerPage() {
               <CardDescription>All requisitions and expenses awaiting full payment.</CardDescription>
             </CardHeader>
             <CardContent>
-              <DataTable columns={expenseColumns} data={unpaidExpenses}>
-                <DataTableToolbar 
-                    filterColumn="date"
-                    statusesFilterColumn="paymentStatus"
-                    statuses={[
-                        { value: 'Unpaid', label: 'Unpaid' },
-                        { value: 'Partially Paid', label: 'Partially Paid' },
-                    ]}
+              <div className="space-y-4">
+                <DataTableToolbar
+                  table={unpaidExpensesTable}
+                  statuses={[
+                      { value: 'Unpaid', label: 'Unpaid' },
+                      { value: 'Partially Paid', label: 'Partially Paid' },
+                  ]}
+                  statusesFilterColumn="paymentStatus"
                 />
-              </DataTable>
+                 <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {unpaidExpensesTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {unpaidExpensesTable.getRowModel().rows?.length ? (
+                            unpaidExpensesTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={expenseColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={unpaidExpensesTable} />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -103,13 +228,48 @@ export default function OperationsTrackerPage() {
               <CardDescription>All job orders that have been fully paid.</CardDescription>
             </CardHeader>
             <CardContent>
-              <DataTable columns={jobColumns} data={paidJobs}>
+              <div className="space-y-4">
                 <DataTableToolbar
-                    filterColumn="date"
-                    statusesFilterColumn="paymentStatus"
+                    table={paidJobsTable}
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
+                    statusesFilterColumn="paymentStatus"
                 />
-              </DataTable>
+                 <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {paidJobsTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {paidJobsTable.getRowModel().rows?.length ? (
+                            paidJobsTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={jobColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={paidJobsTable} />
+              </div>
             </CardContent>
           </Card>
           <Card>
@@ -118,13 +278,48 @@ export default function OperationsTrackerPage() {
               <CardDescription>All requisitions and expenses that have been fully paid.</CardDescription>
             </CardHeader>
             <CardContent>
-              <DataTable columns={expenseColumns} data={paidExpenses}>
-                <DataTableToolbar 
-                    filterColumn="date"
-                    statusesFilterColumn="paymentStatus"
+              <div className="space-y-4">
+                <DataTableToolbar
+                    table={paidExpensesTable}
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
+                    statusesFilterColumn="paymentStatus"
                 />
-              </DataTable>
+                 <div className="rounded-md border">
+                    <Table>
+                        <TableHeader>
+                            {paidExpensesTable.getHeaderGroups().map((headerGroup) => (
+                            <TableRow key={headerGroup.id}>
+                                {headerGroup.headers.map((header) => (
+                                <TableHead key={header.id}>
+                                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                </TableHead>
+                                ))}
+                            </TableRow>
+                            ))}
+                        </TableHeader>
+                        <TableBody>
+                            {paidExpensesTable.getRowModel().rows?.length ? (
+                            paidExpensesTable.getRowModel().rows.map((row) => (
+                                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                                </TableRow>
+                            ))
+                            ) : (
+                            <TableRow>
+                                <TableCell colSpan={expenseColumns.length} className="h-24 text-center">
+                                No results.
+                                </TableCell>
+                            </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+                <DataTablePagination table={paidExpensesTable} />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -133,3 +328,5 @@ export default function OperationsTrackerPage() {
     </div>
   );
 }
+
+    
