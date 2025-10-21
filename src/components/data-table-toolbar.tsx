@@ -5,7 +5,7 @@ import * as React from "react"
 import { X, Trash2, Download } from "lucide-react"
 import { Table } from "@tanstack/react-table"
 import { DateRange } from "react-day-picker"
-import { addDays, format, startOfDay } from "date-fns"
+import { format, startOfMonth, endOfMonth } from "date-fns"
 import Papa from "papaparse"
 
 import { Button } from "@/components/ui/button"
@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils"
 
 interface DataTableToolbarProps<TData> {
   table: Table<TData>
-  filterColumn?: string // Keep for backward compatibility, but make optional
+  filterColumn?: string
+  statusesFilterColumn?: string
   statuses?: { value: string, label: string }[]
   onDelete?: (selectedIds: string[]) => void
   children?: React.ReactNode
@@ -27,28 +28,25 @@ interface DataTableToolbarProps<TData> {
 
 export function DataTableToolbar<TData extends {id: string}>({
   table,
-  filterColumn, // No longer the primary way to filter
+  filterColumn,
+  statusesFilterColumn,
   statuses = [],
   onDelete,
   children,
 }: DataTableToolbarProps<TData>) {
   const [date, setDate] = React.useState<DateRange | undefined>({
-    from: startOfDay(new Date(new Date().getFullYear(), 0, 1)), // Start of the current year
-    to: new Date(),
+    from: startOfMonth(new Date()),
+    to: endOfMonth(new Date()),
   })
   
   React.useEffect(() => {
-    // Check if the 'date' column exists before trying to access it
-    const dateColumn = table.getAllColumns().find(c => c.id === 'date');
+    const dateColumn = table.getColumn("date");
     if (dateColumn) {
         if (date?.from) {
-            // Create a new Date object for 'to' if it's undefined
             const toDate = date.to ? new Date(date.to) : new Date(date.from);
-            // Set the time to the end of the day
             toDate.setHours(23, 59, 59, 999);
             dateColumn.setFilterValue([date.from, toDate]);
         } else {
-            // If date is cleared, remove the filter
             dateColumn.setFilterValue(undefined);
         }
     }
@@ -60,7 +58,6 @@ export function DataTableToolbar<TData extends {id: string}>({
         
         row.getVisibleCells().forEach(cell => {
             const column = cell.column;
-            // Only export columns that can be hidden (i.e., data columns, not actions/select)
             if (column.getCanHide()) {
                 const header = typeof column.columnDef.header === 'string'
                     ? column.columnDef.header
@@ -89,6 +86,8 @@ export function DataTableToolbar<TData extends {id: string}>({
       : (event: React.ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value);
 
   const hasDateColumn = table.getAllColumns().some(c => c.id === 'date');
+  const statusColumn = statusesFilterColumn ? table.getColumn(statusesFilterColumn) : undefined;
+
 
   return (
     <div className="flex items-center justify-between">
@@ -137,9 +136,9 @@ export function DataTableToolbar<TData extends {id: string}>({
                 </PopoverContent>
             </Popover>
         )}
-         {statuses.length > 0 && table.getColumn("status") && (
+         {statuses.length > 0 && statusColumn && (
           <DataTableFacetedFilter
-            column={table.getColumn("status")}
+            column={statusColumn}
             title="Status"
             options={statuses}
           />

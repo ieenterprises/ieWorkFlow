@@ -3,7 +3,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
-import { format, isWithinInterval, startOfDay } from "date-fns";
+import { format, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
@@ -152,8 +152,8 @@ export default function JobOrdersPage() {
     const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
 
     const [date, setDate] = useState<DateRange | undefined>({
-      from: startOfDay(new Date(new Date().getFullYear(), 0, 1)),
-      to: new Date(),
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
     });
 
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
@@ -616,7 +616,7 @@ export default function JobOrdersPage() {
           const contentWidth = canvas.width;
           const contentHeight = canvas.height;
           const contentAspectRatio = contentHeight / contentWidth;
-          const pageHeight = pdfWidth * contentAspectRatio;
+          let pageHeight = pdfWidth * contentAspectRatio;
           let heightLeft = pageHeight;
           let position = 0;
       
@@ -1776,6 +1776,7 @@ export default function JobOrdersPage() {
         </ResizablePanelGroup>
     );
 }
+
 
 
 
