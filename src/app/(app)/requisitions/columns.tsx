@@ -78,11 +78,10 @@ export const getColumns = ({
             cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
             filterFn: (row, id, value) => {
               const rowDate = new Date(row.getValue(id));
-              const [startDate, endDate] = value as Date[];
-              if (endDate) {
-                endDate.setHours(23, 59, 59, 999);
-              }
-              return isWithinInterval(rowDate, { start: startDate, end: endDate });
+              const [startDate, endDate] = value as [Date, Date];
+              const toDate = endDate ? new Date(endDate) : new Date(startDate);
+              toDate.setHours(23, 59, 59, 999);
+              return isWithinInterval(rowDate, { start: startDate, end: toDate });
             },
         },
         {

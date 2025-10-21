@@ -81,11 +81,10 @@ export const getIncomeColumns = (currency: string): ColumnDef<Income>[] => [
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
     filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
-      const [startDate, endDate] = value as Date[];
-      if (endDate) {
-        endDate.setHours(23, 59, 59, 999);
-      }
-      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      return isWithinInterval(rowDate, { start: startDate, end: toDate });
     },
   },
   {
@@ -140,11 +139,10 @@ export const getExpenditureColumns = (currency: string): ColumnDef<Expenditure>[
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
     filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
-      const [startDate, endDate] = value as Date[];
-      if (endDate) {
-        endDate.setHours(23, 59, 59, 999);
-      }
-      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      return isWithinInterval(rowDate, { start: startDate, end: toDate });
     },
   },
   {
@@ -198,11 +196,10 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
      filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
-      const [startDate, endDate] = value as Date[];
-      if (endDate) {
-        endDate.setHours(23, 59, 59, 999);
-      }
-      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      return isWithinInterval(rowDate, { start: startDate, end: toDate });
     },
   },
   {
@@ -278,11 +275,10 @@ export const getAccountsPayableColumns = (currency: string): ColumnDef<Expenditu
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
      filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
-      const [startDate, endDate] = value as Date[];
-      if (endDate) {
-        endDate.setHours(23, 59, 59, 999);
-      }
-      return isWithinInterval(rowDate, { start: startDate, end: endDate });
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      return isWithinInterval(rowDate, { start: startDate, end: toDate });
     },
   },
   {

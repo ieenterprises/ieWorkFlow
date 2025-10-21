@@ -41,8 +41,12 @@ export function DataTableToolbar<TData extends {id: string}>({
     // Check if the 'date' column exists before trying to access it
     const dateColumn = table.getAllColumns().find(c => c.id === 'date');
     if (dateColumn) {
-        if (date?.from && date?.to) {
-            dateColumn.setFilterValue([date.from, date.to]);
+        if (date?.from) {
+            // Create a new Date object for 'to' if it's undefined
+            const toDate = date.to ? new Date(date.to) : new Date(date.from);
+            // Set the time to the end of the day
+            toDate.setHours(23, 59, 59, 999);
+            dateColumn.setFilterValue([date.from, toDate]);
         } else {
             // If date is cleared, remove the filter
             dateColumn.setFilterValue(undefined);
