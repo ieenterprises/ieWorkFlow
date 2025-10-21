@@ -21,11 +21,16 @@ export type ExpenseRow = Request & {
 }
 
 const currencyFormatter = (amount: number, currency: string) => {
-    return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: currency,
-    }).format(amount)
-}
+    try {
+        return new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: currency,
+        }).format(amount);
+    } catch (e) {
+        // Fallback for invalid currency code
+        return `${currency}${amount.toFixed(2)}`;
+    }
+};
 
 export const getJobColumns = (currency: string): ColumnDef<JobOrderRow>[] => [
   {

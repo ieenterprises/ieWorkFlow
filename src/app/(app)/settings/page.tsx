@@ -33,17 +33,17 @@ const settingsNav = [
 ];
 
 const currencies = [
-    { value: '$', label: 'USD ($) - United States Dollar' },
-    { value: '€', label: 'EUR (€) - Euro' },
-    { value: '£', label: 'GBP (£) - British Pound Sterling' },
-    { value: '¥', label: 'JPY (¥) - Japanese Yen' },
-    { value: 'A$', label: 'AUD (A$) - Australian Dollar' },
-    { value: 'C$', label: 'CAD (C$) - Canadian Dollar' },
-    { value: 'Fr', label: 'CHF (Fr) - Swiss Franc' },
-    { value: '元', label: 'CNY (元) - Chinese Yuan' },
-    { value: 'kr', label: 'SEK (kr) - Swedish Krona' },
-    { value: 'NZ$', label: 'NZD (NZ$) - New Zealand Dollar' },
-    { value: '₦', label: 'NGN (₦) - Nigerian Naira' },
+    { value: 'USD', label: 'USD ($) - United States Dollar' },
+    { value: 'EUR', label: 'EUR (€) - Euro' },
+    { value: 'GBP', label: 'GBP (£) - British Pound Sterling' },
+    { value: 'JPY', label: 'JPY (¥) - Japanese Yen' },
+    { value: 'AUD', label: 'AUD (A$) - Australian Dollar' },
+    { value: 'CAD', label: 'CAD (C$) - Canadian Dollar' },
+    { value: 'CHF', label: 'CHF (Fr) - Swiss Franc' },
+    { value: 'CNY', label: 'CNY (元) - Chinese Yuan' },
+    { value: 'SEK', label: 'SEK (kr) - Swedish Krona' },
+    { value: 'NZD', label: 'NZD (NZ$) - New Zealand Dollar' },
+    { value: 'NGN', label: 'NGN (₦) - Nigerian Naira' },
 ];
 
 const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: false };

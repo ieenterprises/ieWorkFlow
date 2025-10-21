@@ -18,7 +18,7 @@ import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
 import { DataTableToolbar } from "@/components/data-table-toolbar"
-import { incomeColumns, expenditureColumns, expectedIncomeColumns, accountsPayableColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
+import { getIncomeColumns, getExpenditureColumns, getExpectedIncomeColumns, getAccountsPayableColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { DataTablePagination } from "@/components/data-table-pagination"
 import { useToast } from "@/hooks/use-toast";
@@ -94,6 +94,11 @@ export default function FinancialsPage() {
       toast({ title: "Error deleting expenditures", description: error.message, variant: "destructive" });
     }
   };
+
+  const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
+  const expenditureColumns = useMemo(() => getExpenditureColumns(currency), [currency]);
+  const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
+  const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
   const incomeTable = useReactTable({
     data: incomeData,

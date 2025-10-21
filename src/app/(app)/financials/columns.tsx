@@ -40,8 +40,19 @@ export type ExpectedIncome = {
     balanceDue: number;
 }
 
+const currencyFormatter = (amount: number, currency: string) => {
+    try {
+        return new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: currency,
+        }).format(amount);
+    } catch (e) {
+        // Fallback for invalid currency code
+        return `${currency}${amount.toFixed(2)}`;
+    }
+};
 
-export const incomeColumns: ColumnDef<Income>[] = [
+export const getIncomeColumns = (currency: string): ColumnDef<Income>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -95,16 +106,12 @@ export const incomeColumns: ColumnDef<Income>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
     cell: ({ row }) => {
         const amount = parseFloat(row.getValue("amount"))
-        const formatted = new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: "USD", // This should ideally come from settings
-        }).format(amount)
-        return <div className="text-right font-medium">{formatted}</div>
+        return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
     },
   },
 ]
 
-export const expenditureColumns: ColumnDef<Expenditure>[] = [
+export const getExpenditureColumns = (currency: string): ColumnDef<Expenditure>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -157,16 +164,12 @@ export const expenditureColumns: ColumnDef<Expenditure>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
     cell: ({ row }) => {
         const amount = parseFloat(row.getValue("totalCost"))
-        const formatted = new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: "USD", // This should ideally come from settings
-        }).format(amount)
-        return <div className="text-right font-medium">{formatted}</div>
+        return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
     },
   },
 ]
 
-export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
+export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIncome>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -225,8 +228,7 @@ export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Billed" />,
     cell: ({ row }) => {
       const amount = row.original.totalBilled;
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-      return <div className="text-right font-medium">{formatted}</div>;
+      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
   },
   {
@@ -234,8 +236,7 @@ export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
     cell: ({ row }) => {
       const amount = row.original.amountPaid;
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-      return <div className="text-right font-medium">{formatted}</div>;
+      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
   },
   {
@@ -243,13 +244,12 @@ export const expectedIncomeColumns: ColumnDef<ExpectedIncome>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
     cell: ({ row }) => {
       const amount = row.original.balanceDue;
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-      return <div className="text-right font-medium text-destructive">{formatted}</div>;
+      return <div className="text-right font-medium text-destructive">{currencyFormatter(amount, currency)}</div>;
     },
   },
 ];
 
-export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
+export const getAccountsPayableColumns = (currency: string): ColumnDef<Expenditure>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -303,8 +303,7 @@ export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
     cell: ({ row }) => {
       const amount = row.original.totalCost;
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-      return <div className="text-right font-medium">{formatted}</div>;
+      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
   },
   {
@@ -312,8 +311,7 @@ export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
     cell: ({ row }) => {
       const amount = (row.original.payments || []).reduce((acc, p) => acc + p.amount, 0);
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-      return <div className="text-right font-medium">{formatted}</div>;
+      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
     accessorFn: row => (row.payments || []).reduce((acc, p) => acc + p.amount, 0),
   },
@@ -324,8 +322,7 @@ export const accountsPayableColumns: ColumnDef<Expenditure>[] = [
       const totalCost = row.original.totalCost;
       const amountPaid = (row.original.payments || []).reduce((acc, p) => acc + p.amount, 0);
       const balance = totalCost - amountPaid;
-      const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(balance);
-      return <div className="text-right font-medium text-destructive">{formatted}</div>;
+      return <div className="text-right font-medium text-destructive">{currencyFormatter(balance, currency)}</div>;
     },
   },
 ];
