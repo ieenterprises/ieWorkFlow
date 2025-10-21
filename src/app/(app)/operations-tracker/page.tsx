@@ -66,7 +66,7 @@ export default function OperationsTrackerPage() {
             <CardContent>
               <DataTable columns={jobColumns} data={unpaidJobs}>
                 <DataTableToolbar 
-                    filterColumn="jobOrderNumber" 
+                    filterColumn="date" 
                     statusesFilterColumn="paymentStatus"
                     statuses={[
                         { value: 'Unpaid', label: 'Unpaid' },
@@ -84,7 +84,7 @@ export default function OperationsTrackerPage() {
             <CardContent>
               <DataTable columns={expenseColumns} data={unpaidExpenses}>
                 <DataTableToolbar 
-                    filterColumn="description"
+                    filterColumn="date"
                     statusesFilterColumn="paymentStatus"
                     statuses={[
                         { value: 'Unpaid', label: 'Unpaid' },
@@ -105,7 +105,7 @@ export default function OperationsTrackerPage() {
             <CardContent>
               <DataTable columns={jobColumns} data={paidJobs}>
                 <DataTableToolbar
-                    filterColumn="jobOrderNumber"
+                    filterColumn="date"
                     statusesFilterColumn="paymentStatus"
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
                 />
@@ -120,7 +120,7 @@ export default function OperationsTrackerPage() {
             <CardContent>
               <DataTable columns={expenseColumns} data={paidExpenses}>
                 <DataTableToolbar 
-                    filterColumn="description"
+                    filterColumn="date"
                     statusesFilterColumn="paymentStatus"
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
                 />
