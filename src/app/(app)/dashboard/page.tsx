@@ -314,13 +314,12 @@ export default function DashboardPage() {
         }
     };
 
-    const handleToggleReminderStatus = async (reminder: Reminder) => {
-        const newStatus = reminder.status === 'Pending' ? 'Completed' : 'Pending';
+    const handleCompleteReminder = async (reminder: Reminder) => {
         try {
-            await updateReminder(reminder.id, { status: newStatus });
-            toast({ title: `Reminder marked as ${newStatus}` });
+            await deleteReminder(reminder.id);
+            toast({ title: `Reminder Completed` });
         } catch (error: any) {
-            toast({ title: "Error updating status", description: error.message, variant: "destructive" });
+            toast({ title: "Error completing reminder", description: error.message, variant: "destructive" });
         }
     };
 
@@ -365,7 +364,7 @@ export default function DashboardPage() {
                                 <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
                         ) : (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleToggleReminderStatus(reminder)}>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleCompleteReminder(reminder)}>
                                 <Check className={`h-4 w-4 ${reminder.status === 'Completed' ? 'text-green-500' : ''}`} />
                             </Button>
                         )}
@@ -658,4 +657,5 @@ export default function DashboardPage() {
     
 
     
+
 
