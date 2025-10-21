@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo } from "react";
@@ -120,16 +119,6 @@ export default function RemindersPage() {
     }
   };
   
-  const handleToggleStatus = async (reminder: Reminder) => {
-      const newStatus = reminder.status === 'Pending' ? 'Completed' : 'Pending';
-      try {
-          await updateReminder(reminder.id, { status: newStatus });
-          toast({ title: `Reminder marked as ${newStatus}` });
-      } catch (error: any) {
-          toast({ title: "Error updating status", description: error.message, variant: "destructive" });
-      }
-  };
-
   const ReminderCard = ({ reminder, isSent = false }: { reminder: any, isSent?: boolean }) => {
       const isOverdue = new Date(reminder.dueDate) < new Date() && reminder.status === 'Pending';
       return (
@@ -143,8 +132,8 @@ export default function RemindersPage() {
                                 <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
                         ) : (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleToggleStatus(reminder)}>
-                                <Check className={`h-4 w-4 ${reminder.status === 'Completed' ? 'text-green-500' : ''}`} />
+                            <Button size="sm" variant="outline" onClick={() => handleDeleteReminder(reminder.id)}>
+                                <Check className="mr-2 h-4 w-4" /> Treated
                             </Button>
                         )}
                     </div>
@@ -311,4 +300,3 @@ export default function RemindersPage() {
     </div>
   );
 }
-
