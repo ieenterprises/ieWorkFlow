@@ -2,7 +2,7 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { format } from "date-fns"
+import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
 import { Checkbox } from "@/components/ui/checkbox"
@@ -37,6 +37,15 @@ export const getJobColumns = (currency: string): ColumnDef<JobOrderRow>[] => [
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      const fromDate = new Date(startDate);
+      fromDate.setHours(0, 0, 0, 0);
+      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
+    },
   },
   {
     accessorKey: "jobOrderNumber",
@@ -88,6 +97,15 @@ export const getExpenseColumns = (currency: string): ColumnDef<ExpenseRow>[] => 
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
     cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      const fromDate = new Date(startDate);
+      fromDate.setHours(0, 0, 0, 0);
+      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
+    },
   },
   {
     accessorKey: "vendorName",
