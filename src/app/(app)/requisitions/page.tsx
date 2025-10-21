@@ -475,7 +475,7 @@ export default function RequisitionsPage() {
         const newImgHeight = newImgWidth / ratio;
         
         pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
-        const pdfBlob = pdf.getBlob();
+        const pdfBlob = pdf.output('blob');
         
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;

@@ -626,7 +626,7 @@ export default function JobOrdersPage() {
             const newImgHeight = newImgWidth / ratio;
             
             pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
-            const pdfBlob = pdf.getBlob();
+            const pdfBlob = pdf.output('blob');
 
             const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
             const filePath = `generated_documents/${fileName}`;
