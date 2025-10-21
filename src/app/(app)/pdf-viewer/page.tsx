@@ -33,7 +33,7 @@ export default function PdfViewerPage() {
         if (!isLoading && !pdfUrl) {
             // If loading is finished and there's still no PDF URL,
             // it means the page was accessed directly. Redirect to a safe place.
-            router.push('/kitchen');
+            router.push('/dashboard');
         }
     }, [isLoading, pdfUrl, router]);
 
@@ -64,7 +64,7 @@ export default function PdfViewerPage() {
                     </div>
                     <CardTitle className="mt-4 text-2xl">PDF Generated Successfully!</CardTitle>
                     <CardDescription>
-                        Your receipt is ready. You can now open it, copy the link, or share it.
+                        Your document is ready. You can now open it, copy the link, or share it.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -86,9 +86,9 @@ export default function PdfViewerPage() {
                 </CardContent>
                 <CardFooter>
                     <Button variant="ghost" className="w-full" asChild>
-                        <Link href="/kitchen">
+                        <Link href="/dashboard">
                             <ArrowLeft className="mr-2 h-4 w-4" />
-                            Back to Orders
+                            Back to Dashboard
                         </Link>
                     </Button>
                 </CardFooter>
