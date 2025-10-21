@@ -33,6 +33,7 @@ import {
   Bell,
   DollarSign,
   Contact,
+  TrendingUp,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -75,6 +76,7 @@ const allNavItems: NavItem[] = [
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
   { href: "/financials", icon: DollarSign, label: "Financials" },
+  { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },
@@ -241,7 +243,7 @@ export function AppSidebar() {
                       </SidebarMenuButton>
                     </div>
                   </TooltipTrigger>
-                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required</p></TooltipContent>}
+                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required to log out</p></TooltipContent>}
                 </Tooltip>
             </SidebarMenuItem>
           )}
