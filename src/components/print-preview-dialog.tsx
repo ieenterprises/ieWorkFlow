@@ -17,6 +17,8 @@ import html2canvas from 'html2canvas';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
+import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+
 
 const storage = getStorage(app);
 
@@ -88,38 +90,34 @@ export function PrintPreviewDialog() {
     }
     
     const handleGeneratePdf = async () => {
-        if (!printRef.current) return;
+        if (!printRef.current || !printableData || !loggedInUser?.businessId) return;
         
         setIsGenerating(true);
 
         try {
             const canvas = await html2canvas(printRef.current, { scale: 3 });
-            const imgData = canvas.toDataURL('image/png');
-            
-            let pdf;
-            if (printFormat === 'a4') {
-                pdf = new jsPDF('p', 'mm', 'a4');
-                const pdfWidth = 210;
-                const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-                pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-            } else {
-                const pdfWidth = 80;
-                const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-                pdf = new jsPDF({
-                    orientation: 'portrait',
-                    unit: 'mm',
-                    format: [pdfWidth, pdfHeight]
-                });
-                pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+            const pdfBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'application/pdf'));
+
+            if (!pdfBlob) {
+                throw new Error("Failed to create PDF blob.");
             }
-            
-            pdf.save(`receipt-${printableData.order_number}.pdf`);
+
+            const fileName = `receipt-${printableData.order_number}.pdf`;
+            const filePath = `generated_documents/${fileName}`;
+
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+            sessionStorage.setItem('pdfUrl', url);
+            router.push('/pdf-viewer');
 
         } catch (error) {
             console.error("Error generating PDF:", error);
             toast({ variant: 'destructive', title: 'Error Generating PDF', description: 'Could not generate the PDF file.' });
         } finally {
             setIsGenerating(false);
+            handleClose();
         }
     };
     
@@ -247,7 +245,7 @@ export function PrintPreviewDialog() {
                             ) : (
                                 <FileDown className="mr-2 h-4 w-4" />
                             )}
-                            Download PDF
+                            Get PDF Link
                         </Button>
                     </div>
                 </DialogFooter>
