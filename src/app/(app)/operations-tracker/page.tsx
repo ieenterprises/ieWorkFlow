@@ -65,7 +65,14 @@ export default function OperationsTrackerPage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={jobColumns} data={unpaidJobs}>
-                <DataTableToolbar filterColumn="jobOrderNumber" />
+                <DataTableToolbar 
+                    filterColumn="jobOrderNumber" 
+                    statusesFilterColumn="paymentStatus"
+                    statuses={[
+                        { value: 'Unpaid', label: 'Unpaid' },
+                        { value: 'Partially Paid', label: 'Partially Paid' },
+                    ]}
+                />
               </DataTable>
             </CardContent>
           </Card>
@@ -76,7 +83,14 @@ export default function OperationsTrackerPage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={expenseColumns} data={unpaidExpenses}>
-                <DataTableToolbar filterColumn="description" />
+                <DataTableToolbar 
+                    filterColumn="description"
+                    statusesFilterColumn="paymentStatus"
+                    statuses={[
+                        { value: 'Unpaid', label: 'Unpaid' },
+                        { value: 'Partially Paid', label: 'Partially Paid' },
+                    ]}
+                />
               </DataTable>
             </CardContent>
           </Card>
@@ -90,7 +104,11 @@ export default function OperationsTrackerPage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={jobColumns} data={paidJobs}>
-                <DataTableToolbar filterColumn="jobOrderNumber" />
+                <DataTableToolbar
+                    filterColumn="jobOrderNumber"
+                    statusesFilterColumn="paymentStatus"
+                    statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
+                />
               </DataTable>
             </CardContent>
           </Card>
@@ -101,7 +119,11 @@ export default function OperationsTrackerPage() {
             </CardHeader>
             <CardContent>
               <DataTable columns={expenseColumns} data={paidExpenses}>
-                <DataTableToolbar filterColumn="description" />
+                <DataTableToolbar 
+                    filterColumn="description"
+                    statusesFilterColumn="paymentStatus"
+                    statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
+                />
               </DataTable>
             </CardContent>
           </Card>
