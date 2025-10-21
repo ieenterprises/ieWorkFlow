@@ -1,4 +1,5 @@
 
+
 "use client"
 
 import * as React from "react"
@@ -16,6 +17,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar as CalendarIcon } from "lucide-react"
 import { Calendar } from "@/components/ui/calendar"
 import { cn } from "@/lib/utils"
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage"
+import { useSettings } from "@/hooks/use-settings"
+import { useRouter } from "next/navigation"
+import { useToast } from "@/hooks/use-toast"
 
 interface DataTableToolbarProps<TData> {
   table: Table<TData>
@@ -34,6 +39,11 @@ export function DataTableToolbar<TData extends {id: string}>({
   onDelete,
   children,
 }: DataTableToolbarProps<TData>) {
+  const { loggedInUser } = useSettings();
+  const router = useRouter();
+  const { toast } = useToast();
+  const [isExporting, setIsExporting] = React.useState(false);
+
   const [date, setDate] = React.useState<DateRange | undefined>({
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date()),
@@ -52,13 +62,20 @@ export function DataTableToolbar<TData extends {id: string}>({
     }
   }, [date, table]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    if (!loggedInUser?.businessId) {
+        toast({ title: "Error", description: "Could not identify business to save the export.", variant: "destructive" });
+        return;
+    }
+    setIsExporting(true);
+
     const dataToExport = table.getFilteredRowModel().rows.map(row => {
         const exportedRow: {[key: string]: any} = {};
         
         row.getVisibleCells().forEach(cell => {
             const column = cell.column;
-            if (column.getCanHide()) {
+            // Only export columns that are not actions or selections
+            if (column.id !== 'actions' && column.id !== 'select') {
                 const header = typeof column.columnDef.header === 'string'
                     ? column.columnDef.header
                     : column.id;
@@ -71,13 +88,21 @@ export function DataTableToolbar<TData extends {id: string}>({
 
     const csv = Papa.unparse(dataToExport);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", `export_${new Date().toISOString()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const fileName = `export_${new Date().toISOString().split('T')[0]}.csv`;
+    const filePath = `generated_documents/${fileName}`;
+
+    try {
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+        sessionStorage.setItem('pdfUrl', url);
+        router.push('/pdf-viewer');
+
+    } catch (error: any) {
+        toast({ title: "Export Failed", description: error.message, variant: "destructive" });
+    } finally {
+        setIsExporting(false);
+    }
   }
   
   const filterValue = filterColumn ? (table.getColumn(filterColumn)?.getFilterValue() as string) ?? "" : table.getState().globalFilter ?? '';
@@ -164,6 +189,7 @@ export function DataTableToolbar<TData extends {id: string}>({
             size="sm"
             className="h-8"
             onClick={handleExport}
+            disabled={isExporting}
         >
             <Download className="mr-2 h-4 w-4" /> Export
         </Button>

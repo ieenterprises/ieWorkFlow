@@ -600,65 +600,49 @@ export default function JobOrdersPage() {
     };
     
     const handleGeneratePdf = async () => {
-        if (!printRef.current || !documentToPrint) return;
+        if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
       
         setIsGeneratingPdf(true);
         try {
-          const content = printRef.current;
-          const canvas = await html2canvas(content, {
-            scale: 2,
-            useCORS: true,
-          });
-      
-          const pdf = new jsPDF('p', 'mm', 'a4');
-          const pdfWidth = 210;
-          const pdfHeight = 297;
-          const contentWidth = canvas.width;
-          const contentHeight = canvas.height;
-          const contentAspectRatio = contentHeight / contentWidth;
-          let pageHeight = pdfWidth * contentAspectRatio;
-          let heightLeft = pageHeight;
-          let position = 0;
-      
-          const imgData = canvas.toDataURL('image/png');
-          
-          if (heightLeft <= pdfHeight) {
-            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pageHeight);
-          } else {
-            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-            heightLeft -= pdfHeight;
-      
-            while (heightLeft > 0) {
-              position = -pdfHeight;
-              pdf.addPage();
-              pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, pageHeight);
-              heightLeft -= pdfHeight;
+            const content = printRef.current;
+            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+            const pdfBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'application/pdf'));
+
+            if (!pdfBlob) {
+                throw new Error("Failed to create PDF blob.");
             }
-          }
+
+            const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
+            const filePath = `generated_documents/${fileName}`;
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+            
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            
+            sessionStorage.setItem('pdfUrl', url);
+            router.push('/pdf-viewer');
+
+            if (documentToPrint.type === 'Waybill') {
+                const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
+                    if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
+                        return { ...jobItem, waybilled: true };
+                    }
+                    return jobItem;
+                });
+                await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
+                setIsWaybillDialogOpen(false);
+                setWaybillJobOrder(null);
+            }
       
-          pdf.save(`${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`);
-      
-          if (documentToPrint.type === 'Waybill') {
-            const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
-              if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
-                return { ...jobItem, waybilled: true };
-              }
-              return jobItem;
+        } catch (error: any) {
+            console.error("PDF Generation/Upload Error: ", error);
+            toast({
+                title: "Error Processing PDF",
+                description: `An unexpected error occurred: ${error.message}`,
+                variant: "destructive"
             });
-            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
-            setIsWaybillDialogOpen(false);
-            setWaybillJobOrder(null);
-          }
-      
-        } catch (error) {
-          console.error("PDF Generation Error: ", error);
-          toast({
-            title: "Error Generating PDF",
-            description: "An unexpected error occurred while creating the PDF.",
-            variant: "destructive"
-          });
         } finally {
-          setIsGeneratingPdf(false);
+            setIsGeneratingPdf(false);
+            setIsPrintDialogOpen(false);
         }
     };
     
@@ -1597,7 +1581,7 @@ export default function JobOrdersPage() {
                         <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                            {isGeneratingPdf ? 'Generating...' : 'Get PDF Link'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1776,6 +1760,7 @@ export default function JobOrdersPage() {
         </ResizablePanelGroup>
     );
 }
+
 
 
 
