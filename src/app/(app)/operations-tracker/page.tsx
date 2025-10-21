@@ -20,9 +20,42 @@ import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getJobColumns, getExpenseColumns, type JobOrderRow, type ExpenseRow } from "./columns";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
+import { useToast } from "@/hooks/use-toast";
+import { updateDoc, doc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { uploadFile } from "@/lib/firebase-storage";
+import { JobOrder, Payment, PaymentStatus, Request } from "@/lib/types";
+import { format } from "date-fns";
+import { PlusCircle, XCircle, UploadCloud, Loader2 } from "lucide-react";
+
+const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+const EMPTY_PAYMENT: Payment = {
+    id: uid(),
+    amount: 0,
+    date: new Date().toISOString(),
+    method: 'Cash',
+};
 
 export default function OperationsTrackerPage() {
-  const { jobOrders, requests, users, currency } = useSettings();
+  const { jobOrders, requests, users, currency, paymentTypes, loggedInUser, setJobOrders, setRequests } = useSettings();
+  const { toast } = useToast();
+  
+  const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<JobOrderRow | ExpenseRow | null>(null);
+  const [editingType, setEditingType] = useState<'job' | 'expense' | null>(null);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Unpaid');
+  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const allJobs = useMemo<JobOrderRow[]>(() => {
     return jobOrders.map(jo => {
@@ -55,8 +88,91 @@ export default function OperationsTrackerPage() {
   const paidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Fully Paid'), [allExpenses]);
   const unpaidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Unpaid' || e.paymentStatus === 'Partially Paid'), [allExpenses]);
 
-  const jobColumns = useMemo(() => getJobColumns(currency), [currency]);
-  const expenseColumns = useMemo(() => getExpenseColumns(currency), [currency]);
+  const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
+    const isJob = 'jobOrderNumber' in item;
+    setEditingItem(item);
+    setEditingType(isJob ? 'job' : 'expense');
+    setPayments(item.payments || []);
+    setPaymentStatus(item.paymentStatus || 'Unpaid');
+    setInvoiceFile(null);
+    setIsPaymentDialogOpen(true);
+  };
+  
+  const handleAddPayment = () => {
+    setPayments(prev => [...prev, { ...EMPTY_PAYMENT, id: uid() }]);
+  };
+
+  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
+    setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, [field]: value } : p));
+  };
+  
+  const handleRemovePayment = (paymentId: string) => {
+    setPayments(prev => prev.filter(p => p.id !== paymentId));
+  };
+
+  const handleSavePayment = async () => {
+    if (!editingItem || !editingType || !loggedInUser?.businessId) return;
+
+    let finalInvoicePath: string | undefined = undefined;
+
+    if (invoiceFile) {
+        setIsUploading(true);
+        setUploadProgress(0);
+        try {
+            const folder = editingType === 'job' ? `job_orders/${editingItem.id}` : `requests/${editingItem.id}`;
+            const filePath = `${folder}/${invoiceFile.name}`;
+            await uploadFile(loggedInUser.businessId, folder, invoiceFile, setUploadProgress);
+            finalInvoicePath = filePath;
+        } catch (error: any) {
+            toast({ title: 'Invoice Upload Failed', description: error.message, variant: 'destructive' });
+            setIsUploading(false);
+            return;
+        }
+        setIsUploading(false);
+    }
+    
+    const collectionName = editingType === 'job' ? 'job_orders' : 'requests';
+    const docRef = doc(db, collectionName, editingItem.id);
+    
+    const totalPaid = payments.reduce((acc, p) => acc + p.amount, 0);
+    const totalCost = 'finalCost' in editingItem ? (editingItem.finalCost || 0) : editingItem.totalCost;
+
+    let newPaymentStatus: PaymentStatus = paymentStatus;
+    if (totalCost > 0 && totalPaid >= totalCost) {
+        newPaymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        newPaymentStatus = 'Partially Paid';
+    } else {
+        newPaymentStatus = 'Unpaid';
+    }
+
+    const updateData: Partial<JobOrder & Request> = {
+        payments,
+        paymentStatus: newPaymentStatus,
+    };
+    
+    if (finalInvoicePath) {
+        const existingDocs = editingItem.requestDocuments || [];
+        updateData.requestDocuments = [...existingDocs, { path: finalInvoicePath, isPrivate: false }];
+    }
+
+    try {
+        await updateDoc(docRef, updateData);
+
+        // Optimistically update local state
+        const stateSetter = editingType === 'job' ? setJobOrders : setRequests;
+        stateSetter(prev => prev.map(item => item.id === editingItem.id ? { ...item, ...updateData } : item));
+        
+        toast({ title: 'Payment Updated Successfully' });
+        setIsPaymentDialogOpen(false);
+    } catch (error: any) {
+        toast({ title: 'Error Updating Payment', description: error.message, variant: 'destructive' });
+    }
+  };
+
+
+  const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
+  const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
   
   const unpaidJobsTable = useReactTable({
     data: unpaidJobs,
@@ -323,10 +439,78 @@ export default function OperationsTrackerPage() {
             </CardContent>
           </Card>
         </TabsContent>
-
       </Tabs>
+
+      <Dialog open={isPaymentDialogOpen} onOpenChange={setIsPaymentDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Update Payment</DialogTitle>
+            <DialogDescription>
+              Update payment status and history for {editingType === 'job' ? `Job Order #${(editingItem as JobOrderRow)?.jobOrderNumber}` : `Expense #${(editingItem as ExpenseRow)?.id.substring(0,5)}...`}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-6 max-h-[60vh] overflow-y-auto pr-4">
+            <div className="space-y-2">
+                <Label htmlFor="payment-status">Payment Status</Label>
+                <Select value={paymentStatus} onValueChange={(value: PaymentStatus) => setPaymentStatus(value)}>
+                    <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="Unpaid">Unpaid</SelectItem>
+                        <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                        <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+            
+            <Separator />
+
+            <div className="space-y-2">
+                <div className="flex justify-between items-center mb-2">
+                    <Label>Payment History</Label>
+                    <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
+                        <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                    </Button>
+                </div>
+                <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                    {payments.length > 0 ? (
+                        payments.map(p => (
+                            <div key={p.id} className="flex items-center gap-2">
+                                <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
+                                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                            </div>
+                        ))
+                    ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                </div>
+            </div>
+
+            <Separator />
+            
+            <div className="space-y-2">
+                <Label htmlFor="invoice-upload">Upload Invoice</Label>
+                <div className="flex items-center gap-2">
+                    <UploadCloud className="h-5 w-5 text-muted-foreground"/>
+                    <Input id="invoice-upload" type="file" onChange={(e) => setInvoiceFile(e.target.files?.[0] || null)} />
+                </div>
+                {isUploading && <Progress value={uploadProgress} className="mt-2" />}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsPaymentDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSavePayment} disabled={isUploading}>
+                {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
+                Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </div>
   );
 }
-
-    

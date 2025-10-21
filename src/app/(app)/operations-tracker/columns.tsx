@@ -5,7 +5,9 @@ import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
-import { Checkbox } from "@/components/ui/checkbox"
+import { Button } from "@/components/ui/button"
+import { MoreHorizontal } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { JobOrder, Request } from "@/lib/types"
 
 export type JobOrderRow = JobOrder & {
@@ -27,12 +29,11 @@ const currencyFormatter = (amount: number, currency: string) => {
             currency: currency,
         }).format(amount);
     } catch (e) {
-        // Fallback for invalid currency code
         return `${currency}${amount.toFixed(2)}`;
     }
 };
 
-export const getJobColumns = (currency: string): ColumnDef<JobOrderRow>[] => [
+export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderRow) => void): ColumnDef<JobOrderRow>[] => [
   {
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
@@ -40,7 +41,7 @@ export const getJobColumns = (currency: string): ColumnDef<JobOrderRow>[] => [
     filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
       const [startDate, endDate] = value as [Date, Date];
-      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      const toDate = new Date(endDate);
       toDate.setHours(23, 59, 59, 999);
       const fromDate = new Date(startDate);
       fromDate.setHours(0, 0, 0, 0);
@@ -90,9 +91,27 @@ export const getJobColumns = (currency: string): ColumnDef<JobOrderRow>[] => [
       return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
     },
   },
+  {
+    id: "actions",
+    cell: ({ row }) => (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" className="h-8 w-8 p-0">
+            <span className="sr-only">Open menu</span>
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => onUpdatePayment(row.original)}>
+            Update Payment
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
+  },
 ];
 
-export const getExpenseColumns = (currency: string): ColumnDef<ExpenseRow>[] => [
+export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: ExpenseRow) => void): ColumnDef<ExpenseRow>[] => [
   {
     accessorKey: "date",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
@@ -100,7 +119,7 @@ export const getExpenseColumns = (currency: string): ColumnDef<ExpenseRow>[] => 
     filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
       const [startDate, endDate] = value as [Date, Date];
-      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      const toDate = new Date(endDate);
       toDate.setHours(23, 59, 59, 999);
       const fromDate = new Date(startDate);
       fromDate.setHours(0, 0, 0, 0);
@@ -148,5 +167,23 @@ export const getExpenseColumns = (currency: string): ColumnDef<ExpenseRow>[] => 
       const isUnpaid = row.original.paymentStatus !== 'Fully Paid' && amount > 0;
       return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
     },
+  },
+  {
+    id: "actions",
+    cell: ({ row }) => (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" className="h-8 w-8 p-0">
+            <span className="sr-only">Open menu</span>
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => onUpdatePayment(row.original)}>
+            Update Payment
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
   },
 ];
