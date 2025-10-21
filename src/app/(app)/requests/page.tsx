@@ -43,7 +43,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -96,6 +96,7 @@ export default function RequestsPage() {
 
   const { toast } = useToast();
   const router = useRouter();
+  const pathname = usePathname();
 
   const handleOpenRequestDialog = (request: Partial<Request> | null) => {
     const initialRequest = request ? { ...request } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id };
@@ -328,11 +329,24 @@ export default function RequestsPage() {
     try {
         const content = printRef.current;
         const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const pdfBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'application/pdf'));
+        const imgData = canvas.toDataURL('image/png');
+            
+        const pdf = new jsPDF({
+            orientation: 'portrait',
+            unit: 'px',
+            format: 'a4',
+        });
 
-        if (!pdfBlob) {
-            throw new Error("Failed to create PDF blob.");
-        }
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = canvas.width;
+        const imgHeight = canvas.height;
+        const ratio = imgWidth / imgHeight;
+        const newImgWidth = pdfWidth;
+        const newImgHeight = newImgWidth / ratio;
+        
+        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const pdfBlob = pdf.getBlob();
         
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
@@ -342,6 +356,7 @@ export default function RequestsPage() {
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
         sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
 
     } catch (error: any) {
@@ -730,7 +745,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-
-
-
-

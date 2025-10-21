@@ -458,11 +458,24 @@ export default function RequisitionsPage() {
     try {
         const content = printRef.current;
         const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const pdfBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'application/pdf'));
+        const imgData = canvas.toDataURL('image/png');
+            
+        const pdf = new jsPDF({
+            orientation: 'portrait',
+            unit: 'px',
+            format: 'a4',
+        });
 
-        if (!pdfBlob) {
-            throw new Error("Failed to create PDF blob.");
-        }
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = canvas.width;
+        const imgHeight = canvas.height;
+        const ratio = imgWidth / imgHeight;
+        const newImgWidth = pdfWidth;
+        const newImgHeight = newImgWidth / ratio;
+        
+        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const pdfBlob = pdf.getBlob();
         
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
