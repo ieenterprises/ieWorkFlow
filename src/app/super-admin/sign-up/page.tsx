@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -17,32 +18,18 @@ import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc, getDocs, collection, query, where, limit } from "firebase/firestore";
-import { Eye, EyeOff, Loader2, ShieldAlert } from "lucide-react";
+import { doc, setDoc } from "firebase/firestore";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { AnyPermission, pageAccessPermissions, fileManagementPermissions, teamManagementPermissions, settingsPermissions } from "@/lib/permissions";
 
 export default function SuperAdminSignUpPage() {
   const router = useRouter();
   const { toast } = useToast();
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [superAdminExists, setSuperAdminExists] = useState(false);
-
-  useEffect(() => {
-    const checkSuperAdmin = async () => {
-      const usersRef = collection(db, "users");
-      const q = query(usersRef, where("isSuperAdmin", "==", true), limit(1));
-      const querySnapshot = await getDocs(q);
-      setSuperAdminExists(!querySnapshot.empty);
-      setIsLoading(false);
-    };
-    checkSuperAdmin();
-  }, []);
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (superAdminExists) return;
-
     setIsLoading(true);
 
     const formData = new FormData(event.currentTarget);
@@ -92,41 +79,13 @@ export default function SuperAdminSignUpPage() {
     }
   };
 
-  if (isLoading) {
-    return (
-        <Card className="flex items-center justify-center p-8">
-            <Loader2 className="mr-2 h-8 w-8 animate-spin" />
-            <p>Checking system status...</p>
-        </Card>
-    );
-  }
-
-  if (superAdminExists) {
-    return (
-        <Card>
-            <CardHeader className="items-center text-center">
-                 <ShieldAlert className="h-12 w-12 text-destructive" />
-                <CardTitle className="text-2xl">Registration Closed</CardTitle>
-                <CardDescription>
-                   A Super Admin account already exists. Only one is permitted.
-                </CardDescription>
-            </CardHeader>
-            <CardFooter>
-                 <Button className="w-full" asChild>
-                    <Link href="/super-admin/sign-in">Go to Sign In</Link>
-                </Button>
-            </CardFooter>
-        </Card>
-    );
-  }
-
   return (
       <Card className="w-full max-w-sm">
         <form onSubmit={handleSubmit}>
           <CardHeader>
             <CardTitle className="text-2xl">Create Super Admin</CardTitle>
             <CardDescription>
-              Create the single administrative account for the platform.
+              Create an administrative account for the platform.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
