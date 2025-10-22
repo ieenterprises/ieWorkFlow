@@ -1,5 +1,4 @@
 
-
 "use client"
 
 import * as React from "react"
@@ -44,26 +43,32 @@ export function DataTableToolbar<TData extends {id: string}>({
   const pathname = usePathname();
   const { toast } = useToast();
   const [isExporting, setIsExporting] = React.useState(false);
+  const hasDateColumn = table.getAllColumns().some(c => c.id === 'date');
 
-  const [date, setDate] = React.useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date()),
-  })
+
+  const [date, setDate] = React.useState<DateRange | undefined>(() => 
+    hasDateColumn ? {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    } : undefined
+  );
   
   React.useEffect(() => {
-    const dateColumn = table.getColumn("date");
-    if (dateColumn) {
-        if (date?.from) {
-            const fromDate = new Date(date.from);
-            fromDate.setHours(0, 0, 0, 0);
-            const toDate = date.to ? new Date(date.to) : new Date(date.from);
-            toDate.setHours(23, 59, 59, 999);
-            dateColumn.setFilterValue([fromDate, toDate]);
-        } else {
-            dateColumn.setFilterValue(undefined);
-        }
+    if (hasDateColumn) {
+      const dateColumn = table.getColumn("date");
+      if (dateColumn) {
+          if (date?.from) {
+              const fromDate = new Date(date.from);
+              fromDate.setHours(0, 0, 0, 0);
+              const toDate = date.to ? new Date(date.to) : new Date(date.from);
+              toDate.setHours(23, 59, 59, 999);
+              dateColumn.setFilterValue([fromDate, toDate]);
+          } else {
+              dateColumn.setFilterValue(undefined);
+          }
+      }
     }
-  }, [date, table]);
+  }, [date, table, hasDateColumn]);
 
   const handleExport = async () => {
     if (!loggedInUser?.businessId) {
@@ -114,7 +119,6 @@ export function DataTableToolbar<TData extends {id: string}>({
       ? (event: React.ChangeEvent<HTMLInputElement>) => table.getColumn(filterColumn)?.setFilterValue(event.target.value)
       : (event: React.ChangeEvent<HTMLInputElement>) => table.setGlobalFilter(event.target.value);
 
-  const hasDateColumn = table.getAllColumns().some(c => c.id === 'date');
   const statusColumn = statusesFilterColumn ? table.getColumn(statusesFilterColumn) : undefined;
 
 
