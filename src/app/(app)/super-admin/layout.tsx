@@ -20,7 +20,7 @@ function SuperAdminLayoutContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isClient && !loadingUser && !loggedInUser?.isSuperAdmin) {
-      router.push("/sign-in");
+      router.push("/super-admin/sign-in");
     }
   }, [loggedInUser, loadingUser, router, isClient]);
 
@@ -62,7 +62,5 @@ export default function SuperAdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // The main SettingsProvider is in the root AppLayout, 
-  // so we can directly use the content here.
   return <SuperAdminLayoutContent>{children}</SuperAdminLayoutContent>;
 }
