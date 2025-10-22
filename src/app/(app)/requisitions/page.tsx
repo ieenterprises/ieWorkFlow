@@ -120,7 +120,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, moveRequisitionToInventory } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -396,66 +396,18 @@ export default function RequisitionsPage() {
       setIsMoveToInventoryDialogOpen(true);
   };
 
-  const handleMoveToInventory = async () => {
-    if (!requisitionToMove || !loggedInUser?.businessId) return;
-
+ const handleConfirmMove = async () => {
+    if (!requisitionToMove) return;
     try {
-        const batch = writeBatch(db);
-        const businessId = loggedInUser.businessId;
-
-        for (const item of requisitionToMove.items) {
-            const quantityToAdd = item.quantity - (item.utilizedQuantity || 0);
-
-            if (quantityToAdd <= 0) continue;
-
-            const q = query(
-                collection(db, "inventory"),
-                where("businessId", "==", businessId),
-                where("name", "==", item.name),
-                where("price", "==", item.price)
-            );
-            const querySnapshot = await getDocs(q);
-
-            if (!querySnapshot.empty) {
-                const existingDoc = querySnapshot.docs[0];
-                const existingItem = existingDoc.data() as InventoryItem;
-                const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
-                batch.update(existingDoc.ref, { quantity: newQuantity });
-            } else {
-                const newInventoryItemRef = doc(collection(db, "inventory"));
-                let category = inventoryCategories.find(cat => cat.name === 'Uncategorized');
-                if (!category) {
-                   category = inventoryCategories[0];
-                }
-                 if (!category) {
-                    const newCategoryRef = doc(collection(db, "inventory_categories"));
-                    const newCategory = { id: newCategoryRef.id, name: 'Uncategorized', businessId };
-                    batch.set(newCategoryRef, newCategory);
-                    addInventoryCategory(newCategory); // Add to local state
-                    category = newCategory;
-                }
-
-                const newItemData: Partial<InventoryItem> = {
-                    name: item.name,
-                    quantity: quantityToAdd,
-                    price: item.price,
-                    inventoryCategoryId: category?.id || '',
-                    businessId: businessId,
-                };
-                batch.set(newInventoryItemRef, newItemData);
-            }
-        }
-        
-        await batch.commit();
-
-        toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
+      await moveRequisitionToInventory(requisitionToMove);
+      toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
     } catch (error: any) {
-        toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
+      toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
     } finally {
-        setIsMoveToInventoryDialogOpen(false);
-        setRequisitionToMove(null);
+      setIsMoveToInventoryDialogOpen(false);
+      setRequisitionToMove(null);
     }
-};
+  };
 
   const handleOpenPrintDialog = (requisition: Request) => {
     setRequisitionToPrint(requisition);
@@ -610,7 +562,6 @@ export default function RequisitionsPage() {
       
       // Because useSettings handles the state update, we just need to select the newly added supplier.
       // We find it in the (now updated) suppliers list.
-      // This relies on the `suppliers` list from `useSettings` being updated by the time this runs.
       const newSupplier = suppliers.find(s => s.name === name);
       if (newSupplier) {
           handleSelectVendor(newSupplier.id);
@@ -1077,7 +1028,7 @@ export default function RequisitionsPage() {
                 </div>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleMoveToInventory}>Confirm & Move</AlertDialogAction>
+                    <AlertDialogAction onClick={handleConfirmMove}>Confirm & Move</AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
