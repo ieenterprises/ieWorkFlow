@@ -75,12 +75,12 @@ const allNavItems: NavItem[] = [
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints" },
   { href: "/requests", icon: FileText, label: "Requests" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
-  { href: "/financials", icon: DollarSign, label: "Financials" },
-  { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker" },
+  { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS" },
+  { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER" },
   { href: "/inventory", icon: Warehouse, label: "Inventory" },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
   { href: "/file-manager", icon: Folder, label: "File Manager" },
-  { href: "/client-base", icon: Contact, label: "Client Base" },
+  { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE" },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true },
 ];
 

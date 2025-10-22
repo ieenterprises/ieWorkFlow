@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
@@ -22,7 +23,7 @@ import {
 import { type User, type Department as Role } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon, Building, DollarSign, TrendingUp, Contact } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,7 +49,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, type AnyPermission } from "@/lib/permissions";
+import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, pageAccessPermissions, type AnyPermission } from "@/lib/permissions";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -79,6 +80,7 @@ const EMPTY_ROLE: Partial<Role> = {
 const allFileManagementPermissions = Object.keys(fileManagementPermissions) as (keyof typeof fileManagementPermissions)[];
 const allTeamManagementPermissions = Object.keys(teamManagementPermissions) as (keyof typeof teamManagementPermissions)[];
 const allSettingsPermissions = Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[];
+const allPageAccessPermissions = Object.keys(pageAccessPermissions) as (keyof typeof pageAccessPermissions)[];
 
 
 const systemRoles = ["Owner"];
@@ -353,6 +355,18 @@ export default function TeamPage() {
     ) => (
     <ScrollArea className="h-72 p-4 border rounded-md">
         <div className="space-y-6">
+            <div>
+                <h4 className="flex items-center gap-2 text-md font-semibold mb-4"><Building className="h-5 w-5" />Page Access</h4>
+                 <div className="space-y-2">
+                    {allPageAccessPermissions.map(p => (
+                        <div key={p} className="flex items-center justify-between">
+                            <Label htmlFor={p} className="font-normal text-sm">{pageAccessPermissions[p].label}</Label>
+                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
+                        </div>
+                    ))}
+                </div>
+            </div>
+            <Separator />
             <div>
                 <h4 className="flex items-center gap-2 text-md font-semibold mb-2"><Folder className="h-5 w-5" />File Management</h4>
                 <div className="space-y-2">

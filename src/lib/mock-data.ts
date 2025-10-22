@@ -4,7 +4,7 @@ import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import { MOCK_INITIAL_DEPARTMENTS as initialMockRoles } from "@/hooks/use-settings";
 import type { JobOrder, JobOrderItem, Customer } from "./types";
-import { teamManagementPermissions } from "./permissions";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
 
 // --- MOCK DATA GENERATION ---
 
@@ -98,6 +98,9 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
     const permissions = [...item.permissions];
     if (item.name === 'Owner' || item.name === 'Administrator') {
       permissions.push('BULK_DELETE_RECORDS');
+      permissions.push('VIEW_FINANCIALS');
+      permissions.push('VIEW_OPERATIONS_TRACKER');
+      permissions.push('VIEW_CLIENT_BASE');
     }
     addWithBusinessId("departments", { name: item.name, permissions: permissions });
   });

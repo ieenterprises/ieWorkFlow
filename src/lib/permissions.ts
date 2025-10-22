@@ -26,9 +26,16 @@ export const settingsPermissions = {
     MANAGE_SECURITY: { label: "Manage security settings (e.g., access codes)" },
 };
 
+export const pageAccessPermissions = {
+    VIEW_FINANCIALS: { label: "View Financials page" },
+    VIEW_OPERATIONS_TRACKER: { label: "View Operations Tracker page" },
+    VIEW_CLIENT_BASE: { label: "View Client Base page" },
+}
+
 export type FileManagementPermission = keyof typeof fileManagementPermissions;
 export type TeamManagementPermission = keyof typeof teamManagementPermissions;
 export type SettingsPermission = keyof typeof settingsPermissions;
+export type PageAccessPermission = keyof typeof pageAccessPermissions;
 
-export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission;
+export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission | PageAccessPermission;
     
