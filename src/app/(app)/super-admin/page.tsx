@@ -53,7 +53,7 @@ const allFeatures = [
     { id: 'quick-inventory', label: 'Quick Add Inventory' },
     { id: 'file-manager', label: 'File Manager' },
     { id: 'client-base', label: 'Client Base' },
-    { id: 'team', label: 'Team Management' },
+    { id: 'team', label: 'User Management' },
 ];
 
 export default function SuperAdminDashboardPage() {

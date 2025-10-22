@@ -86,7 +86,7 @@ const allPageAccessPermissions = Object.keys(pageAccessPermissions) as (keyof ty
 const systemRoles = ["Owner"];
 
 export default function TeamPage() {
-  const { users, departments: roles, getPermissionsForDepartment, loggedInUser } = useSettings();
+  const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings } = useSettings();
   const [loading, setLoading] = useState(true);
   
   const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
@@ -426,7 +426,9 @@ export default function TeamPage() {
                             <Button onClick={handleExport} variant="outline" size="sm">
                                 <Download className="mr-2 h-4 w-4" /> Export
                             </Button>
-                            <Button onClick={() => handleOpenUserDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add User</Button>
+                            {featureSettings.team !== false && (
+                                <Button onClick={() => handleOpenUserDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add User</Button>
+                            )}
                         </div>
                     </div>
                 </CardHeader>
