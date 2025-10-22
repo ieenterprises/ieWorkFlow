@@ -1,5 +1,4 @@
 
-
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -119,6 +118,7 @@ export const getColumns = (
     id: "actions",
     cell: ({ row }) => {
       const request = row.original
+      const isEditable = request.status === 'Pending' || request.status === 'For Review';
 
       return (
         <DropdownMenu>
@@ -129,7 +129,10 @@ export const getColumns = (
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => handleOpenRequestDialog(request)}>
+            <DropdownMenuItem 
+              onClick={() => handleOpenRequestDialog(request)}
+              disabled={!isEditable}
+            >
               <Edit className="mr-2 h-4 w-4" /> Edit
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleOpenPrintDialog(request)}>
