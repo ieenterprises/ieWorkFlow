@@ -41,6 +41,7 @@ export default function SignInPage() {
           title: "Signed In",
           description: `Welcome!`,
       });
+      // The useEffect below will handle redirection.
     } catch (error: any) {
       toast({
         title: "Sign-in Error",
