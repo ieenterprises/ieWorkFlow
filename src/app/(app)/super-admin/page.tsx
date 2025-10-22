@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
-import { format, addMonths } from "date-fns";
+import { format, addMonths, differenceInCalendarMonths } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -61,7 +61,7 @@ export default function SuperAdminDashboardPage() {
   const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [subscriptionStartDate, setSubscriptionStartDate] = useState<Date | undefined>();
-  const [subscriptionMonths, setSubscriptionMonths] = useState<number>(1);
+  const [subscriptionEndDate, setSubscriptionEndDate] = useState<Date | undefined>();
   const [featureAccess, setFeatureAccess] = useState<FeatureSettings>({});
   const [isSaving, setIsSaving] = useState(false);
   const { toast } = useToast();
@@ -70,19 +70,18 @@ export default function SuperAdminDashboardPage() {
     return allBusinesses;
   }, [allBusinesses]);
 
-  const subscriptionEndDate = useMemo(() => {
-    if (subscriptionStartDate && subscriptionMonths > 0) {
-      return addMonths(subscriptionStartDate, subscriptionMonths);
-    }
-    return undefined;
-  }, [subscriptionStartDate, subscriptionMonths]);
 
   useEffect(() => {
     if (selectedBusiness) {
       const startDate = selectedBusiness.subscriptionEndDate
-        ? addMonths(new Date(selectedBusiness.subscriptionEndDate), -subscriptionMonths)
+        ? new Date(selectedBusiness.created_at) // Assuming created_at is start date
         : new Date();
+      const endDate = selectedBusiness.subscriptionEndDate
+        ? new Date(selectedBusiness.subscriptionEndDate)
+        : addMonths(new Date(), 1);
+
       setSubscriptionStartDate(startDate);
+      setSubscriptionEndDate(endDate);
       
       const businessSettingsRef = doc(db, 'settings', selectedBusiness.id);
       getDoc(businessSettingsRef).then(docSnap => {
@@ -96,7 +95,7 @@ export default function SuperAdminDashboardPage() {
           }
       });
     }
-  }, [selectedBusiness, subscriptionMonths]);
+  }, [selectedBusiness]);
 
   const handleManageClick = (business: Business) => {
     setSelectedBusiness(business);
@@ -236,23 +235,31 @@ export default function SuperAdminDashboardPage() {
                 </Popover>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="months">Subscription Months</Label>
-                <Input
-                  id="months"
-                  type="number"
-                  value={subscriptionMonths}
-                  onChange={(e) => setSubscriptionMonths(Number(e.target.value))}
-                  min={1}
-                />
+                <Label htmlFor="end-date">Subscription End Date</Label>
+                 <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="end-date"
+                      variant={"outline"}
+                      className={cn(
+                        "w-full justify-start text-left font-normal",
+                        !subscriptionEndDate && "text-muted-foreground"
+                      )}
+                    >
+                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      {subscriptionEndDate ? format(subscriptionEndDate, "PPP") : <span>Pick a date</span>}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0">
+                    <Calendar
+                      mode="single"
+                      selected={subscriptionEndDate}
+                      onSelect={setSubscriptionEndDate}
+                      initialFocus
+                    />
+                  </PopoverContent>
+                </Popover>
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Subscription End Date</Label>
-              <Input
-                value={subscriptionEndDate ? format(subscriptionEndDate, "MMMM do, yyyy") : "Please set start date"}
-                readOnly
-                disabled
-              />
             </div>
             
             <Separator />
