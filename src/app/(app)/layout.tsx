@@ -25,13 +25,10 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     if (isClient && !loadingUser && !loggedInUser) {
       router.push("/sign-in");
     }
-    if (isClient && !loadingUser && loggedInUser?.isSuperAdmin && !pathname.startsWith('/super-admin')) {
-        router.push('/super-admin');
-    }
-  }, [loggedInUser, loadingUser, router, isClient, pathname]);
+  }, [loggedInUser, loadingUser, router, isClient]);
   
   // Conditionally render layout for special pages
-  if (pathname === '/pdf-viewer' || pathname.startsWith('/super-admin')) {
+  if (pathname === '/pdf-viewer') {
     return <>{children}</>;
   }
 
