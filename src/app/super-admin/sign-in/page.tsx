@@ -59,7 +59,7 @@ export default function SuperAdminSignInPage() {
         <CardContent className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" placeholder="admin@example.com" required />
+            <Input id="email" name="email" type="email" placeholder="admin@platform.com" required />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
@@ -76,12 +76,12 @@ export default function SuperAdminSignInPage() {
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Sign In
           </Button>
-          <div className="text-center text-sm">
-                Don't have an account?{" "}
-                <Link href="/super-admin/sign-up" className="underline">
-                    Sign up
-                </Link>
-            </div>
+          <div className="text-center text-sm text-muted-foreground">
+            Don't have an account?{" "}
+            <Link href="/super-admin/sign-up" className="underline text-primary">
+              Sign Up
+            </Link>
+          </div>
         </CardFooter>
       </form>
     </Card>
