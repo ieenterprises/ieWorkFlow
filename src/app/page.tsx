@@ -149,9 +149,11 @@ export default function LandingPage() {
 
       <footer className="border-t">
         <div className="container py-6 text-center text-sm text-muted-foreground">
-          <Link href="/super-admin/sign-in">
-            &copy; {new Date().getFullYear()} ieWorkFlow. All rights reserved.
-          </Link>
+          <span>
+            &copy; {new Date().getFullYear()} ieWorkFlow. All rights reserve
+            <Link href="/super-admin/sign-in">d</Link>
+            .
+          </span>
         </div>
       </footer>
     </div>
