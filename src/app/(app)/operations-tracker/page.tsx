@@ -28,7 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
-import { updateDoc, doc } from "firebase/firestore";
+import { updateDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile } from "@/lib/firebase-storage";
 import { JobOrder, Payment, PaymentStatus, Request } from "@/lib/types";
@@ -56,6 +56,8 @@ export default function OperationsTrackerPage() {
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   const allJobs = useMemo<JobOrderRow[]>(() => {
     return jobOrders.map(jo => {
@@ -170,6 +172,32 @@ export default function OperationsTrackerPage() {
     }
   };
 
+  const handleBulkDeleteJobs = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "job_orders", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} job order(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting job orders", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleBulkDeleteExpenses = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "requests", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} expense(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting expenses", description: error.message, variant: "destructive" });
+    }
+  };
+
 
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
@@ -243,6 +271,7 @@ export default function OperationsTrackerPage() {
                       { value: 'Partially Paid', label: 'Partially Paid' },
                   ]}
                   statusesFilterColumn="paymentStatus"
+                  onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined}
                 />
                  <div className="rounded-md border">
                     <Table>
@@ -296,6 +325,7 @@ export default function OperationsTrackerPage() {
                       { value: 'Partially Paid', label: 'Partially Paid' },
                   ]}
                   statusesFilterColumn="paymentStatus"
+                  onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined}
                 />
                  <div className="rounded-md border">
                     <Table>
@@ -349,6 +379,7 @@ export default function OperationsTrackerPage() {
                     table={paidJobsTable}
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
                     statusesFilterColumn="paymentStatus"
+                    onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined}
                 />
                  <div className="rounded-md border">
                     <Table>
@@ -399,6 +430,7 @@ export default function OperationsTrackerPage() {
                     table={paidExpensesTable}
                     statuses={[{ value: 'Fully Paid', label: 'Fully Paid' }]}
                     statusesFilterColumn="paymentStatus"
+                    onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined}
                 />
                  <div className="rounded-md border">
                     <Table>
