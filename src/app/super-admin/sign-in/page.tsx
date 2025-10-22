@@ -83,7 +83,7 @@ export default function SuperAdminSignInPage() {
           </div>
         </CardContent>
         <CardFooter className="flex-col gap-4">
-          <Button className="w-full" type="submit" disabled={isLoading} style={{ backgroundColor: '#28a745', borderColor: '#28a745' }}>
+          <Button className="w-full" type="submit" disabled={isLoading}>
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Sign In as Super Admin
           </Button>
