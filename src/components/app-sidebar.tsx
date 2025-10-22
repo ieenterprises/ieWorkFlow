@@ -70,19 +70,19 @@ type NavItem = {
 };
 
 const allNavItems: NavItem[] = [
-  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
-  { href: "/job-orders", icon: Briefcase, label: "Job Orders" },
-  { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle' },
-  { href: "/complaints", icon: MessageSquareWarning, label: "Complaints" },
-  { href: "/requests", icon: FileText, label: "Requests" },
-  { href: "/requisitions", icon: ShoppingCart, label: "Requisitions" },
-  { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS" },
-  { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER" },
-  { href: "/inventory", icon: Warehouse, label: "Inventory" },
-  { href: "/quick-inventory", icon: Camera, label: "Quick Add" },
-  { href: "/file-manager", icon: Folder, label: "File Manager" },
-  { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE" },
-  { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true },
+  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
+  { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
+  { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle', featureFlag: 'workshop' },
+  { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
+  { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
+  { href: "/requisitions", icon: ShoppingCart, label: "Requisitions", featureFlag: 'requisitions' },
+  { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
+  { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER", featureFlag: 'operations-tracker' },
+  { href: "/inventory", icon: Warehouse, label: "Inventory", featureFlag: 'inventory' },
+  { href: "/quick-inventory", icon: Camera, label: "Quick Add", featureFlag: 'quick-inventory' },
+  { href: "/file-manager", icon: Folder, label: "File Manager", featureFlag: 'file-manager' },
+  { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE", featureFlag: 'client-base' },
+  { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true, featureFlag: 'team' },
 ];
 
 export function AppSidebar() {
@@ -144,7 +144,8 @@ export function AppSidebar() {
 
   const isFeatureEnabled = (featureFlag?: string) => {
     if (!featureFlag) return true; // No feature flag means it's always enabled
-    return featureSettings[featureFlag] === true;
+    // Default to true if featureSettings is not yet loaded or the flag is not explicitly set to false
+    return featureSettings[featureFlag] !== false;
   };
   
   const getDynamicLabel = (item: NavItem) => {
@@ -158,7 +159,7 @@ export function AppSidebar() {
     if (loggedInUser?.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
         return allNavItems
-            .filter(item => staffPages.includes(item.href))
+            .filter(item => staffPages.includes(item.href) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 
@@ -333,5 +334,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-    
