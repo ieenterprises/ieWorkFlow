@@ -77,16 +77,10 @@ export default function SuperAdminSignInPage() {
             Sign In
           </Button>
           <div className="text-center text-sm">
-            Don't have an account?{" "}
-            <Link href="/super-admin/sign-up" className="underline">
-              Sign up
-            </Link>
-          </div>
-           <div className="text-center text-sm text-muted-foreground pt-4">
-              Not the Super Admin?{" "}
-              <Link href="/sign-in" className="underline text-primary">
-                  Go to Business Sign In
-              </Link>
+                Don't have an account?{" "}
+                <Link href="/super-admin/sign-up" className="underline">
+                    Sign up
+                </Link>
             </div>
         </CardFooter>
       </form>
