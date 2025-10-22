@@ -1608,7 +1608,7 @@ export default function JobOrdersPage() {
                         <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                            {isGeneratingPdf ? 'Generating...' : 'Get PDF Link'}
+                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
