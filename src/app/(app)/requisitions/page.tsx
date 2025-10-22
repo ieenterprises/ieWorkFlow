@@ -582,26 +582,33 @@ export default function RequisitionsPage() {
     const name = formData.get("name") as string;
     const email = formData.get("email") as string;
     const phone = formData.get("phone") as string;
-
+  
     if (!name) {
-        toast({ title: "Name is required", variant: "destructive" });
-        return;
+      toast({ title: "Name is required", variant: "destructive" });
+      return;
     }
     try {
-        await addSupplier({ name, email, phone });
-        toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
-        
-        setTimeout(() => {
-            const newSupplier = suppliers.find(s => s.name === name);
-            if (newSupplier) {
-                handleSelectVendor(newSupplier.id);
-            }
-        }, 500); 
-        
-        setIsNewVendorDialogOpen(false);
-        setVendorPopoverOpen(false);
+      // The addSupplier function already handles adding to DB and updating local state
+      await addSupplier({ name, email, phone });
+      
+      toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
+      
+      // Close the dialogs
+      setIsNewVendorDialogOpen(false);
+      setVendorPopoverOpen(false);
+      
+      // Because useSettings handles the state update, we just need to select the newly added supplier.
+      // We find it in the (now updated) suppliers list.
+      // This relies on the `suppliers` list from `useSettings` being updated by the time this runs.
+      // This is more robust than a timeout.
+      const newSupplier = suppliers.find(s => s.name === name);
+      if (newSupplier) {
+          handleSelectVendor(newSupplier.id);
+      }
+      setNewVendorName(''); // Clear the name for the next creation
+
     } catch (error: any) {
-        toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
+      toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
     }
   };
 
