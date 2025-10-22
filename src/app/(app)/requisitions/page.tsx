@@ -120,7 +120,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
 
@@ -423,15 +423,26 @@ export default function RequisitionsPage() {
                 batch.update(existingDoc.ref, { quantity: newQuantity });
             } else {
                 const newInventoryItemRef = doc(collection(db, "inventory"));
-                const defaultCategory = inventoryCategories.find(cat => cat.name === 'Uncategorized') || inventoryCategories[0];
-                const newItem: Omit<InventoryItem, 'id'> = {
+                let category = inventoryCategories.find(cat => cat.name === 'Uncategorized');
+                if (!category) {
+                   category = inventoryCategories[0];
+                }
+                 if (!category) {
+                    const newCategoryRef = doc(collection(db, "inventory_categories"));
+                    const newCategory = { id: newCategoryRef.id, name: 'Uncategorized', businessId };
+                    batch.set(newCategoryRef, newCategory);
+                    addInventoryCategory(newCategory); // Add to local state
+                    category = newCategory;
+                }
+
+                const newItemData: Partial<InventoryItem> = {
                     name: item.name,
                     quantity: quantityToAdd,
                     price: item.price,
-                    inventoryCategoryId: defaultCategory?.id || '',
+                    inventoryCategoryId: category?.id || '',
                     businessId: businessId,
                 };
-                batch.set(newInventoryItemRef, newItem);
+                batch.set(newInventoryItemRef, newItemData);
             }
         }
         
@@ -600,7 +611,6 @@ export default function RequisitionsPage() {
       // Because useSettings handles the state update, we just need to select the newly added supplier.
       // We find it in the (now updated) suppliers list.
       // This relies on the `suppliers` list from `useSettings` being updated by the time this runs.
-      // This is more robust than a timeout.
       const newSupplier = suppliers.find(s => s.name === name);
       if (newSupplier) {
           handleSelectVendor(newSupplier.id);
