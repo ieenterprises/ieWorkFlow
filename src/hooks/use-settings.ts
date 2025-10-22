@@ -133,6 +133,7 @@ type SettingsContextType = {
     setDebts: (value: React.SetStateAction<Debt[]>) => void;
     setDepartments: (value: React.SetStateAction<Role[]>) => void;
     setUsers: (value: React.SetStateAction<User[]>) => void;
+    setAllBusinesses: React.Dispatch<React.SetStateAction<Business[]>>;
 
     // Voiding and ticket logic
     voidSale: (saleId: string, voidedByEmployeeId: string) => Promise<void>;
@@ -519,12 +520,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const moveRequisitionToInventory = async (requisition: Request) => {
         if (!loggedInUser?.businessId) return;
-
+    
         const businessId = loggedInUser.businessId;
         const newInventoryItems: InventoryItem[] = [];
         const updatedInventoryItems: InventoryItem[] = [];
-        let categoriesToCreate: Omit<InventoryCategory, 'id' | 'businessId'>[] = [];
-        let localCategories = [...inventoryCategories];
+        let createdCategory: InventoryCategory | null = null;
     
         const batch = writeBatch(db);
     
@@ -532,67 +532,61 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             const quantityToAdd = item.quantity - (item.utilizedQuantity || 0);
             if (quantityToAdd <= 0) continue;
     
-            const q = query(
-                collection(db, "inventory"),
-                where("businessId", "==", businessId),
-                where("name", "==", item.name),
-                where("price", "==", item.price)
-            );
-            const querySnapshot = await getDocs(q);
+            const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
     
-            if (!querySnapshot.empty) {
-                const existingDoc = querySnapshot.docs[0];
-                const existingItem = existingDoc.data() as InventoryItem;
+            if (existingItem) {
                 const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
-                batch.update(existingDoc.ref, { quantity: newQuantity });
+                batch.update(doc(db, "inventory", existingItem.id), { quantity: newQuantity });
                 updatedInventoryItems.push({ ...existingItem, quantity: newQuantity });
             } else {
-                const newInventoryItemRef = doc(collection(db, "inventory"));
-                let category = localCategories.find(cat => cat.name === 'Uncategorized');
+                let categoryId: string;
+                let uncategorized = inventoryCategories.find(cat => cat.name === 'Uncategorized');
                 
-                if (!category) {
-                    const existingUncategorized = categoriesToCreate.find(c => c.name === 'Uncategorized');
-                    if (!existingUncategorized) {
-                         const newCategoryData = { name: 'Uncategorized' };
-                         categoriesToCreate.push(newCategoryData);
-                    }
+                if (uncategorized) {
+                    categoryId = uncategorized.id;
+                } else if (createdCategory) {
+                    categoryId = createdCategory.id;
+                } else {
+                    const newCategoryRef = doc(collection(db, 'inventory_categories'));
+                    const newCategoryData = { name: 'Uncategorized', businessId };
+                    batch.set(newCategoryRef, newCategoryData);
+                    categoryId = newCategoryRef.id;
+                    createdCategory = { ...newCategoryData, id: categoryId };
                 }
 
-                const newItemData: Omit<InventoryItem, 'id' | 'inventoryCategoryId'> & { inventoryCategoryId?: string } = {
+                const newInventoryItemRef = doc(collection(db, "inventory"));
+                const newItemData: InventoryItem = {
+                    id: newInventoryItemRef.id,
                     name: item.name,
                     quantity: quantityToAdd,
                     price: item.price,
+                    inventoryCategoryId: categoryId,
                     businessId: businessId,
                 };
-                newInventoryItems.push({ ...newItemData, id: newInventoryItemRef.id, inventoryCategoryId: '' }); // temp categoryId
                 batch.set(newInventoryItemRef, newItemData);
+                newInventoryItems.push(newItemData);
             }
         }
-        
-        // Handle category creation
-        for(const cat of categoriesToCreate) {
-            const newCategoryRef = doc(collection(db, 'inventory_categories'));
-            const newCategory = { ...cat, businessId, id: newCategoryRef.id };
-            batch.set(newCategoryRef, newCategory);
-            localCategories.push(newCategory);
-            // Update items that need this new category
-            newInventoryItems.forEach(item => {
-                if (!item.inventoryCategoryId) {
-                    batch.update(doc(db, 'inventory', item.id), { inventoryCategoryId: newCategory.id });
-                    item.inventoryCategoryId = newCategory.id;
-                }
-            });
-        }
     
-        await batch.commit();
-
-        // Now, update local state
-        setInventoryState(prevInventory => {
-            const inventoryMap = new Map(prevInventory.map(item => [item.id, item]));
-            updatedInventoryItems.forEach(item => inventoryMap.set(item.id, item));
-            return [...inventoryMap.values(), ...newInventoryItems];
-        });
-        setInventoryCategoriesState(prev => [...prev, ...localCategories.filter(c => !prev.some(pc => pc.id === c.id))]);
+        try {
+            await batch.commit();
+    
+            // Now, update local state
+            setInventoryState(prevInventory => {
+                const inventoryMap = new Map(prevInventory.map(item => [item.id, item]));
+                updatedInventoryItems.forEach(item => inventoryMap.set(item.id, item));
+                newInventoryItems.forEach(item => inventoryMap.set(item.id, item));
+                return Array.from(inventoryMap.values());
+            });
+    
+            if (createdCategory) {
+                setInventoryCategoriesState(prev => [...prev, createdCategory!]);
+            }
+            
+        } catch (error) {
+            console.error("Error moving requisition to inventory:", error);
+            throw error; // Re-throw to be caught by the calling function
+        }
     };
     
     const addComplaint = addDocFactory('complaints');
@@ -740,7 +734,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const value: SettingsContextType = {
         featureSettings, setFeatureSettings,
         businessProfile, updateBusinessProfile,
-        allBusinesses,
+        allBusinesses, setAllBusinesses,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
