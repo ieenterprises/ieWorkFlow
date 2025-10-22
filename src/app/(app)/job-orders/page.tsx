@@ -293,13 +293,23 @@ export default function JobOrdersPage() {
 
 
     const handleAddNewJobOrder = () => {
-        const nextJobOrderNumber = `2024-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const currentYear = new Date().getFullYear();
+        const nextJobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
         setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: nextJobOrderNumber });
         setIsJobOrderDialogOpen(true);
     };
 
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
+
+        if (!editingJobOrder.customerName) {
+            toast({
+                title: "Customer Name Required",
+                description: "Please select a customer for the job order.",
+                variant: "destructive",
+            });
+            return;
+        }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const finalCost = editingJobOrder.finalCost || (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
