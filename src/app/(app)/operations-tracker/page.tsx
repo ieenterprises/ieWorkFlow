@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useSettings } from "@/hooks/use-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getJobColumns, getExpenseColumns, type JobOrderRow, type ExpenseRow } from "./columns";
+import { getJobColumns, getExpenseColumns, getUsageColumns, type JobOrderRow, type ExpenseRow, type UsageRow } from "./columns";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -84,6 +84,25 @@ export default function OperationsTrackerPage() {
     });
   }, [requests, users, jobOrders]);
   
+  const usageData = useMemo<UsageRow[]>(() => {
+    return requests.flatMap(req => {
+        const approver = users.find(u => (req.assignedToIds || []).includes(u.id));
+        return req.items
+            .filter(item => typeof item.utilizedQuantity === 'number')
+            .map(item => ({
+                id: `${req.id}-${item.id}`,
+                date: req.date,
+                jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'For Stock',
+                itemName: item.name,
+                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+                approverName: approver?.name || 'N/A',
+                requestedQty: item.quantity,
+                utilizedQty: item.utilizedQuantity!,
+                variance: item.quantity - item.utilizedQuantity!,
+            }));
+    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [requests, jobOrders, users]);
+
   const paidJobs = useMemo(() => allJobs.filter(j => j.paymentStatus === 'Fully Paid'), [allJobs]);
   const unpaidJobs = useMemo(() => allJobs.filter(j => j.paymentStatus === 'Unpaid' || j.paymentStatus === 'Partially Paid'), [allJobs]);
   
@@ -201,6 +220,7 @@ export default function OperationsTrackerPage() {
 
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
+  const usageColumns = useMemo(() => getUsageColumns(), []);
   
   const unpaidJobsTable = useReactTable({
     data: unpaidJobs,
@@ -246,14 +266,26 @@ export default function OperationsTrackerPage() {
     getFacetedUniqueValues: getFacetedUniqueValues(),
   });
 
+  const usageTable = useReactTable({
+    data: usageData,
+    columns: usageColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  });
+
   return (
     <div className="space-y-8">
       <PageHeader title="Operations Tracker" description="Track all paid and unpaid jobs and expenses." />
 
       <Tabs defaultValue="unpaid">
-        <TabsList className="mb-4 grid w-full grid-cols-2">
+        <TabsList className="mb-4 grid w-full grid-cols-3">
             <TabsTrigger value="unpaid">Unpaid / Partially Paid</TabsTrigger>
             <TabsTrigger value="paid">Fully Paid</TabsTrigger>
+            <TabsTrigger value="usage">Inventory Usage</TabsTrigger>
         </TabsList>
         
         <TabsContent value="unpaid" className="space-y-6">
@@ -471,6 +503,56 @@ export default function OperationsTrackerPage() {
             </CardContent>
           </Card>
         </TabsContent>
+        
+        <TabsContent value="usage">
+          <Card>
+            <CardHeader>
+                <CardTitle>Inventory Usage Log</CardTitle>
+                <CardDescription>A log of all utilized items from job requests, showing requested vs. used quantities.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={usageTable} filterColumn="itemName" />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {usageTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {usageTable.getRowModel().rows?.length ? (
+                                usageTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={usageColumns.length} className="h-24 text-center">
+                                    No usage data available.
+                                    </TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={usageTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
       </Tabs>
 
       <Dialog open={isPaymentDialogOpen} onOpenChange={setIsPaymentDialogOpen}>

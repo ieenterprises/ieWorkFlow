@@ -8,7 +8,7 @@ import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badg
 import { Button } from "@/components/ui/button"
 import { MoreHorizontal } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { JobOrder, Request } from "@/lib/types"
+import { JobOrder, Request, RequestItem } from "@/lib/types"
 import { Checkbox } from "@/components/ui/checkbox"
 
 export type JobOrderRow = JobOrder & {
@@ -21,6 +21,18 @@ export type ExpenseRow = Request & {
     requesterName?: string;
     amountPaid: number;
     balanceDue: number;
+}
+
+export type UsageRow = {
+    id: string;
+    date: string;
+    jobOrderNumber?: string;
+    itemName: string;
+    requesterName?: string;
+    approverName?: string;
+    requestedQty: number;
+    utilizedQty: number;
+    variance: number;
 }
 
 const currencyFormatter = (amount: number, currency: string) => {
@@ -230,5 +242,56 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
         </DropdownMenuContent>
       </DropdownMenu>
     ),
+  },
+];
+
+export const getUsageColumns = (): ColumnDef<UsageRow>[] => [
+    {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+     filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = new Date(endDate);
+      toDate.setHours(23, 59, 59, 999);
+      const fromDate = new Date(startDate);
+      fromDate.setHours(0, 0, 0, 0);
+      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
+    },
+  },
+  {
+    accessorKey: "jobOrderNumber",
+    header: "Job Order",
+  },
+  {
+    accessorKey: "itemName",
+    header: "Item Name",
+  },
+  {
+    accessorKey: "requesterName",
+    header: "Used By",
+  },
+  {
+    accessorKey: "approverName",
+    header: "Issued By",
+  },
+  {
+    accessorKey: "requestedQty",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Requested Qty" />,
+    cell: ({ row }) => <div className="text-center">{row.original.requestedQty}</div>,
+  },
+  {
+    accessorKey: "utilizedQty",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Utilized Qty" />,
+    cell: ({ row }) => <div className="text-center">{row.original.utilizedQty}</div>,
+  },
+  {
+    accessorKey: "variance",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Variance" />,
+    cell: ({ row }) => {
+        const variance = row.original.variance;
+        return <div className={`text-center font-medium ${variance > 0 ? 'text-orange-500' : variance < 0 ? 'text-destructive' : ''}`}>{variance}</div>
+    },
   },
 ];
