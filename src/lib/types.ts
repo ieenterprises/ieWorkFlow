@@ -9,6 +9,7 @@ export type Business = {
     created_at: string;
     address?: string;
     logoUrl?: string | null;
+    subscriptionEndDate?: string | null;
 }
 
 export type OfflineAction = {
@@ -191,6 +192,7 @@ export type User = Omit<Database['public']['Tables']['users']['Row'], 'permissio
     password?: string;
     businessId: string;
     temp_access_given?: boolean;
+    isSuperAdmin?: boolean;
 }
 export type Customer = {
   id: string;
@@ -629,6 +631,7 @@ export type Database = {
           department: string
           password?: string | null,
           temp_access_given?: boolean | null,
+          isSuperAdmin?: boolean | null,
         }
         Insert: {
           avatar_url?: string | null
@@ -640,6 +643,7 @@ export type Database = {
           department: string
           password?: string | null,
           temp_access_given?: boolean | null,
+          isSuperAdmin?: boolean | null,
         }
         Update: {
           avatar_url?: string | null
@@ -651,6 +655,7 @@ export type Database = {
           department?: string
           password?: string | null,
           temp_access_given?: boolean | null,
+          isSuperAdmin?: boolean | null,
         }
         Relationships: [
           {
@@ -757,3 +762,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    

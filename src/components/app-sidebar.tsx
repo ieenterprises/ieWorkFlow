@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -34,6 +35,7 @@ import {
   DollarSign,
   Contact,
   TrendingUp,
+  Shield,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -66,6 +68,7 @@ type NavItem = {
   featureFlag?: string;
   offlineDisabled?: boolean;
   tempAccessAware?: boolean;
+  superAdminOnly?: boolean;
 };
 
 const allNavItems: NavItem[] = [
@@ -82,6 +85,7 @@ const allNavItems: NavItem[] = [
   { href: "/file-manager", icon: Folder, label: "File Manager" },
   { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE" },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true },
+  { href: "/super-admin", icon: Shield, label: "Super Admin", superAdminOnly: true },
 ];
 
 export function AppSidebar() {
@@ -124,6 +128,16 @@ export function AppSidebar() {
 
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
+    
+    // Super admin sees only super admin pages
+    if (loggedInUser.isSuperAdmin) {
+        return !!item.superAdminOnly;
+    }
+    // Regular users do not see super admin pages
+    if (item.superAdminOnly) {
+        return false;
+    }
+
     if (loggedInUser.department === 'Owner') return true;
 
     // Grant access if temporary access flag is set for aware items
@@ -153,6 +167,9 @@ export function AppSidebar() {
   }
 
   const visibleNavItems = useMemo(() => {
+    if (loggedInUser?.isSuperAdmin) {
+      return allNavItems.filter(item => item.superAdminOnly);
+    }
     if (loggedInUser?.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
         return allNavItems
@@ -331,3 +348,5 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
+
+    
