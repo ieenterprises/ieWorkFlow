@@ -30,6 +30,7 @@ type SettingsContextType = {
     // Data states
     featureSettings: FeatureSettings;
     businessProfile: Business | null;
+    allBusinesses: Business[]; // For super admin
     posDevices: PosDeviceType[];
     printers: PrinterType[];
     workshopStages: WorkshopStage[];
@@ -168,6 +169,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     // States for data fetched from Firestore
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
     const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
+    const [allBusinesses, setAllBusinesses] = useState<Business[]>([]); // For super admin
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
     const [workshopStages, setWorkshopStagesState] = useState<WorkshopStage[]>([]);
@@ -279,8 +281,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             if (user) {
                 const userProfile = await fetchAndSetUser(user.uid);
                 if (userProfile && userProfile.isSuperAdmin) {
-                    // Super admin doesn't need business-specific data
-                    // Any global data for super admin can be fetched here
+                    const businessesUnsub = onSnapshot(collection(db, 'businesses'), (snapshot) => {
+                        const businessesData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Business));
+                        setAllBusinesses(businessesData);
+                    });
+                    subscriptions.push(businessesUnsub);
                 }
                 else if (userProfile && userProfile.businessId) {
                     const { businessId } = userProfile;
@@ -349,6 +354,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoadingUser(false);
                 // Clear all data on logout
                 setBusinessProfile(null);
+                setAllBusinesses([]);
                 const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
@@ -654,6 +660,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const value: SettingsContextType = {
         featureSettings, setFeatureSettings,
         businessProfile, updateBusinessProfile,
+        allBusinesses,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
@@ -712,4 +719,3 @@ export function useSettings() {
     }
     return context;
 }
-
