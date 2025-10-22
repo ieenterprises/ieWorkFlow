@@ -65,10 +65,10 @@ export default function SignUpPage() {
         
         // 4. Define all permissions for the Owner
         const ownerRolePermissions: AnyPermission[] = [
-          ...Object.keys(fileManagementPermissions) as (keyof typeof fileManagementPermissions)[],
-          ...Object.keys(teamManagementPermissions) as (keyof typeof teamManagementPermissions)[],
-          ...Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[],
-          ...Object.keys(pageAccessPermissions) as (keyof typeof pageAccessPermissions)[],
+          ...Object.keys(fileManagementPermissions),
+          ...Object.keys(teamManagementPermissions),
+          ...Object.keys(settingsPermissions),
+          ...Object.keys(pageAccessPermissions),
         ];
 
         // 5. Prepare user profile for Firestore
@@ -81,7 +81,7 @@ export default function SignUpPage() {
           permissions: ownerRolePermissions,
           created_at: new Date().toISOString(),
           businessId: businessId, // Link user to the business
-          isSuperAdmin: email.endsWith('@superadmin.com'), // Example logic for super admin
+          isSuperAdmin: false, 
         };
 
         // 6. Add user profile to 'users' collection, using the auth UID as the document ID
