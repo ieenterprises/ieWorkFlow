@@ -75,7 +75,7 @@ export default function SuperAdminSignInPage() {
             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Sign In
           </Button>
-          <div className="text-center text-sm text-muted-foreground">
+          <div className="text-center text-sm">
             Don't have an account?{" "}
             <Link href="/super-admin/sign-up" className="underline text-primary">
               Sign Up
