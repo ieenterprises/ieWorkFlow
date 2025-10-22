@@ -62,6 +62,7 @@ export default function SuperAdminDashboardPage() {
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [subscriptionStartDate, setSubscriptionStartDate] = useState<Date | undefined>();
   const [subscriptionEndDate, setSubscriptionEndDate] = useState<Date | undefined>();
+  const [subscriptionMonths, setSubscriptionMonths] = useState<number>(1);
   const [featureAccess, setFeatureAccess] = useState<FeatureSettings>({});
   const [isSaving, setIsSaving] = useState(false);
   const { toast } = useToast();
@@ -83,6 +84,9 @@ export default function SuperAdminDashboardPage() {
       setSubscriptionStartDate(startDate);
       setSubscriptionEndDate(endDate);
       
+      const months = differenceInCalendarMonths(endDate, startDate) || 1;
+      setSubscriptionMonths(months);
+      
       const businessSettingsRef = doc(db, 'settings', selectedBusiness.id);
       getDoc(businessSettingsRef).then(docSnap => {
           if (docSnap.exists()) {
@@ -96,6 +100,13 @@ export default function SuperAdminDashboardPage() {
       });
     }
   }, [selectedBusiness]);
+  
+  useEffect(() => {
+    if (subscriptionStartDate && subscriptionMonths > 0) {
+        setSubscriptionEndDate(addMonths(subscriptionStartDate, subscriptionMonths));
+    }
+  }, [subscriptionStartDate, subscriptionMonths]);
+
 
   const handleManageClick = (business: Business) => {
     setSelectedBusiness(business);
@@ -207,7 +218,7 @@ export default function SuperAdminDashboardPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="py-4 space-y-6">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="start-date">Subscription Start Date</Label>
                 <Popover>
@@ -233,6 +244,16 @@ export default function SuperAdminDashboardPage() {
                     />
                   </PopoverContent>
                 </Popover>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="subscription-months">Subscription Months</Label>
+                <Input
+                    id="subscription-months"
+                    type="number"
+                    value={subscriptionMonths}
+                    onChange={(e) => setSubscriptionMonths(Number(e.target.value) || 1)}
+                    min={1}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="end-date">Subscription End Date</Label>
