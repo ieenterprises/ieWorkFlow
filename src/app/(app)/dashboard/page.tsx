@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState } from 'react';
@@ -204,14 +203,11 @@ export default function DashboardPage() {
     };
 
     const handleSaveItemUsage = async () => {
-        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
-    
-        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
-        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
+        if (!selectedRequest || !editingRequestItem) return;
     
         try {
             await runTransaction(db, async (transaction) => {
-                const requestRef = doc(db, 'requests', selectedRequest!.id);
+                const requestRef = doc(db, 'requests', selectedRequest.id);
                 const requestDoc = await transaction.get(requestRef);
                 if (!requestDoc.exists()) {
                     throw new Error("Request document not found!");
@@ -220,38 +216,41 @@ export default function DashboardPage() {
                 const currentRequestData = requestDoc.data() as Request;
     
                 const updatedItems = currentRequestData.items.map(item =>
-                    item.id === editingRequestItem!.id
+                    item.id === editingRequestItem.id
                         ? { ...item, utilizedQuantity }
                         : item
                 );
-                
+    
+                // Determine if all items in the request have had their usage updated
                 const allItemsUpdated = updatedItems.every(item => item.utilizedQuantity !== undefined);
                 const newStatus = allItemsUpdated ? 'Completed' : currentRequestData.status;
     
-                transaction.update(requestRef, { items: updatedItems, status: newStatus });
+                transaction.update(requestRef, { 
+                    items: updatedItems,
+                    status: newStatus 
+                });
     
-                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
-                    const q = query(
-                        collection(db, "inventory"),
-                        where("businessId", "==", loggedInUser.businessId),
-                        where("name", "==", editingRequestItem.name),
-                        where("price", "==", editingRequestItem.price),
-                        limit(1)
-                    );
-                    const inventorySnapshot = await getDocs(q);
-                    
-                    if (!inventorySnapshot.empty) {
-                        const inventoryDoc = inventorySnapshot.docs[0];
-                        const inventoryItem = inventoryDoc.data() as InventoryItem;
-                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
-                        
-                        if (newQuantity < 0) {
-                             throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
+                // If the entire request is now completed, we perform the final inventory adjustment.
+                // This adjustment only happens once when the status transitions to 'Completed'.
+                if (newStatus === 'Completed' && currentRequestData.status !== 'Completed') {
+                    for (const item of updatedItems) {
+                        if (item.inventoryItemId) {
+                             const inventoryItemRef = doc(db, 'inventory', item.inventoryItemId);
+                             const inventoryDoc = await transaction.get(inventoryItemRef);
+                             
+                             if (inventoryDoc.exists()) {
+                                 const inventoryItem = inventoryDoc.data() as InventoryItem;
+                                 const quantityToSubtract = item.utilizedQuantity || 0;
+                                 const newQuantity = (inventoryItem.quantity || 0) - quantityToSubtract;
+                                 
+                                 // We allow it to go negative, representing a debt to be reconciled later.
+                                 transaction.update(inventoryItemRef, { quantity: newQuantity });
+                             }
                         }
-
-                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }
+                
+                // Optimistically update local state for UI responsiveness
                 const updatedRequest = { ...currentRequestData, items: updatedItems, status: newStatus };
                 setSelectedRequest(updatedRequest);
 
@@ -653,9 +652,3 @@ export default function DashboardPage() {
         </div>
     );
 }
-
-    
-
-    
-
-

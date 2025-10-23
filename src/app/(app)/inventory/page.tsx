@@ -275,7 +275,20 @@ export default function InventoryPage() {
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   const requisitionsAwaitingStocking = useMemo(() => {
-    return requests.filter(req => req.status === 'Approved');
+    return requests
+        .filter(req => req.status === 'Approved')
+        .map(req => {
+            const updatedItems = req.items.map(item => ({
+                ...item,
+                quantity: item.quantity - (item.utilizedQuantity || 0)
+            })).filter(item => item.quantity > 0);
+            
+            return {
+                ...req,
+                items: updatedItems,
+            };
+        })
+        .filter(req => req.items.length > 0);
   }, [requests]);
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
@@ -356,11 +369,8 @@ export default function InventoryPage() {
   };
 
   const filteredItems = useMemo(() => {
-    if (!activeTab) {
-        return inventory.filter(item => !searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()));
-    }
     return inventory.filter(item => 
-        item.inventoryCategoryId === activeTab &&
+        (!activeTab || item.inventoryCategoryId === activeTab) &&
         (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
     );
   }, [inventory, searchTerm, activeTab]);
