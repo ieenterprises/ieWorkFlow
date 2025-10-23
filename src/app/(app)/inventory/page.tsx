@@ -819,7 +819,7 @@ export default function InventoryPage() {
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
                             <InventoryTable 
-                                items={filteredItems.filter(i => i.inventoryCategoryId === cat.id)} 
+                                items={filteredItems} 
                                 currency={currency}
                                 selectedItems={selectedItems}
                                 onSelectionChange={handleSelectionChange} 
