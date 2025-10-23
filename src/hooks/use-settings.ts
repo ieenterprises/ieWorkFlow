@@ -84,7 +84,7 @@ type SettingsContextType = {
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
-    moveRequisitionToInventory: (requisition: Request) => Promise<void>;
+    moveRequisitionToInventory: (requisition: Request, items: RequestItem[], itemFiles: Record<string, File | null>) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
     deleteComplaint: (id: string) => Promise<void>;
@@ -518,26 +518,40 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         return true;
     };
 
-    const moveRequisitionToInventory = async (requisition: Request) => {
+    const moveRequisitionToInventory = async (requisition: Request, updatedItems: RequestItem[], itemFiles: Record<string, File | null>) => {
         if (!loggedInUser?.businessId) return;
     
         const businessId = loggedInUser.businessId;
+        const batch = writeBatch(db);
         const newInventoryItems: InventoryItem[] = [];
-        const updatedInventoryItems: InventoryItem[] = [];
+        const updatedInventoryItemQuantities: Record<string, number> = {};
         let createdCategory: InventoryCategory | null = null;
     
-        const batch = writeBatch(db);
-    
-        for (const item of requisition.items) {
-            const quantityToAdd = item.quantity - (item.utilizedQuantity || 0);
+        for (const item of updatedItems) {
+            const quantityToAdd = item.quantity;
             if (quantityToAdd <= 0) continue;
     
             const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
-    
+            let finalInvoicePath: string | null = null;
+            const invoiceFile = itemFiles[item.id];
+            
+            if (invoiceFile) {
+                const invoiceFilePath = `inventory_invoices/${existingItem?.id || doc(collection(db, "inventory")).id}/${invoiceFile.name}`;
+                try {
+                    await uploadFile(businessId, `inventory_invoices/${existingItem?.id || doc(collection(db, "inventory")).id}`, invoiceFile, () => {});
+                    finalInvoicePath = invoiceFilePath;
+                } catch(e) {
+                    console.error("Invoice upload failed for item:", item.name, e);
+                }
+            }
+
             if (existingItem) {
                 const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
-                batch.update(doc(db, "inventory", existingItem.id), { quantity: newQuantity });
-                updatedInventoryItems.push({ ...existingItem, quantity: newQuantity });
+                const updateData: Partial<InventoryItem> = { quantity: newQuantity };
+                if (finalInvoicePath) updateData.invoicePath = finalInvoicePath;
+                
+                batch.update(doc(db, "inventory", existingItem.id), updateData);
+                updatedInventoryItemQuantities[existingItem.id] = newQuantity;
             } else {
                 let categoryId: string;
                 let uncategorized = inventoryCategories.find(cat => cat.name === 'Uncategorized');
@@ -562,11 +576,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     price: item.price,
                     inventoryCategoryId: categoryId,
                     businessId: businessId,
+                    invoicePath: finalInvoicePath
                 };
                 batch.set(newInventoryItemRef, newItemData);
                 newInventoryItems.push(newItemData);
             }
         }
+        
+        batch.update(doc(db, "requests", requisition.id), { status: "Completed" });
     
         try {
             await batch.commit();
@@ -574,7 +591,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             // Now, update local state
             setInventoryState(prevInventory => {
                 const inventoryMap = new Map(prevInventory.map(item => [item.id, item]));
-                updatedInventoryItems.forEach(item => inventoryMap.set(item.id, item));
+                Object.entries(updatedInventoryItemQuantities).forEach(([id, quantity]) => {
+                    const existing = inventoryMap.get(id);
+                    if (existing) inventoryMap.set(id, { ...existing, quantity });
+                });
                 newInventoryItems.forEach(item => inventoryMap.set(item.id, item));
                 return Array.from(inventoryMap.values());
             });
@@ -582,6 +602,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             if (createdCategory) {
                 setInventoryCategoriesState(prev => [...prev, createdCategory!]);
             }
+            
+            // Update requisition status locally
+            setRequestsState(prev => prev.map(req => req.id === requisition.id ? { ...req, status: 'Completed' } : req));
             
         } catch (error) {
             console.error("Error moving requisition to inventory:", error);

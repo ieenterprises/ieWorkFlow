@@ -229,6 +229,8 @@ export default function InventoryPage() {
   
   const [isConfirmMoveDialogOpen, setIsConfirmMoveDialogOpen] = useState(false);
   const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
+  const [movingItems, setMovingItems] = useState<RequestItem[]>([]);
+  const [movingItemFiles, setMovingItemFiles] = useState<Record<string, File | null>>({});
 
   const [isMultiUpdateDialogOpen, setIsMultiUpdateDialogOpen] = useState(false);
   const [itemsToUpdate, setItemsToUpdate] = useState<InventoryItem[]>([]);
@@ -272,20 +274,57 @@ export default function InventoryPage() {
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
     setRequisitionToMove(req);
+    // Initialize items with their current data for the dialog
+    setMovingItems([...req.items]);
+    setMovingItemFiles({});
     setIsConfirmMoveDialogOpen(true);
   };
   
-  const handleConfirmMoveRequisition = async () => {
+ const handleConfirmMoveRequisition = async () => {
     if (!requisitionToMove) return;
+    setIsSaving(true);
     try {
-      await moveRequisitionToInventory(requisitionToMove);
+      // Pass the edited items and their files to the context function
+      await moveRequisitionToInventory(requisitionToMove, movingItems, movingItemFiles);
       toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
     } catch (error: any) {
       toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
     } finally {
+      setIsSaving(false);
       setIsConfirmMoveDialogOpen(false);
       setRequisitionToMove(null);
+      setMovingItems([]);
     }
+  };
+
+  const handleMovingItemChange = (itemId: string, field: 'price' | 'quantity', value: number) => {
+    setMovingItems(prev => prev.map(item => {
+        if (item.id === itemId) {
+            const newItem = { ...item, [field]: value };
+            // Recalculate total if unit price or quantity changes
+            if (field === 'price' || field === 'quantity') {
+                const total = newItem.price * newItem.quantity;
+                // You might want a separate state for total price if it's complex
+            }
+            return newItem;
+        }
+        return item;
+    }));
+  };
+
+  const handleMovingItemTotalPriceChange = (itemId: string, totalPrice: number) => {
+    setMovingItems(prev => prev.map(item => {
+        if (item.id === itemId) {
+            const quantity = item.quantity || 1;
+            const newPrice = quantity > 0 ? parseFloat((totalPrice / quantity).toFixed(2)) : 0;
+            return { ...item, price: newPrice };
+        }
+        return item;
+    }));
+  };
+  
+  const handleMovingItemFileChange = (itemId: string, file: File | null) => {
+    setMovingItemFiles(prev => ({ ...prev, [itemId]: file }));
   };
 
 
@@ -1087,29 +1126,71 @@ export default function InventoryPage() {
         </Dialog>
         
         {/* Confirm Move Requisition Dialog */}
-        <AlertDialog open={isConfirmMoveDialogOpen} onOpenChange={setIsConfirmMoveDialogOpen}>
-            <AlertDialogContent>
-                <AlertDialogHeader>
-                    <AlertDialogTitle>Confirm Move to Inventory</AlertDialogTitle>
-                    <AlertDialogDescription>
-                        This will add the items from this requisition to your main inventory. This action cannot be undone. Are you sure?
-                    </AlertDialogDescription>
-                </AlertDialogHeader>
-                <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2 text-sm">
-                    <h4 className="font-semibold mb-2">Items to be Added/Updated:</h4>
-                    {requisitionToMove?.items.map(item => (
-                        <div key={item.id} className="flex justify-between">
-                            <span>{item.name}</span>
-                            <span className="font-medium">Qty: {item.quantity}</span>
+        <Dialog open={isConfirmMoveDialogOpen} onOpenChange={setIsConfirmMoveDialogOpen}>
+            <DialogContent className="max-w-3xl">
+                <DialogHeader>
+                    <DialogTitle>Move Requisition to Inventory</DialogTitle>
+                    <DialogDescription>
+                        Confirm quantities and prices, and upload invoices before adding items to your main inventory.
+                    </DialogDescription>
+                </DialogHeader>
+                <ScrollArea className="max-h-[60vh]">
+                <div className="py-4 space-y-4 pr-6">
+                    {movingItems.map(item => (
+                        <div key={item.id} className="space-y-4 p-4 border rounded-lg">
+                            <h4 className="font-semibold">{item.name}</h4>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor={`move-qty-${item.id}`}>Quantity</Label>
+                                    <Input
+                                        id={`move-qty-${item.id}`}
+                                        type="number"
+                                        value={item.quantity}
+                                        onChange={(e) => handleMovingItemChange(item.id, 'quantity', Number(e.target.value))}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor={`move-price-${item.id}`}>Unit Price</Label>
+                                    <Input
+                                        id={`move-price-${item.id}`}
+                                        type="number"
+                                        step="0.01"
+                                        value={item.price}
+                                        onChange={(e) => handleMovingItemChange(item.id, 'price', Number(e.target.value))}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor={`move-total-${item.id}`}>Total Price</Label>
+                                    <Input
+                                        id={`move-total-${item.id}`}
+                                        type="number"
+                                        step="0.01"
+                                        value={(item.price * item.quantity).toFixed(2)}
+                                        onChange={(e) => handleMovingItemTotalPriceChange(item.id, Number(e.target.value))}
+                                    />
+                                </div>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor={`move-invoice-${item.id}`}>Upload Invoice</Label>
+                                <Input 
+                                  id={`move-invoice-${item.id}`} 
+                                  type="file" 
+                                  onChange={(e) => handleMovingItemFileChange(item.id, e.target.files ? e.target.files[0] : null)}
+                                />
+                            </div>
                         </div>
                     ))}
                 </div>
-                <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleConfirmMoveRequisition}>Confirm & Move</AlertDialogAction>
-                </AlertDialogFooter>
-            </AlertDialogContent>
-        </AlertDialog>
+                </ScrollArea>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsConfirmMoveDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleConfirmMoveRequisition} disabled={isSaving}>
+                        {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Confirm & Move
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </div>
   );
 }
