@@ -276,7 +276,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-        .filter(req => req.status === 'Approved')
+        .filter(req => req.status === 'Approved' && req.items.some(item => (item.quantity - (item.utilizedQuantity || 0)) > 0))
         .map(req => {
             const updatedItems = req.items.map(item => ({
                 ...item,
@@ -287,9 +287,9 @@ export default function InventoryPage() {
                 ...req,
                 items: updatedItems,
             };
-        })
-        .filter(req => req.items.length > 0);
+        });
   }, [requests]);
+
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
     setRequisitionToMove(req);
