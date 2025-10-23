@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -25,6 +25,12 @@ export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
 ];
 
 // --- Context and Provider ---
+
+type MovingItem = RequestItem & {
+    inventoryCategoryId?: string;
+    imageFile?: File | null;
+    invoiceFile?: File | null;
+};
 
 type SettingsContextType = {
     // Data states
@@ -84,7 +90,7 @@ type SettingsContextType = {
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
-    moveRequisitionToInventory: (requisition: Request, items: RequestItem[], itemFiles: Record<string, File | null>) => Promise<void>;
+    moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
     deleteComplaint: (id: string) => Promise<void>;
@@ -518,68 +524,69 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         return true;
     };
 
-    const moveRequisitionToInventory = async (requisition: Request, updatedItems: RequestItem[], itemFiles: Record<string, File | null>) => {
+    const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
     
         const businessId = loggedInUser.businessId;
         const batch = writeBatch(db);
-        const newInventoryItems: InventoryItem[] = [];
-        const updatedInventoryItemQuantities: Record<string, number> = {};
-        let createdCategory: InventoryCategory | null = null;
     
-        for (const item of updatedItems) {
+        for (const item of movingItems) {
             const quantityToAdd = item.quantity;
             if (quantityToAdd <= 0) continue;
-    
-            const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
-            let finalInvoicePath: string | null = null;
-            const invoiceFile = itemFiles[item.id];
             
-            if (invoiceFile) {
-                const invoiceFilePath = `inventory_invoices/${existingItem?.id || doc(collection(db, "inventory")).id}/${invoiceFile.name}`;
+            // Handle file uploads first
+            let finalInvoicePath: string | null = null;
+            let finalImageUrl: string | null = null;
+            
+            const existingItem = inventory.find(invItem => invItem.name === item.name);
+            const targetItemId = existingItem?.id || doc(collection(db, "inventory")).id;
+            
+            if (item.invoiceFile) {
+                const invoiceFilePath = `inventory_invoices/${targetItemId}/${item.invoiceFile.name}`;
                 try {
-                    await uploadFile(businessId, `inventory_invoices/${existingItem?.id || doc(collection(db, "inventory")).id}`, invoiceFile, () => {});
+                    await uploadFile(businessId, `inventory_invoices/${targetItemId}`, item.invoiceFile, () => {});
                     finalInvoicePath = invoiceFilePath;
-                } catch(e) {
-                    console.error("Invoice upload failed for item:", item.name, e);
-                }
+                } catch(e) { console.error("Invoice upload failed:", e); throw new Error(`Invoice upload failed for ${item.name}.`); }
+            }
+            
+            if (item.imageFile) {
+                 const imageFilePath = `inventory_images/${targetItemId}/${item.imageFile.name}`;
+                try {
+                    await uploadFile(businessId, `inventory_images/${targetItemId}`, item.imageFile, () => {});
+                    finalImageUrl = await getPublicUrl(businessId, imageFilePath);
+                } catch(e) { console.error("Image upload failed:", e); }
             }
 
             if (existingItem) {
+                // Update existing item
                 const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
-                const updateData: Partial<InventoryItem> = { quantity: newQuantity };
-                if (finalInvoicePath) updateData.invoicePath = finalInvoicePath;
-                
+                const updateData: Partial<InventoryItem> = { 
+                    quantity: newQuantity,
+                    price: item.price, // Always update price
+                    invoicePath: finalInvoicePath || existingItem.invoicePath, // Update if new invoice is provided
+                    imageUrl: finalImageUrl || existingItem.imageUrl // Update if new image is provided
+                };
                 batch.update(doc(db, "inventory", existingItem.id), updateData);
-                updatedInventoryItemQuantities[existingItem.id] = newQuantity;
             } else {
-                let categoryId: string;
-                let uncategorized = inventoryCategories.find(cat => cat.name === 'Uncategorized');
-                
-                if (uncategorized) {
-                    categoryId = uncategorized.id;
-                } else if (createdCategory) {
-                    categoryId = createdCategory.id;
-                } else {
-                    const newCategoryRef = doc(collection(db, 'inventory_categories'));
-                    const newCategoryData = { name: 'Uncategorized', businessId };
-                    batch.set(newCategoryRef, newCategoryData);
-                    categoryId = newCategoryRef.id;
-                    createdCategory = { ...newCategoryData, id: categoryId };
+                // Create new item
+                let categoryId = item.inventoryCategoryId;
+                if (!categoryId && inventoryCategories.length > 0) {
+                    categoryId = inventoryCategories.find(c => c.name === "Uncategorized")?.id || inventoryCategories[0].id;
+                } else if (!categoryId) {
+                     // This case should be prevented by the UI, but as a fallback:
+                    throw new Error("No category selected or available for new item: " + item.name);
                 }
 
-                const newInventoryItemRef = doc(collection(db, "inventory"));
-                const newItemData: InventoryItem = {
-                    id: newInventoryItemRef.id,
+                const newItemData: Omit<InventoryItem, 'id'> = {
                     name: item.name,
                     quantity: quantityToAdd,
                     price: item.price,
                     inventoryCategoryId: categoryId,
                     businessId: businessId,
-                    invoicePath: finalInvoicePath
+                    invoicePath: finalInvoicePath,
+                    imageUrl: finalImageUrl
                 };
-                batch.set(newInventoryItemRef, newItemData);
-                newInventoryItems.push(newItemData);
+                batch.set(doc(db, "inventory", targetItemId), newItemData);
             }
         }
         
@@ -587,25 +594,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         try {
             await batch.commit();
-    
-            // Now, update local state
-            setInventoryState(prevInventory => {
-                const inventoryMap = new Map(prevInventory.map(item => [item.id, item]));
-                Object.entries(updatedInventoryItemQuantities).forEach(([id, quantity]) => {
-                    const existing = inventoryMap.get(id);
-                    if (existing) inventoryMap.set(id, { ...existing, quantity });
-                });
-                newInventoryItems.forEach(item => inventoryMap.set(item.id, item));
-                return Array.from(inventoryMap.values());
-            });
-    
-            if (createdCategory) {
-                setInventoryCategoriesState(prev => [...prev, createdCategory!]);
-            }
-            
-            // Update requisition status locally
-            setRequestsState(prev => prev.map(req => req.id === requisition.id ? { ...req, status: 'Completed' } : req));
-            
         } catch (error) {
             console.error("Error moving requisition to inventory:", error);
             throw error; // Re-throw to be caught by the calling function

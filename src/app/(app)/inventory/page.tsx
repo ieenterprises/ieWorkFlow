@@ -76,6 +76,13 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   invoicePath: null,
 };
 
+type MovingItem = RequestItem & {
+    inventoryCategoryId?: string;
+    imageFile?: File | null;
+    invoiceFile?: File | null;
+};
+
+
 const InventoryTable = ({ 
     items, 
     currency, 
@@ -229,8 +236,7 @@ export default function InventoryPage() {
   
   const [isConfirmMoveDialogOpen, setIsConfirmMoveDialogOpen] = useState(false);
   const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
-  const [movingItems, setMovingItems] = useState<RequestItem[]>([]);
-  const [movingItemFiles, setMovingItemFiles] = useState<Record<string, File | null>>({});
+  const [movingItems, setMovingItems] = useState<MovingItem[]>([]);
 
   const [isMultiUpdateDialogOpen, setIsMultiUpdateDialogOpen] = useState(false);
   const [itemsToUpdate, setItemsToUpdate] = useState<InventoryItem[]>([]);
@@ -274,18 +280,24 @@ export default function InventoryPage() {
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
     setRequisitionToMove(req);
-    // Initialize items with their current data for the dialog
-    setMovingItems([...req.items]);
-    setMovingItemFiles({});
+    const itemsToMove: MovingItem[] = req.items.map(item => ({
+        ...item,
+        inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || inventoryCategories[0]?.id || '',
+        imageFile: null,
+        invoiceFile: null,
+    }));
+    setMovingItems(itemsToMove);
     setIsConfirmMoveDialogOpen(true);
   };
   
- const handleConfirmMoveRequisition = async () => {
-    if (!requisitionToMove) return;
+  const handleConfirmMoveRequisition = async () => {
+    if (!requisitionToMove || movingItems.some(item => !item.invoiceFile)) {
+        toast({ title: "Invoice Required", description: "An invoice must be uploaded for every item.", variant: "destructive" });
+        return;
+    }
     setIsSaving(true);
     try {
-      // Pass the edited items and their files to the context function
-      await moveRequisitionToInventory(requisitionToMove, movingItems, movingItemFiles);
+      await moveRequisitionToInventory(requisitionToMove, movingItems);
       toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
     } catch (error: any) {
       toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
@@ -297,16 +309,10 @@ export default function InventoryPage() {
     }
   };
 
-  const handleMovingItemChange = (itemId: string, field: 'price' | 'quantity', value: number) => {
+  const handleMovingItemChange = (itemId: string, field: 'price' | 'quantity' | 'inventoryCategoryId', value: number | string) => {
     setMovingItems(prev => prev.map(item => {
         if (item.id === itemId) {
-            const newItem = { ...item, [field]: value };
-            // Recalculate total if unit price or quantity changes
-            if (field === 'price' || field === 'quantity') {
-                const total = newItem.price * newItem.quantity;
-                // You might want a separate state for total price if it's complex
-            }
-            return newItem;
+            return { ...item, [field]: value };
         }
         return item;
     }));
@@ -323,8 +329,10 @@ export default function InventoryPage() {
     }));
   };
   
-  const handleMovingItemFileChange = (itemId: string, file: File | null) => {
-    setMovingItemFiles(prev => ({ ...prev, [itemId]: file }));
+  const handleMovingItemFileChange = (itemId: string, fileType: 'imageFile' | 'invoiceFile', file: File | null) => {
+    setMovingItems(prev => prev.map(item => 
+        item.id === itemId ? { ...item, [fileType]: file } : item
+    ));
   };
 
 
@@ -348,17 +356,15 @@ export default function InventoryPage() {
   };
 
   const filteredItems = useMemo(() => {
-    let items = inventory;
-    if (activeTab) {
-      items = items.filter(item => item.inventoryCategoryId === activeTab);
+    if (!activeTab) {
+        return inventory.filter(item => !searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()));
     }
-    if (!searchTerm) return items;
-    
-    const lowercasedTerm = searchTerm.toLowerCase();
-    return items.filter(item =>
-      item.name.toLowerCase().includes(lowercasedTerm)
+    return inventory.filter(item => 
+        item.inventoryCategoryId === activeTab &&
+        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
     );
   }, [inventory, searchTerm, activeTab]);
+
   
   const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new') => {
     setDialogMode(mode);
@@ -819,7 +825,7 @@ export default function InventoryPage() {
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
                             <InventoryTable 
-                                items={filteredItems} 
+                                items={filteredItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                 currency={currency}
                                 selectedItems={selectedItems}
                                 onSelectionChange={handleSelectionChange} 
@@ -1131,7 +1137,7 @@ export default function InventoryPage() {
                 <DialogHeader>
                     <DialogTitle>Move Requisition to Inventory</DialogTitle>
                     <DialogDescription>
-                        Confirm quantities and prices, and upload invoices before adding items to your main inventory.
+                        Confirm quantities, prices, categories, and upload files before adding items to your main inventory.
                     </DialogDescription>
                 </DialogHeader>
                 <ScrollArea className="max-h-[60vh]">
@@ -1171,12 +1177,35 @@ export default function InventoryPage() {
                                 </div>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor={`move-invoice-${item.id}`}>Upload Invoice</Label>
-                                <Input 
-                                  id={`move-invoice-${item.id}`} 
-                                  type="file" 
-                                  onChange={(e) => handleMovingItemFileChange(item.id, e.target.files ? e.target.files[0] : null)}
-                                />
+                                <Label htmlFor={`move-category-${item.id}`}>Category</Label>
+                                <Select value={item.inventoryCategoryId} onValueChange={(value) => handleMovingItemChange(item.id, 'inventoryCategoryId', value)}>
+                                    <SelectTrigger><SelectValue placeholder="Select category..." /></SelectTrigger>
+                                    <SelectContent>
+                                        {inventoryCategories.map(cat => (
+                                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor={`move-invoice-${item.id}`}>Upload Invoice (Required)</Label>
+                                    <Input 
+                                      id={`move-invoice-${item.id}`} 
+                                      type="file" 
+                                      onChange={(e) => handleMovingItemFileChange(item.id, 'invoiceFile', e.target.files ? e.target.files[0] : null)}
+                                      required
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor={`move-image-${item.id}`}>Upload Item Image</Label>
+                                    <Input 
+                                      id={`move-image-${item.id}`} 
+                                      type="file" 
+                                      accept="image/*"
+                                      onChange={(e) => handleMovingItemFileChange(item.id, 'imageFile', e.target.files ? e.target.files[0] : null)}
+                                    />
+                                </div>
                             </div>
                         </div>
                     ))}
