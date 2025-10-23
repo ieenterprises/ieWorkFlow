@@ -529,16 +529,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         const businessId = loggedInUser.businessId;
         const batch = writeBatch(db);
+        let newInventoryCategories: InventoryCategory[] = [];
     
         for (const item of movingItems) {
             const quantityToAdd = item.quantity;
             if (quantityToAdd <= 0) continue;
             
-            // Handle file uploads first
             let finalInvoicePath: string | null = null;
             let finalImageUrl: string | null = null;
-            
-            const existingItem = inventory.find(invItem => invItem.name === item.name);
+
+            const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
             const targetItemId = existingItem?.id || doc(collection(db, "inventory")).id;
             
             if (item.invoiceFile) {
@@ -558,23 +558,25 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             }
 
             if (existingItem) {
-                // Update existing item
                 const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
                 const updateData: Partial<InventoryItem> = { 
                     quantity: newQuantity,
-                    price: item.price, // Always update price
-                    invoicePath: finalInvoicePath || existingItem.invoicePath, // Update if new invoice is provided
-                    imageUrl: finalImageUrl || existingItem.imageUrl // Update if new image is provided
+                    price: item.price,
+                    invoicePath: finalInvoicePath || existingItem.invoicePath,
+                    imageUrl: finalImageUrl || existingItem.imageUrl
                 };
                 batch.update(doc(db, "inventory", existingItem.id), updateData);
             } else {
-                // Create new item
                 let categoryId = item.inventoryCategoryId;
-                if (!categoryId && inventoryCategories.length > 0) {
-                    categoryId = inventoryCategories.find(c => c.name === "Uncategorized")?.id || inventoryCategories[0].id;
-                } else if (!categoryId) {
-                     // This case should be prevented by the UI, but as a fallback:
-                    throw new Error("No category selected or available for new item: " + item.name);
+                if (!categoryId) {
+                    let uncategorized = inventoryCategories.find(c => c.name === 'Uncategorized');
+                    if (!uncategorized) {
+                        const newCatRef = doc(collection(db, 'inventory_categories'));
+                        uncategorized = { id: newCatRef.id, name: 'Uncategorized', businessId };
+                        batch.set(newCatRef, { name: 'Uncategorized', businessId });
+                        newInventoryCategories.push(uncategorized);
+                    }
+                    categoryId = uncategorized.id;
                 }
 
                 const newItemData: Omit<InventoryItem, 'id'> = {
@@ -594,9 +596,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         try {
             await batch.commit();
+            // Manually update local state if new categories were created
+            if (newInventoryCategories.length > 0) {
+              setInventoryCategoriesState(prev => [...prev, ...newInventoryCategories]);
+            }
         } catch (error) {
             console.error("Error moving requisition to inventory:", error);
-            throw error; // Re-throw to be caught by the calling function
+            throw error;
         }
     };
     
