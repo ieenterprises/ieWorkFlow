@@ -276,7 +276,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-        .filter(req => req.status === 'Approved')
+        .filter(req => req.status === 'Approved' || req.status === 'Completed')
         .map(req => {
             const updatedItems = req.items.map(item => ({
                 ...item,
