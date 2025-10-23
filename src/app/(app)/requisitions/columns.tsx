@@ -35,7 +35,6 @@ type GetColumnsProps = {
     handleOpenRequisitionDialog: (req: Request) => void;
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
-    handleOpenMoveToInventoryDialog: (req: Request) => void;
     onPreviewInvoice: (requisition: Request) => void;
 }
 
@@ -45,7 +44,6 @@ export const getColumns = ({
     handleOpenRequisitionDialog,
     handleOpenPrintDialog,
     handleDeleteRequisition,
-    handleOpenMoveToInventoryDialog,
     onPreviewInvoice,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
@@ -186,11 +184,6 @@ export const getColumns = ({
                             >
                                 <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
-                            {requisition.status === 'Approved' && (
-                                <DropdownMenuItem onClick={() => handleOpenMoveToInventoryDialog(requisition)}>
-                                    <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                                </DropdownMenuItem>
-                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                                 className="text-destructive"

@@ -20,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,15 +38,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -64,6 +63,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Separator } from "@/components/ui/separator";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -211,7 +211,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
   
@@ -225,6 +225,9 @@ export default function InventoryPage() {
   const [isMoveItemDialogOpen, setIsMoveItemDialogOpen] = useState(false);
   const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
   const [destinationCategoryId, setDestinationCategoryId] = useState<string>('');
+  
+  const [isConfirmMoveDialogOpen, setIsConfirmMoveDialogOpen] = useState(false);
+  const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
 
   const [isMultiUpdateDialogOpen, setIsMultiUpdateDialogOpen] = useState(false);
   const [itemsToUpdate, setItemsToUpdate] = useState<InventoryItem[]>([]);
@@ -261,6 +264,29 @@ export default function InventoryPage() {
   }, [editingItem]);
   
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
+
+  const requisitionsAwaitingStocking = useMemo(() => {
+    return requests.filter(req => req.status === 'Approved');
+  }, [requests]);
+
+  const handleOpenMoveRequisitionDialog = (req: Request) => {
+    setRequisitionToMove(req);
+    setIsConfirmMoveDialogOpen(true);
+  };
+  
+  const handleConfirmMoveRequisition = async () => {
+    if (!requisitionToMove) return;
+    try {
+      await moveRequisitionToInventory(requisitionToMove);
+      toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
+    } catch (error: any) {
+      toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
+    } finally {
+      setIsConfirmMoveDialogOpen(false);
+      setRequisitionToMove(null);
+    }
+  };
+
 
   const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newPrice = parseFloat(e.target.value) || 0;
@@ -664,6 +690,48 @@ export default function InventoryPage() {
   return (
     <div className="space-y-8">
       <PageHeader title="Inventory" description="Manage your stock of items and materials." />
+      
+      <Card>
+        <CardHeader>
+            <CardTitle>Requisitions Awaiting Stocking</CardTitle>
+            <CardDescription>Approved requisitions waiting to be added to the inventory.</CardDescription>
+        </CardHeader>
+        <CardContent>
+            <Table>
+                <TableHeader>
+                    <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Description</TableHead>
+                        <TableHead>Items</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    {requisitionsAwaitingStocking.length > 0 ? (
+                        requisitionsAwaitingStocking.map(req => (
+                            <TableRow key={req.id}>
+                                <TableCell>{new Date(req.date).toLocaleDateString()}</TableCell>
+                                <TableCell>{req.description}</TableCell>
+                                <TableCell>{req.items.length}</TableCell>
+                                <TableCell className="text-right">
+                                    <Button size="sm" onClick={() => handleOpenMoveRequisitionDialog(req)}>
+                                        <Warehouse className="mr-2 h-4 w-4" /> Move to Inventory
+                                    </Button>
+                                </TableCell>
+                            </TableRow>
+                        ))
+                    ) : (
+                        <TableRow>
+                            <TableCell colSpan={4} className="text-center h-24">No requisitions awaiting stocking.</TableCell>
+                        </TableRow>
+                    )}
+                </TableBody>
+            </Table>
+        </CardContent>
+      </Card>
+      
+      <Separator />
+
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1016,6 +1084,31 @@ export default function InventoryPage() {
                 )}
             </DialogContent>
         </Dialog>
+        
+        {/* Confirm Move Requisition Dialog */}
+        <AlertDialog open={isConfirmMoveDialogOpen} onOpenChange={setIsConfirmMoveDialogOpen}>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>Confirm Move to Inventory</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        This will add the items from this requisition to your main inventory. This action cannot be undone. Are you sure?
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2 text-sm">
+                    <h4 className="font-semibold mb-2">Items to be Added/Updated:</h4>
+                    {requisitionToMove?.items.map(item => (
+                        <div key={item.id} className="flex justify-between">
+                            <span>{item.name}</span>
+                            <span className="font-medium">Qty: {item.quantity}</span>
+                        </div>
+                    ))}
+                </div>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleConfirmMoveRequisition}>Confirm & Move</AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
     </div>
   );
 }

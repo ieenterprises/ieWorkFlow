@@ -55,6 +55,7 @@ import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 
+
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
@@ -134,9 +135,6 @@ export default function RequisitionsPage() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
-
-  const [isMoveToInventoryDialogOpen, setIsMoveToInventoryDialogOpen] = useState(false);
-  const [requisitionToMove, setRequisitionToMove] = useState<Request | null>(null);
 
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -391,24 +389,6 @@ export default function RequisitionsPage() {
     setIsUploadDialogOpen(false);
   };
 
-  const handleOpenMoveToInventoryDialog = (requisition: Request) => {
-      setRequisitionToMove(requisition);
-      setIsMoveToInventoryDialogOpen(true);
-  };
-
- const handleConfirmMove = async () => {
-    if (!requisitionToMove) return;
-    try {
-      await moveRequisitionToInventory(requisitionToMove);
-      toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
-    } catch (error: any) {
-      toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
-    } finally {
-      setIsMoveToInventoryDialogOpen(false);
-      setRequisitionToMove(null);
-    }
-  };
-
   const handleOpenPrintDialog = (requisition: Request) => {
     setRequisitionToPrint(requisition);
     setIsPrintDialogOpen(true);
@@ -524,7 +504,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
+  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handleOpenMoveToInventoryDialog: () => {}, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -1000,39 +980,7 @@ export default function RequisitionsPage() {
               </DialogFooter>
           </DialogContent>
       </Dialog>
-
-        {/* Move to Inventory Dialog */}
-        <AlertDialog open={isMoveToInventoryDialogOpen} onOpenChange={setIsMoveToInventoryDialogOpen}>
-            <AlertDialogContent>
-                <AlertDialogHeader>
-                    <AlertDialogTitle>Move Items to Inventory?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                        This will add the remaining quantity of items to your main inventory. The request status will NOT be changed.
-                    </AlertDialogDescription>
-                </AlertDialogHeader>
-                <div className="max-h-60 overflow-y-auto rounded-md border p-4 space-y-2">
-                    {requisitionToMove?.items.map(item => {
-                        const utilized = item.utilizedQuantity || 0;
-                        const remaining = item.quantity - utilized;
-                        if (remaining <= 0) return null;
-                        return (
-                            <div key={item.id} className="flex justify-between items-center text-sm">
-                                <span className="font-medium">{item.name}</span>
-                                <div className="text-right">
-                                  <span className="text-muted-foreground">Qty: {remaining}</span>
-                                  <span className="text-xs text-muted-foreground/80 ml-2">({item.quantity} req - {utilized} used)</span>
-                                </div>
-                            </div>
-                        )
-                    })}
-                </div>
-                <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleConfirmMove}>Confirm & Move</AlertDialogAction>
-                </AlertDialogFooter>
-            </AlertDialogContent>
-        </AlertDialog>
-
+        
         {/* Print Dialog */}
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
             <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
