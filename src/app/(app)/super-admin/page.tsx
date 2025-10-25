@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
@@ -41,19 +42,19 @@ import { db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { Separator } from "@/components/ui/separator";
 
-const allFeatures = [
-    { id: 'job-orders', label: 'Job Orders' },
-    { id: 'workshop', label: 'WorkFlow' },
-    { id: 'complaints', label: 'Complaints' },
-    { id: 'requests', label: 'Requests' },
-    { id: 'requisitions', label: 'Requisitions' },
-    { id: 'financials', label: 'Financials' },
-    { id: 'operations-tracker', label: 'Operations Tracker' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'quick-inventory', label: 'Quick Add Inventory' },
-    { id: 'file-manager', label: 'File Manager' },
-    { id: 'client-base', label: 'Client Base' },
-    { id: 'team', label: 'User Management' },
+export const allFeatures = [
+    { id: 'job-orders', label: 'Job Orders', description: 'Manage and track customer job orders and quotes.' },
+    { id: 'workshop', label: 'WorkFlow', description: 'Visualize and manage the production process with custom stages.' },
+    { id: 'complaints', label: 'Complaints', description: 'Log and resolve customer complaints and job callbacks.' },
+    { id: 'requests', label: 'Requests', description: 'Create and track internal requests for materials from existing stock.' },
+    { id: 'requisitions', label: 'Requisitions', description: 'Manage purchase requisitions for new inventory items.' },
+    { id: 'financials', label: 'Financials', description: 'View comprehensive financial reports, including income and expenditures.' },
+    { id: 'operations-tracker', label: 'Operations Tracker', description: 'Monitor paid/unpaid jobs and expenses, and track inventory usage.' },
+    { id: 'inventory', label: 'Inventory', description: 'A complete system for managing inventory items, categories, and stock levels.' },
+    { id: 'quick-inventory', label: 'Quick Add Inventory', description: 'Quickly add items to inventory using a camera for item and invoice capture.' },
+    { id: 'file-manager', label: 'File Manager', description: 'A secure, cloud-based file management system for your organization.' },
+    { id: 'client-base', label: 'Client Base', description: 'Manage all your customers and suppliers in one place.' },
+    { id: 'team', label: 'User Management', description: 'Manage team members, roles, and permissions.' },
 ];
 
 export default function SuperAdminDashboardPage() {
