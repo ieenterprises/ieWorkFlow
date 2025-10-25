@@ -77,6 +77,7 @@ export default function SettingsPage() {
     updatePaymentType,
     deletePaymentType,
     featurePrices,
+    platformSettings,
   } = useSettings();
   
   const [activeSection, setActiveSection] = useState("profile");
@@ -561,10 +562,19 @@ export default function SettingsPage() {
                         <Separator />
 
                         <div className="space-y-4 rounded-lg border p-4">
-                            <h3 className="text-lg font-medium">Total Cost: {currency}{totalCost.toFixed(2)}</h3>
-                            <p className="text-sm text-muted-foreground">Please make a payment for the total amount and upload the proof of payment below.</p>
                             <div className="space-y-2">
-                                <Label htmlFor="proof">Proof of Payment</Label>
+                                <h3 className="text-lg font-medium">Payment Details</h3>
+                                <p className="text-sm text-muted-foreground">Please make payment to the account below.</p>
+                                <div className="p-4 bg-muted/50 rounded-md text-sm space-y-1">
+                                    <p><span className="font-semibold">Bank Name:</span> {platformSettings?.bankName || 'Not available'}</p>
+                                    <p><span className="font-semibold">Account Name:</span> {platformSettings?.accountName || 'Not available'}</p>
+                                    <p><span className="font-semibold">Account Number:</span> {platformSettings?.accountNumber || 'Not available'}</p>
+                                </div>
+                            </div>
+                            <Separator/>
+                            <h3 className="text-lg font-medium">Total Cost: {currency}{totalCost.toFixed(2)}</h3>
+                            <div className="space-y-2">
+                                <Label htmlFor="proof">Upload Proof of Payment</Label>
                                 <Input
                                     id="proof"
                                     type="file"

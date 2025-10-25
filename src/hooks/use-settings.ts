@@ -32,8 +32,17 @@ type MovingItem = RequestItem & {
     invoiceFile?: File | null;
 };
 
+type PlatformSettings = {
+    bankName?: string;
+    accountName?: string;
+    accountNumber?: string;
+    trialPeriod?: number;
+    featurePrices?: Record<string, number>;
+}
+
 type SettingsContextType = {
     // Data states
+    platformSettings: PlatformSettings;
     featureSettings: FeatureSettings;
     featurePrices: Record<string, number>; // New state for prices
     businessProfile: Business | null;
@@ -176,6 +185,7 @@ const useLocalStorage = <T,>(key: string, defaultValue: T): [T, React.Dispatch<R
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
     // States for data fetched from Firestore
+    const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({});
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
     const [featurePrices, setFeaturePricesState] = useState<Record<string, number>>({});
     const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
@@ -287,7 +297,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         // Global settings listener (for feature prices)
         const globalSettingsUnsub = onSnapshot(doc(db, 'global_settings', 'platform'), (doc) => {
             if (doc.exists()) {
-                setFeaturePricesState(doc.data().featurePrices || {});
+                const data = doc.data();
+                setFeaturePricesState(data.featurePrices || {});
+                setPlatformSettings(data);
             }
         });
         subscriptions.push(globalSettingsUnsub);
@@ -759,6 +771,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
     const value: SettingsContextType = {
+        platformSettings,
         featureSettings, setFeatureSettings,
         featurePrices,
         businessProfile, updateBusinessProfile,
