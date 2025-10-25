@@ -1,8 +1,9 @@
 
+
 "use client";
 
 import { useState, useEffect } from "react";
-import { format } from "date-fns";
+import { format, addMonths, differenceInCalendarMonths } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,19 +42,25 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Save, ExternalLink, Trash2, Edit, Check } from "lucide-react";
+import { Save, ExternalLink, Trash2, Edit, Check, Calendar as CalendarIcon, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { allFeatures } from "@/app/(app)/super-admin/page";
-import { doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
+import { doc, setDoc, deleteDoc, updateDoc, writeBatch, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { useSettings, type SubscriptionRequest } from "@/hooks/use-settings";
+import { useSettings, type SubscriptionRequest, type Business, type FeatureSettings } from "@/hooks/use-settings";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import { cn } from "@/lib/utils";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { Slider } from "@/components/ui/slider";
 
 const initialFeaturePrices: Record<string, number> = {};
 allFeatures.forEach(f => initialFeaturePrices[f.id] = 0.00);
 
 export default function SubscriptionRequestsPage() {
     const { toast } = useToast();
-    const { subscriptionRequests, platformSettings, setSubscriptionRequests } = useSettings();
+    const { subscriptionRequests, platformSettings, setSubscriptionRequests, allBusinesses, setAllBusinesses } = useSettings();
 
     const [reviewRequest, setReviewRequest] = useState<SubscriptionRequest | null>(null);
 
@@ -63,6 +70,15 @@ export default function SubscriptionRequestsPage() {
     const [accountNumber, setAccountNumber] = useState("");
     const [trialPeriod, setTrialPeriod] = useState("0");
     const [prices, setPrices] = useState(initialFeaturePrices);
+    
+    // State for Manage Business Dialog
+    const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
+    const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
+    const [subscriptionStartDate, setSubscriptionStartDate] = useState<Date | undefined>();
+    const [subscriptionEndDate, setSubscriptionEndDate] = useState<Date | undefined>();
+    const [subscriptionMonths, setSubscriptionMonths] = useState<number>(1);
+    const [featureAccess, setFeatureAccess] = useState<FeatureSettings>({});
+    const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
         if (platformSettings) {
@@ -73,6 +89,37 @@ export default function SubscriptionRequestsPage() {
             setPrices(platformSettings.featurePrices || initialFeaturePrices);
         }
     }, [platformSettings]);
+    
+    useEffect(() => {
+        if (selectedBusiness) {
+          const startDate = new Date();
+          const endDate = selectedBusiness.subscriptionEndDate ? new Date(selectedBusiness.subscriptionEndDate) : addMonths(new Date(), 1);
+    
+          setSubscriptionStartDate(startDate);
+          setSubscriptionEndDate(endDate);
+          
+          const months = differenceInCalendarMonths(endDate, startDate) || 1;
+          setSubscriptionMonths(months > 0 ? months : 1);
+          
+          const businessSettingsRef = doc(db, 'settings', selectedBusiness.id);
+          getDoc(businessSettingsRef).then(docSnap => {
+              if (docSnap.exists()) {
+                  setFeatureAccess(docSnap.data().featureSettings || {});
+              } else {
+                  const defaultFeatures: FeatureSettings = {};
+                  allFeatures.forEach(f => defaultFeatures[f.id] = true);
+                  setFeatureAccess(defaultFeatures);
+              }
+          });
+        }
+    }, [selectedBusiness]);
+      
+    useEffect(() => {
+        if (subscriptionStartDate && subscriptionMonths > 0) {
+            setSubscriptionEndDate(addMonths(subscriptionStartDate, subscriptionMonths));
+        }
+    }, [subscriptionStartDate, subscriptionMonths]);
+
 
     const handlePriceChange = (feature: string, value: string) => {
         setPrices(prev => ({
@@ -124,6 +171,62 @@ export default function SubscriptionRequestsPage() {
         } catch (error: any) {
             toast({ title: "Error", description: `Could not update request: ${error.message}`, variant: "destructive" });
         }
+    };
+    
+    const handleActivateSubscription = (request: SubscriptionRequest) => {
+        const businessToManage = allBusinesses.find(b => b.id === request.businessId);
+        if (!businessToManage) {
+            toast({ title: "Error", description: "Could not find the associated business.", variant: "destructive" });
+            return;
+        }
+        
+        setSelectedBusiness(businessToManage);
+        
+        // Pre-fill the management dialog with data from the request
+        setSubscriptionStartDate(new Date()); // Start subscription from today
+        setSubscriptionMonths(request.duration);
+        setSubscriptionEndDate(addMonths(new Date(), request.duration));
+        setFeatureAccess(request.selectedFeatures);
+        
+        setReviewRequest(null); // Close review dialog
+        setIsManageDialogOpen(true); // Open manage dialog
+    };
+    
+    const handleSaveChanges = async () => {
+        if (!selectedBusiness || !subscriptionEndDate) return;
+        setIsSaving(true);
+        try {
+            const businessDocRef = doc(db, 'businesses', selectedBusiness.id);
+            const settingsDocRef = doc(db, 'settings', selectedBusiness.id);
+            
+            const batch = writeBatch(db);
+            
+            batch.update(businessDocRef, { subscriptionEndDate: subscriptionEndDate.toISOString() });
+            batch.set(settingsDocRef, { featureSettings: featureAccess }, { merge: true });
+            
+            await batch.commit();
+
+            setAllBusinesses(prev => 
+                prev.map(b => b.id === selectedBusiness.id 
+                    ? { ...b, subscriptionEndDate: subscriptionEndDate.toISOString() } 
+                    : b
+                )
+            );
+
+            toast({ title: "Success", description: "Business subscription updated successfully." });
+            setIsManageDialogOpen(false);
+        } catch (error: any) {
+            toast({ title: "Error", description: `Failed to update subscription: ${error.message}`, variant: 'destructive' });
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleFeatureToggle = (featureId: string) => {
+        setFeatureAccess(prev => ({
+            ...prev,
+            [featureId]: !prev[featureId],
+        }));
     };
 
     return (
@@ -294,7 +397,7 @@ export default function SubscriptionRequestsPage() {
                     <DialogFooter className="justify-between sm:justify-between">
                          <Button variant="outline" onClick={() => setReviewRequest(null)}>Close</Button>
                          <div className="flex gap-2">
-                            <Button variant="outline" disabled>Activate Subscription</Button>
+                            <Button variant="default" onClick={() => reviewRequest && handleActivateSubscription(reviewRequest)}>Activate Subscription</Button>
                             <Button className="bg-green-600 hover:bg-green-700" onClick={() => reviewRequest && handleMarkAsTreated(reviewRequest.id)}>
                                 <Check className="mr-2 h-4 w-4" />
                                 Mark as Treated
@@ -303,6 +406,110 @@ export default function SubscriptionRequestsPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            
+             {/* Manage Business Dialog */}
+            <Dialog open={isManageDialogOpen} onOpenChange={setIsManageDialogOpen}>
+                <DialogContent className="sm:max-w-2xl">
+                <DialogHeader>
+                    <DialogTitle>Manage Business: {selectedBusiness?.name}</DialogTitle>
+                    <DialogDescription>
+                    Set subscription dates and manage feature access.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="py-4 space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="start-date">Subscription Start Date</Label>
+                        <Popover>
+                        <PopoverTrigger asChild>
+                            <Button
+                            id="start-date"
+                            variant={"outline"}
+                            className={cn(
+                                "w-full justify-start text-left font-normal",
+                                !subscriptionStartDate && "text-muted-foreground"
+                            )}
+                            >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {subscriptionStartDate ? format(subscriptionStartDate, "PPP") : <span>Pick a date</span>}
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0">
+                            <Calendar
+                            mode="single"
+                            selected={subscriptionStartDate}
+                            onSelect={setSubscriptionStartDate}
+                            initialFocus
+                            />
+                        </PopoverContent>
+                        </Popover>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="subscription-months">Subscription Months</Label>
+                        <Input
+                            id="subscription-months"
+                            type="number"
+                            value={subscriptionMonths}
+                            onChange={(e) => setSubscriptionMonths(Number(e.target.value) || 1)}
+                            min={1}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="end-date">Subscription End Date</Label>
+                        <Popover>
+                        <PopoverTrigger asChild>
+                            <Button
+                            id="end-date"
+                            variant={"outline"}
+                            className={cn(
+                                "w-full justify-start text-left font-normal",
+                                !subscriptionEndDate && "text-muted-foreground"
+                            )}
+                            >
+                            <CalendarIcon className="mr-2 h-4 w-4" />
+                            {subscriptionEndDate ? format(subscriptionEndDate, "PPP") : <span>Pick a date</span>}
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0">
+                            <Calendar
+                            mode="single"
+                            selected={subscriptionEndDate}
+                            onSelect={setSubscriptionEndDate}
+                            initialFocus
+                            />
+                        </PopoverContent>
+                        </Popover>
+                    </div>
+                    </div>
+                    
+                    <Separator />
+
+                    <div>
+                    <h3 className="text-base font-semibold mb-4">Feature Access</h3>
+                    <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+                        {allFeatures.map((feature) => (
+                            <div key={feature.id} className="flex items-center justify-between">
+                                <Label htmlFor={feature.id} className="font-normal">{feature.label}</Label>
+                                <Switch
+                                    id={feature.id}
+                                    checked={featureAccess[feature.id] === true}
+                                    onCheckedChange={() => handleFeatureToggle(feature.id)}
+                                />
+                            </div>
+                        ))}
+                    </div>
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsManageDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleSaveChanges} disabled={isSaving}>
+                    {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Save Changes
+                    </Button>
+                </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
+
