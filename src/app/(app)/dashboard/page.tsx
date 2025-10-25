@@ -28,7 +28,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { doc, updateDoc, deleteDoc, runTransaction, collection, query, where, getDocs, limit } from 'firebase/firestore';
+import { doc, updateDoc, deleteDoc, runTransaction, collection, query, where, getDocs, limit, Transaction } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { getPublicUrl } from '@/lib/firebase-storage';
 import { useToast } from '@/hooks/use-toast';
@@ -204,53 +204,57 @@ export default function DashboardPage() {
 
     const handleSaveItemUsage = async () => {
         if (!selectedRequest || !editingRequestItem) return;
-    
+
         try {
-            await runTransaction(db, async (transaction) => {
-                const requestRef = doc(db, 'requests', selectedRequest.id);
+            await runTransaction(db, async (transaction: Transaction) => {
+                const requestRef = doc(db, "requests", selectedRequest.id);
                 const requestDoc = await transaction.get(requestRef);
+
                 if (!requestDoc.exists()) {
                     throw new Error("Request document not found!");
                 }
-    
                 const currentRequestData = requestDoc.data() as Request;
-    
+
+                // --- Start of Read Phase ---
+                const inventoryAdjustments: { ref: any; newQuantity: number }[] = [];
+
                 const updatedItems = currentRequestData.items.map(item =>
-                    item.id === editingRequestItem.id
-                        ? { ...item, utilizedQuantity }
-                        : item
+                    item.id === editingRequestItem.id ? { ...item, utilizedQuantity } : item
                 );
-    
-                // Determine if all items in the request have had their usage updated
+                
                 const allItemsUpdated = updatedItems.every(item => item.utilizedQuantity !== undefined);
                 const newStatus = allItemsUpdated ? 'Completed' : currentRequestData.status;
-    
-                transaction.update(requestRef, { 
-                    items: updatedItems,
-                    status: newStatus 
-                });
-    
-                // If the entire request is now completed, we perform the final inventory adjustment.
-                // This adjustment only happens once when the status transitions to 'Completed'.
+
+                // If the entire request is now completed, prepare the final inventory adjustment.
                 if (newStatus === 'Completed' && currentRequestData.status !== 'Completed') {
                     for (const item of updatedItems) {
                         if (item.inventoryItemId) {
-                             const inventoryItemRef = doc(db, 'inventory', item.inventoryItemId);
-                             const inventoryDoc = await transaction.get(inventoryItemRef);
-                             
-                             if (inventoryDoc.exists()) {
-                                 const inventoryItem = inventoryDoc.data() as InventoryItem;
-                                 const quantityToSubtract = item.utilizedQuantity || 0;
-                                 const newQuantity = (inventoryItem.quantity || 0) - quantityToSubtract;
-                                 
-                                 // We allow it to go negative, representing a debt to be reconciled later.
-                                 transaction.update(inventoryItemRef, { quantity: newQuantity });
-                             }
+                            const inventoryItemRef = doc(db, 'inventory', item.inventoryItemId);
+                            const inventoryDoc = await transaction.get(inventoryItemRef);
+
+                            if (inventoryDoc.exists()) {
+                                const inventoryItem = inventoryDoc.data() as InventoryItem;
+                                const quantityToSubtract = item.utilizedQuantity || 0;
+                                const newQuantity = (inventoryItem.quantity || 0) - quantityToSubtract;
+                                inventoryAdjustments.push({ ref: inventoryItemRef, newQuantity });
+                            }
                         }
                     }
                 }
-                
-                // Optimistically update local state for UI responsiveness
+                // --- End of Read Phase ---
+
+                // --- Start of Write Phase ---
+                transaction.update(requestRef, {
+                    items: updatedItems,
+                    status: newStatus,
+                });
+
+                inventoryAdjustments.forEach(adj => {
+                    transaction.update(adj.ref, { quantity: adj.newQuantity });
+                });
+                // --- End of Write Phase ---
+
+                // Optimistically update local state for UI responsiveness after successful transaction
                 const updatedRequest = { ...currentRequestData, items: updatedItems, status: newStatus };
                 setSelectedRequest(updatedRequest);
 
@@ -258,12 +262,13 @@ export default function DashboardPage() {
                     setRequestDetailsOpen(false);
                 }
             });
-    
+
             setItemUsageOpen(false);
             setEditingRequestItem(null);
             toast({ title: "Item usage updated" });
-    
+
         } catch (error: any) {
+            console.error("Transaction failed: ", error);
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
