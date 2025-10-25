@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState } from "react";
@@ -10,6 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Save } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { allFeatures } from "@/app/(app)/super-admin/page";
+import { doc, setDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+
 
 // Mock data - replace with actual data fetching
 const incomingRequests = [
@@ -23,20 +28,8 @@ const incomingRequests = [
   // },
 ];
 
-const featurePrices = {
-    "Job Orders": 10.00,
-    "WorkFlow": 10.00,
-    "Complaints": 5.00,
-    "Requests": 8.00,
-    "Requisitions": 8.00,
-    "Financials": 15.00,
-    "Operations Tracker": 12.00,
-    "Inventory System": 10.00,
-    "Quick Add System": 5.00,
-    "File Manager": 10.00,
-    "Client Base": 5.00,
-    "User Management": 8.00,
-}
+const initialFeaturePrices: Record<string, number> = {};
+allFeatures.forEach(f => initialFeaturePrices[f.id] = 0.00);
 
 export default function SubscriptionRequestsPage() {
     const { toast } = useToast();
@@ -46,7 +39,7 @@ export default function SubscriptionRequestsPage() {
     const [accountName, setAccountName] = useState("Tamunonimim Kellyiyi Ibama");
     const [accountNumber, setAccountNumber] = useState("3101900163");
     const [trialPeriod, setTrialPeriod] = useState("15");
-    const [prices, setPrices] = useState(featurePrices);
+    const [prices, setPrices] = useState(initialFeaturePrices);
 
     const handlePriceChange = (feature: string, value: string) => {
         setPrices(prev => ({
@@ -55,19 +48,28 @@ export default function SubscriptionRequestsPage() {
         }));
     };
     
-    const handleSaveSettings = () => {
-        // In a real app, you would save these settings to your database
-        console.log({
-            bankName,
-            accountName,
-            accountNumber,
-            trialPeriod,
-            prices,
-        });
-        toast({
-            title: "Settings Saved",
-            description: "Platform settings have been updated successfully.",
-        });
+    const handleSaveSettings = async () => {
+        try {
+            const settingsRef = doc(db, 'global_settings', 'platform');
+            await setDoc(settingsRef, {
+                bankName,
+                accountName,
+                accountNumber,
+                trialPeriod: Number(trialPeriod),
+                featurePrices: prices,
+            }, { merge: true });
+
+            toast({
+                title: "Settings Saved",
+                description: "Platform settings have been updated successfully.",
+            });
+        } catch (error: any) {
+            toast({
+                title: "Error Saving Settings",
+                description: error.message,
+                variant: "destructive",
+            });
+        }
     }
 
     return (
@@ -152,17 +154,17 @@ export default function SubscriptionRequestsPage() {
                     </div>
                     
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
-                        {Object.entries(prices).map(([feature, price]) => (
-                            <div key={feature} className="space-y-2">
-                                <Label htmlFor={`price-${feature.toLowerCase().replace(/\s/g, '-')}`}>{feature}</Label>
+                        {allFeatures.map((feature) => (
+                            <div key={feature.id} className="space-y-2">
+                                <Label htmlFor={`price-${feature.id}`}>{feature.label}</Label>
                                 <div className="relative">
                                     <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-muted-foreground">$</span>
                                     <Input
-                                        id={`price-${feature.toLowerCase().replace(/\s/g, '-')}`}
+                                        id={`price-${feature.id}`}
                                         type="number"
                                         step="0.01"
-                                        value={price.toFixed(2)}
-                                        onChange={(e) => handlePriceChange(feature, e.target.value)}
+                                        value={(prices[feature.id] || 0).toFixed(2)}
+                                        onChange={(e) => handlePriceChange(feature.id, e.target.value)}
                                         className="pl-7"
                                     />
                                 </div>

@@ -76,6 +76,7 @@ export default function SettingsPage() {
     addPaymentType,
     updatePaymentType,
     deletePaymentType,
+    featurePrices,
   } = useSettings();
   
   const [activeSection, setActiveSection] = useState("profile");
@@ -108,10 +109,7 @@ export default function SettingsPage() {
   const [proofOfPayment, setProofOfPayment] = useState<File | null>(null);
   const [totalCost, setTotalCost] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const featurePrices: Record<string, number> = {}; // In a real app, this would come from a remote source
-  allFeatures.forEach(f => featurePrices[f.id] = 0.00); // Default to 0.00 for now
-
-
+  
   useEffect(() => {
     setWorkshopPageTitle(workshopSettings?.pageTitle || 'WorkFlow');
   }, [workshopSettings]);
@@ -548,7 +546,7 @@ export default function SettingsPage() {
                                         <div className="space-y-0.5">
                                             <Label htmlFor={`feature-${feature.id}`} className="text-base">{feature.label}</Label>
                                             <p className="text-sm text-muted-foreground">{feature.description}</p>
-                                            <p className="text-sm font-medium">{currency}{featurePrices[feature.id]?.toFixed(2) || '0.00'}/month</p>
+                                            <p className="text-sm font-medium">{currency}{(featurePrices[feature.id] || 0).toFixed(2)}/month</p>
                                         </div>
                                         <Switch
                                             id={`feature-${feature.id}`}

@@ -35,6 +35,7 @@ type MovingItem = RequestItem & {
 type SettingsContextType = {
     // Data states
     featureSettings: FeatureSettings;
+    featurePrices: Record<string, number>; // New state for prices
     businessProfile: Business | null;
     allBusinesses: Business[]; // For super admin
     posDevices: PosDeviceType[];
@@ -176,6 +177,7 @@ const useLocalStorage = <T,>(key: string, defaultValue: T): [T, React.Dispatch<R
 export function SettingsProvider({ children }: { children: ReactNode }) {
     // States for data fetched from Firestore
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
+    const [featurePrices, setFeaturePricesState] = useState<Record<string, number>>({});
     const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
     const [allBusinesses, setAllBusinesses] = useState<Business[]>([]); // For super admin
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
@@ -281,10 +283,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         const subscriptions: Unsubscribe[] = [];
+
+        // Global settings listener (for feature prices)
+        const globalSettingsUnsub = onSnapshot(doc(db, 'global_settings', 'platform'), (doc) => {
+            if (doc.exists()) {
+                setFeaturePricesState(doc.data().featurePrices || {});
+            }
+        });
+        subscriptions.push(globalSettingsUnsub);
     
         const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
             subscriptions.forEach(sub => sub());
-            subscriptions.length = 0;
+            subscriptions.length = 0; // Clear old subscriptions on auth change
+            subscriptions.push(globalSettingsUnsub); // Re-add global listener
 
             if (user) {
                 const userProfile = await fetchAndSetUser(user.uid);
@@ -749,6 +760,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const value: SettingsContextType = {
         featureSettings, setFeatureSettings,
+        featurePrices,
         businessProfile, updateBusinessProfile,
         allBusinesses, setAllBusinesses,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
