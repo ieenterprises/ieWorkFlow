@@ -297,12 +297,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         const subscriptions: Unsubscribe[] = [];
 
-        // Global settings listener (for feature prices)
+        // Global settings listener (for feature prices and bank details)
         const globalSettingsUnsub = onSnapshot(doc(db, 'global_settings', 'platform'), (doc) => {
             if (doc.exists()) {
-                const data = doc.data();
-                setFeaturePricesState(data.featurePrices || {});
+                const data = doc.data() as PlatformSettings;
                 setPlatformSettings(data);
+                setFeaturePricesState(data.featurePrices || {});
             }
         });
         subscriptions.push(globalSettingsUnsub);
