@@ -3,36 +3,40 @@
 "use client";
 
 import { useState } from "react";
+import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Save } from "lucide-react";
+import { Save, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { allFeatures } from "@/app/(app)/super-admin/page";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { useSettings } from "@/hooks/use-settings";
 
-
-// Mock data - replace with actual data fetching
-const incomingRequests = [
-  // {
-  //   businessName: "Innovate Inc.",
-  //   requestedBy: "Alice Johnson",
-  //   duration: "1 Year",
-  //   totalCost: "450.00",
-  //   status: "Pending",
-  //   date: "2024-07-28",
-  // },
-];
 
 const initialFeaturePrices: Record<string, number> = {};
 allFeatures.forEach(f => initialFeaturePrices[f.id] = 0.00);
 
 export default function SubscriptionRequestsPage() {
     const { toast } = useToast();
+    const { subscriptionRequests } = useSettings();
 
     // State for platform settings
     const [bankName, setBankName] = useState("First Bank Nigeria");
@@ -91,7 +95,6 @@ export default function SubscriptionRequestsPage() {
                         <TableHeader>
                             <TableRow>
                                 <TableHead>Business Name</TableHead>
-                                <TableHead>Requested By</TableHead>
                                 <TableHead>Duration</TableHead>
                                 <TableHead>Total Cost</TableHead>
                                 <TableHead>Status</TableHead>
@@ -100,17 +103,21 @@ export default function SubscriptionRequestsPage() {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {incomingRequests.length > 0 ? (
-                                incomingRequests.map((req, index) => (
-                                    <TableRow key={index}>
+                            {subscriptionRequests.length > 0 ? (
+                                subscriptionRequests.map((req) => (
+                                    <TableRow key={req.id}>
                                         <TableCell>{req.businessName}</TableCell>
-                                        <TableCell>{req.requestedBy}</TableCell>
-                                        <TableCell>{req.duration}</TableCell>
-                                        <TableCell>${req.totalCost}</TableCell>
+                                        <TableCell>{req.duration} month(s)</TableCell>
+                                        <TableCell>${req.totalCost.toFixed(2)}</TableCell>
                                         <TableCell>{req.status}</TableCell>
-                                        <TableCell>{req.date}</TableCell>
+                                        <TableCell>{format(new Date(req.date), "PPP")}</TableCell>
                                         <TableCell className="text-right">
-                                            <Button variant="outline" size="sm">View</Button>
+                                            <Button variant="outline" size="sm" asChild>
+                                                <a href={req.proofOfPaymentUrl} target="_blank" rel="noopener noreferrer">
+                                                    <ExternalLink className="mr-2 h-4 w-4" />
+                                                    View Proof
+                                                </a>
+                                            </Button>
                                         </TableCell>
                                     </TableRow>
                                 ))

@@ -78,6 +78,7 @@ export default function SettingsPage() {
     deletePaymentType,
     featurePrices,
     platformSettings,
+    submitSubscriptionRequest,
   } = useSettings();
   
   const [activeSection, setActiveSection] = useState("profile");
@@ -284,21 +285,34 @@ export default function SettingsPage() {
   };
 
   const handleSubmitSubscriptionRequest = async () => {
-    // This is a placeholder for the submission logic.
-    // In a real app, this would involve uploading the proof of payment
-    // and creating a "subscriptionRequest" document in Firestore.
     if (!proofOfPayment) {
         toast({ title: "Proof of Payment Required", description: "Please upload your proof of payment.", variant: 'destructive' });
         return;
     }
+    if (!loggedInUser?.id || !loggedInUser.businessId) {
+        toast({ title: "User not identified", description: "Cannot submit request.", variant: 'destructive' });
+        return;
+    }
     
     setIsSubmitting(true);
-    // Simulate upload and submission
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    
-    toast({ title: "Request Submitted", description: "Your subscription request has been sent for review." });
-    setIsSubmitting(false);
-    setProofOfPayment(null);
+    try {
+        const requestData = {
+            businessId: loggedInUser.businessId,
+            requestedById: loggedInUser.id,
+            duration: subscriptionDuration,
+            selectedFeatures,
+            totalCost,
+        };
+        await submitSubscriptionRequest(requestData, proofOfPayment);
+        toast({ title: "Request Submitted", description: "Your subscription request has been sent for review." });
+        setProofOfPayment(null);
+        setSelectedFeatures({});
+        setSubscriptionDuration(1);
+    } catch(error: any) {
+        toast({ title: "Submission Failed", description: error.message, variant: 'destructive' });
+    } finally {
+        setIsSubmitting(false);
+    }
   };
 
   const sortedWorkshopStages = useMemo(() => {

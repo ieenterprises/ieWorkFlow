@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest } from '@/lib/types';
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -47,6 +47,7 @@ type SettingsContextType = {
     featurePrices: Record<string, number>; // New state for prices
     businessProfile: Business | null;
     allBusinesses: Business[]; // For super admin
+    subscriptionRequests: SubscriptionRequest[]; // For super admin
     posDevices: PosDeviceType[];
     printers: PrinterType[];
     workshopStages: WorkshopStage[];
@@ -77,6 +78,7 @@ type SettingsContextType = {
     // Data setters (now write to DB)
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
+    submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
     setWorkshopSettings: (value: React.SetStateAction<BusinessSettings['workshopSettings']>) => void;
     addPosDevice: (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => Promise<void>;
     updatePosDevice: (id: string, device: Partial<PosDeviceType>) => Promise<void>;
@@ -190,6 +192,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [featurePrices, setFeaturePricesState] = useState<Record<string, number>>({});
     const [businessProfile, setBusinessProfile] = useState<Business | null>(null);
     const [allBusinesses, setAllBusinesses] = useState<Business[]>([]); // For super admin
+    const [subscriptionRequests, setSubscriptionRequests] = useState<SubscriptionRequest[]>([]); // For super admin
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
     const [workshopStages, setWorkshopStagesState] = useState<WorkshopStage[]>([]);
@@ -317,6 +320,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         setAllBusinesses(businessesData);
                     });
                     subscriptions.push(businessesUnsub);
+
+                    const subRequestsUnsub = onSnapshot(collection(db, 'subscription_requests'), (snapshot) => {
+                        const requestsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SubscriptionRequest));
+                        setSubscriptionRequests(requestsData);
+                    });
+                    subscriptions.push(subRequestsUnsub);
+
                 }
                 else if (userProfile && userProfile.businessId) {
                     const { businessId } = userProfile;
@@ -386,6 +396,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 // Clear all data on logout
                 setBusinessProfile(null);
                 setAllBusinesses([]);
+                setSubscriptionRequests([]);
                 const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
                 collections.forEach(setter => setter([]));
             }
@@ -448,6 +459,31 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (!businessProfile?.id) return;
         const businessDocRef = doc(db, 'businesses', businessProfile.id);
         await updateDoc(businessDocRef, data);
+    };
+
+    const submitSubscriptionRequest = async (
+        requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date' | 'proofOfPaymentUrl'>,
+        proofOfPayment: File
+    ) => {
+        if (!loggedInUser?.businessId || !businessProfile?.name) {
+            throw new Error("User or business not identified.");
+        }
+    
+        // 1. Upload proof of payment
+        const filePath = `subscription_proofs/${loggedInUser.businessId}/${Date.now()}_${proofOfPayment.name}`;
+        await uploadFile(loggedInUser.businessId, `subscription_proofs/${loggedInUser.businessId}`, proofOfPayment, () => {}); // progress not needed here
+        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+    
+        // 2. Create the request document
+        const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
+            ...requestData,
+            businessName: businessProfile.name,
+            proofOfPaymentUrl,
+            status: 'Pending',
+            date: new Date().toISOString(),
+        };
+    
+        await addDoc(collection(db, 'subscription_requests'), fullRequestData);
     };
 
     const setFeatureSettings = createSetterWithDbSync(featureSettings, setFeatureSettingsState, 'featureSettings');
@@ -774,8 +810,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         platformSettings,
         featureSettings, setFeatureSettings,
         featurePrices,
-        businessProfile, updateBusinessProfile,
+        businessProfile, updateBusinessProfile, submitSubscriptionRequest,
         allBusinesses, setAllBusinesses,
+        subscriptionRequests,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,

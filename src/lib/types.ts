@@ -12,6 +12,19 @@ export type Business = {
     subscriptionEndDate?: string | null;
 }
 
+export type SubscriptionRequest = {
+    id: string;
+    businessId: string;
+    businessName: string;
+    requestedById: string;
+    date: string;
+    duration: number; // in months
+    selectedFeatures: FeatureSettings;
+    totalCost: number;
+    proofOfPaymentUrl: string;
+    status: 'Pending' | 'Approved' | 'Rejected';
+};
+
 export type OfflineAction = {
     id: string; // Document ID to act upon
     collection: string;
