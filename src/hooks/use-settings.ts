@@ -592,7 +592,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             }
         }
         
-        batch.update(doc(db, "requests", requisition.id), { status: "Completed" });
+        batch.update(doc(db, "requests", requisition.id), { isMovedToInventory: true });
     
         try {
             await batch.commit();

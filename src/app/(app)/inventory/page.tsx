@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -276,18 +277,18 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-        .filter(req => req.status === 'Approved' || req.status === 'Completed')
-        .map(req => {
-            const updatedItems = req.items.map(item => ({
-                ...item,
-                quantity: item.quantity - (item.utilizedQuantity || 0)
-            }));
-            
-            return {
-                ...req,
-                items: updatedItems,
-            };
-        });
+      .filter(req => !req.isMovedToInventory)
+      .map(req => {
+        const updatedItems = req.items.map(item => ({
+          ...item,
+          quantity: item.quantity - (item.utilizedQuantity || 0)
+        }));
+
+        return {
+          ...req,
+          items: updatedItems,
+        };
+      });
   }, [requests]);
 
 

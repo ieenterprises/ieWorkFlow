@@ -117,6 +117,7 @@ export type Request = {
     businessId: string;
     requestDocuments?: DocumentReference[];
     description?: string;
+    isMovedToInventory?: boolean;
 }
 
 export type WorkshopStage = {
@@ -762,5 +763,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    
