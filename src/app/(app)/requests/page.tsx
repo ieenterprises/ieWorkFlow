@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -601,10 +600,10 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
-                          <Label htmlFor="from-inventory" className={isManualSource ? 'text-muted-foreground' : ''}>Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
-                          <Label htmlFor="manual" className={isInventorySource ? 'text-muted-foreground' : ''}>Add Manually</Label>
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
+                          <Label htmlFor="from-inventory">Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
+                          <Label htmlFor="manual">Add Manually</Label>
                       </div>
                       
                       {!isManualItem ? (
@@ -637,6 +636,8 @@ export default function RequestsPage() {
                                                             key={item.id}
                                                             value={item.name}
                                                             onSelect={() => handleInventoryItemSelect(item.id)}
+                                                            disabled={item.quantity <= 0}
+                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
                                                         >
                                                             <Check
                                                                 className={cn(
