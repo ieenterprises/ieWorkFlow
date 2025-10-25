@@ -533,7 +533,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         for (const item of movingItems) {
             const quantityToAdd = item.quantity;
-            if (quantityToAdd <= 0) continue;
             
             let finalInvoicePath: string | null = null;
             let finalImageUrl: string | null = null;
