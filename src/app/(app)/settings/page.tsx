@@ -24,7 +24,7 @@ import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
-import { allFeatures } from "@/app/(app)/super-admin/page";
+import { allFeatures } from "@/lib/permissions";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 

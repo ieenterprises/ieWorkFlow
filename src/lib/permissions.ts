@@ -1,5 +1,7 @@
 
 
+import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings } from 'lucide-react';
+
 export const fileManagementPermissions = {
     VIEW_FILES: { label: "View all files and folders" },
     UPLOAD_FILES: { label: "Upload files" },
@@ -39,3 +41,17 @@ export type PageAccessPermission = keyof typeof pageAccessPermissions;
 
 export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission | PageAccessPermission;
     
+export const allFeatures = [
+    { id: 'job-orders', label: 'Job Orders', icon: Briefcase, description: 'Manage and track all customer job orders.' },
+    { id: 'workshop', label: 'WorkFlow', icon: Wrench, description: 'Visualize and manage your production or repair process.' },
+    { id: 'complaints', label: 'Complaints', icon: MessageSquareWarning, description: 'Log and track customer complaints and callbacks.' },
+    { id: 'requests', label: 'Requests', icon: FileText, description: 'Handle internal requests for items from stock.' },
+    { id: 'requisitions', label: 'Requisitions', icon: ShoppingCart, description: 'Create and manage purchase requisitions for new stock.' },
+    { id: 'financials', label: 'Financials', icon: DollarSign, description: 'Get an overview of income and expenditures.' },
+    { id: 'operations-tracker', label: 'Operations Tracker', icon: TrendingUp, description: 'Track all paid and unpaid jobs and expenses.' },
+    { id: 'inventory', label: 'Inventory', icon: Warehouse, description: 'Full inventory management system.' },
+    { id: 'quick-inventory', label: 'Quick Inventory', icon: Camera, description: 'Quickly add items to inventory using a camera.' },
+    { id: 'file-manager', label: 'File Manager', icon: Folder, description: 'Cloud storage for all your business documents.' },
+    { id: 'client-base', label: 'Client Base', icon: Contact, description: 'Manage your customers and suppliers.' },
+    { id: 'team', label: 'Team Management', icon: Users, description: 'Manage users, roles, and permissions.' },
+];

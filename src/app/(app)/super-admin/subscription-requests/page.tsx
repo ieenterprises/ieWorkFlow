@@ -44,7 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Save, ExternalLink, Trash2, Edit, Check, Calendar as CalendarIcon, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { allFeatures } from "@/app/(app)/super-admin/page";
+import { allFeatures } from "@/lib/permissions";
 import { doc, setDoc, deleteDoc, updateDoc, writeBatch, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useSettings, type SubscriptionRequest, type Business, type FeatureSettings } from "@/hooks/use-settings";
@@ -513,3 +513,4 @@ export default function SubscriptionRequestsPage() {
     );
 }
 
+    
