@@ -24,14 +24,18 @@ const incomingRequests = [
 ];
 
 const featurePrices = {
-    "HR Review": 5.00,
-    "Payroll": 8.00,
-    "Performance": 5.00,
-    "User Management": 8.00,
-    "Portfolio": 8.00,
-    "Comms Hub": 10.00,
-    "Clock in/Out": 5.00,
+    "Job Orders": 10.00,
+    "WorkFlow": 10.00,
+    "Complaints": 5.00,
+    "Requests": 8.00,
+    "Requisitions": 8.00,
+    "Financials": 15.00,
+    "Operations Tracker": 12.00,
+    "Inventory System": 10.00,
+    "Quick Add System": 5.00,
     "File Manager": 10.00,
+    "Client Base": 5.00,
+    "User Management": 8.00,
 }
 
 export default function SubscriptionRequestsPage() {
