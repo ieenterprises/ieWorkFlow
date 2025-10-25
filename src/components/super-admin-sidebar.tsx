@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -76,14 +77,6 @@ export function SuperAdminSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={pathname === "/super-admin/settings"} tooltip="Settings">
-              <Link href="/super-admin/settings">
-                <Settings />
-                <span>Settings</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           <SidebarMenuItem>
              <div className="flex items-center justify-between w-full p-2">
                 <div className="flex items-center gap-2 truncate">

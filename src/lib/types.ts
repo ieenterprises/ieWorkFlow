@@ -287,6 +287,8 @@ export type ReceiptSettings = {
   language: string;
 };
 
+export type FeatureSettings = Record<string, boolean>;
+
 export type BusinessSettings = {
     featureSettings: FeatureSettings;
     receiptSettings: Record<string, ReceiptSettings>;
