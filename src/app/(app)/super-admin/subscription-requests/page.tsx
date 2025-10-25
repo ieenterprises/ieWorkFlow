@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -36,14 +36,24 @@ allFeatures.forEach(f => initialFeaturePrices[f.id] = 0.00);
 
 export default function SubscriptionRequestsPage() {
     const { toast } = useToast();
-    const { subscriptionRequests } = useSettings();
+    const { subscriptionRequests, platformSettings } = useSettings();
 
     // State for platform settings
-    const [bankName, setBankName] = useState("First Bank Nigeria");
-    const [accountName, setAccountName] = useState("Tamunonimim Kellyiyi Ibama");
-    const [accountNumber, setAccountNumber] = useState("3101900163");
-    const [trialPeriod, setTrialPeriod] = useState("15");
+    const [bankName, setBankName] = useState("");
+    const [accountName, setAccountName] = useState("");
+    const [accountNumber, setAccountNumber] = useState("");
+    const [trialPeriod, setTrialPeriod] = useState("0");
     const [prices, setPrices] = useState(initialFeaturePrices);
+
+    useEffect(() => {
+        if (platformSettings) {
+            setBankName(platformSettings.bankName || '');
+            setAccountName(platformSettings.accountName || '');
+            setAccountNumber(platformSettings.accountNumber || '');
+            setTrialPeriod(String(platformSettings.trialPeriod || '0'));
+            setPrices(platformSettings.featurePrices || initialFeaturePrices);
+        }
+    }, [platformSettings]);
 
     const handlePriceChange = (feature: string, value: string) => {
         setPrices(prev => ({
