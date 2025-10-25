@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart } from "lucide-react";
+import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart, Banknote } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/app/(app)/super-admin/page";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 
 const settingsNav = [
@@ -337,7 +338,7 @@ export default function SettingsPage() {
                 variant="ghost"
                 className={cn(
                     "justify-start",
-                    activeSection === item.id && "bg-accent text-accent-foreground"
+                    activeSection === item.id && "bg-primary/10 text-primary hover:bg-primary/10"
                 )}
                 onClick={() => setActiveSection(item.id)}
               >
@@ -541,65 +542,70 @@ export default function SettingsPage() {
                         <CardTitle>Subscription Management</CardTitle>
                         <CardDescription>Request a new subscription or modify your existing one.</CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-8">
-                        <div className="space-y-4">
-                            <Label>Subscription Duration: {subscriptionDuration} Month(s)</Label>
-                            <Slider
-                                value={[subscriptionDuration]}
-                                onValueChange={(value) => setSubscriptionDuration(value[0])}
-                                min={1}
-                                max={12}
-                                step={1}
-                            />
-                        </div>
-
+                    <CardContent className="space-y-6">
+                        <Alert className="border-primary/50 bg-primary/5 text-primary-foreground">
+                            <Banknote className="h-5 w-5 text-primary" />
+                            <AlertTitle className="text-primary">Payment Information</AlertTitle>
+                            <AlertDescription className="text-primary/90">
+                                <p><span className="font-semibold">Bank:</span> {platformSettings?.bankName || 'Not available'}</p>
+                                <p><span className="font-semibold">Account Name:</span> {platformSettings?.accountName || 'Not available'}</p>
+                                <p><span className="font-semibold">Account Number:</span> {platformSettings?.accountNumber || 'Not available'}</p>
+                            </AlertDescription>
+                        </Alert>
+                        <Card>
+                            <CardContent className="pt-6">
+                                <Label>Subscription Duration: {subscriptionDuration} Month(s)</Label>
+                                <Slider
+                                    value={[subscriptionDuration]}
+                                    onValueChange={(value) => setSubscriptionDuration(value[0])}
+                                    min={1}
+                                    max={12}
+                                    step={1}
+                                    className="mt-2"
+                                />
+                            </CardContent>
+                        </Card>
                         <div className="space-y-4">
                             <h3 className="text-lg font-medium">Select Features</h3>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {allFeatures.map(feature => (
-                                    <Card key={feature.id} className="flex flex-row items-center justify-between p-4">
-                                        <div className="space-y-0.5">
-                                            <Label htmlFor={`feature-${feature.id}`} className="text-base">{feature.label}</Label>
-                                            <p className="text-sm text-muted-foreground">{feature.description}</p>
-                                            <p className="text-sm font-medium">{currency}{(featurePrices[feature.id] || 0).toFixed(2)}/month</p>
-                                        </div>
+                                    <Card key={feature.id} className="flex flex-row items-center p-4 gap-4 border-green-200 bg-green-50/30">
                                         <Switch
                                             id={`feature-${feature.id}`}
                                             checked={!!selectedFeatures[feature.id]}
                                             onCheckedChange={() => handleFeatureToggle(feature.id)}
                                         />
+                                        <div className="space-y-0.5 flex-1">
+                                            <Label htmlFor={`feature-${feature.id}`} className="text-base font-semibold">{feature.label}</Label>
+                                            <p className="text-sm text-muted-foreground">{feature.description}</p>
+                                            <p className="text-sm font-medium">{currency}{(featurePrices[feature.id] || 0).toFixed(2)}/month</p>
+                                        </div>
                                     </Card>
                                 ))}
                             </div>
                         </div>
 
-                        <Separator />
-
-                        <div className="space-y-4 rounded-lg border p-4">
-                            <div className="space-y-2">
-                                <h3 className="text-lg font-medium">Payment Details</h3>
-                                <p className="text-sm text-muted-foreground">Please make payment to the account below.</p>
-                                <div className="p-4 bg-muted/50 rounded-md text-sm space-y-1">
-                                    <p><span className="font-semibold">Bank Name:</span> {platformSettings?.bankName || 'Not available'}</p>
-                                    <p><span className="font-semibold">Account Name:</span> {platformSettings?.accountName || 'Not available'}</p>
-                                    <p><span className="font-semibold">Account Number:</span> {platformSettings?.accountNumber || 'Not available'}</p>
+                        <Card>
+                            <CardContent className="pt-6 space-y-4">
+                                <div className="text-center">
+                                    <p className="text-muted-foreground">Total Cost</p>
+                                    <p className="text-3xl font-bold">{currency}{totalCost.toFixed(2)}</p>
                                 </div>
-                            </div>
-                            <Separator/>
-                            <h3 className="text-lg font-medium">Total Cost: {currency}{totalCost.toFixed(2)}</h3>
-                            <div className="space-y-2">
-                                <Label htmlFor="proof">Upload Proof of Payment</Label>
-                                <Input
-                                    id="proof"
-                                    type="file"
-                                    onChange={(e) => setProofOfPayment(e.target.files ? e.target.files[0] : null)}
-                                />
-                            </div>
-                            <Button onClick={handleSubmitSubscriptionRequest} disabled={!proofOfPayment || isSubmitting}>
-                                {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
-                                Submit Subscription Request
-                            </Button>
-                        </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="proof">Upload Proof of Payment</Label>
+                                    <Input
+                                        id="proof"
+                                        type="file"
+                                        onChange={(e) => setProofOfPayment(e.target.files ? e.target.files[0] : null)}
+                                    />
+                                    <p className="text-xs text-muted-foreground">Please make a payment for the total amount and upload the proof of payment above.</p>
+                                </div>
+                                <Button onClick={handleSubmitSubscriptionRequest} disabled={!proofOfPayment || isSubmitting} className="w-full bg-green-600 hover:bg-green-700">
+                                    {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
+                                    Submit Subscription Request
+                                </Button>
+                            </CardContent>
+                        </Card>
                     </CardContent>
                 </Card>
             )}
