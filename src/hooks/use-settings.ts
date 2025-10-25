@@ -468,12 +468,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (!loggedInUser?.businessId || !businessProfile?.name) {
             throw new Error("User or business not identified.");
         }
-    
+
         // 1. Upload proof of payment
-        const filePath = `subscription_proofs/${loggedInUser.businessId}/${Date.now()}_${proofOfPayment.name}`;
-        await uploadFile(loggedInUser.businessId, `subscription_proofs/${loggedInUser.businessId}`, proofOfPayment, () => {}); // progress not needed here
-        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, filePath);
-    
+        const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
+        const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
+        // The `uploadFile` function prefixes with businessId, so we just provide the sub-path
+        await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
+        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, proofOfPaymentPath);
+
         // 2. Create the request document
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
             ...requestData,
@@ -592,6 +594,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         for (const item of movingItems) {
             const quantityToAdd = item.quantity;
+            if (quantityToAdd <= 0) continue; // Skip items with zero or negative quantity
             
             let finalInvoicePath: string | null = null;
             let finalImageUrl: string | null = null;
