@@ -131,20 +131,15 @@ export function AppSidebar() {
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
 
-    // The owner can see everything unless the subscription is expired,
-    // in which case they can only see the settings page to re-subscribe.
+    // If subscription is expired, only allow access to the settings page.
+    if (isSubscriptionExpired) {
+        return item.href === '/settings';
+    }
+    
     if (loggedInUser.department === 'Owner') {
-        if (isSubscriptionExpired) {
-            return item.href === '/settings';
-        }
         return true;
     }
     
-    // For non-owners, if the subscription is expired, they can't see anything.
-    if (isSubscriptionExpired) {
-        return false;
-    }
-
     // Grant access if temporary access flag is set for aware items
     if (item.tempAccessAware && loggedInUser.temp_access_given) {
         return true;
@@ -198,7 +193,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarMenu>
           {visibleNavItems.map((item) => {
-            const isDisabled = (item.offlineDisabled && !isOnline) || (isSubscriptionExpired && loggedInUser?.department !== 'Owner');
+            const isDisabled = (item.offlineDisabled && !isOnline) || (isSubscriptionExpired && item.href !== '/settings');
             const button = (
               <SidebarMenuButton
                 asChild
@@ -255,15 +250,15 @@ export function AppSidebar() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div className="w-full">
-                      <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings" disabled={!isOnline && isSubscriptionExpired && loggedInUser?.department !== 'Owner'}>
-                          <Link href={!isOnline ? "#" : "/settings"} aria-disabled={!isOnline} tabIndex={!isOnline ? -1 : undefined} className={!isOnline ? "pointer-events-none" : ""}>
+                      <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings" disabled={isSubscriptionExpired && pathname !== '/settings'}>
+                          <Link href={isSubscriptionExpired && pathname !== '/settings' ? '#' : "/settings"} aria-disabled={isSubscriptionExpired && pathname !== '/settings'} tabIndex={isSubscriptionExpired && pathname !== '/settings' ? -1 : undefined} className={isSubscriptionExpired && pathname !== '/settings' ? "pointer-events-none" : ""}>
                               <Settings />
                               <span>Settings</span>
                           </Link>
                       </SidebarMenuButton>
                     </div>
                   </TooltipTrigger>
-                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required</p></TooltipContent>}
+                  {isSubscriptionExpired && pathname !== '/settings' && <TooltipContent side="top" align="center"><p>Subscription Expired</p></TooltipContent>}
                 </Tooltip>
             </SidebarMenuItem>
           )}

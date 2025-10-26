@@ -47,9 +47,8 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
   
-  // Allow owner to access settings page even if subscription is expired
-  const isOwnerOnSettingsPage = loggedInUser.department === 'Owner' && pathname === '/settings';
-  const showLockScreen = isSubscriptionExpired && !isOwnerOnSettingsPage;
+  const canAccessSettings = pathname === '/settings';
+  const showLockScreen = isSubscriptionExpired && !canAccessSettings;
 
   return (
     <SidebarProvider>
@@ -63,8 +62,17 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
                 <div className="text-center p-8 rounded-lg border bg-card text-card-foreground shadow-lg">
                   <ShieldAlert className="mx-auto h-12 w-12 text-destructive mb-4" />
                   <h2 className="text-2xl font-bold">Subscription Expired</h2>
-                  <p className="text-muted-foreground mt-2">Please contact your administrator to renew your subscription.</p>
-                  <Button onClick={logout} className="mt-6">Sign Out</Button>
+                  {loggedInUser.department === 'Owner' ? (
+                     <>
+                        <p className="text-muted-foreground mt-2">Your subscription has expired. Please renew to continue using the application.</p>
+                        <Button onClick={() => router.push('/settings')} className="mt-6">Go to Settings</Button>
+                     </>
+                  ) : (
+                     <>
+                        <p className="text-muted-foreground mt-2">Please contact your administrator to renew your subscription.</p>
+                        <Button onClick={logout} className="mt-6">Sign Out</Button>
+                     </>
+                  )}
                 </div>
               </div>
             )}
