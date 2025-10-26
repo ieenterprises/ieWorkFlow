@@ -39,6 +39,7 @@ import {
 const navItems = [
   { href: "/super-admin", icon: Building, label: "Businesses" },
   { href: "/super-admin/subscription-requests", icon: ShoppingCart, label: "Subscription Requests" },
+  { href: "/super-admin/settings", icon: Settings, label: "Settings" },
 ];
 
 export function SuperAdminSidebar() {
