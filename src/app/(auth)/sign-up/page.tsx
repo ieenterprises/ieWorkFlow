@@ -20,7 +20,7 @@ import Link from "next/link";
 import { useSettings } from "@/hooks/use-settings";
 import { auth, db } from "@/lib/firebase";
 import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, writeBatch, collection, getDocs, query, where, setDoc, addDoc } from "firebase/firestore";
+import { doc, writeBatch, collection, getDocs, query, where, setDoc, addDoc, getDoc } from "firebase/firestore";
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, pageAccessPermissions, AnyPermission } from "@/lib/permissions";
 import { MOCK_INITIAL_DEPARTMENTS } from "@/hooks/use-settings";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
@@ -41,29 +41,38 @@ export default function SignUpPage() {
     const businessName = formData.get("business_name") as string;
 
     try {
-        // 1. Create user in Firebase Auth
+        // 1. Fetch platform settings to check for trial period
+        const settingsDocRef = doc(db, 'global_settings', 'platform');
+        const settingsSnap = await getDoc(settingsDocRef);
+        const trialPeriodDays = settingsSnap.exists() ? settingsSnap.data().trialPeriod || 0 : 0;
+
+        // 2. Create user in Firebase Auth
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         const user = userCredential.user;
 
         const batch = writeBatch(db);
 
-        // 2. Create a new business document
+        // 3. Create a new business document
         const businessDocRef = doc(collection(db, "businesses"));
-        const oneYearFromNow = new Date();
-        oneYearFromNow.setFullYear(oneYearFromNow.getFullYear() + 1);
+        
+        const now = new Date();
+        const subscriptionEndDate = new Date(now);
+        if (trialPeriodDays > 0) {
+            subscriptionEndDate.setDate(subscriptionEndDate.getDate() + trialPeriodDays);
+        }
 
         batch.set(businessDocRef, { 
             name: businessName, 
             owner_id: user.uid, 
-            created_at: new Date().toISOString(),
-            subscriptionEndDate: oneYearFromNow.toISOString(), // Default to 1 year subscription
+            created_at: now.toISOString(),
+            subscriptionEndDate: subscriptionEndDate.toISOString(),
         });
         const businessId = businessDocRef.id;
 
-        // 3. Seed initial data for this new business
+        // 4. Seed initial data for this new business
         seedDatabaseWithMockData(batch, businessId, user.uid);
         
-        // 4. Define all permissions for the Owner
+        // 5. Define all permissions for the Owner
         const ownerRolePermissions: AnyPermission[] = [
           ...Object.keys(fileManagementPermissions),
           ...Object.keys(teamManagementPermissions),
@@ -71,7 +80,7 @@ export default function SignUpPage() {
           ...Object.keys(pageAccessPermissions),
         ];
 
-        // 5. Prepare user profile for Firestore
+        // 6. Prepare user profile for Firestore
         const newUserProfile = {
           name: ownerName,
           email: email,
@@ -84,11 +93,11 @@ export default function SignUpPage() {
           isSuperAdmin: false, 
         };
 
-        // 6. Add user profile to 'users' collection, using the auth UID as the document ID
+        // 7. Add user profile to 'users' collection, using the auth UID as the document ID
         const userDocRef = doc(db, "users", user.uid);
         batch.set(userDocRef, newUserProfile);
         
-        // 7. Commit all database writes at once
+        // 8. Commit all database writes at once
         await batch.commit();
         
         toast({
@@ -160,5 +169,3 @@ export default function SignUpPage() {
     </div>
   );
 }
-
-    
