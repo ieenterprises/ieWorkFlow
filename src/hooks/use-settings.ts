@@ -1,12 +1,11 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
 import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest } from '@/lib/types';
-import { fileManagementPermissions, teamManagementPermissions, settingsPermissions } from '@/lib/permissions';
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
@@ -474,7 +473,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
         // The `uploadFile` function prefixes with businessId, so we just provide the sub-path
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
-        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, proofOfPaymentPath);
+        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
 
         // 2. Create the request document
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {

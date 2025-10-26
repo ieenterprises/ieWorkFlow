@@ -543,10 +543,10 @@ export default function SettingsPage() {
                         <CardDescription>Request a new subscription or modify your existing one.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6">
-                        <Alert className="border-primary/50 bg-primary/5 text-primary-foreground">
-                            <Banknote className="h-5 w-5 text-primary" />
-                            <AlertTitle className="text-primary">Payment Information</AlertTitle>
-                            <AlertDescription className="text-primary/90">
+                        <Alert className="border-blue-500/50 bg-blue-500/5 text-blue-700 dark:text-blue-300">
+                            <Banknote className="h-5 w-5 text-blue-500" />
+                            <AlertTitle className="text-blue-600 dark:text-blue-400">Payment Information</AlertTitle>
+                            <AlertDescription className="text-blue-700/90 dark:text-blue-300/90">
                                 <p><span className="font-semibold">Bank:</span> {platformSettings?.bankName || 'Not available'}</p>
                                 <p><span className="font-semibold">Account Name:</span> {platformSettings?.accountName || 'Not available'}</p>
                                 <p><span className="font-semibold">Account Number:</span> {platformSettings?.accountNumber || 'Not available'}</p>
