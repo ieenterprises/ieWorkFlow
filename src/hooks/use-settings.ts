@@ -294,42 +294,47 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }, [isOnline, pendingActions, setPendingActions]);
 
     useEffect(() => {
-        const subscriptions: Unsubscribe[] = [];
-
-        // Global settings listener (for feature prices and bank details)
-        const globalSettingsUnsub = onSnapshot(doc(db, 'global_settings', 'platform'), (doc) => {
-            if (doc.exists()) {
-                const data = doc.data() as PlatformSettings;
-                setPlatformSettings(data);
-                setFeaturePricesState(data.featurePrices || {});
-            }
-        });
-        subscriptions.push(globalSettingsUnsub);
+        let subscriptions: Unsubscribe[] = [];
     
         const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+            // Clean up old subscriptions before setting up new ones
             subscriptions.forEach(sub => sub());
-            subscriptions.length = 0; // Clear old subscriptions on auth change
-            subscriptions.push(globalSettingsUnsub); // Re-add global listener
-
+            subscriptions = [];
+    
             if (user) {
                 const userProfile = await fetchAndSetUser(user.uid);
-                if (userProfile && userProfile.isSuperAdmin) {
+    
+                if (userProfile?.isSuperAdmin) {
+                    // Super Admin listeners
                     const businessesUnsub = onSnapshot(collection(db, 'businesses'), (snapshot) => {
                         const businessesData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Business));
                         setAllBusinesses(businessesData);
                     });
                     subscriptions.push(businessesUnsub);
-
+    
                     const subRequestsUnsub = onSnapshot(collection(db, 'subscription_requests'), (snapshot) => {
                         const requestsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SubscriptionRequest));
                         setSubscriptionRequests(requestsData);
                     });
                     subscriptions.push(subRequestsUnsub);
-
-                }
-                else if (userProfile && userProfile.businessId) {
+    
+                    // Listen to all documents in `global_settings` for the super admin
+                    const globalSettingsUnsub = onSnapshot(collection(db, 'global_settings'), (snapshot) => {
+                        if (!snapshot.empty) {
+                             // Assuming for now the 'platform' document is the main one
+                            const platformDoc = snapshot.docs.find(doc => doc.id === 'platform');
+                            if(platformDoc && platformDoc.exists()) {
+                                const data = platformDoc.data() as PlatformSettings;
+                                setPlatformSettings(data);
+                                setFeaturePricesState(data.featurePrices || {});
+                            }
+                        }
+                    });
+                    subscriptions.push(globalSettingsUnsub);
+    
+                } else if (userProfile?.businessId) {
                     const { businessId } = userProfile;
-
+    
                     const collections = {
                         users: setUsersState,
                         departments: setDepartmentsState,
@@ -356,7 +361,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         shifts: setShiftsState,
                         access_codes: setAccessCodes,
                     };
-
+    
                     Object.entries(collections).forEach(([name, setter]) => {
                         const q = query(collection(db, name), where("businessId", "==", businessId));
                         const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -367,7 +372,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         });
                         subscriptions.push(unsubscribe);
                     });
-
+    
                     // Fetch business profile
                     const businessDocRef = doc(db, 'businesses', businessId);
                     const businessUnsub = onSnapshot(businessDocRef, (doc) => {
@@ -376,7 +381,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         }
                     });
                     subscriptions.push(businessUnsub);
-
+    
                     const settingsDocRef = doc(db, 'settings', businessId);
                     const settingsUnsub = onSnapshot(settingsDocRef, (doc) => {
                         if (doc.exists()) {
@@ -393,11 +398,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 setLoggedInUser(null);
                 setLoadingUser(false);
                 // Clear all data on logout
-                setBusinessProfile(null);
-                setAllBusinesses([]);
-                setSubscriptionRequests([]);
-                const collections = [setUsersState, setDepartmentsState, setCategoriesState, setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setSalesState, setReservationsState, setOpenTicketsState, setVoidedLogsState, setDebtsState, setPosDevices, setPrintersState, setWorkshopStagesState, setTaxesState, setPaymentTypesState, setShiftsState, setAccessCodes];
-                collections.forEach(setter => setter([]));
+                const allSetters = [
+                    setPlatformSettings, setFeatureSettingsState, setFeaturePricesState, setBusinessProfile,
+                    setAllBusinesses, setSubscriptionRequests, setPosDevices, setPrintersState, setWorkshopStagesState,
+                    setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
+                    setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCategoriesState,
+                    setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState,
+                    setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
+                    setShiftsState, setAccessCodes,
+                ];
+                allSetters.forEach(setter => (setter as any)([])); // Reset array states
+                setPlatformSettings({}); setBusinessProfile(null);
             }
         });
     
