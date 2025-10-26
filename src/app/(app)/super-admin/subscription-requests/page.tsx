@@ -57,6 +57,20 @@ import { Slider } from "@/components/ui/slider";
 const initialFeaturePrices: Record<string, number> = {};
 allFeatures.forEach(f => initialFeaturePrices[f.id] = 0.00);
 
+const currencySymbols: { [key: string]: string } = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  JPY: '¥',
+  AUD: 'A$',
+  CAD: 'C$',
+  CHF: 'Fr',
+  CNY: '元',
+  SEK: 'kr',
+  NZD: 'NZ$',
+  NGN: '₦',
+};
+
 export default function SubscriptionRequestsPage() {
     const { toast } = useToast();
     const { subscriptionRequests, platformSettings, setSubscriptionRequests, allBusinesses, setAllBusinesses } = useSettings();
@@ -82,12 +96,9 @@ export default function SubscriptionRequestsPage() {
     // Currency conversion state
     const displayCurrency = useMemo(() => platformSettings?.superAdminCurrency || 'USD', [platformSettings]);
     const conversionRate = useMemo(() => platformSettings?.exchangeRates?.[displayCurrency] || 1, [platformSettings, displayCurrency]);
+    
     const currencySymbol = useMemo(() => {
-        try {
-            return (0).toLocaleString('en-US', { style: 'currency', currency: displayCurrency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).replace(/[\d.,]/g, '');
-        } catch (e) {
-            return '$'; // Fallback
-        }
+        return currencySymbols[displayCurrency] || '$';
     }, [displayCurrency]);
 
 
