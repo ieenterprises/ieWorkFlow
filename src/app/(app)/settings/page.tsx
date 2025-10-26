@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -124,15 +123,18 @@ export default function SettingsPage() {
     }
   }, [businessProfile]);
   
+  const conversionRate = useMemo(() => platformSettings?.exchangeRates?.[currency] || 1, [platformSettings, currency]);
+
   useEffect(() => {
-    const cost = Object.keys(selectedFeatures).reduce((acc, featureId) => {
+    const baseCost = Object.keys(selectedFeatures).reduce((acc, featureId) => {
       if (selectedFeatures[featureId]) {
         return acc + (featurePrices[featureId] || 0);
       }
       return acc;
     }, 0);
-    setTotalCost(cost * subscriptionDuration);
-  }, [selectedFeatures, subscriptionDuration, featurePrices]);
+    const convertedCost = baseCost * conversionRate;
+    setTotalCost(convertedCost * subscriptionDuration);
+  }, [selectedFeatures, subscriptionDuration, featurePrices, conversionRate]);
 
 
 
@@ -297,12 +299,19 @@ export default function SettingsPage() {
     
     setIsSubmitting(true);
     try {
+        const baseCost = Object.keys(selectedFeatures).reduce((acc, featureId) => {
+          if (selectedFeatures[featureId]) {
+            return acc + (featurePrices[featureId] || 0);
+          }
+          return acc;
+        }, 0) * subscriptionDuration;
+        
         const requestData = {
             businessId: loggedInUser.businessId,
             requestedById: loggedInUser.id,
             duration: subscriptionDuration,
             selectedFeatures,
-            totalCost,
+            totalCost: baseCost, // Always submit the cost in base currency (USD)
         };
         await submitSubscriptionRequest(requestData, proofOfPayment);
         toast({ title: "Request Submitted", description: "Your subscription request has been sent for review." });
@@ -464,7 +473,7 @@ export default function SettingsPage() {
                     <Card>
                         <CardHeader>
                             <CardTitle>Currency</CardTitle>
-                            <CardDescription>Set the default currency for your system.</CardDescription>
+                            <CardDescription>Set the default currency for your business transactions.</CardDescription>
                         </CardHeader>
                         <CardContent>
                             <div className="max-w-xs space-y-2">
@@ -578,7 +587,7 @@ export default function SettingsPage() {
                                         <div className="space-y-0.5 flex-1">
                                             <Label htmlFor={`feature-${feature.id}`} className="text-base font-semibold">{feature.label}</Label>
                                             <p className="text-sm text-muted-foreground">{feature.description}</p>
-                                            <p className="text-sm font-medium">{currency}{(featurePrices[feature.id] || 0).toFixed(2)}/month</p>
+                                            <p className="text-sm font-medium">{new Intl.NumberFormat('en-US', { style: 'currency', currency: currency }).format((featurePrices[feature.id] || 0) * conversionRate)}/month</p>
                                         </div>
                                     </Card>
                                 ))}
@@ -589,7 +598,7 @@ export default function SettingsPage() {
                             <CardContent className="pt-6 space-y-4">
                                 <div className="text-center">
                                     <p className="text-muted-foreground">Total Cost</p>
-                                    <p className="text-3xl font-bold">{currency}{totalCost.toFixed(2)}</p>
+                                    <p className="text-3xl font-bold">{new Intl.NumberFormat('en-US', { style: 'currency', currency: currency }).format(totalCost)}</p>
                                 </div>
                                 <div className="space-y-2">
                                     <Label htmlFor="proof">Upload Proof of Payment</Label>

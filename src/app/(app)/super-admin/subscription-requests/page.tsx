@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { format, addMonths, differenceInCalendarMonths } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -79,6 +79,18 @@ export default function SubscriptionRequestsPage() {
     const [featureAccess, setFeatureAccess] = useState<FeatureSettings>({});
     const [isSaving, setIsSaving] = useState(false);
 
+    // Currency conversion state
+    const displayCurrency = useMemo(() => platformSettings?.superAdminCurrency || 'USD', [platformSettings]);
+    const conversionRate = useMemo(() => platformSettings?.exchangeRates?.[displayCurrency] || 1, [platformSettings, displayCurrency]);
+    const currencySymbol = useMemo(() => {
+        try {
+            return (0).toLocaleString('en-US', { style: 'currency', currency: displayCurrency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).replace(/[\d.,]/g, '');
+        } catch (e) {
+            return '$'; // Fallback
+        }
+    }, [displayCurrency]);
+
+
     useEffect(() => {
         if (platformSettings) {
             setBankName(platformSettings.bankName || '');
@@ -120,10 +132,13 @@ export default function SubscriptionRequestsPage() {
     }, [subscriptionStartDate, subscriptionMonths]);
 
 
-    const handlePriceChange = (feature: string, value: string) => {
+    const handlePriceChange = (feature: string, displayValue: string) => {
+        const numericValue = parseFloat(displayValue) || 0;
+        const baseValue = displayCurrency === 'USD' ? numericValue : numericValue / conversionRate;
+
         setPrices(prev => ({
             ...prev,
-            [feature]: parseFloat(value) || 0,
+            [feature]: baseValue, // Always store the base value (USD)
         }));
     };
     
@@ -304,7 +319,7 @@ export default function SubscriptionRequestsPage() {
                 <CardHeader>
                     <CardTitle>Manage Platform Settings</CardTitle>
                     <CardDescription>
-                        Set the monthly price for each feature and configure bank details for payments.
+                        Set the monthly price for each feature and configure bank details for payments. Prices are stored in USD and will be converted for businesses.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -332,12 +347,12 @@ export default function SubscriptionRequestsPage() {
                             <div key={feature.id} className="space-y-2">
                                 <Label htmlFor={`price-${feature.id}`}>{feature.label}</Label>
                                 <div className="relative">
-                                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-muted-foreground">$</span>
+                                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-muted-foreground">{currencySymbol}</span>
                                     <Input
                                         id={`price-${feature.id}`}
                                         type="number"
                                         step="0.01"
-                                        value={(prices[feature.id] || 0).toFixed(2)}
+                                        value={((prices[feature.id] || 0) * conversionRate).toFixed(2)}
                                         onChange={(e) => handlePriceChange(feature.id, e.target.value)}
                                         className="pl-7"
                                     />

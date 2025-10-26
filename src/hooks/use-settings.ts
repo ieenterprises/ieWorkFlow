@@ -6,6 +6,8 @@ import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs,
 import type { AnyPermission } from '@/lib/permissions';
 import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest } from '@/lib/types';
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
+import { MOCK_INITIAL_DEPARTMENTS } from "@/lib/mock-data";
+import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
@@ -37,6 +39,8 @@ type PlatformSettings = {
     accountNumber?: string;
     trialPeriod?: number;
     featurePrices?: Record<string, number>;
+    superAdminCurrency?: string;
+    exchangeRates?: Record<string, number>;
 }
 
 type SettingsContextType = {
@@ -75,6 +79,7 @@ type SettingsContextType = {
     workshopSettings: BusinessSettings['workshopSettings'];
     
     // Data setters (now write to DB)
+    setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
@@ -151,6 +156,7 @@ type SettingsContextType = {
     setDepartments: (value: React.SetStateAction<Role[]>) => void;
     setUsers: (value: React.SetStateAction<User[]>) => void;
     setAllBusinesses: React.Dispatch<React.SetStateAction<Business[]>>;
+    setSubscriptionRequests: React.Dispatch<React.SetStateAction<SubscriptionRequest[]>>;
 
     // Voiding and ticket logic
     voidSale: (saleId: string, voidedByEmployeeId: string) => Promise<void>;
@@ -303,14 +309,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
             if (user) {
                 // Listen to global settings for ALL authenticated users
-                const globalSettingsUnsub = onSnapshot(collection(db, 'global_settings'), (snapshot) => {
-                    if (!snapshot.empty) {
-                        const platformDoc = snapshot.docs[0]; // Assuming one doc for platform settings
-                        if(platformDoc && platformDoc.exists()) {
-                            const data = platformDoc.data() as PlatformSettings;
-                            setPlatformSettings(data);
-                            setFeaturePricesState(data.featurePrices || {});
-                        }
+                const globalSettingsUnsub = onSnapshot(doc(db, 'global_settings', 'platform'), (doc) => {
+                    if (doc.exists()) {
+                        const data = doc.data() as PlatformSettings;
+                        setPlatformSettings(data);
+                        setFeaturePricesState(data.featurePrices || {});
                     }
                 });
                 subscriptions.push(globalSettingsUnsub);
@@ -325,7 +328,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     });
                     subscriptions.push(businessesUnsub);
     
-                    const subRequestsUnsub = onSnapshot(collection(db, 'subscription_requests'), (snapshot) => {
+                    const subRequestsUnsub = onSnapshot(query(collection(db, 'subscription_requests'), where('status', '==', 'Pending')), (snapshot) => {
                         const requestsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SubscriptionRequest));
                         setSubscriptionRequests(requestsData);
                     });
@@ -819,12 +822,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
     const value: SettingsContextType = {
-        platformSettings,
+        platformSettings, setPlatformSettings,
         featureSettings, setFeatureSettings,
         featurePrices,
         businessProfile, updateBusinessProfile, submitSubscriptionRequest,
         allBusinesses, setAllBusinesses,
-        subscriptionRequests,
+        subscriptionRequests, setSubscriptionRequests,
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
