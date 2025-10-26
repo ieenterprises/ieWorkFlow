@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -47,8 +46,9 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
   
-  const canAccessSettings = pathname === '/settings';
-  const showLockScreen = isSubscriptionExpired && !canAccessSettings;
+  // The settings page is the only accessible page when the subscription is expired.
+  const canAccessCurrentPage = pathname === '/settings';
+  const showLockScreen = isSubscriptionExpired && !canAccessCurrentPage;
 
   return (
     <SidebarProvider>

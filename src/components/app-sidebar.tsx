@@ -131,7 +131,7 @@ export function AppSidebar() {
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
 
-    // If subscription is expired, only allow access to the settings page.
+    // If subscription is expired, NO ONE can access anything except settings.
     if (isSubscriptionExpired) {
         return item.href === '/settings';
     }
@@ -168,10 +168,14 @@ export function AppSidebar() {
   }
 
   const visibleNavItems = useMemo(() => {
+    if (isSubscriptionExpired) {
+        return []; // No nav items are visible except settings when expired
+    }
+    
     if (loggedInUser?.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
         return allNavItems
-            .filter(item => staffPages.includes(item.href) && isFeatureEnabled(item.featureFlag) && !isSubscriptionExpired)
+            .filter(item => staffPages.includes(item.href) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 
@@ -181,6 +185,8 @@ export function AppSidebar() {
   }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
   
   const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
+
+  const canAccessSettings = hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem);
 
   return (
     <Sidebar collapsible="icon">
@@ -193,7 +199,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarMenu>
           {visibleNavItems.map((item) => {
-            const isDisabled = (item.offlineDisabled && !isOnline) || (isSubscriptionExpired && item.href !== '/settings');
+            const isDisabled = (item.offlineDisabled && !isOnline);
             const button = (
               <SidebarMenuButton
                 asChild
@@ -214,7 +220,7 @@ export function AppSidebar() {
                   <Tooltip>
                     <TooltipTrigger asChild>{button}</TooltipTrigger>
                     <TooltipContent side="right" align="center">
-                      <p>{isSubscriptionExpired ? "Subscription Expired" : "Internet connection required"}</p>
+                      <p>Internet connection required</p>
                     </TooltipContent>
                   </Tooltip>
                 ) : (
@@ -245,28 +251,21 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          {(hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem)) && (
+          {canAccessSettings && (
              <SidebarMenuItem>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="w-full">
-                      <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings" disabled={isSubscriptionExpired && pathname !== '/settings'}>
-                          <Link href={isSubscriptionExpired && pathname !== '/settings' ? '#' : "/settings"} aria-disabled={isSubscriptionExpired && pathname !== '/settings'} tabIndex={isSubscriptionExpired && pathname !== '/settings' ? -1 : undefined} className={isSubscriptionExpired && pathname !== '/settings' ? "pointer-events-none" : ""}>
-                              <Settings />
-                              <span>Settings</span>
-                          </Link>
-                      </SidebarMenuButton>
-                    </div>
-                  </TooltipTrigger>
-                  {isSubscriptionExpired && pathname !== '/settings' && <TooltipContent side="top" align="center"><p>Subscription Expired</p></TooltipContent>}
-                </Tooltip>
+                <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings">
+                    <Link href="/settings">
+                        <Settings />
+                        <span>Settings</span>
+                    </Link>
+                </SidebarMenuButton>
             </SidebarMenuItem>
           )}
           <SidebarMenuItem>
              <div className="flex flex-col w-full p-2 gap-2">
-                 <div className="group-data-[collapsible=icon]:hidden p-2 text-xs text-center rounded-md 
-                    ${isSubscriptionExpired ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'}
-                 ">
+                 <div className={`group-data-[collapsible=icon]:hidden p-2 text-xs text-center rounded-md ${
+                    isSubscriptionExpired ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
+                 }`}>
                     {isSubscriptionExpired ? (
                         <span>Subscription Expired</span>
                     ) : daysRemaining !== null ? (
