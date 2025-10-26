@@ -1,6 +1,6 @@
 
 
-import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings } from 'lucide-react';
+import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings, Wrench } from 'lucide-react';
 
 export const fileManagementPermissions = {
     VIEW_FILES: { label: "View all files and folders" },
