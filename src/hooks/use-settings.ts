@@ -6,7 +6,6 @@ import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs,
 import type { AnyPermission } from '@/lib/permissions';
 import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest } from '@/lib/types';
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
-import { MOCK_INITIAL_DEPARTMENTS } from "@/lib/mock-data";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -17,13 +16,6 @@ import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment } from '@/lib/types';
 
 export type FeatureSettings = Record<string, boolean>;
-
-export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
-    { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
-    { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
-    { name: "Manager", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES", "APPROVE_DOCUMENTS", "VIEW_USERS", "MANAGE_USERS"] },
-    { name: "Staff", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES"] },
-];
 
 // --- Context and Provider ---
 

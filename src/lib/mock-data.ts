@@ -2,11 +2,20 @@
 
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
-import { MOCK_INITIAL_DEPARTMENTS as initialMockRoles } from "@/hooks/use-settings";
-import type { JobOrder, JobOrderItem, Customer } from "./types";
+import type { JobOrder, JobOrderItem, Customer, Role, AnyPermission } from "./types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
 
 // --- MOCK DATA GENERATION ---
+
+export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
+    { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
+    { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
+    { name: "Manager", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES", "APPROVE_DOCUMENTS", "VIEW_USERS", "MANAGE_USERS"] },
+    { name: "Staff", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES"] },
+    { name: 'Cashier', permissions: [] },
+    { name: 'Waitress', permissions: [] },
+    { name: 'Bar Man', permissions: [] },
+];
 
 // Helper to generate unique IDs
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).substr(2, 9)}`;
@@ -94,7 +103,7 @@ export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, 
   };
     
   // --- Add essential configuration data to batch ---
-  initialMockRoles.forEach(item => {
+  MOCK_INITIAL_DEPARTMENTS.forEach(item => {
     const permissions = [...item.permissions];
     if (item.name === 'Owner' || item.name === 'Administrator') {
       permissions.push('BULK_DELETE_RECORDS');

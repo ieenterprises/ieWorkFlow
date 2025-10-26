@@ -22,7 +22,6 @@ import { auth, db } from "@/lib/firebase";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 import { doc, writeBatch, collection, getDocs, query, where, setDoc, addDoc, getDoc } from "firebase/firestore";
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, pageAccessPermissions, AnyPermission } from "@/lib/permissions";
-import { MOCK_INITIAL_DEPARTMENTS } from "@/hooks/use-settings";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 
