@@ -65,11 +65,11 @@ export default function SubscriptionRequestsPage() {
     const [reviewRequest, setReviewRequest] = useState<SubscriptionRequest | null>(null);
 
     // State for platform settings
-    const [bankName, setBankName] = useState(platformSettings?.bankName || "");
-    const [accountName, setAccountName] = useState(platformSettings?.accountName || "");
-    const [accountNumber, setAccountNumber] = useState(platformSettings?.accountNumber || "");
-    const [trialPeriod, setTrialPeriod] = useState(String(platformSettings?.trialPeriod || '0'));
-    const [prices, setPrices] = useState(platformSettings?.featurePrices || initialFeaturePrices);
+    const [bankName, setBankName] = useState("");
+    const [accountName, setAccountName] = useState("");
+    const [accountNumber, setAccountNumber] = useState("");
+    const [trialPeriod, setTrialPeriod] = useState('0');
+    const [prices, setPrices] = useState(initialFeaturePrices);
     
     // State for Manage Business Dialog
     const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
@@ -509,4 +509,3 @@ export default function SubscriptionRequestsPage() {
         </div>
     );
 }
-
