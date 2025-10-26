@@ -46,8 +46,11 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
 
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
-
   
+  // Allow owner to access settings page even if subscription is expired
+  const isOwnerOnSettingsPage = loggedInUser.department === 'Owner' && pathname === '/settings';
+  const showLockScreen = isSubscriptionExpired && !isOwnerOnSettingsPage;
+
   return (
     <SidebarProvider>
       <AppSidebar />
@@ -55,7 +58,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6 md:hidden">
         </header>
         <div className="relative p-4 sm:p-6 lg:p-8">
-            {isSubscriptionExpired && (
+            {showLockScreen && (
               <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                 <div className="text-center p-8 rounded-lg border bg-card text-card-foreground shadow-lg">
                   <ShieldAlert className="mx-auto h-12 w-12 text-destructive mb-4" />

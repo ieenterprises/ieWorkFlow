@@ -57,6 +57,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { differenceInDays, formatDistanceToNow } from 'date-fns';
 
 type NavItem = {
   href: string;
@@ -87,7 +88,7 @@ const allNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings } = useSettings();
+  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings, businessProfile } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
   const wasOffline = useRef(!isOnline);
@@ -102,6 +103,10 @@ export function AppSidebar() {
     }
     wasOffline.current = !isOnline;
   }, [isOnline, toast]);
+
+  const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
+  const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
+  const daysRemaining = subscriptionEndDate ? differenceInDays(subscriptionEndDate, new Date()) : null;
 
 
   const handleLogout = async () => {
@@ -125,8 +130,20 @@ export function AppSidebar() {
 
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
+
+    // The owner can see everything unless the subscription is expired,
+    // in which case they can only see the settings page to re-subscribe.
+    if (loggedInUser.department === 'Owner') {
+        if (isSubscriptionExpired) {
+            return item.href === '/settings';
+        }
+        return true;
+    }
     
-    if (loggedInUser.department === 'Owner') return true;
+    // For non-owners, if the subscription is expired, they can't see anything.
+    if (isSubscriptionExpired) {
+        return false;
+    }
 
     // Grant access if temporary access flag is set for aware items
     if (item.tempAccessAware && loggedInUser.temp_access_given) {
@@ -159,14 +176,14 @@ export function AppSidebar() {
     if (loggedInUser?.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
         return allNavItems
-            .filter(item => staffPages.includes(item.href) && isFeatureEnabled(item.featureFlag))
+            .filter(item => staffPages.includes(item.href) && isFeatureEnabled(item.featureFlag) && !isSubscriptionExpired)
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 
     return allNavItems
       .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
-  }, [loggedInUser, featureSettings, workshopSettings]);
+  }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
   
   const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
 
@@ -181,7 +198,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarMenu>
           {visibleNavItems.map((item) => {
-            const isDisabled = item.offlineDisabled && !isOnline;
+            const isDisabled = (item.offlineDisabled && !isOnline) || (isSubscriptionExpired && loggedInUser?.department !== 'Owner');
             const button = (
               <SidebarMenuButton
                 asChild
@@ -202,7 +219,7 @@ export function AppSidebar() {
                   <Tooltip>
                     <TooltipTrigger asChild>{button}</TooltipTrigger>
                     <TooltipContent side="right" align="center">
-                      <p>Internet connection required</p>
+                      <p>{isSubscriptionExpired ? "Subscription Expired" : "Internet connection required"}</p>
                     </TooltipContent>
                   </Tooltip>
                 ) : (
@@ -238,7 +255,7 @@ export function AppSidebar() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div className="w-full">
-                      <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings" disabled={!isOnline}>
+                      <SidebarMenuButton asChild isActive={pathname === "/settings"} tooltip="Settings" disabled={!isOnline && isSubscriptionExpired && loggedInUser?.department !== 'Owner'}>
                           <Link href={!isOnline ? "#" : "/settings"} aria-disabled={!isOnline} tabIndex={!isOnline ? -1 : undefined} className={!isOnline ? "pointer-events-none" : ""}>
                               <Settings />
                               <span>Settings</span>
@@ -246,12 +263,23 @@ export function AppSidebar() {
                       </SidebarMenuButton>
                     </div>
                   </TooltipTrigger>
-                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required to log out</p></TooltipContent>}
+                  {!isOnline && <TooltipContent side="top" align="center"><p>Internet connection required</p></TooltipContent>}
                 </Tooltip>
             </SidebarMenuItem>
           )}
           <SidebarMenuItem>
              <div className="flex flex-col w-full p-2 gap-2">
+                 <div className="group-data-[collapsible=icon]:hidden p-2 text-xs text-center rounded-md 
+                    ${isSubscriptionExpired ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'}
+                 ">
+                    {isSubscriptionExpired ? (
+                        <span>Subscription Expired</span>
+                    ) : daysRemaining !== null ? (
+                        <span>
+                            {daysRemaining > 0 ? `${daysRemaining} day(s) remaining` : 'Expires today'}
+                        </span>
+                    ) : null}
+                 </div>
                 {!isOnline && (
                   <div className="group-data-[collapsible=icon]:hidden p-2 text-xs text-center bg-yellow-100 text-yellow-800 rounded-md flex items-center justify-center gap-2">
                     <CloudOff className="h-4 w-4" />
