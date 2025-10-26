@@ -65,11 +65,11 @@ export default function SubscriptionRequestsPage() {
     const [reviewRequest, setReviewRequest] = useState<SubscriptionRequest | null>(null);
 
     // State for platform settings
-    const [bankName, setBankName] = useState("");
-    const [accountName, setAccountName] = useState("");
-    const [accountNumber, setAccountNumber] = useState("");
-    const [trialPeriod, setTrialPeriod] = useState("0");
-    const [prices, setPrices] = useState(initialFeaturePrices);
+    const [bankName, setBankName] = useState(platformSettings?.bankName || "");
+    const [accountName, setAccountName] = useState(platformSettings?.accountName || "");
+    const [accountNumber, setAccountNumber] = useState(platformSettings?.accountNumber || "");
+    const [trialPeriod, setTrialPeriod] = useState(String(platformSettings?.trialPeriod || '0'));
+    const [prices, setPrices] = useState(platformSettings?.featurePrices || initialFeaturePrices);
     
     // State for Manage Business Dialog
     const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
@@ -156,8 +156,6 @@ export default function SubscriptionRequestsPage() {
         try {
             await deleteDoc(doc(db, "subscription_requests", requestId));
             toast({ title: "Request Deleted", variant: "destructive" });
-            // Optimistic update
-            setSubscriptionRequests(prev => prev.filter(req => req.id !== requestId));
         } catch (error: any) {
             toast({ title: "Error", description: `Could not delete request: ${error.message}`, variant: "destructive" });
         }
@@ -167,7 +165,7 @@ export default function SubscriptionRequestsPage() {
         try {
             await updateDoc(doc(db, "subscription_requests", requestId), { status: 'Treated' });
             toast({ title: "Request Marked as Treated" });
-            setReviewRequest(null); // Close the dialog
+            setReviewRequest(null);
         } catch (error: any) {
             toast({ title: "Error", description: `Could not update request: ${error.message}`, variant: "destructive" });
         }
@@ -182,14 +180,13 @@ export default function SubscriptionRequestsPage() {
         
         setSelectedBusiness(businessToManage);
         
-        // Pre-fill the management dialog with data from the request
-        setSubscriptionStartDate(new Date()); // Start subscription from today
+        setSubscriptionStartDate(new Date());
         setSubscriptionMonths(request.duration);
         setSubscriptionEndDate(addMonths(new Date(), request.duration));
         setFeatureAccess(request.selectedFeatures);
         
-        setReviewRequest(null); // Close review dialog
-        setIsManageDialogOpen(true); // Open manage dialog
+        setReviewRequest(null);
+        setIsManageDialogOpen(true);
     };
     
     const handleSaveChanges = async () => {
@@ -513,4 +510,3 @@ export default function SubscriptionRequestsPage() {
     );
 }
 
-    
