@@ -302,10 +302,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             subscriptions = [];
     
             if (user) {
+                // Listen to global settings for ALL authenticated users
+                const globalSettingsUnsub = onSnapshot(collection(db, 'global_settings'), (snapshot) => {
+                    if (!snapshot.empty) {
+                        const platformDoc = snapshot.docs[0]; // Assuming one doc for platform settings
+                        if(platformDoc && platformDoc.exists()) {
+                            const data = platformDoc.data() as PlatformSettings;
+                            setPlatformSettings(data);
+                            setFeaturePricesState(data.featurePrices || {});
+                        }
+                    }
+                });
+                subscriptions.push(globalSettingsUnsub);
+
                 const userProfile = await fetchAndSetUser(user.uid);
     
                 if (userProfile?.isSuperAdmin) {
-                    // Super Admin listeners
+                    // Super Admin specific listeners
                     const businessesUnsub = onSnapshot(collection(db, 'businesses'), (snapshot) => {
                         const businessesData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Business));
                         setAllBusinesses(businessesData);
@@ -317,20 +330,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         setSubscriptionRequests(requestsData);
                     });
                     subscriptions.push(subRequestsUnsub);
-    
-                    // Listen to all documents in `global_settings` for the super admin
-                    const globalSettingsUnsub = onSnapshot(collection(db, 'global_settings'), (snapshot) => {
-                        if (!snapshot.empty) {
-                             // Assuming for now the 'platform' document is the main one
-                            const platformDoc = snapshot.docs.find(doc => doc.id === 'platform');
-                            if(platformDoc && platformDoc.exists()) {
-                                const data = platformDoc.data() as PlatformSettings;
-                                setPlatformSettings(data);
-                                setFeaturePricesState(data.featurePrices || {});
-                            }
-                        }
-                    });
-                    subscriptions.push(globalSettingsUnsub);
     
                 } else if (userProfile?.businessId) {
                     const { businessId } = userProfile;
