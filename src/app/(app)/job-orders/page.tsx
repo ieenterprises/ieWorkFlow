@@ -41,6 +41,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
+import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -127,10 +128,7 @@ export default function JobOrdersPage() {
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-    const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
-    const [uploadProgress, setUploadProgress] = useState(0);
-    const [currentFileIndex, setCurrentFileIndex] = useState(0);
-    const [isUploading, setIsUploading] = useState(false);
+    const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
     
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     
@@ -502,43 +500,9 @@ export default function JobOrdersPage() {
         toast({ title: "Item Removed", variant: "destructive" });
     }
 
-    const handleUploadFiles = async () => {
-        if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingJobOrder) return;
-        if (!editingJobOrder.customerName || !editingJobOrder.jobOrderNumber) {
-            toast({ variant: 'destructive', title: 'Cannot Upload', description: 'Customer Name and Job Order Number must be set before uploading files.' });
-            return;
-        }
-
-        setIsUploading(true);
-        setCurrentFileIndex(0);
-
-        const folderPath = `${editingJobOrder.customerName}/${editingJobOrder.jobOrderNumber}`;
-        let uploadedPaths: DocumentReference[] = [];
-
-        for (let i = 0; i < uploadFiles.length; i++) {
-            const file = uploadFiles[i];
-            setCurrentFileIndex(i);
-            setUploadProgress(0);
-            try {
-                const filePath = `${folderPath}/${file.name}`;
-                await uploadFile(
-                    loggedInUser.businessId,
-                    folderPath,
-                    file,
-                    (progress) => setUploadProgress(progress)
-                );
-                uploadedPaths.push({ path: filePath, isPrivate: false });
-                toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
-            } catch (err: any) {
-                toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
-            }
-        }
-        
-        setEditingJobOrder(prev => ({...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
-        
-        setIsUploading(false);
-        setUploadFiles(null);
-        setIsUploadDialogOpen(false);
+    const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+        if (!editingJobOrder) return;
+        setEditingJobOrder(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
     };
 
     const handleToggleDocumentPrivacy = (docPath: string) => {
@@ -1109,6 +1073,9 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                     <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                                 </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => {setJobForUpload(selectedJobOrder); setIsUploadDialogOpen(true);}}>
+                                                    <UploadCloud className="mr-2 h-4 w-4" /> Upload Document
+                                                </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={navigateToJobOrderFolder}>
                                                     <FolderOpen className="mr-2 h-4 w-4" /> View Files
                                                 </DropdownMenuItem>
@@ -1444,37 +1411,6 @@ export default function JobOrdersPage() {
                                         ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                                     </div>
                                 </div>
-                                <Separator />
-
-                                <div className="space-y-2">
-                                    <div className="flex justify-between items-center">
-                                        <Label>Request Documents</Label>
-                                        <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
-                                            <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                                        </Button>
-                                    </div>
-                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                                        {(editingJobOrder.requestDocuments || []).length > 0 ? (
-                                            (editingJobOrder.requestDocuments || []).map(doc => {
-                                                const docPath = typeof doc === 'string' ? doc : doc.path;
-                                                const isPrivate = typeof doc === 'string' ? false : doc.isPrivate;
-                                                return (
-                                                    <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                                        <div className="flex items-center gap-2 overflow-hidden">
-                                                            <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                            <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                                        </div>
-                                                        <Button variant="ghost" size="icon" className="h-7 w-7" type="button" onClick={() => handleToggleDocumentPrivacy(docPath)}>
-                                                            {isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground" /> : <Eye className="h-4 w-4" />}
-                                                        </Button>
-                                                    </div>
-                                                )
-                                            })
-                                        ) : (
-                                            <p className="text-xs text-muted-foreground text-center p-2">No documents uploaded.</p>
-                                        )}
-                                    </div>
-                                </div>
                             </div>
 
                             <div className="space-y-2">
@@ -1561,39 +1497,16 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-            
-            <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Upload Request Document</DialogTitle>
-                        <DialogDescription>Select one or more files to associate with this job order.</DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <Label htmlFor="file-upload-dialog">Files</Label>
-                        <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
-                        {isUploading && uploadFiles && (
-                            <div className="space-y-2">
-                                <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                                <Progress value={uploadProgress} />
-                            </div>
-                        )}
-                        {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
-                            <div className="space-y-2 text-sm text-muted-foreground">
-                                <p>Selected files:</p>
-                                <ul className="list-disc pl-5">
-                                    {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                                </ul>
-                            </div>
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
-                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Staging...</>) : 'Add to Queue'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+
+            <DocumentUploadDialog
+                isOpen={isUploadDialogOpen}
+                onOpenChange={setIsUploadDialogOpen}
+                jobOrder={jobForUpload}
+                onUploadComplete={() => {
+                  toast({ title: 'Uploads Complete!', description: 'Your documents have been added to the job order.'});
+                  setJobForUpload(null);
+                }}
+            />
             
              <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
@@ -1889,3 +1802,5 @@ export default function JobOrdersPage() {
         </ResizablePanelGroup>
     );
 }
+
+    

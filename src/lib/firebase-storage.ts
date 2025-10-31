@@ -68,9 +68,12 @@ export async function listItems(businessId: string, path: string): Promise<FileI
     }
 }
 
-// 2. Create a new folder
+// 2. Create a new folder (now handles nested paths)
 export async function createFolder(businessId: string, path: string) {
-    const fullPath = `${businessId}/${path}/.emptyFolderPlaceholder`;
+    if (!path.endsWith('/')) {
+        path += '/';
+    }
+    const fullPath = `${businessId}/${path}.emptyFolderPlaceholder`;
     const folderRef = ref(storage, fullPath);
     await uploadBytesResumable(folderRef, new Blob(['']));
 }
@@ -207,3 +210,5 @@ export async function copyItem(businessId: string, fromPath: string, toPath: str
         }
     }
 }
+
+    
