@@ -69,7 +69,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         {/* Customer & Job Info */}
         <section className="my-6 grid grid-cols-2 gap-8 text-sm">
             <div>
-                <h3 className="font-semibold mb-2 text-base text-gray-500">BILLED TO:</h3>
+                <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
                 <p className="font-bold">{jobOrder.customerName}</p>
                 {/* You can add more customer details here if they exist */}
             </div>

@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -78,9 +78,18 @@ const EMPTY_PAYMENT: Payment = {
 
 const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
     const isQuote = type === 'Quote';
+    const isRental = type === 'Rental';
+    
+    let variant: "outline" | "secondary" = isQuote ? 'outline' : 'secondary';
+    let Icon = isQuote ? FileSignature : Briefcase;
+    if (isRental) {
+        variant = 'secondary';
+        Icon = Truck;
+    }
+
     return (
-        <Badge variant={isQuote ? 'outline' : 'secondary'} className="flex items-center gap-1.5">
-            {isQuote ? <FileSignature className="h-3 w-3" /> : <Briefcase className="h-3 w-3" />}
+        <Badge variant={variant} className="flex items-center gap-1.5">
+            <Icon className="h-3 w-3" />
             {type}
         </Badge>
     );
@@ -89,7 +98,8 @@ const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
 const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
         'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
-        'In Progress': { variant: 'secondary', icon: Truck, label: 'In Progress' },
+        'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
+        'Rented Out': { variant: 'secondary', icon: Truck, label: 'Rented Out' },
         'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },
         'Billed': { variant: 'default', icon: CheckCircle, label: 'Billed' },
     };
@@ -161,6 +171,11 @@ export default function JobOrdersPage() {
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
     const [searchQuery, setSearchQuery] = useState('');
+    
+    const [isReturnDialogOpen, setIsReturnDialogOpen] = useState(false);
+    const [itemToReturn, setItemToReturn] = useState<JobOrderItem | null>(null);
+    const [returnWaybillFile, setReturnWaybillFile] = useState<File | null>(null);
+    const [isProcessingReturn, setIsProcessingReturn] = useState(false);
 
 
     const { toast } = useToast();
@@ -255,7 +270,11 @@ export default function JobOrdersPage() {
             (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...` }))
         );
         
-        return [...directDocs, ...requestDocs];
+        const returnDocs = selectedJobOrder.items.filter(i => i.returnDocumentPath).map(i => ({
+            path: i.returnDocumentPath!, isPrivate: false, source: `Return: ${i.description.substring(0,20)}...`
+        }));
+        
+        return [...directDocs, ...requestDocs, ...returnDocs];
     }, [selectedJobOrder, jobOrderRequests]);
     
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
@@ -366,20 +385,21 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleMoveToWorkFlow = async (jobOrderId: string) => {
+    const handleMoveToWorkFlow = async (jobOrderId: string, type: JobOrder['type']) => {
+        const newStatus = type === 'Rental' ? 'Rented Out' : 'In Progress';
         try {
-            await updateDoc(doc(db, 'job_orders', jobOrderId), { status: 'In Progress' });
+            await updateDoc(doc(db, 'job_orders', jobOrderId), { status: newStatus });
             
             setJobOrders(prevJobOrders => 
                 prevJobOrders.map(jo => 
-                    jo.id === jobOrderId ? { ...jo, status: 'In Progress' } : jo
+                    jo.id === jobOrderId ? { ...jo, status: newStatus } : jo
                 )
             );
             if (selectedJobOrder?.id === jobOrderId) {
-                setSelectedJobOrder(prev => prev ? { ...prev, status: 'In Progress' } : null);
+                setSelectedJobOrder(prev => prev ? { ...prev, status: newStatus } : null);
             }
 
-            toast({ title: "Job Moved to WorkFlow", description: "The job order status has been updated to 'In Progress'." });
+            toast({ title: `Job Moved`, description: `The job order status has been updated to '${newStatus}'.` });
         } catch (error: any) {
             toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
         }
@@ -913,6 +933,45 @@ export default function JobOrdersPage() {
             toast({ title: "Error deleting job orders", description: error.message, variant: "destructive" });
         }
     };
+    
+    const handleOpenReturnDialog = (item: JobOrderItem) => {
+        setItemToReturn(item);
+        setReturnWaybillFile(null);
+        setIsReturnDialogOpen(true);
+    };
+
+    const handleConfirmReturn = async () => {
+        if (!selectedJobOrder || !itemToReturn || !returnWaybillFile || !loggedInUser?.businessId) {
+            toast({ title: 'Return Waybill Required', description: 'Please upload the return waybill from the customer.', variant: 'destructive' });
+            return;
+        }
+
+        setIsProcessingReturn(true);
+        try {
+            const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
+            const filePath = `${folderPath}/${Date.now()}-${returnWaybillFile.name}`;
+
+            await uploadFile(loggedInUser.businessId, folderPath, returnWaybillFile, () => {});
+
+            const updatedItems = selectedJobOrder.items.map(item => 
+                item.id === itemToReturn.id 
+                ? { ...item, returned: true, returnDocumentPath: filePath } 
+                : item
+            );
+
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
+                items: updatedItems
+            });
+
+            toast({ title: 'Item Returned', description: `${itemToReturn.description} has been marked as returned.` });
+            setIsReturnDialogOpen(false);
+            setItemToReturn(null);
+        } catch (error: any) {
+            toast({ title: 'Error Processing Return', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsProcessingReturn(false);
+        }
+    };
 
 
     return (
@@ -1026,7 +1085,7 @@ export default function JobOrdersPage() {
                             <CardHeader>
                                 <div className="flex justify-between items-start">
                                     <div>
-                                        <CardTitle className="text-2xl">{selectedJobOrder.type === 'Quote' ? 'Quote' : 'Job Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
+                                        <CardTitle className="text-2xl">{selectedJobOrder.type} #{selectedJobOrder.jobOrderNumber}</CardTitle>
                                         <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
                                         {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
                                     </div>
@@ -1041,11 +1100,11 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
                                                     <Edit className="mr-2 h-4 w-4" /> Edit Details
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order'}>
+                                                <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status === 'In Progress' || selectedJobOrder.status === 'Completed' || selectedJobOrder.status === 'Billed'}>
-                                                    <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
+                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id, selectedJobOrder.type)} disabled={selectedJobOrder.status !== 'Not Started'}>
+                                                    <Wrench className="mr-2 h-4 w-4" /> {selectedJobOrder.type === 'Rental' ? 'Dispatch Rental' : `Move to ${workshopSettings?.pageTitle || 'WorkFlow'}`}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
                                                     <Repeat className="mr-2 h-4 w-4" /> Call Back Job
@@ -1060,7 +1119,7 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                     <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={!canGenerateWaybill(selectedJobOrder)}>
+                                                <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={selectedJobOrder.type !== 'Rental'}>
                                                     <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
@@ -1083,6 +1142,7 @@ export default function JobOrdersPage() {
                                             <TableHead className="w-48">Remark</TableHead>
                                             <TableHead className="text-right w-32">Unit Price</TableHead>
                                             <TableHead className="text-right w-32">Total</TableHead>
+                                            {selectedJobOrder.type === 'Rental' && <TableHead className="text-right w-32">Actions</TableHead>}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -1100,14 +1160,25 @@ export default function JobOrdersPage() {
                                                 </TableCell>
                                                 <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>
                                                 <TableCell className="text-right font-mono">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>
+                                                {selectedJobOrder.type === 'Rental' && (
+                                                    <TableCell className="text-right">
+                                                        {item.returned ? (
+                                                            <Badge variant="default">Returned</Badge>
+                                                        ) : (
+                                                            <Button size="sm" variant="outline" onClick={() => handleOpenReturnDialog(item)}>
+                                                                <Undo2 className="mr-2 h-4 w-4" /> Mark Return
+                                                            </Button>
+                                                        )}
+                                                    </TableCell>
+                                                )}
                                             </TableRow>
                                         )) : (
-                                            <TableRow><TableCell colSpan={6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
+                                            <TableRow><TableCell colSpan={selectedJobOrder.type === 'Rental' ? 7 : 6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
                                         )}
                                     </TableBody>
                                     <TableFooter>
                                         <TableRow>
-                                            <TableCell colSpan={5} className="text-right font-bold">Grand Total</TableCell>
+                                            <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold">Grand Total</TableCell>
                                             <TableCell className="text-right font-bold font-mono">{currency}{finalBilledCost.toFixed(2)}</TableCell>
                                         </TableRow>
                                     </TableFooter>
@@ -1256,7 +1327,7 @@ export default function JobOrdersPage() {
                                     <Label htmlFor="job-type" className="text-right">Job Type</Label>
                                     <Select
                                         value={editingJobOrder.type}
-                                        onValueChange={(value: 'Quote' | 'Order') =>
+                                        onValueChange={(value: 'Quote' | 'Order' | 'Rental') =>
                                             setEditingJobOrder((prev) => ({ ...prev, type: value }))
                                         }
                                     >
@@ -1266,6 +1337,7 @@ export default function JobOrdersPage() {
                                         <SelectContent>
                                             <SelectItem value="Order">Order</SelectItem>
                                             <SelectItem value="Quote">Quote</SelectItem>
+                                            <SelectItem value="Rental">Rental</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -1751,6 +1823,36 @@ export default function JobOrdersPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsCallbackDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleConfirmCallback} disabled={!complaintText || !complaintSubject}>Log Complaint & Call Back</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            
+            <Dialog open={isReturnDialogOpen} onOpenChange={setIsReturnDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Process Item Return</DialogTitle>
+                        <DialogDescription>
+                            Confirm the return of "{itemToReturn?.description}" and upload the customer's return waybill.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="return-waybill">Return Waybill Document</Label>
+                            <Input 
+                                id="return-waybill"
+                                type="file"
+                                onChange={(e) => setReturnWaybillFile(e.target.files ? e.target.files[0] : null)}
+                                required
+                            />
+                        </div>
+                         {isProcessingReturn && <Progress value={uploadProgress} />}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsReturnDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmReturn} disabled={!returnWaybillFile || isProcessingReturn}>
+                            {isProcessingReturn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CornerUpLeft className="mr-2 h-4 w-4" />}
+                            Confirm Return
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

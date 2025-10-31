@@ -59,6 +59,8 @@ export type JobOrderItem = {
     completedStages?: string[];
     isCompleted?: boolean;
     waybilled?: boolean;
+    returned?: boolean;
+    returnDocumentPath?: string;
 };
 
 export type Payment = {
@@ -76,8 +78,8 @@ export type JobOrder = {
     customerId: string;
     customerName: string;
     date: string;
-    type: 'Quote' | 'Order';
-    status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
+    type: 'Quote' | 'Order' | 'Rental';
+    status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed' | 'Rented Out';
     paymentStatus: PaymentStatus;
     payments: Payment[];
     items: JobOrderItem[];
