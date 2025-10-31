@@ -174,7 +174,7 @@ export default function RequisitionsPage() {
         return {
           ...req,
           amountPaid,
-          jobOrderNumber: jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock',
+          jobOrderNumber: jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock / General',
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: assigneeNames || 'Unassigned',
         }
@@ -590,7 +590,7 @@ export default function RequisitionsPage() {
                                     <span className="truncate">
                                         {editingRequisition.jobOrderId && editingRequisition.jobOrderId !== 'none'
                                             ? `#${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.customerName}`
-                                            : "None (For Stock)"}
+                                            : "None (For Stock / General Expense)"}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -613,7 +613,7 @@ export default function RequisitionsPage() {
                                                         (editingRequisition.jobOrderId === 'none' || !editingRequisition.jobOrderId) ? "opacity-100" : "opacity-0"
                                                     )}
                                                 />
-                                                None (For Stock)
+                                                None (For Stock / General Expense)
                                             </CommandItem>
                                             {jobOrders.map(jo => (
                                                 <CommandItem

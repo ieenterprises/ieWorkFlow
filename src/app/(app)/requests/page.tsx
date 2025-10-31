@@ -68,7 +68,7 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
 };
 
 export default function RequestsPage() {
-  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes } = useSettings();
+  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes, setRequests: setRequisitions } = useSettings();
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<Partial<Request> | null>(null);
   
@@ -104,8 +104,8 @@ export default function RequestsPage() {
   };
   
   const handleSaveRequest = async () => {
-    if (!editingRequest || !loggedInUser?.businessId || !editingRequest.jobOrderId) {
-        toast({ title: "Job Order Required", description: "Please select a job order for this request.", variant: "destructive" });
+    if (!editingRequest || !loggedInUser?.businessId) {
+        toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
         return;
     }
 
@@ -113,11 +113,11 @@ export default function RequestsPage() {
     
     const requestData = {
         ...editingRequest,
+        jobOrderId: editingRequest.jobOrderId === 'none' ? '' : editingRequest.jobOrderId || '',
         totalCost,
         businessId: loggedInUser.businessId,
     };
     
-    // Remove payment fields as they are no longer managed here
     delete (requestData as any).payments;
     delete (requestData as any).paymentStatus;
 
@@ -416,7 +416,7 @@ export default function RequestsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Order</Label>
+                        <Label htmlFor="job-order">Job Order (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
                                 <Button
@@ -426,9 +426,9 @@ export default function RequestsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.jobOrderId
+                                        {editingRequest.jobOrderId && editingRequest.jobOrderId !== 'none'
                                             ? `#${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.customerName}`
-                                            : "Select a job order..."}
+                                            : "None (General Expense)"}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -439,6 +439,20 @@ export default function RequestsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'none'}));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check
+                                                    className={cn(
+                                                        "mr-2 h-4 w-4",
+                                                        (editingRequest.jobOrderId === 'none' || !editingRequest.jobOrderId) ? "opacity-100" : "opacity-0"
+                                                    )}
+                                                />
+                                                None (General Expense)
+                                            </CommandItem>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}
