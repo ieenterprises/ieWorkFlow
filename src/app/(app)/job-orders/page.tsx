@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl, createFolder, deleteFolderRecursive } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
@@ -455,11 +455,18 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handleDeleteJobOrder = async (jobOrderId: string) => {
+    const handleDeleteJobOrder = async (jobOrder: JobOrder) => {
+        if (!loggedInUser?.businessId) return;
         try {
-            await deleteDoc(doc(db, 'job_orders', jobOrderId));
-            toast({ title: "Job Order Deleted", variant: "destructive" });
-            if (selectedJobOrder?.id === jobOrderId) {
+            // Delete from Firestore
+            await deleteDoc(doc(db, 'job_orders', jobOrder.id));
+            
+            // Delete corresponding folder in Storage
+            const folderPath = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
+            await deleteFolderRecursive(loggedInUser.businessId, folderPath);
+
+            toast({ title: "Job Order Deleted", description: "The job order and all its associated files have been deleted.", variant: "destructive" });
+            if (selectedJobOrder?.id === jobOrder.id) {
                 setSelectedJobOrder(null);
             }
         } catch (error: any) {
@@ -890,25 +897,34 @@ export default function JobOrdersPage() {
     
     const handleBulkDelete = async () => {
         const idsToDelete = Array.from(selectedJobOrderIds);
-        if (idsToDelete.length === 0) return;
-
+        if (idsToDelete.length === 0 || !loggedInUser?.businessId) return;
+    
+        const jobsToDelete = jobOrders.filter(jo => idsToDelete.includes(jo.id));
+    
         const batch = writeBatch(db);
-        idsToDelete.forEach(id => {
-            batch.delete(doc(db, "job_orders", id));
+        jobsToDelete.forEach(job => {
+            batch.delete(doc(db, "job_orders", job.id));
         });
-
+    
         try {
+            // First, commit the database deletions
             await batch.commit();
-            toast({ title: `${idsToDelete.length} job order(s) deleted`, variant: "destructive" });
-            
+            toast({ title: `${jobsToDelete.length} job order(s) deleted`, variant: "destructive" });
+    
+            // Then, delete the corresponding storage folders
+            for (const job of jobsToDelete) {
+                const folderPath = `${job.customerName}/${job.jobOrderNumber}`;
+                await deleteFolderRecursive(loggedInUser.businessId, folderPath);
+            }
+    
             // Clear selection and deselect if the current one was deleted
             if (selectedJobOrder && idsToDelete.includes(selectedJobOrder.id)) {
                 setSelectedJobOrder(null);
             }
             setSelectedJobOrderIds(new Set());
-
+    
         } catch (error: any) {
-            toast({ title: "Error deleting job orders", description: error.message, variant: "destructive" });
+            toast({ title: "Error during bulk delete", description: error.message, variant: "destructive" });
         }
     };
     
@@ -1104,7 +1120,7 @@ export default function JobOrdersPage() {
                                                     <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
-                                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder.id)}>
+                                                <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder)}>
                                                     <Trash2 className="mr-2 h-4 w-4" /> Delete
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>

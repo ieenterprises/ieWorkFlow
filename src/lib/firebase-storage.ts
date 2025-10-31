@@ -125,6 +125,27 @@ export async function deleteItem(businessId: string, item: FileItem, currentPath
     }
 }
 
+// New function to delete a folder and all its contents by path
+export async function deleteFolderRecursive(businessId: string, folderPath: string) {
+    const fullPath = `${businessId}/${folderPath}`;
+    const folderRef = ref(storage, fullPath);
+
+    try {
+        const allItemsInFolder = await listAllRecursive(folderRef);
+        const deletePromises = allItemsInFolder.map(fileRef => deleteObject(fileRef));
+        
+        // Also try to delete the placeholder for the folder itself
+        const placeholderRef = ref(storage, `${fullPath}/.emptyFolderPlaceholder`);
+        deletePromises.push(deleteObject(placeholderRef).catch(() => {}));
+
+        await Promise.all(deletePromises);
+    } catch (error) {
+        console.error(`Error deleting folder ${folderPath}:`, error);
+        // We don't re-throw here to allow the primary operation (e.g., DB delete) to succeed
+    }
+}
+
+
 // Helper to copy a single file
 async function copyFile(fromRef: any, toRef: any) {
     const downloadUrl = await getDownloadURL(fromRef);
