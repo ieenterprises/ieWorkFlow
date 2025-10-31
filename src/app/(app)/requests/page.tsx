@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -43,6 +44,7 @@ import html2canvas from 'html2canvas';
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -84,10 +86,7 @@ export default function RequestsPage() {
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [currentFileIndex, setCurrentFileIndex] = useState(0);
-  const [isUploading, setIsUploading] = useState(false);
+  const [requestForUpload, setRequestForUpload] = useState<Request | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -249,39 +248,9 @@ export default function RequestsPage() {
     }));
   };
   
-  const handleUploadFiles = async () => {
-    if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingRequest) return;
-    setIsUploading(true);
-    setCurrentFileIndex(0);
-
-    const requestId = editingRequest.id || `temp_${Date.now()}`;
-    const folderPath = `requests/${requestId}`;
-    let uploadedPaths: DocumentReference[] = [];
-
-    for (let i = 0; i < uploadFiles.length; i++) {
-        const file = uploadFiles[i];
-        setCurrentFileIndex(i);
-        setUploadProgress(0);
-        try {
-            const filePath = `${folderPath}/${file.name}`;
-            await uploadFile(
-                loggedInUser.businessId,
-                folderPath,
-                file,
-                (progress) => setUploadProgress(progress)
-            );
-            uploadedPaths.push({ path: filePath, isPrivate: false });
-            toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
-        } catch (err: any) {
-            toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
-        }
-    }
-
-    setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
-    
-    setIsUploading(false);
-    setUploadFiles(null);
-    setIsUploadDialogOpen(false);
+  const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+      if (!editingRequest) return;
+      setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
   };
 
   const handleSetManualItem = (manual: boolean) => {
@@ -546,7 +515,7 @@ export default function RequestsPage() {
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
                             <Label>Request Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                            <Button size="sm" variant="outline" type="button" onClick={() => { setRequestForUpload(editingRequest as Request); setIsUploadDialogOpen(true); }}>
                                 <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
                             </Button>
                         </div>
@@ -623,7 +592,7 @@ export default function RequestsPage() {
                       {!isManualItem ? (
                           <div className="space-y-2">
                               <Label>Inventory Item</Label>
-                                <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
+                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
                                     <PopoverTrigger asChild>
                                         <Button
                                             variant="outline"
@@ -700,39 +669,12 @@ export default function RequestsPage() {
           </DialogContent>
       </Dialog>
       
-       {/* Upload Document Dialog */}
-      <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
-          <DialogContent>
-              <DialogHeader>
-                  <DialogTitle>Upload Request Document</DialogTitle>
-                  <DialogDescription>Select one or more files to associate with this request.</DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                  <Label htmlFor="file-upload-dialog">Files</Label>
-                  <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
-                   {isUploading && uploadFiles && (
-                        <div className="space-y-2">
-                            <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                            <Progress value={uploadProgress} />
-                        </div>
-                    )}
-                    {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
-                        <div className="space-y-2 text-sm text-muted-foreground">
-                            <p>Selected files:</p>
-                            <ul className="list-disc pl-5">
-                                {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                            </ul>
-                        </div>
-                    )}
-              </div>
-              <DialogFooter>
-                  <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-                  <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
-                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Staging...</>) : 'Add to Queue'}
-                  </Button>
-              </DialogFooter>
-          </DialogContent>
-      </Dialog>
+      <DocumentUploadDialog
+        isOpen={isUploadDialogOpen}
+        onOpenChange={setIsUploadDialogOpen}
+        requisition={requestForUpload}
+        onUploadComplete={handleUploadComplete}
+      />
       
       {/* Print Dialog */}
       <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -760,3 +702,4 @@ export default function RequestsPage() {
     </div>
   );
 }
+

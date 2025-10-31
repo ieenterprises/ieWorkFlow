@@ -501,8 +501,22 @@ export default function JobOrdersPage() {
     }
 
     const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
-        if (!editingJobOrder) return;
-        setEditingJobOrder(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+        if (!jobForUpload) return;
+        
+        const jobRef = doc(db, 'job_orders', jobForUpload.id);
+        const updatedDocs = [...(jobForUpload.requestDocuments || []), ...uploadedPaths];
+        updateDoc(jobRef, { requestDocuments: updatedDocs });
+        
+        // Also update local state for immediate UI feedback
+        setJobOrders(prev => prev.map(jo => 
+            jo.id === jobForUpload.id ? { ...jo, requestDocuments: updatedDocs } : jo
+        ));
+         if (selectedJobOrder?.id === jobForUpload.id) {
+            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+        }
+
+        toast({ title: 'Uploads Complete!', description: 'Your documents have been added to the job order.'});
+        setJobForUpload(null);
     };
 
     const handleToggleDocumentPrivacy = (docPath: string) => {
@@ -868,7 +882,7 @@ export default function JobOrdersPage() {
             if (isSelected) {
                 newSelection.add(jobId);
             } else {
-                newSelection.delete(id);
+                newSelection.delete(jobId);
             }
             return newSelection;
         });
@@ -1502,10 +1516,7 @@ export default function JobOrdersPage() {
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
                 jobOrder={jobForUpload}
-                onUploadComplete={() => {
-                  toast({ title: 'Uploads Complete!', description: 'Your documents have been added to the job order.'});
-                  setJobForUpload(null);
-                }}
+                onUploadComplete={handleUploadComplete}
             />
             
              <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>

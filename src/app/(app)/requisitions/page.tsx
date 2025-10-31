@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -54,6 +55,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -131,10 +133,7 @@ export default function RequisitionsPage() {
   const [isManualItem, setIsManualItem] = useState(true);
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [currentFileIndex, setCurrentFileIndex] = useState(0);
-  const [isUploading, setIsUploading] = useState(false);
+  const [requisitionForUpload, setRequisitionForUpload] = useState<Request | null>(null);
 
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -363,39 +362,9 @@ export default function RequisitionsPage() {
     }
   };
   
-  const handleUploadFiles = async () => {
-    if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !editingRequisition) return;
-    setIsUploading(true);
-    setCurrentFileIndex(0);
-
-    const requisitionId = editingRequisition.id || `temp_${Date.now()}`;
-    const folderPath = `requests/${requisitionId}`;
-    let uploadedPaths: DocumentReference[] = [];
-
-    for (let i = 0; i < uploadFiles.length; i++) {
-        const file = uploadFiles[i];
-        setCurrentFileIndex(i);
-        setUploadProgress(0);
-        try {
-            const filePath = `${folderPath}/${file.name}`;
-            await uploadFile(
-                loggedInUser.businessId,
-                folderPath,
-                file,
-                (progress) => setUploadProgress(progress)
-            );
-            uploadedPaths.push({ path: filePath, isPrivate: false });
-            toast({ title: `File ${i + 1}/${uploadFiles.length} staged`, description: `"${file.name}" ready for saving.` });
-        } catch (err: any) {
-            toast({ variant: 'destructive', title: `Error staging ${file.name}`, description: err.message });
-        }
-    }
-
+  const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+    if (!editingRequisition) return;
     setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
-    
-    setIsUploading(false);
-    setUploadFiles(null);
-    setIsUploadDialogOpen(false);
   };
 
   const handleOpenPrintDialog = (requisition: Request) => {
@@ -432,7 +401,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -816,7 +785,7 @@ export default function RequisitionsPage() {
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
                             <Label>Requisition Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                            <Button size="sm" variant="outline" type="button" onClick={() => { setRequisitionForUpload(editingRequisition as Request); setIsUploadDialogOpen(true); }}>
                                 <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
                             </Button>
                         </div>
@@ -970,39 +939,12 @@ export default function RequisitionsPage() {
           </DialogContent>
       </Dialog>
       
-       {/* Upload Document Dialog */}
-      <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
-          <DialogContent>
-              <DialogHeader>
-                  <DialogTitle>Upload Requisition Document</DialogTitle>
-                  <DialogDescription>Select one or more files to associate with this requisition.</DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                  <Label htmlFor="file-upload-dialog">Files</Label>
-                  <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
-                   {isUploading && uploadFiles && (
-                        <div className="space-y-2">
-                            <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                            <Progress value={uploadProgress} />
-                        </div>
-                    )}
-                    {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
-                        <div className="space-y-2 text-sm text-muted-foreground">
-                            <p>Selected files:</p>
-                            <ul className="list-disc pl-5">
-                                {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                            </ul>
-                        </div>
-                    )}
-              </div>
-              <DialogFooter>
-                  <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-                  <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
-                      {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Staging...</>) : 'Add to Queue'}
-                  </Button>
-              </DialogFooter>
-          </DialogContent>
-      </Dialog>
+      <DocumentUploadDialog
+        isOpen={isUploadDialogOpen}
+        onOpenChange={setIsUploadDialogOpen}
+        requisition={requisitionForUpload}
+        onUploadComplete={handleUploadComplete}
+      />
         
         {/* Print Dialog */}
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -1079,3 +1021,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
