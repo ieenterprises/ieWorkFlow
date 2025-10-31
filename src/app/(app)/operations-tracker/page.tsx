@@ -109,6 +109,10 @@ export default function OperationsTrackerPage() {
   const paidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Fully Paid'), [allExpenses]);
   const unpaidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Unpaid' || e.paymentStatus === 'Partially Paid'), [allExpenses]);
 
+  const quoteJobs = useMemo(() => allJobs.filter(j => j.type === 'Quote'), [allJobs]);
+  const orderJobs = useMemo(() => allJobs.filter(j => j.type === 'Order'), [allJobs]);
+  const rentalJobs = useMemo(() => allJobs.filter(j => j.type === 'Rental'), [allJobs]);
+
   const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
     const isJob = 'jobOrderNumber' in item;
     setEditingItem(item);
@@ -222,70 +226,27 @@ export default function OperationsTrackerPage() {
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
   
-  const unpaidJobsTable = useReactTable({
-    data: unpaidJobs,
-    columns: jobColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
-  });
-
-  const unpaidExpensesTable = useReactTable({
-    data: unpaidExpenses,
-    columns: expenseColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
-  });
-
-  const paidJobsTable = useReactTable({
-    data: paidJobs,
-    columns: jobColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
-  });
-
-  const paidExpensesTable = useReactTable({
-    data: paidExpenses,
-    columns: expenseColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
-  });
-
-  const usageTable = useReactTable({
-    data: usageData,
-    columns: usageColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
-  });
+  const unpaidJobsTable = useReactTable({ data: unpaidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const unpaidExpensesTable = useReactTable({ data: unpaidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const paidJobsTable = useReactTable({ data: paidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const paidExpensesTable = useReactTable({ data: paidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const usageTable = useReactTable({ data: usageData, columns: usageColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const quoteJobsTable = useReactTable({ data: quoteJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const orderJobsTable = useReactTable({ data: orderJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const rentalJobsTable = useReactTable({ data: rentalJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
 
   return (
     <div className="space-y-8">
       <PageHeader title="Operations Tracker" description="Track all paid and unpaid jobs and expenses." />
 
       <Tabs defaultValue="unpaid">
-        <TabsList className="mb-4 grid w-full grid-cols-3">
-            <TabsTrigger value="unpaid">Unpaid / Partially Paid</TabsTrigger>
-            <TabsTrigger value="paid">Fully Paid</TabsTrigger>
-            <TabsTrigger value="usage">Inventory Usage</TabsTrigger>
+        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-6 h-auto">
+            <TabsTrigger value="unpaid">Unpaid</TabsTrigger>
+            <TabsTrigger value="paid">Paid</TabsTrigger>
+            <TabsTrigger value="quotes">Quotes</TabsTrigger>
+            <TabsTrigger value="orders">Job Orders</TabsTrigger>
+            <TabsTrigger value="rentals">Rentals</TabsTrigger>
+            <TabsTrigger value="usage">Usage</TabsTrigger>
         </TabsList>
         
         <TabsContent value="unpaid" className="space-y-6">
@@ -298,10 +259,7 @@ export default function OperationsTrackerPage() {
               <div className="space-y-4">
                 <DataTableToolbar
                   table={unpaidJobsTable}
-                  statuses={[
-                      { value: 'Unpaid', label: 'Unpaid' },
-                      { value: 'Partially Paid', label: 'Partially Paid' },
-                  ]}
+                  statuses={[ { value: 'Unpaid', label: 'Unpaid' }, { value: 'Partially Paid', label: 'Partially Paid' }, ]}
                   statusesFilterColumn="paymentStatus"
                   onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined}
                 />
@@ -352,10 +310,7 @@ export default function OperationsTrackerPage() {
               <div className="space-y-4">
                 <DataTableToolbar
                   table={unpaidExpensesTable}
-                  statuses={[
-                      { value: 'Unpaid', label: 'Unpaid' },
-                      { value: 'Partially Paid', label: 'Partially Paid' },
-                  ]}
+                  statuses={[ { value: 'Unpaid', label: 'Unpaid' }, { value: 'Partially Paid', label: 'Partially Paid' }, ]}
                   statusesFilterColumn="paymentStatus"
                   onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined}
                 />
@@ -500,6 +455,147 @@ export default function OperationsTrackerPage() {
                 </div>
                 <DataTablePagination table={paidExpensesTable} />
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="quotes">
+          <Card>
+            <CardHeader>
+                <CardTitle>All Quotes</CardTitle>
+                <CardDescription>A list of all quotes created for potential jobs.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={quoteJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {quoteJobsTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {quoteJobsTable.getRowModel().rows?.length ? (
+                                quoteJobsTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No quotes found.</TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={quoteJobsTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        
+        <TabsContent value="orders">
+          <Card>
+            <CardHeader>
+                <CardTitle>All Job Orders</CardTitle>
+                <CardDescription>A list of all confirmed job orders.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={orderJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {orderJobsTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {orderJobsTable.getRowModel().rows?.length ? (
+                                orderJobsTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No job orders found.</TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={orderJobsTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        
+        <TabsContent value="rentals">
+          <Card>
+            <CardHeader>
+                <CardTitle>All Rentals</CardTitle>
+                <CardDescription>A list of all equipment and item rentals.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={rentalJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {rentalJobsTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {rentalJobsTable.getRowModel().rows?.length ? (
+                                rentalJobsTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No rentals found.</TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={rentalJobsTable} />
+                </div>
             </CardContent>
           </Card>
         </TabsContent>
