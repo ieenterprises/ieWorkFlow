@@ -86,7 +86,7 @@ export default function RequestsPage() {
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [requestForUpload, setRequestForUpload] = useState<Request | null>(null);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -112,7 +112,7 @@ export default function RequestsPage() {
     
     const requestData = {
         ...editingRequest,
-        jobOrderId: editingRequest.jobOrderId === 'none' ? '' : editingRequest.jobOrderId || '',
+        jobOrderId: editingRequest.jobOrderId || '',
         totalCost,
         businessId: loggedInUser.businessId,
     };
@@ -125,7 +125,9 @@ export default function RequestsPage() {
             await updateDoc(doc(db, 'requests', editingRequest.id), requestData as any);
             toast({ title: "Request Updated" });
         } else {
-            await addDoc(collection(db, 'requests'), requestData);
+            const newDocRef = await addDoc(collection(db, 'requests'), requestData);
+            // Update the editingRequest with the new ID for the upload context
+            setEditingRequest(prev => ({...prev!, id: newDocRef.id}));
             toast({ title: "Request Created" });
         }
         setIsRequestDialogOpen(false);
@@ -168,7 +170,6 @@ export default function RequestsPage() {
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
 
-    // Determine initial state based on items already in the request
     let initialIsManual = true;
     if (editingRequest?.items && editingRequest.items.length > 0) {
       const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
@@ -247,6 +248,18 @@ export default function RequestsPage() {
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
   };
+
+  const handleOpenUploadDialog = () => {
+    if (!editingRequest) return;
+    const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
+    if (job) {
+      setUploadContext({ jobOrder: job });
+    } else {
+      // Create a minimal requisition object for the context
+      setUploadContext({ requisition: { id: editingRequest.id || `temp-${Date.now()}` } });
+    }
+    setIsUploadDialogOpen(true);
+  };
   
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
       if (!editingRequest) return;
@@ -269,7 +282,7 @@ export default function RequestsPage() {
   
   const tableData = useMemo<RequestRow[]>(() => {
     return requests
-      .filter(req => req.jobOrderId) // Show all requests linked to a job order
+      .filter(req => req.jobOrderId && !req.items.some(i => i.inventoryItemId === null))
       .map(req => {
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
@@ -385,7 +398,7 @@ export default function RequestsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Order (Optional)</Label>
+                        <Label htmlFor="job-order">Job Order</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
                                 <Button
@@ -395,9 +408,9 @@ export default function RequestsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.jobOrderId && editingRequest.jobOrderId !== 'none'
+                                        {editingRequest.jobOrderId && editingRequest.jobOrderId
                                             ? `#${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.customerName}`
-                                            : "None (General Expense)"}
+                                            : "Select job order..."}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -408,20 +421,6 @@ export default function RequestsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'none'}));
-                                                    setJobOrderPopover(false);
-                                                }}
-                                            >
-                                                <Check
-                                                    className={cn(
-                                                        "mr-2 h-4 w-4",
-                                                        (editingRequest.jobOrderId === 'none' || !editingRequest.jobOrderId) ? "opacity-100" : "opacity-0"
-                                                    )}
-                                                />
-                                                None (General Expense)
-                                            </CommandItem>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}
@@ -515,7 +514,7 @@ export default function RequestsPage() {
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
                             <Label>Request Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={() => { setRequestForUpload(editingRequest as Request); setIsUploadDialogOpen(true); }}>
+                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
                                 <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
                             </Button>
                         </div>
@@ -585,8 +584,6 @@ export default function RequestsPage() {
                       <div className="flex items-center space-x-2">
                           <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
                           <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
                       </div>
                       
                       {!isManualItem ? (
@@ -637,24 +634,7 @@ export default function RequestsPage() {
                                     </PopoverContent>
                                 </Popover>
                           </div>
-                      ) : (
-                          <>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-name">Item Name</Label>
-                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label htmlFor="item-price">Unit Price</Label>
-                                    <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="item-total-price">Total Price</Label>
-                                    <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
-                                </div>
-                            </div>
-                          </>
-                      )}
+                      ) : null}
                       
                        <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
@@ -672,7 +652,8 @@ export default function RequestsPage() {
       <DocumentUploadDialog
         isOpen={isUploadDialogOpen}
         onOpenChange={setIsUploadDialogOpen}
-        requisition={requestForUpload}
+        jobOrder={uploadContext?.jobOrder}
+        requisition={uploadContext?.requisition}
         onUploadComplete={handleUploadComplete}
       />
       
@@ -702,4 +683,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-

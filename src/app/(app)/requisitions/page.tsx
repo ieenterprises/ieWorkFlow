@@ -133,7 +133,7 @@ export default function RequisitionsPage() {
   const [isManualItem, setIsManualItem] = useState(true);
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [requisitionForUpload, setRequisitionForUpload] = useState<Request | null>(null);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
 
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -225,7 +225,8 @@ export default function RequisitionsPage() {
             await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData as any);
             toast({ title: "Requisition Updated" });
         } else {
-            await addDoc(collection(db, 'requests'), requisitionData);
+            const newDocRef = await addDoc(collection(db, 'requests'), requisitionData);
+            setEditingRequisition(prev => ({...prev!, id: newDocRef.id}));
             toast({ title: "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
@@ -268,7 +269,6 @@ export default function RequisitionsPage() {
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
 
-    // Determine initial state based on items already in the requisition
     let initialIsManual = true;
     if (editingRequisition?.items && editingRequisition.items.length > 0) {
       const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
@@ -362,6 +362,18 @@ export default function RequisitionsPage() {
     }
   };
   
+  const handleOpenUploadDialog = () => {
+    if (!editingRequisition) return;
+    const job = jobOrders.find(jo => jo.id === editingRequisition.jobOrderId);
+    if (job) {
+      setUploadContext({ jobOrder: job });
+    } else {
+      // Create a minimal requisition object for the context if ID exists
+      setUploadContext({ requisition: { id: editingRequisition.id || `temp-${Date.now()}` } });
+    }
+    setIsUploadDialogOpen(true);
+  };
+  
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
     if (!editingRequisition) return;
     setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
@@ -401,7 +413,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -418,7 +430,7 @@ export default function RequisitionsPage() {
         });
     } finally {
         setIsGeneratingPdf(false);
-        setIsPrintDialogOpen(false); // Close the dialog after processing
+        setIsPrintDialogOpen(false);
     }
   };
 
@@ -450,23 +462,18 @@ export default function RequisitionsPage() {
         toast({ variant: 'destructive', title: 'No Invoice Found', description: 'This requisition does not have any documents attached.' });
         return;
     }
-    // Assuming the first document is the invoice
     const invoiceDoc = requisition.requestDocuments[0];
     const invoicePath = typeof invoiceDoc === 'string' ? invoiceDoc : invoiceDoc.path;
 
     try {
         const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
         const extension = invoicePath.split('.').pop()?.toLowerCase();
-        let fileType = 'application/octet-stream'; // default
+        let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
         else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
         else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         
-        setPreviewFile({
-            url,
-            name: invoicePath.split('/').pop() || 'Invoice',
-            type: fileType, 
-        });
+        setPreviewFile({ url, name: invoicePath.split('/').pop() || 'Invoice', type: fileType });
         setIsPreviewDialogOpen(true);
     } catch (error: any) {
         toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
@@ -509,22 +516,18 @@ export default function RequisitionsPage() {
       return;
     }
     try {
-      // The addSupplier function already handles adding to DB and updating local state
       await addSupplier({ name, email, phone });
       
       toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
       
-      // Close the dialogs
       setIsNewVendorDialogOpen(false);
       setVendorPopoverOpen(false);
       
-      // Because useSettings handles the state update, we just need to select the newly added supplier.
-      // We find it in the (now updated) suppliers list.
       const newSupplier = suppliers.find(s => s.name === name);
       if (newSupplier) {
           handleSelectVendor(newSupplier.id);
       }
-      setNewVendorName(''); // Clear the name for the next creation
+      setNewVendorName('');
 
     } catch (error: any) {
       toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
@@ -785,7 +788,7 @@ export default function RequisitionsPage() {
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
                             <Label>Requisition Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={() => { setRequisitionForUpload(editingRequisition as Request); setIsUploadDialogOpen(true); }}>
+                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
                                 <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
                             </Button>
                         </div>
@@ -853,10 +856,10 @@ export default function RequisitionsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                        <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
-                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual">Add Manually</Label>
+                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
+                          <Label htmlFor="from-inventory-req">Select from Inventory</Label>
+                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
+                          <Label htmlFor="manual-req">Add Manually</Label>
                       </div>
 
                       {!isManualItem ? (
@@ -942,7 +945,8 @@ export default function RequisitionsPage() {
       <DocumentUploadDialog
         isOpen={isUploadDialogOpen}
         onOpenChange={setIsUploadDialogOpen}
-        requisition={requisitionForUpload}
+        jobOrder={uploadContext?.jobOrder}
+        requisition={uploadContext?.requisition}
         onUploadComplete={handleUploadComplete}
       />
         
@@ -1021,4 +1025,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
