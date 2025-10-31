@@ -23,6 +23,7 @@ import { doc, updateDoc, runTransaction, collection, query, where, getDocs, limi
 import { db } from "@/lib/firebase";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 
 
 export default function WorkFlowPage() {
@@ -40,10 +41,6 @@ export default function WorkFlowPage() {
 
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
-    const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
-    const [uploadProgress, setUploadProgress] = useState(0);
-    const [currentFileIndex, setCurrentFileIndex] = useState(0);
-    const [isUploading, setIsUploading] = useState(false);
 
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
@@ -253,53 +250,17 @@ export default function WorkFlowPage() {
 
     const handleOpenUploadDialog = (job: JobOrder) => {
         setSelectedJobForUpload(job);
-        setUploadFiles(null);
-        setIsUploading(false);
-        setUploadProgress(0);
         setIsUploadDialogOpen(true);
     };
 
-    const handleUploadFiles = async () => {
-        if (!uploadFiles || uploadFiles.length === 0 || !loggedInUser?.businessId || !selectedJobForUpload) return;
-
-        setIsUploading(true);
-        setCurrentFileIndex(0);
-
-        const job = selectedJobForUpload;
-        const folderPath = `${job.customerName}/${job.jobOrderNumber}`;
-        let uploadedPaths: DocumentReference[] = [];
-
-        for (let i = 0; i < uploadFiles.length; i++) {
-            const file = uploadFiles[i];
-            setCurrentFileIndex(i);
-            setUploadProgress(0);
-            try {
-                const filePath = `${folderPath}/${file.name}`;
-                await uploadFile(
-                    loggedInUser.businessId,
-                    folderPath,
-                    file,
-                    (progress) => setUploadProgress(progress)
-                );
-                uploadedPaths.push({ path: filePath, isPrivate: false });
-                toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded` });
-            } catch (err: any) {
-                toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: err.message });
-            }
-        }
-        
-        // Update the job order document in Firestore
-        const updatedDocs = [...(job.requestDocuments || []), ...uploadedPaths];
-        await updateDoc(doc(db, 'job_orders', job.id), { requestDocuments: updatedDocs });
-        
-        // Optimistically update local state to reflect the change immediately
-        setJobOrders(prev => prev.map(jo => jo.id === job.id ? { ...jo, requestDocuments: updatedDocs } : jo));
-
-        setIsUploading(false);
-        setUploadFiles(null);
-        setIsUploadDialogOpen(false);
-        setSelectedJobForUpload(null);
-        toast({ title: 'Upload Complete', description: 'All files have been added to the job order.' });
+    const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+      if (!selectedJobForUpload) return;
+      const jobRef = doc(db, 'job_orders', selectedJobForUpload.id);
+      const updatedDocs = [...(selectedJobForUpload.requestDocuments || []), ...uploadedPaths];
+      updateDoc(jobRef, { requestDocuments: updatedDocs });
+      // Optimistic update
+      setJobOrders(prev => prev.map(jo => jo.id === selectedJobForUpload.id ? { ...jo, requestDocuments: updatedDocs } : jo));
+      toast({ title: 'Upload Complete', description: 'Your documents have been added to the job order.' });
     };
     
     const handleToggleComplaintStatus = async (complaintId: string, currentStatus: 'Open' | 'Resolved') => {
@@ -559,39 +520,12 @@ export default function WorkFlowPage() {
                 </DialogContent>
             </Dialog>
 
-             {/* Upload Document Dialog */}
-            <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Upload Document</DialogTitle>
-                        <DialogDescription>Select files to upload for Job Order #{selectedJobForUpload?.jobOrderNumber}.</DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <Label htmlFor="file-upload-dialog">Files</Label>
-                        <Input id="file-upload-dialog" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
-                        {isUploading && uploadFiles && (
-                            <div className="space-y-2">
-                                <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                                <Progress value={uploadProgress} />
-                            </div>
-                        )}
-                        {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
-                            <div className="space-y-2 text-sm text-muted-foreground">
-                                <p>Selected files:</p>
-                                <ul className="list-disc pl-5">
-                                    {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                                </ul>
-                            </div>
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>
-                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+             <DocumentUploadDialog
+                isOpen={isUploadDialogOpen}
+                onOpenChange={setIsUploadDialogOpen}
+                jobOrder={selectedJobForUpload}
+                onUploadComplete={handleUploadComplete}
+            />
         </div>
     );
 }

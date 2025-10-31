@@ -17,56 +17,56 @@ async function listAllRecursive(folderRef: any): Promise<any[]> {
     return items;
 }
 
-// 1. List items in a specific path
-export async function listItems(businessId: string, path: string): Promise<FileItem[]> {
+// 1. List items in a specific path (can be scoped to folders only)
+export async function listItems(businessId: string, path: string, type: 'all' | 'folders' | 'files' = 'all'): Promise<FileItem[]> {
     const fullPath = [businessId, path].filter(Boolean).join('/');
     const listRef = ref(storage, fullPath);
 
     try {
         const res = await listAll(listRef);
-        const itemsPromises = res.items.map(async (itemRef) => {
-            const metadata = await getMetadata(itemRef);
-            return {
-                name: itemRef.name,
-                type: 'file',
-                metadata: {
-                    size: metadata.size,
-                    contentType: metadata.contentType,
-                    updated: metadata.updated,
-                    timeCreated: metadata.timeCreated,
-                }
-            } as FileItem;
-        });
+        let files: FileItem[] = [];
+        if (type === 'all' || type === 'files') {
+            const itemsPromises = res.items.map(async (itemRef) => {
+                const metadata = await getMetadata(itemRef);
+                return {
+                    name: itemRef.name,
+                    type: 'file',
+                    metadata: {
+                        size: metadata.size,
+                        contentType: metadata.contentType,
+                        updated: metadata.updated,
+                        timeCreated: metadata.timeCreated,
+                    }
+                } as FileItem;
+            });
+            files = await Promise.all(itemsPromises);
+        }
 
-        const folderPromises = res.prefixes.map(async (folderRef) => {
-            // Folders are just prefixes, we can't reliably get metadata for them
-            // like we do for files. We'll construct a synthetic metadata object.
-            // A more robust solution might involve storing folder metadata in Firestore
-            // if more properties are needed in the future.
-            return {
-                name: folderRef.name,
-                type: 'folder',
-                 metadata: {
-                    size: 0,
-                    contentType: 'inode/directory',
-                    // We can't get updated/created time for a prefix, so use a placeholder
-                    updated: new Date().toISOString(),
-                    timeCreated: new Date().toISOString(),
-                }
-            } as FileItem;
-        });
-
-        const [files, folders] = await Promise.all([Promise.all(itemsPromises), Promise.all(folderPromises)]);
+        let folders: FileItem[] = [];
+        if (type === 'all' || type === 'folders') {
+            const folderPromises = res.prefixes.map(async (folderRef) => {
+                return {
+                    name: folderRef.name,
+                    type: 'folder',
+                    metadata: {
+                        size: 0,
+                        contentType: 'inode/directory',
+                        updated: new Date().toISOString(),
+                        timeCreated: new Date().toISOString(),
+                    }
+                } as FileItem;
+            });
+            folders = await Promise.all(folderPromises);
+        }
         
         return [...folders, ...files].filter(item => !item.name.endsWith('.emptyFolderPlaceholder'));
 
     } catch (error) {
         console.error("Error listing files:", error);
-        // Firebase returns an error if the folder doesn't exist, which is fine.
-        // We just return an empty array.
         return [];
     }
 }
+
 
 // 2. Create a new folder (now handles nested paths)
 export async function createFolder(businessId: string, path: string) {
@@ -210,5 +210,3 @@ export async function copyItem(businessId: string, fromPath: string, toPath: str
         }
     }
 }
-
-    
