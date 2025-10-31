@@ -84,7 +84,7 @@ export const getColumns = ({
         },
         {
             accessorKey: "jobOrderNumber",
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
         },
         {
             accessorKey: "vendorName",

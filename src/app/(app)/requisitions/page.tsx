@@ -22,6 +22,7 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogTitle,
+    AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
     Select,
@@ -165,7 +166,16 @@ export default function RequisitionsPage() {
     return requests
       .filter(r => !r.jobOrderId || r.items.some(item => item.inventoryItemId === null))
       .map(req => {
-        const jobOrder = req.jobOrderId ? jobOrders.find(jo => jo.id === req.jobOrderId) : null;
+        let jobOrderNumber = 'For Stock';
+        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
+            jobOrderNumber = 'General Expense';
+        } else if (req.jobOrderId) {
+            const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
+            if (jobOrder) {
+                jobOrderNumber = `#${jobOrder.jobOrderNumber}`;
+            }
+        }
+
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
@@ -174,7 +184,7 @@ export default function RequisitionsPage() {
         return {
           ...req,
           amountPaid,
-          jobOrderNumber: jobOrder ? `#${jobOrder.jobOrderNumber}` : 'For Stock / General',
+          jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: assigneeNames || 'Unassigned',
         }
@@ -205,7 +215,7 @@ export default function RequisitionsPage() {
     
     const requisitionData = {
         ...editingRequisition,
-        jobOrderId: editingRequisition.jobOrderId === 'none' ? '' : editingRequisition.jobOrderId || '',
+        jobOrderId: editingRequisition.jobOrderId || '',
         totalCost,
         paymentStatus,
         businessId: loggedInUser.businessId,
@@ -422,7 +432,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -578,7 +588,7 @@ export default function RequisitionsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                      <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Order (Optional)</Label>
+                        <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
                                 <Button
@@ -588,9 +598,16 @@ export default function RequisitionsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequisition.jobOrderId && editingRequisition.jobOrderId !== 'none'
-                                            ? `#${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequisition.jobOrderId)?.customerName}`
-                                            : "None (For Stock / General Expense)"}
+                                        {(() => {
+                                            const id = editingRequisition.jobOrderId;
+                                            if (id === 'FOR_STOCK') return "For Stock";
+                                            if (id === 'GENERAL_EXPENSE') return "General Expense";
+                                            if (id) {
+                                                const jo = jobOrders.find(jo => jo.id === id);
+                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
+                                            }
+                                            return "Select...";
+                                        })()}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -603,18 +620,23 @@ export default function RequisitionsPage() {
                                         <CommandGroup>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'none'}));
+                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
-                                                <Check
-                                                    className={cn(
-                                                        "mr-2 h-4 w-4",
-                                                        (editingRequisition.jobOrderId === 'none' || !editingRequisition.jobOrderId) ? "opacity-100" : "opacity-0"
-                                                    )}
-                                                />
-                                                None (For Stock / General Expense)
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
+                                                For Stock
                                             </CommandItem>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
+                                                General Expense
+                                            </CommandItem>
+                                            <Separator className="my-1"/>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}

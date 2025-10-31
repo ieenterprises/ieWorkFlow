@@ -43,17 +43,25 @@ export default function FinancialsPage() {
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
       .filter(req => (req.status === 'Approved' || req.status === 'Completed'))
-      .map(req => ({
-        id: req.id,
-        date: req.date,
-        description: req.description || "No description",
-        requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-        jobOrderNumber: req.jobOrderId ? jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber : 'For Stock',
-        totalCost: req.totalCost,
-        vendorName: req.vendorName || "N/A",
-        paymentStatus: req.paymentStatus,
-        payments: req.payments || [],
-      }))
+      .map(req => {
+        let jobAssociation = 'For Stock';
+        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
+            jobAssociation = 'General Expense';
+        } else if (req.jobOrderId) {
+            jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
+        }
+        return {
+          id: req.id,
+          date: req.date,
+          description: req.description || "No description",
+          requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
+          jobOrderNumber: jobAssociation,
+          totalCost: req.totalCost,
+          vendorName: req.vendorName || "N/A",
+          paymentStatus: req.paymentStatus,
+          payments: req.payments || [],
+        }
+      })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
 
