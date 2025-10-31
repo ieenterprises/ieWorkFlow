@@ -255,7 +255,6 @@ export default function RequestsPage() {
     if (job) {
       setUploadContext({ jobOrder: job });
     } else {
-      // Create a minimal requisition object for the context
       setUploadContext({ requisition: { id: editingRequest.id || `temp-${Date.now()}` } });
     }
     setIsUploadDialogOpen(true);
@@ -398,7 +397,7 @@ export default function RequestsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Order</Label>
+                        <Label htmlFor="job-order">Job Association</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
                                 <Button
@@ -408,9 +407,15 @@ export default function RequestsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.jobOrderId && editingRequest.jobOrderId
-                                            ? `#${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.jobOrderNumber} - ${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.customerName}`
-                                            : "Select job order..."}
+                                        {(() => {
+                                            const id = editingRequest.jobOrderId;
+                                            if (id === 'GENERAL_EXPENSE') return "General Expense";
+                                            if (id) {
+                                                const jo = jobOrders.find(jo => jo.id === id);
+                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
+                                            }
+                                            return "Select...";
+                                        })()}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -421,6 +426,16 @@ export default function RequestsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
+                                                General Expense
+                                            </CommandItem>
+                                            <Separator className="my-1"/>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}
