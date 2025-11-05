@@ -163,8 +163,6 @@ export default function RequisitionsPage() {
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
-      // A "Requisition" is defined as a request that contains AT LEAST ONE manually added item.
-      .filter(req => req.items.some(item => item.inventoryItemId === null))
       .map(req => {
         let jobOrderNumber = 'For Stock';
         if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
@@ -471,7 +469,9 @@ export default function RequisitionsPage() {
         const extension = invoicePath.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
+            fileType = `image/${extension}`;
+        }
         else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         
         setPreviewFile({ url, name: invoicePath.split('/').pop() || 'Invoice', type: fileType });

@@ -251,10 +251,9 @@ export default function RequestsPage() {
     const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
     if (job) {
       setUploadContext({ jobOrder: job });
-    } else {
-      setUploadContext({ requisition: { id: editingRequest.id || `temp-${Date.now()}` } });
+    } else if (editingRequest.id) {
+      setUploadContext({ requisition: { id: editingRequest.id } });
     }
-    setIsUploadDialogOpen(true);
   };
   
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
@@ -277,11 +276,7 @@ export default function RequestsPage() {
   };
   
   const tableData = useMemo<RequestRow[]>(() => {
-    return requests
-      // A "Request" is defined as a request that has ZERO manually-added items.
-      // This includes new, empty requests.
-      .filter(req => !req.items.some(item => item.inventoryItemId === null))
-      .map(req => {
+    return requests.map(req => {
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
@@ -293,7 +288,7 @@ export default function RequestsPage() {
             requesterName: users.find(u => u.id === req.requestedById)?.name,
             assigneeName: assigneeNames,
         }
-      });
+    });
   }, [requests, jobOrders, users]);
   
   const handleOpenPrintDialog = (request: Request) => {
@@ -330,7 +325,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
