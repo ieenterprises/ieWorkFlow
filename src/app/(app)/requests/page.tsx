@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -44,7 +43,7 @@ import html2canvas from 'html2canvas';
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
-import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -171,11 +170,9 @@ export default function RequestsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
 
     let initialIsManual = true;
-    if (editingRequest?.items && editingRequest.items.length > 0) {
-      const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
-      if (hasInventoryItem) {
+    // Default to 'From Inventory' if there are items and ALL are from inventory.
+    if (editingRequest?.items && editingRequest.items.length > 0 && editingRequest.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
-      }
     }
     
     setEditingItem(newItem);
@@ -281,7 +278,8 @@ export default function RequestsPage() {
   
   const tableData = useMemo<RequestRow[]>(() => {
     return requests
-      .filter(req => req.jobOrderId && !req.items.some(i => i.inventoryItemId === null))
+      // This is now correct: It filters for requests that are PURELY from inventory.
+      .filter(req => req.items.length > 0 && req.items.every(i => i.inventoryItemId !== null))
       .map(req => {
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
@@ -597,10 +595,12 @@ export default function RequestsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory">Select from Inventory</Label>
+                          <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
+                          <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
                       </div>
-                      
+
                       {!isManualItem ? (
                           <div className="space-y-2">
                               <Label>Inventory Item</Label>
@@ -649,9 +649,26 @@ export default function RequestsPage() {
                                     </PopoverContent>
                                 </Popover>
                           </div>
-                      ) : null}
+                      ) : (
+                          <>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-name">Item Name</Label>
+                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-price">Unit Price</Label>
+                                    <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-total-price">Total Price</Label>
+                                    <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
+                                </div>
+                            </div>
+                          </>
+                      )}
                       
-                       <div className="space-y-2">
+                      <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
                           <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={handleQuantityChange} />
                       </div>

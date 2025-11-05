@@ -163,7 +163,8 @@ export default function RequisitionsPage() {
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
-      .filter(r => !r.jobOrderId || r.items.some(item => item.inventoryItemId === null))
+      // Corrected: Filter for requests that are for purchasing (contain at least one manual item).
+      .filter(req => req.items.some(item => item.inventoryItemId === null))
       .map(req => {
         let jobOrderNumber = 'For Stock';
         if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
@@ -413,7 +414,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -856,10 +857,10 @@ export default function RequisitionsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                        <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
-                          <Label htmlFor="from-inventory-req">Select from Inventory</Label>
-                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
-                          <Label htmlFor="manual-req">Add Manually</Label>
+                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource}/>
+                          <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
+                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource}/>
+                          <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
                       </div>
 
                       {!isManualItem ? (
