@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -325,7 +326,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -677,13 +678,15 @@ export default function RequestsPage() {
           </DialogContent>
       </Dialog>
       
-      <DocumentUploadDialog
-        isOpen={isUploadDialogOpen}
-        onOpenChange={setIsUploadDialogOpen}
-        jobOrder={uploadContext?.jobOrder}
-        requisition={uploadContext?.requisition}
-        onUploadComplete={handleUploadComplete}
-      />
+      {uploadContext && (
+        <DocumentUploadDialog
+            isOpen={isUploadDialogOpen}
+            onOpenChange={setIsUploadDialogOpen}
+            jobOrder={uploadContext.jobOrder}
+            requisition={uploadContext.requisition}
+            onUploadComplete={handleUploadComplete}
+        />
+      )}
       
       {/* Print Dialog */}
       <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -711,3 +714,4 @@ export default function RequestsPage() {
     </div>
   );
 }
+
