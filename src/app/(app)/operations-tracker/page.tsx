@@ -30,8 +30,8 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { updateDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFile } from "@/lib/firebase-storage";
-import { JobOrder, Payment, PaymentStatus, Request } from "@/lib/types";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { JobOrder, Payment, PaymentStatus, Request, DocumentReference } from "@/lib/types";
 import { format } from "date-fns";
 import { PlusCircle, XCircle, UploadCloud, Loader2 } from "lucide-react";
 
@@ -53,9 +53,11 @@ export default function OperationsTrackerPage() {
   const [editingType, setEditingType] = useState<'job' | 'expense' | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Unpaid');
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
+  
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: JobOrder, requisition?: Request } | null>(null);
+  
+  const [isSaving, setIsSaving] = useState(false);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
@@ -128,13 +130,45 @@ export default function OperationsTrackerPage() {
 
 
   const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
-    const isJob = 'jobOrderNumber' in item;
+    const isJob = 'jobOrderNumber' in item && item.hasOwnProperty('customerId');
     setEditingItem(item);
     setEditingType(isJob ? 'job' : 'expense');
     setPayments(item.payments || []);
     setPaymentStatus(item.paymentStatus || 'Unpaid');
-    setInvoiceFile(null);
     setIsPaymentDialogOpen(true);
+  };
+  
+  const handleOpenUploadDialog = () => {
+    if (!editingItem) return;
+    if (editingType === 'job') {
+      setUploadContext({ jobOrder: editingItem as JobOrder });
+    } else {
+      setUploadContext({ requisition: editingItem as Request });
+    }
+    setIsUploadDialogOpen(true);
+  };
+  
+  const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+    if (!editingItem) return;
+
+    setEditingItem(prev => {
+        if (!prev) return null;
+        const newDocs = [...(prev.requestDocuments || []), ...uploadedPaths];
+        return { ...prev, requestDocuments: newDocs };
+    });
+    
+    // Also update the main state lists for immediate reflection
+    if (editingType === 'job') {
+        setJobOrders(prevJobs => prevJobs.map(jo => 
+            jo.id === editingItem.id ? { ...jo, requestDocuments: [...(jo.requestDocuments || []), ...uploadedPaths] } : jo
+        ));
+    } else {
+        setRequests(prevReqs => prevReqs.map(req =>
+            req.id === editingItem.id ? { ...req, requestDocuments: [...(req.requestDocuments || []), ...uploadedPaths] } : req
+        ));
+    }
+    
+    toast({ title: "Uploads Complete!", description: "The document has been attached." });
   };
   
   const handleAddPayment = () => {
@@ -152,23 +186,7 @@ export default function OperationsTrackerPage() {
   const handleSavePayment = async () => {
     if (!editingItem || !editingType || !loggedInUser?.businessId) return;
 
-    let finalInvoicePath: string | undefined = undefined;
-
-    if (invoiceFile) {
-        setIsUploading(true);
-        setUploadProgress(0);
-        try {
-            const folder = editingType === 'job' ? `job_orders/${editingItem.id}` : `requests/${editingItem.id}`;
-            const filePath = `${folder}/${invoiceFile.name}`;
-            await uploadFile(loggedInUser.businessId, folder, invoiceFile, setUploadProgress);
-            finalInvoicePath = filePath;
-        } catch (error: any) {
-            toast({ title: 'Invoice Upload Failed', description: error.message, variant: 'destructive' });
-            setIsUploading(false);
-            return;
-        }
-        setIsUploading(false);
-    }
+    setIsSaving(true);
     
     const collectionName = editingType === 'job' ? 'job_orders' : 'requests';
     const docRef = doc(db, collectionName, editingItem.id);
@@ -188,24 +206,18 @@ export default function OperationsTrackerPage() {
     const updateData: Partial<JobOrder & Request> = {
         payments,
         paymentStatus: newPaymentStatus,
+        requestDocuments: editingItem.requestDocuments, // Include potentially updated docs
     };
-    
-    if (finalInvoicePath) {
-        const existingDocs = editingItem.requestDocuments || [];
-        updateData.requestDocuments = [...existingDocs, { path: finalInvoicePath, isPrivate: false }];
-    }
 
     try {
         await updateDoc(docRef, updateData);
-
-        // Optimistically update local state
-        const stateSetter = editingType === 'job' ? setJobOrders : setRequests;
-        stateSetter(prev => prev.map(item => item.id === editingItem.id ? { ...item, ...updateData } : item));
         
         toast({ title: 'Payment Updated Successfully' });
         setIsPaymentDialogOpen(false);
     } catch (error: any) {
         toast({ title: 'Error Updating Payment', description: error.message, variant: 'destructive' });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -865,23 +877,32 @@ export default function OperationsTrackerPage() {
             <Separator />
             
             <div className="space-y-2">
-                <Label htmlFor="invoice-upload">Upload Invoice</Label>
-                <div className="flex items-center gap-2">
-                    <UploadCloud className="h-5 w-5 text-muted-foreground"/>
-                    <Input id="invoice-upload" type="file" onChange={(e) => setInvoiceFile(e.target.files?.[0] || null)} />
-                </div>
-                {isUploading && <Progress value={uploadProgress} className="mt-2" />}
+                <Label>Attach Invoice</Label>
+                <Button type="button" variant="outline" className="w-full justify-start" onClick={handleOpenUploadDialog}>
+                    <UploadCloud className="mr-2 h-4 w-4" />
+                    Upload Invoice or Supporting Document
+                </Button>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsPaymentDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSavePayment} disabled={isUploading}>
-                {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
+            <Button onClick={handleSavePayment} disabled={isSaving}>
+                {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : null}
                 Save Changes
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      
+      {uploadContext && (
+        <DocumentUploadDialog
+            isOpen={isUploadDialogOpen}
+            onOpenChange={setIsUploadDialogOpen}
+            jobOrder={uploadContext.jobOrder}
+            requisition={uploadContext.requisition}
+            onUploadComplete={handleUploadComplete}
+        />
+      )}
 
     </div>
   );
