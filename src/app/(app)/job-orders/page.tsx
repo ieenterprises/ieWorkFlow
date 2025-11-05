@@ -1116,7 +1116,7 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                     <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={selectedJobOrder.type !== 'Rental'}>
+                                                <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={selectedJobOrder.type === 'Quote'}>
                                                     <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
