@@ -278,8 +278,9 @@ export default function RequestsPage() {
   
   const tableData = useMemo<RequestRow[]>(() => {
     return requests
-      // This is now correct: It filters for requests that are PURELY from inventory.
-      .filter(req => req.items.length > 0 && req.items.every(i => i.inventoryItemId !== null))
+      // A "Request" is defined as a request that has ZERO manually-added items.
+      // This includes new, empty requests.
+      .filter(req => !req.items.some(item => item.inventoryItemId === null))
       .map(req => {
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)

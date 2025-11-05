@@ -55,7 +55,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
-import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -163,7 +163,7 @@ export default function RequisitionsPage() {
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
-      // Corrected: Filter for requests that are for purchasing (contain at least one manual item).
+      // A "Requisition" is defined as a request that contains AT LEAST ONE manually added item.
       .filter(req => req.items.some(item => item.inventoryItemId === null))
       .map(req => {
         let jobOrderNumber = 'For Stock';
@@ -414,7 +414,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
