@@ -3,6 +3,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,7 +42,6 @@ import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Progress } from "@/components/ui/progress";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
@@ -252,9 +252,11 @@ export default function RequestsPage() {
     const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
     if (job) {
       setUploadContext({ jobOrder: job });
-    } else if (editingRequest.id) {
-      setUploadContext({ requisition: { id: editingRequest.id } });
+    } else {
+      // Create a minimal requisition object for the context if ID exists
+      setUploadContext({ requisition: { id: editingRequest.id || `temp-${Date.now()}` } });
     }
+    setIsUploadDialogOpen(true);
   };
   
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
@@ -678,15 +680,13 @@ export default function RequestsPage() {
           </DialogContent>
       </Dialog>
       
-      {uploadContext && (
-        <DocumentUploadDialog
-            isOpen={isUploadDialogOpen}
-            onOpenChange={setIsUploadDialogOpen}
-            jobOrder={uploadContext.jobOrder}
-            requisition={uploadContext.requisition}
-            onUploadComplete={handleUploadComplete}
-        />
-      )}
+      <DocumentUploadDialog
+        isOpen={isUploadDialogOpen}
+        onOpenChange={setIsUploadDialogOpen}
+        jobOrder={uploadContext?.jobOrder}
+        requisition={uploadContext?.requisition}
+        onUploadComplete={handleUploadComplete}
+      />
       
       {/* Print Dialog */}
       <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -714,4 +714,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-
