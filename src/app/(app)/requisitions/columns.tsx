@@ -4,6 +4,8 @@
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
 import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon } from "lucide-react"
+import { updateDoc, doc } from "firebase/firestore"
+import { db } from "@/lib/firebase"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
