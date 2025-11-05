@@ -201,9 +201,3 @@ export const getDashboardColumns = (
         },
     },
 ]
-
-    
-
-    
-
-
