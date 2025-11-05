@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -23,6 +24,7 @@ type MovingItem = RequestItem & {
     inventoryCategoryId?: string;
     imageFile?: File | null;
     invoiceFile?: File | null;
+    waybillFile?: File | null;
 };
 
 type PlatformSettings = {
@@ -598,27 +600,36 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         for (const item of movingItems) {
             const quantityToAdd = item.quantity;
-            if (quantityToAdd <= 0) continue; // Skip items with zero or negative quantity
+            if (quantityToAdd <= 0) continue;
             
             let finalInvoicePath: string | null = null;
             let finalImageUrl: string | null = null;
+            let finalWaybillPath: string | null = null;
 
             const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
             const targetItemId = existingItem?.id || doc(collection(db, "inventory")).id;
             
             if (item.invoiceFile) {
-                const invoiceFilePath = `inventory_invoices/${targetItemId}/${item.invoiceFile.name}`;
                 try {
+                    const filePath = `inventory_invoices/${targetItemId}/${item.invoiceFile.name}`;
                     await uploadFile(businessId, `inventory_invoices/${targetItemId}`, item.invoiceFile, () => {});
-                    finalInvoicePath = invoiceFilePath;
-                } catch(e) { console.error("Invoice upload failed:", e); throw new Error(`Invoice upload failed for ${item.name}.`); }
+                    finalInvoicePath = filePath;
+                } catch(e) { console.error("Invoice upload failed:", e); }
+            }
+            
+            if (item.waybillFile) {
+                try {
+                    const filePath = `incoming_waybills/${targetItemId}/${item.waybillFile.name}`;
+                    await uploadFile(businessId, `incoming_waybills/${targetItemId}`, item.waybillFile, () => {});
+                    finalWaybillPath = filePath;
+                } catch(e) { console.error("Waybill upload failed:", e); throw new Error(`Waybill upload failed for ${item.name}.`); }
             }
             
             if (item.imageFile) {
-                 const imageFilePath = `inventory_images/${targetItemId}/${item.imageFile.name}`;
-                try {
+                 try {
+                    const filePath = `inventory_images/${targetItemId}/${item.imageFile.name}`;
                     await uploadFile(businessId, `inventory_images/${targetItemId}`, item.imageFile, () => {});
-                    finalImageUrl = await getPublicUrl(businessId, imageFilePath);
+                    finalImageUrl = await getPublicUrl(businessId, filePath);
                 } catch(e) { console.error("Image upload failed:", e); }
             }
 
@@ -661,7 +672,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
         try {
             await batch.commit();
-            // Manually update local state if new categories were created
             if (newInventoryCategories.length > 0) {
               setInventoryCategoriesState(prev => [...prev, ...newInventoryCategories]);
             }

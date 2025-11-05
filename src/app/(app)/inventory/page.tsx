@@ -81,6 +81,7 @@ type MovingItem = RequestItem & {
     inventoryCategoryId?: string;
     imageFile?: File | null;
     invoiceFile?: File | null;
+    waybillFile?: File | null; // Added for incoming waybill
 };
 
 
@@ -299,14 +300,15 @@ export default function InventoryPage() {
         inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || inventoryCategories[0]?.id || '',
         imageFile: null,
         invoiceFile: null,
+        waybillFile: null,
     }));
     setMovingItems(itemsToMove);
     setIsConfirmMoveDialogOpen(true);
   };
   
   const handleConfirmMoveRequisition = async () => {
-    if (!requisitionToMove || movingItems.some(item => !item.invoiceFile)) {
-        toast({ title: "Invoice Required", description: "An invoice must be uploaded for every item.", variant: "destructive" });
+    if (!requisitionToMove || movingItems.some(item => !item.waybillFile)) {
+        toast({ title: "Waybill Required", description: "An incoming waybill must be uploaded for every item being stocked.", variant: "destructive" });
         return;
     }
     setIsSaving(true);
@@ -343,7 +345,7 @@ export default function InventoryPage() {
     }));
   };
   
-  const handleMovingItemFileChange = (itemId: string, fileType: 'imageFile' | 'invoiceFile', file: File | null) => {
+  const handleMovingItemFileChange = (itemId: string, fileType: 'imageFile' | 'invoiceFile' | 'waybillFile', file: File | null) => {
     setMovingItems(prev => prev.map(item => 
         item.id === itemId ? { ...item, [fileType]: file } : item
     ));
@@ -1148,7 +1150,7 @@ export default function InventoryPage() {
                 <DialogHeader>
                     <DialogTitle>Move Requisition to Inventory</DialogTitle>
                     <DialogDescription>
-                        Confirm quantities, prices, categories, and upload files before adding items to your main inventory.
+                        Confirm quantities, prices, and upload documents before adding items to your main inventory.
                     </DialogDescription>
                 </DialogHeader>
                 <ScrollArea className="max-h-[60vh]">
@@ -1200,11 +1202,11 @@ export default function InventoryPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor={`move-invoice-${item.id}`}>Upload Invoice (Required)</Label>
+                                    <Label htmlFor={`move-waybill-${item.id}`}>Upload Incoming Waybill (Required)</Label>
                                     <Input 
-                                      id={`move-invoice-${item.id}`} 
+                                      id={`move-waybill-${item.id}`} 
                                       type="file" 
-                                      onChange={(e) => handleMovingItemFileChange(item.id, 'invoiceFile', e.target.files ? e.target.files[0] : null)}
+                                      onChange={(e) => handleMovingItemFileChange(item.id, 'waybillFile', e.target.files ? e.target.files[0] : null)}
                                       required
                                     />
                                 </div>
