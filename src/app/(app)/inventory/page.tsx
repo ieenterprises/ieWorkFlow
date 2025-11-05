@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -21,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,7 +52,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { InventoryItem, InventoryCategory, Request, RequestItem } from "@/lib/types";
+import { InventoryItem, InventoryCategory, Request, RequestItem, DocumentReference } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -66,6 +65,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
+import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -80,8 +80,7 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
 type MovingItem = RequestItem & {
     inventoryCategoryId?: string;
     imageFile?: File | null;
-    invoiceFile?: File | null;
-    waybillFile?: File | null; // Added for incoming waybill
+    waybillPath?: string | null;
 };
 
 
@@ -260,6 +259,10 @@ export default function InventoryPage() {
   
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+  
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadContext, setUploadContext] = useState<{ item: MovingItem, requisition: Request } | null>(null);
+
 
   useEffect(() => {
     if (inventoryCategories.length > 0 && !activeTab) {
@@ -278,7 +281,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-      .filter(req => !req.isMovedToInventory)
+      .filter(req => req.isStockRequisition && !req.isMovedToInventory)
       .map(req => {
         const updatedItems = req.items.map(item => ({
           ...item,
@@ -299,15 +302,14 @@ export default function InventoryPage() {
         ...item,
         inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || inventoryCategories[0]?.id || '',
         imageFile: null,
-        invoiceFile: null,
-        waybillFile: null,
+        waybillPath: null,
     }));
     setMovingItems(itemsToMove);
     setIsConfirmMoveDialogOpen(true);
   };
   
   const handleConfirmMoveRequisition = async () => {
-    if (!requisitionToMove || movingItems.some(item => !item.waybillFile)) {
+    if (!requisitionToMove || movingItems.some(item => !item.waybillPath)) {
         toast({ title: "Waybill Required", description: "An incoming waybill must be uploaded for every item being stocked.", variant: "destructive" });
         return;
     }
@@ -345,10 +347,21 @@ export default function InventoryPage() {
     }));
   };
   
-  const handleMovingItemFileChange = (itemId: string, fileType: 'imageFile' | 'invoiceFile' | 'waybillFile', file: File | null) => {
-    setMovingItems(prev => prev.map(item => 
-        item.id === itemId ? { ...item, [fileType]: file } : item
-    ));
+  const handleOpenWaybillUpload = (item: MovingItem, requisition: Request) => {
+    setUploadContext({ item, requisition });
+    setIsUploadDialogOpen(true);
+  };
+
+  const handleWaybillUploadComplete = (uploadedPaths: DocumentReference[]) => {
+      if (!uploadContext) return;
+      const waybillPath = uploadedPaths[0]?.path;
+      if (waybillPath) {
+          setMovingItems(prev => prev.map(item => 
+              item.id === uploadContext.item.id ? { ...item, waybillPath } : item
+          ));
+      }
+      setIsUploadDialogOpen(false);
+      setUploadContext(null);
   };
 
 
@@ -1202,21 +1215,25 @@ export default function InventoryPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor={`move-waybill-${item.id}`}>Upload Incoming Waybill (Required)</Label>
-                                    <Input 
-                                      id={`move-waybill-${item.id}`} 
-                                      type="file" 
-                                      onChange={(e) => handleMovingItemFileChange(item.id, 'waybillFile', e.target.files ? e.target.files[0] : null)}
-                                      required
-                                    />
+                                    <Label htmlFor={`move-waybill-${item.id}`}>Incoming Waybill (Required)</Label>
+                                     <Button
+                                        id={`move-waybill-${item.id}`}
+                                        variant="outline"
+                                        type="button"
+                                        className="w-full justify-start"
+                                        onClick={() => requisitionToMove && handleOpenWaybillUpload(item, requisitionToMove)}
+                                    >
+                                        <UploadCloud className="mr-2 h-4 w-4" />
+                                        {item.waybillPath ? item.waybillPath.split('/').pop() : 'Upload Waybill'}
+                                    </Button>
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor={`move-image-${item.id}`}>Upload Item Image</Label>
+                                    <Label htmlFor={`move-image-${item.id}`}>Item Image</Label>
                                     <Input 
                                       id={`move-image-${item.id}`} 
                                       type="file" 
                                       accept="image/*"
-                                      onChange={(e) => handleMovingItemFileChange(item.id, 'imageFile', e.target.files ? e.target.files[0] : null)}
+                                      onChange={(e) => setMovingItems(prev => prev.map(i => i.id === item.id ? {...i, imageFile: e.target.files ? e.target.files[0] : null} : i))}
                                     />
                                 </div>
                             </div>
@@ -1233,6 +1250,16 @@ export default function InventoryPage() {
                 </DialogFooter>
             </DialogContent>
         </Dialog>
+        
+        {uploadContext && (
+            <DocumentUploadDialog
+                isOpen={isUploadDialogOpen}
+                onOpenChange={setIsUploadDialogOpen}
+                requisition={uploadContext.requisition}
+                subfolder="waybills"
+                onUploadComplete={handleWaybillUploadComplete}
+            />
+        )}
     </div>
   );
 }

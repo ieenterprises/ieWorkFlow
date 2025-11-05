@@ -18,8 +18,6 @@ import {
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request } from "@/lib/types"
 import { PaymentStatusBadge } from "@/components/job-status-badge"
-import { doc, updateDoc } from "firebase/firestore"
-import { db } from "@/lib/firebase"
 
 
 export type RequisitionRow = Request & {
@@ -36,6 +34,7 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     onPreviewInvoice: (requisition: Request) => void;
+    onMoveToInventory: (requisitionId: string) => void;
 }
 
 export const getColumns = ({
@@ -45,6 +44,7 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteRequisition,
     onPreviewInvoice,
+    onMoveToInventory,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -179,6 +179,12 @@ export const getColumns = ({
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
                              <DropdownMenuItem
+                                onClick={() => onMoveToInventory(requisition.id)}
+                                disabled={requisition.status !== 'Approved' || requisition.isStockRequisition}
+                            >
+                                <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
                                 onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
                                 disabled={requisition.paymentStatus === 'Unpaid'}
                             >

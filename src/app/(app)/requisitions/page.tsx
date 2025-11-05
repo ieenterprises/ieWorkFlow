@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -74,6 +73,7 @@ const EMPTY_REQUISITION: Partial<Request> = {
   totalCost: 0,
   requestDocuments: [],
   description: "",
+  isStockRequisition: false,
 };
 
 const EMPTY_REQUISITION_ITEM: RequestItem = {
@@ -367,7 +367,6 @@ export default function RequisitionsPage() {
     if (job) {
       setUploadContext({ jobOrder: job });
     } else {
-      // Create a minimal requisition object for the context if ID exists
       setUploadContext({ requisition: { id: editingRequisition.id || `temp-${Date.now()}` } });
     }
     setIsUploadDialogOpen(true);
@@ -468,11 +467,13 @@ export default function RequisitionsPage() {
         const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
         const extension = invoicePath.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
-        if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
+        if (extension === 'pdf') {
+          fileType = 'application/pdf';
+        } else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
             fileType = `image/${extension}`;
+        } else if (['doc', 'docx'].includes(extension || '')) {
+            fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         }
-        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         
         setPreviewFile({ url, name: invoicePath.split('/').pop() || 'Invoice', type: fileType });
         setIsPreviewDialogOpen(true);
@@ -480,6 +481,16 @@ export default function RequisitionsPage() {
         toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
     }
   };
+
+  const handleMoveToInventory = async (requisitionId: string) => {
+    try {
+        await updateDoc(doc(db, 'requests', requisitionId), { isStockRequisition: true });
+        toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
+    } catch (error: any) {
+        toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
+    }
+  };
+
 
   const { isInventorySource, isManualSource } = useMemo(() => {
     if (!editingRequisition?.items || editingRequisition.items.length === 0) {
@@ -490,7 +501,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewInvoice: handlePreviewInvoice}), [currency, isPrivilegedUser]);
+  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewInvoice: handlePreviewInvoice, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -943,13 +954,15 @@ export default function RequisitionsPage() {
           </DialogContent>
       </Dialog>
       
-      <DocumentUploadDialog
-        isOpen={isUploadDialogOpen}
-        onOpenChange={setIsUploadDialogOpen}
-        jobOrder={uploadContext?.jobOrder}
-        requisition={uploadContext?.requisition}
-        onUploadComplete={handleUploadComplete}
-      />
+      {uploadContext && (
+        <DocumentUploadDialog
+            isOpen={isUploadDialogOpen}
+            onOpenChange={setIsUploadDialogOpen}
+            jobOrder={uploadContext.jobOrder}
+            requisition={uploadContext.requisition}
+            onUploadComplete={handleUploadComplete}
+        />
+      )}
         
         {/* Print Dialog */}
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>

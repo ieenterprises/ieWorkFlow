@@ -133,6 +133,7 @@ export type Request = {
     requestDocuments?: DocumentReference[];
     description?: string;
     isMovedToInventory?: boolean;
+    isStockRequisition?: boolean;
 }
 
 export type WorkshopStage = {
