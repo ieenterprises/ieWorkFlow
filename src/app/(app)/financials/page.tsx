@@ -27,7 +27,7 @@ export default function FinancialsPage() {
   const { jobOrders, requests, users, currency, loggedInUser } = useSettings()
   const { toast } = useToast();
 
-  const incomeData = useMemo<Income[]>(() => {
+  const cashReceiptsData = useMemo<Income[]>(() => {
     return jobOrders.flatMap(jo => 
       (jo.payments || []).map(p => ({
         id: `${jo.id}-${p.id}`,
@@ -65,7 +65,7 @@ export default function FinancialsPage() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
 
-  const expectedIncomeData = useMemo<ExpectedIncome[]>(() => {
+  const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
     return jobOrders
       .filter(jo => jo.paymentStatus === 'Unpaid' || jo.paymentStatus === 'Partially Paid')
       .map(jo => {
@@ -109,7 +109,7 @@ export default function FinancialsPage() {
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
   const incomeTable = useReactTable({
-    data: incomeData,
+    data: cashReceiptsData,
     columns: incomeColumns,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -131,7 +131,7 @@ export default function FinancialsPage() {
   })
 
   const expectedIncomeTable = useReactTable({
-    data: expectedIncomeData,
+    data: accountsReceivableData,
     columns: expectedIncomeColumns,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -152,18 +152,17 @@ export default function FinancialsPage() {
     getFacetedUniqueValues: getFacetedUniqueValues(),
   });
 
-  const filteredIncomeRows = incomeTable.getFilteredRowModel().rows;
   const filteredExpenditureRows = expenditureTable.getFilteredRowModel().rows;
   const filteredExpectedIncomeRows = expectedIncomeTable.getFilteredRowModel().rows;
   const filteredAccountsPayableRows = accountsPayableTable.getFilteredRowModel().rows;
 
-  const totalFilteredIncome = useMemo(() => {
-    return filteredIncomeRows.reduce((acc, row) => acc + row.original.amount, 0);
-  }, [filteredIncomeRows]);
+  const totalAccrualRevenue = useMemo(() => {
+    return jobOrders.reduce((acc, job) => acc + (job.finalCost || job.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0)), 0);
+  }, [jobOrders]);
   
-  const totalFilteredExpenditure = useMemo(() => {
-    return filteredExpenditureRows.reduce((acc, row) => acc + row.original.totalCost, 0);
-  }, [filteredExpenditureRows]);
+  const totalAccrualExpenditure = useMemo(() => {
+    return expenditureData.reduce((acc, req) => acc + req.totalCost, 0);
+  }, [expenditureData]);
 
   const totalFilteredExpectedIncome = useMemo(() => {
     return filteredExpectedIncomeRows.reduce((acc, row) => acc + row.original.balanceDue, 0);
@@ -177,32 +176,34 @@ export default function FinancialsPage() {
   }, [filteredAccountsPayableRows]);
 
 
-  const netFilteredResult = totalFilteredIncome - totalFilteredExpenditure;
+  const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Financials" description="An overview of your company's income and expenditures." />
+      <PageHeader title="Financials" description="An overview of your company's income and expenditures based on accrual accounting." />
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
+            <CardTitle className="text-sm font-medium">Total Revenue Earned</CardTitle>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{currency}{totalFilteredIncome.toFixed(2)}</div>
+            <div className="text-2xl font-bold">{currency}{totalAccrualRevenue.toFixed(2)}</div>
+            <p className="text-xs text-muted-foreground">Sum of all job order costs</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Expenditures</CardTitle>
+            <CardTitle className="text-sm font-medium">Total Expenditures Incurred</CardTitle>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{currency}{totalFilteredExpenditure.toFixed(2)}</div>
+            <div className="text-2xl font-bold">{currency}{totalAccrualExpenditure.toFixed(2)}</div>
+             <p className="text-xs text-muted-foreground">Sum of all requisition costs</p>
           </CardContent>
         </Card>
          <Card>
@@ -212,6 +213,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-blue-600">{currency}{totalFilteredExpectedIncome.toFixed(2)}</div>
+             <p className="text-xs text-muted-foreground">Total balance due from customers</p>
           </CardContent>
         </Card>
         <Card>
@@ -221,6 +223,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-orange-600">{currency}{totalFilteredAccountsPayable.toFixed(2)}</div>
+            <p className="text-xs text-muted-foreground">Total balance due to vendors</p>
           </CardContent>
         </Card>
          <Card>
@@ -230,6 +233,7 @@ export default function FinancialsPage() {
           </CardHeader>
           <CardContent>
             <div className={`text-2xl font-bold ${netFilteredResult >= 0 ? 'text-green-600' : 'text-red-600'}`}>{currency}{netFilteredResult.toFixed(2)}</div>
+             <p className="text-xs text-muted-foreground">Revenue minus expenditures</p>
           </CardContent>
         </Card>
       </div>
@@ -237,8 +241,8 @@ export default function FinancialsPage() {
       <div className="grid grid-cols-1 gap-8">
         <Card>
           <CardHeader>
-            <CardTitle>Income / Revenue</CardTitle>
-            <CardDescription>All payments received from customers.</CardDescription>
+            <CardTitle>Cash Receipts</CardTitle>
+            <CardDescription>All payments actually received from customers.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
@@ -285,7 +289,7 @@ export default function FinancialsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Expenditures</CardTitle>
-            <CardDescription>All approved purchase requisitions.</CardDescription>
+            <CardDescription>All approved purchase requisitions, representing incurred expenses.</CardDescription>
           </CardHeader>
           <CardContent>
              <div className="space-y-4">
@@ -426,3 +430,5 @@ export default function FinancialsPage() {
     </div>
   )
 }
+
+    
