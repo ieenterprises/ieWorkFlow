@@ -1256,6 +1256,7 @@ export default function InventoryPage() {
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
                 requisition={uploadContext.requisition}
+                subfolder="waybills"
                 onUploadComplete={handleWaybillUploadComplete}
             />
         )}
@@ -1279,5 +1280,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-    
