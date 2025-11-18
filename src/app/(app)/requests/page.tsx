@@ -328,7 +328,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
