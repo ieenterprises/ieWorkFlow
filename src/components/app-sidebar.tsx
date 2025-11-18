@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -35,6 +34,7 @@ import {
   DollarSign,
   Contact,
   TrendingUp,
+  Banknote,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -77,6 +77,7 @@ const allNavItems: NavItem[] = [
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions", featureFlag: 'requisitions' },
+  { href: "/general-expenses", icon: Banknote, label: "General Expenses", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER", featureFlag: 'operations-tracker' },
   { href: "/inventory", icon: Warehouse, label: "Inventory", featureFlag: 'inventory' },
