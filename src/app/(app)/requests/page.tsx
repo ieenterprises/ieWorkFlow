@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -104,36 +103,45 @@ export default function RequestsPage() {
   
   const handleSaveRequest = async () => {
     if (!editingRequest || !loggedInUser?.businessId) {
-        toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
-        return;
+      toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
+      return;
     }
 
-    const totalCost = editingRequest.items?.reduce((acc, item) => acc + (item.price * item.quantity), 0) || 0;
-    
-    const requestData = {
-        ...editingRequest,
-        jobOrderId: editingRequest.jobOrderId || '',
-        totalCost,
-        businessId: loggedInUser.businessId,
+    const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+
+    // Construct a clean data object with only the fields belonging to the Request type
+    const requestData: Omit<Request, 'id'> = {
+      jobOrderId: editingRequest.jobOrderId || "",
+      requestedById: editingRequest.requestedById || loggedInUser.id,
+      assignedToIds: editingRequest.assignedToIds || [],
+      date: editingRequest.date || new Date().toISOString(),
+      status: editingRequest.status || "Pending",
+      items: editingRequest.items || [],
+      totalCost,
+      requestDocuments: editingRequest.requestDocuments || [],
+      description: editingRequest.description || "",
+      businessId: loggedInUser.businessId,
+      // Default these for new requests, they won't exist on the editing object
+      vendorName: editingRequest.vendorName || "",
+      vendorId: editingRequest.vendorId || "",
+      paymentStatus: editingRequest.paymentStatus || 'Unpaid',
+      payments: editingRequest.payments || [],
+      isStockRequisition: editingRequest.isStockRequisition || false,
+      isMovedToInventory: editingRequest.isMovedToInventory || false,
     };
     
-    delete (requestData as any).payments;
-    delete (requestData as any).paymentStatus;
-
     try {
-        if (editingRequest.id) {
-            await updateDoc(doc(db, 'requests', editingRequest.id), requestData as any);
-            toast({ title: "Request Updated" });
-        } else {
-            const newDocRef = await addDoc(collection(db, 'requests'), requestData);
-            // Update the editingRequest with the new ID for the upload context
-            setEditingRequest(prev => ({...prev!, id: newDocRef.id}));
-            toast({ title: "Request Created" });
-        }
-        setIsRequestDialogOpen(false);
-        setEditingRequest(null);
-    } catch(error: any) {
-        toast({ title: "Error saving request", description: error.message, variant: "destructive" });
+      if (editingRequest.id) {
+        await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
+        toast({ title: "Request Updated" });
+      } else {
+        await addDoc(collection(db, 'requests'), requestData);
+        toast({ title: "Request Created" });
+      }
+      setIsRequestDialogOpen(false);
+      setEditingRequest(null);
+    } catch (error: any) {
+      toast({ title: "Error saving request", description: error.message, variant: "destructive" });
     }
   };
 
@@ -328,7 +336,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 

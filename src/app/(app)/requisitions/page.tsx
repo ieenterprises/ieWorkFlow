@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -212,21 +211,31 @@ export default function RequisitionsPage() {
         paymentStatus = 'Unpaid';
     }
     
-    const requisitionData = {
-        ...editingRequisition,
-        jobOrderId: editingRequisition.jobOrderId || '',
-        totalCost,
+    const requisitionData: Omit<Request, 'id'> = {
+        jobOrderId: editingRequisition.jobOrderId || "",
+        requestedById: editingRequisition.requestedById || loggedInUser.id,
+        assignedToIds: editingRequisition.assignedToIds || [],
+        vendorName: editingRequisition.vendorName || "",
+        vendorId: editingRequisition.vendorId || "",
+        date: editingRequisition.date || new Date().toISOString(),
+        status: editingRequisition.status || "Pending",
         paymentStatus,
+        payments: editingRequisition.payments || [],
+        items: editingRequisition.items || [],
+        totalCost,
+        requestDocuments: editingRequisition.requestDocuments || [],
+        description: editingRequisition.description || "",
+        isStockRequisition: editingRequisition.isStockRequisition || false,
+        isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
     };
 
     try {
         if (editingRequisition.id) {
-            await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData as any);
+            await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
             toast({ title: "Requisition Updated" });
         } else {
-            const newDocRef = await addDoc(collection(db, 'requests'), requisitionData);
-            setEditingRequisition(prev => ({...prev!, id: newDocRef.id}));
+            await addDoc(collection(db, 'requests'), requisitionData);
             toast({ title: "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
@@ -412,7 +421,7 @@ export default function RequisitionsPage() {
         const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
