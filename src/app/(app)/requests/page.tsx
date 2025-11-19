@@ -109,30 +109,29 @@ export default function RequestsPage() {
 
     const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
 
-    // Construct a clean data object with only the fields belonging to the Request type
-    const requestData: Omit<Request, 'id'> = {
-      jobOrderId: editingRequest.jobOrderId || "",
-      requestedById: editingRequest.requestedById || loggedInUser.id,
-      assignedToIds: editingRequest.assignedToIds || [],
-      date: editingRequest.date || new Date().toISOString(),
-      status: editingRequest.status || "Pending",
-      items: editingRequest.items || [],
-      totalCost,
-      requestDocuments: editingRequest.requestDocuments || [],
-      description: editingRequest.description || "",
-      businessId: loggedInUser.businessId,
-      // Default these for new requests, they won't exist on the editing object
-      vendorName: editingRequest.vendorName || "",
-      vendorId: editingRequest.vendorId || "",
-      paymentStatus: editingRequest.paymentStatus || 'Unpaid',
-      payments: editingRequest.payments || [],
-      isStockRequisition: editingRequest.isStockRequisition || false,
-      isMovedToInventory: editingRequest.isMovedToInventory || false,
+    const requestData: Omit<Request, 'id' | 'businessId'> & { businessId: string } = {
+        jobOrderId: editingRequest.jobOrderId || "",
+        requestedById: editingRequest.requestedById || loggedInUser.id,
+        assignedToIds: editingRequest.assignedToIds || [],
+        date: editingRequest.date || new Date().toISOString(),
+        status: editingRequest.status || "Pending",
+        items: editingRequest.items || [],
+        totalCost,
+        requestDocuments: editingRequest.requestDocuments || [],
+        description: editingRequest.description || "",
+        businessId: loggedInUser.businessId,
+        vendorName: editingRequest.vendorName || "",
+        vendorId: editingRequest.vendorId || "",
+        paymentStatus: editingRequest.paymentStatus || 'Unpaid',
+        payments: editingRequest.payments || [],
+        isStockRequisition: editingRequest.isStockRequisition || false,
+        isMovedToInventory: editingRequest.isMovedToInventory || false,
     };
     
     try {
       if (editingRequest.id) {
-        await updateDoc(doc(db, 'requests', editingRequest.id), requestData);
+        const { businessId, ...updateData } = requestData;
+        await updateDoc(doc(db, 'requests', editingRequest.id), updateData);
         toast({ title: "Request Updated" });
       } else {
         await addDoc(collection(db, 'requests'), requestData);
@@ -336,7 +335,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -367,7 +366,7 @@ export default function RequestsPage() {
   }, [editingRequest?.items]);
 
 
-  const columns = useMemo(() => getColumns(currency, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest), [currency]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest }), [currency, loggedInUser]);
 
   return (
     <div className="space-y-8">

@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { Request } from "@/lib/types"
+import { Request, User } from "@/lib/types"
 
 export type RequestRow = Request & {
   jobOrderNumber?: string;
@@ -24,12 +24,21 @@ export type RequestRow = Request & {
   assigneeName?: string;
 }
 
-export const getColumns = (
-    currency: string, 
-    handleOpenRequestDialog: (req: Request) => void,
-    handleOpenPrintDialog: (req: Request) => void,
-    handleDeleteRequest: (id: string) => void
-): ColumnDef<RequestRow>[] => [
+type GetColumnsProps = {
+    currency: string;
+    loggedInUser: User | null;
+    handleOpenRequestDialog: (req: Request) => void;
+    handleOpenPrintDialog: (req: Request) => void;
+    handleDeleteRequest: (id: string) => void;
+}
+
+export const getColumns = ({
+    currency,
+    loggedInUser,
+    handleOpenRequestDialog,
+    handleOpenPrintDialog,
+    handleDeleteRequest
+}: GetColumnsProps): ColumnDef<RequestRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -118,7 +127,7 @@ export const getColumns = (
     id: "actions",
     cell: ({ row }) => {
       const request = row.original
-      const isEditable = request.status === 'Pending' || request.status === 'For Review';
+      const isPrivilegedUser = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
 
       return (
         <DropdownMenu>
@@ -129,22 +138,23 @@ export const getColumns = (
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem 
-              onClick={() => handleOpenRequestDialog(request)}
-              disabled={!isEditable}
-            >
-              <Edit className="mr-2 h-4 w-4" /> Edit
-            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleOpenPrintDialog(request)}>
                 <Printer className="mr-2 h-4 w-4" /> Print
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive"
-              onClick={() => handleDeleteRequest(request.id)}
-            >
-              <Trash2 className="mr-2 h-4 w-4" /> Delete
-            </DropdownMenuItem>
+            {isPrivilegedUser && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleOpenRequestDialog(request)}>
+                    <Edit className="mr-2 h-4 w-4" /> Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="text-destructive"
+                    onClick={() => handleDeleteRequest(request.id)}
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" /> Delete
+                  </DropdownMenuItem>
+                </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )

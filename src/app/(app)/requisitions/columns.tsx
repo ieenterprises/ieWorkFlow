@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { Request } from "@/lib/types"
+import { Request, User } from "@/lib/types"
 import { PaymentStatusBadge } from "@/components/job-status-badge"
 
 
@@ -32,6 +32,7 @@ export type RequisitionRow = Request & {
 type GetColumnsProps = {
     currency: string;
     isPrivilegedUser: boolean;
+    loggedInUser: User | null;
     handleOpenRequisitionDialog: (req: Request) => void;
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
@@ -42,6 +43,7 @@ type GetColumnsProps = {
 export const getColumns = ({
     currency,
     isPrivilegedUser,
+    loggedInUser,
     handleOpenRequisitionDialog,
     handleOpenPrintDialog,
     handleDeleteRequisition,
@@ -164,6 +166,7 @@ export const getColumns = ({
             id: "actions",
             cell: ({ row }) => {
                 const requisition = row.original
+                const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
 
                 return (
                     <DropdownMenu>
@@ -174,9 +177,6 @@ export const getColumns = ({
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => handleOpenRequisitionDialog(requisition)}>
-                                <Edit className="mr-2 h-4 w-4" /> Edit
-                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
                             </DropdownMenuItem>
@@ -192,13 +192,20 @@ export const getColumns = ({
                             >
                                 <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                className="text-destructive"
-                                onClick={() => handleDeleteRequisition(requisition.id)}
-                            >
-                                <Trash2 className="mr-2 h-4 w-4" /> Delete
-                            </DropdownMenuItem>
+                            {canEditOrDelete && (
+                                <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => handleOpenRequisitionDialog(requisition)}>
+                                    <Edit className="mr-2 h-4 w-4" /> Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="text-destructive"
+                                    onClick={() => handleDeleteRequisition(requisition.id)}
+                                >
+                                    <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                </DropdownMenuItem>
+                                </>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )
