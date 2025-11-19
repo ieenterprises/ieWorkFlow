@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -363,13 +363,15 @@ export default function DashboardPage() {
                 <div className="flex justify-between items-start">
                     <p className="font-semibold pr-4">{reminder.message}</p>
                     <div className="flex-shrink-0 flex items-center gap-2">
-                        {isSent ? (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteReminder(reminder.id)}>
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                        ) : (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleCompleteReminder(reminder)}>
-                                <Check className={`h-4 w-4 ${reminder.status === 'Completed' ? 'text-green-500' : ''}`} />
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenReminderDialog(reminder)}>
+                            <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteReminder(reminder.id)}>
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                        {!isSent && (
+                            <Button size="sm" variant="outline" onClick={() => handleCompleteReminder(reminder)}>
+                                <Check className="mr-2 h-4 w-4" /> Treated
                             </Button>
                         )}
                     </div>
