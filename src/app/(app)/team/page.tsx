@@ -155,12 +155,15 @@ export default function TeamPage() {
     const formData = new FormData(event.currentTarget);
     const newPassword = formData.get("password") as string;
     const roleName = formData.get("department") as string;
+    
+    // Correctly fetch permissions for the selected role
+    const permissionsForRole = getPermissionsForDepartment(roleName);
 
     const userData: Partial<User> = {
         name: formData.get("name") as string,
         email: formData.get("email") as string,
         department: roleName,
-        permissions: getPermissionsForDepartment(roleName),
+        permissions: permissionsForRole, // Use the fetched permissions
         avatar_url: editingUser.avatar_url || EMPTY_USER.avatar_url!,
         businessId: loggedInUser.businessId,
         temp_access_given: editingUser.temp_access_given || false,
