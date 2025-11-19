@@ -61,6 +61,7 @@ export type JobOrderItem = {
     waybilled?: boolean;
     returned?: boolean;
     returnDocumentPath?: string;
+    inventoryItemId?: string | null;
 };
 
 export type Payment = {

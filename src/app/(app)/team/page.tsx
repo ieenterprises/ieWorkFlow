@@ -87,7 +87,7 @@ const allInventoryPermissions = Object.keys(inventoryPermissions) as (keyof type
 const systemRoles = ["Owner"];
 
 export default function TeamPage() {
-  const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings } = useSettings();
+  const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings, updateUserTempAccess } = useSettings();
   const [loading, setLoading] = useState(true);
   
   const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
@@ -256,7 +256,12 @@ export default function TeamPage() {
 
   const handleUserRoleChange = (roleName: string) => {
     if(editingUser) {
-        setEditingUser({ ...editingUser, department: roleName });
+        const permissionsForRole = getPermissionsForDepartment(roleName);
+        setEditingUser({ 
+            ...editingUser, 
+            department: roleName,
+            permissions: permissionsForRole
+        });
     }
   }
   
@@ -579,6 +584,18 @@ export default function TeamPage() {
                       <SelectTrigger id="department"><SelectValue placeholder="Select a role" /></SelectTrigger>
                       <SelectContent>{roles.map(role => (<SelectItem key={role.id} value={role.name}>{role.name}</SelectItem>))}</SelectContent>
                       </Select>
+                  </div>
+                  <div className="flex items-center space-x-2 pt-2">
+                    <Switch
+                        id="temp-access"
+                        checked={editingUser?.temp_access_given || false}
+                        onCheckedChange={(checked) => {
+                            if (editingUser) {
+                                setEditingUser({ ...editingUser, temp_access_given: checked });
+                            }
+                        }}
+                    />
+                    <Label htmlFor="temp-access">Grant Temporary Access</Label>
                   </div>
                   <p className="text-sm text-muted-foreground pt-2">Permissions are inherited from the assigned role. To change permissions, please edit the role.</p>
               </div>
