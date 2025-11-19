@@ -20,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -759,6 +759,16 @@ export default function InventoryPage() {
         });
     };
 
+    const handleRemoveFromStockingQueue = async (requisitionId: string) => {
+        try {
+            await updateDoc(doc(db, "requests", requisitionId), { isStockRequisition: false });
+            toast({ title: "Requisition Removed", description: "The requisition has been removed from the stocking queue." });
+        } catch (error: any) {
+            toast({ title: "Error", description: `Could not remove requisition from queue: ${error.message}`, variant: "destructive" });
+        }
+    };
+
+
   return (
     <div className="space-y-8">
       <PageHeader title="Inventory" description="Manage your stock of items and materials." />
@@ -785,7 +795,10 @@ export default function InventoryPage() {
                                 <TableCell>{new Date(req.date).toLocaleDateString()}</TableCell>
                                 <TableCell>{req.description}</TableCell>
                                 <TableCell>{req.items.length}</TableCell>
-                                <TableCell className="text-right">
+                                <TableCell className="text-right space-x-2">
+                                     <Button size="sm" variant="outline" onClick={() => handleRemoveFromStockingQueue(req.id)}>
+                                        <Undo2 className="mr-2 h-4 w-4" /> Remove from Queue
+                                    </Button>
                                     <Button size="sm" onClick={() => handleOpenMoveRequisitionDialog(req)}>
                                         <Warehouse className="mr-2 h-4 w-4" /> Move to Inventory
                                     </Button>
