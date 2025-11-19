@@ -498,6 +498,11 @@ export default function JobOrdersPage() {
 
     const handleSaveItem = () => {
         if (!editingItem || !editingJobOrder) return;
+        
+        if (!editingItem.description) {
+            toast({ title: "Equipment Description Required", description: "Please provide a description for the item.", variant: "destructive" });
+            return;
+        }
 
         let newItems = [...(editingJobOrder.items || [])];
         const existingItemIndex = newItems.findIndex(i => i.id === editingItem.id);
@@ -1602,7 +1607,7 @@ export default function JobOrdersPage() {
                       ) : (
                          <div className="space-y-2">
                             <Label htmlFor="item-desc">Equipment Description</Label>
-                            <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} />
+                            <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} required />
                         </div>
                       )}
                         <div className="space-y-2">
@@ -1935,4 +1940,5 @@ export default function JobOrdersPage() {
 }
 
     
+
 
