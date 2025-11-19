@@ -50,6 +50,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     jobOrderNumber: '',
     customerId: '',
     customerName: '',
+    description: '',
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     type: 'Order',
@@ -329,6 +330,15 @@ export default function JobOrdersPage() {
             });
             return;
         }
+
+        if (!editingJobOrder.description) {
+            toast({
+                title: "Description Required",
+                description: "Please provide a description for the job order.",
+                variant: "destructive",
+            });
+            return;
+        }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const finalCost = editingJobOrder.finalCost || (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
@@ -347,6 +357,7 @@ export default function JobOrdersPage() {
             jobOrderNumber: editingJobOrder.jobOrderNumber || '',
             customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
+            description: editingJobOrder.description || '',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
@@ -1418,6 +1429,10 @@ export default function JobOrdersPage() {
                                         </Popover>
                                     </div>
                                 </div>
+                                <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                    <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
+                                    <Textarea id="job-description" value={editingJobOrder?.description || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, description: e.target.value}))} className="col-span-3" placeholder="Provide a detailed description of the job..." required />
+                                </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
                                     <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
@@ -1920,3 +1935,4 @@ export default function JobOrdersPage() {
 }
 
     
+

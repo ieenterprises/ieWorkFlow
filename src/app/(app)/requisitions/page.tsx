@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -198,6 +199,11 @@ export default function RequisitionsPage() {
   
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) return;
+
+    if (!editingRequisition.description) {
+        toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
+        return;
+    }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
     const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -762,6 +768,7 @@ export default function RequisitionsPage() {
                             placeholder="Provide a brief description for this requisition..."
                             value={editingRequisition.description || ""}
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
+                            required
                         />
                     </div>
                      <div className="space-y-2">
@@ -1049,3 +1056,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+

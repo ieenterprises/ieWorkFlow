@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -105,6 +106,11 @@ export default function RequestsPage() {
     if (!editingRequest || !loggedInUser?.businessId) {
       toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
       return;
+    }
+    
+    if (!editingRequest.description) {
+        toast({ title: "Description Required", description: "Please provide a description for this request.", variant: "destructive" });
+        return;
     }
 
     const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
@@ -335,7 +341,7 @@ export default function RequestsPage() {
         const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -527,6 +533,7 @@ export default function RequestsPage() {
                             placeholder="Provide a brief description for this request..."
                             value={editingRequest.description || ""}
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
+                            required
                         />
                     </div>
                      <Separator />
@@ -600,7 +607,7 @@ export default function RequestsPage() {
               <DialogHeader><DialogTitle>Add/Edit Request Item</DialogTitle></DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
-                      <div className="flex items-center space-x-2">
+                       <div className="flex items-center space-x-2">
                           <input type="radio" id="from-inventory" name="item-source" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
                           <Label htmlFor="from-inventory" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
                           <input type="radio" id="manual" name="item-source" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
@@ -721,3 +728,4 @@ export default function RequestsPage() {
     </div>
   );
 }
+
