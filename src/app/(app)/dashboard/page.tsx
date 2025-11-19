@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -101,6 +101,7 @@ export default function DashboardPage() {
     
     const [isReminderDialogOpen, setIsReminderDialogOpen] = useState(false);
     const [editingReminder, setEditingReminder] = useState<Partial<Reminder> | null>(null);
+    const [isReminderPreview, setIsReminderPreview] = useState(false);
 
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
@@ -273,8 +274,9 @@ export default function DashboardPage() {
         }
     };
     
-    const handleOpenReminderDialog = (reminder: Partial<Reminder> | null) => {
+    const handleOpenReminderDialog = (reminder: Partial<Reminder> | null, isPreview: boolean = false) => {
         setEditingReminder(reminder ? { ...reminder } : { ...EMPTY_REMINDER });
+        setIsReminderPreview(isPreview);
         setIsReminderDialogOpen(true);
     };
 
@@ -363,9 +365,13 @@ export default function DashboardPage() {
                 <div className="flex justify-between items-start">
                     <p className="font-semibold pr-4">{reminder.message}</p>
                     <div className="flex-shrink-0 flex items-center gap-2">
-                         {isSent && (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenReminderDialog(reminder)}>
+                         {isSent ? (
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenReminderDialog(reminder, false)}>
                                 <Edit className="h-4 w-4" />
+                            </Button>
+                        ) : (
+                             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenReminderDialog(reminder, true)}>
+                                <Eye className="h-4 w-4" />
                             </Button>
                         )}
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteReminder(reminder.id)}>
@@ -506,10 +512,11 @@ export default function DashboardPage() {
             <Dialog open={isReminderDialogOpen} onOpenChange={setIsReminderDialogOpen}>
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>{editingReminder?.id ? "Edit Reminder" : "Create New Reminder"}</DialogTitle>
+                    <DialogTitle>{isReminderPreview ? 'Reminder Details' : editingReminder?.id ? "Edit Reminder" : "Create New Reminder"}</DialogTitle>
                   </DialogHeader>
                   {editingReminder && (
                     <div className="space-y-4 py-4">
+                      <fieldset disabled={isReminderPreview} className="space-y-4">
                       <div className="space-y-2">
                         <Label htmlFor="assignTo">Assign To</Label>
                         <Select
@@ -563,11 +570,12 @@ export default function DashboardPage() {
                           </SelectContent>
                         </Select>
                       </div>
+                      </fieldset>
                     </div>
                   )}
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setIsReminderDialogOpen(false)}>Cancel</Button>
-                    <Button onClick={handleSaveReminder}>Save Reminder</Button>
+                    {!isReminderPreview && <Button onClick={handleSaveReminder}>Save Reminder</Button>}
                   </DialogFooter>
                 </DialogContent>
             </Dialog>

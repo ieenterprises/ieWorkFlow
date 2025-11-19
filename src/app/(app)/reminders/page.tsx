@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Reminder, Request, User } from "@/lib/types";
-import { PlusCircle, Bell, Check, Trash2, Edit, ChevronsUpDown } from "lucide-react";
+import { PlusCircle, Bell, Check, Trash2, Edit, ChevronsUpDown, Eye } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +47,7 @@ export default function RemindersPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingReminder, setEditingReminder] = useState<Partial<Reminder> | null>(null);
   const [relatedRequestPopover, setRelatedRequestPopover] = useState(false);
+  const [isReminderPreview, setIsReminderPreview] = useState(false);
 
   const { toast } = useToast();
 
@@ -74,8 +75,9 @@ export default function RemindersPage() {
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
   }, [reminders, users, requests, loggedInUser]);
 
-  const handleOpenDialog = (reminder: Partial<Reminder> | null) => {
+  const handleOpenDialog = (reminder: Partial<Reminder> | null, isPreview: boolean = false) => {
     setEditingReminder(reminder ? { ...reminder } : { ...EMPTY_REMINDER });
+    setIsReminderPreview(isPreview);
     setIsDialogOpen(true);
   };
   
@@ -127,9 +129,13 @@ export default function RemindersPage() {
                 <div className="flex justify-between items-start">
                     <p className="font-semibold pr-4">{reminder.message}</p>
                     <div className="flex-shrink-0 flex items-center gap-2">
-                        {isSent && (
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenDialog(reminder)}>
+                        {isSent ? (
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenDialog(reminder, false)}>
                                 <Edit className="h-4 w-4" />
+                            </Button>
+                        ) : (
+                             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenDialog(reminder, true)}>
+                                <Eye className="h-4 w-4" />
                             </Button>
                         )}
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteReminder(reminder.id)}>
@@ -190,114 +196,116 @@ export default function RemindersPage() {
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editingReminder?.id ? "Edit Reminder" : "Create New Reminder"}</DialogTitle>
+            <DialogTitle>{isReminderPreview ? 'Reminder Details' : editingReminder?.id ? "Edit Reminder" : "Create New Reminder"}</DialogTitle>
           </DialogHeader>
           {editingReminder && (
             <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="assignTo">Assign To</Label>
-                <Select
-                  required
-                  value={editingReminder.assignedTo}
-                  onValueChange={(value) => setEditingReminder(prev => ({...prev, assignedTo: value}))}
-                >
-                  <SelectTrigger id="assignTo"><SelectValue placeholder="Select an employee..."/></SelectTrigger>
-                  <SelectContent>
-                    {users.map(user => (
-                      <SelectItem key={user.id} value={user.id}>
-                        {user.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                  <Label htmlFor="message">Reminder Message</Label>
-                  <Textarea
-                    id="message"
-                    placeholder="Describe the task or reminder..."
-                    value={editingReminder.message || ""}
-                    onChange={(e) => setEditingReminder(prev => ({...prev, message: e.target.value}))}
-                    rows={3}
+              <fieldset disabled={isReminderPreview} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="assignTo">Assign To</Label>
+                  <Select
+                    required
+                    value={editingReminder.assignedTo}
+                    onValueChange={(value) => setEditingReminder(prev => ({...prev, assignedTo: value}))}
+                  >
+                    <SelectTrigger id="assignTo"><SelectValue placeholder="Select an employee..."/></SelectTrigger>
+                    <SelectContent>
+                      {users.map(user => (
+                        <SelectItem key={user.id} value={user.id}>
+                          {user.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="message">Reminder Message</Label>
+                    <Textarea
+                      id="message"
+                      placeholder="Describe the task or reminder..."
+                      value={editingReminder.message || ""}
+                      onChange={(e) => setEditingReminder(prev => ({...prev, message: e.target.value}))}
+                      rows={3}
+                    />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="dueDate">Due Date</Label>
+                  <Input
+                      id="dueDate"
+                      type="date"
+                      value={editingReminder.dueDate ? format(new Date(editingReminder.dueDate), 'yyyy-MM-dd') : ''}
+                      onChange={(e) => setEditingReminder(prev => ({...prev, dueDate: e.target.value}))}
                   />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="dueDate">Due Date</Label>
-                <Input
-                    id="dueDate"
-                    type="date"
-                    value={editingReminder.dueDate ? format(new Date(editingReminder.dueDate), 'yyyy-MM-dd') : ''}
-                    onChange={(e) => setEditingReminder(prev => ({...prev, dueDate: e.target.value}))}
-                />
-              </div>
-               <div className="space-y-2">
-                <Label htmlFor="relatedRequest">Related Request (Optional)</Label>
-                 <Popover open={relatedRequestPopover} onOpenChange={setRelatedRequestPopover}>
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={relatedRequestPopover}
-                            className="w-full justify-between"
-                        >
-                            <span className="truncate">
-                                {editingReminder.relatedRequestId
-                                    ? `#${requests.find(r => r.id === editingReminder.relatedRequestId)?.id.substring(0,5)}...`
-                                    : "Link to a request..."}
-                            </span>
-                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                        <Command>
-                            <CommandInput placeholder="Search requests..." />
-                            <CommandList>
-                                <CommandEmpty>No requests found.</CommandEmpty>
-                                <CommandGroup>
-                                    <CommandItem
-                                        value="none"
-                                        onSelect={() => {
-                                            setEditingReminder(prev => ({...prev, relatedRequestId: ''}));
-                                            setRelatedRequestPopover(false);
-                                        }}
-                                    >
-                                        <Check
-                                            className={cn(
-                                                "mr-2 h-4 w-4",
-                                                !editingReminder.relatedRequestId ? "opacity-100" : "opacity-0"
-                                            )}
-                                        />
-                                        None
-                                    </CommandItem>
-                                    {requests.map(req => (
-                                        <CommandItem
-                                            key={req.id}
-                                            value={`${req.id} ${req.description}`}
-                                            onSelect={() => {
-                                                setEditingReminder(prev => ({...prev, relatedRequestId: req.id}));
-                                                setRelatedRequestPopover(false);
-                                            }}
-                                        >
-                                            <Check
-                                                className={cn(
-                                                    "mr-2 h-4 w-4",
-                                                    editingReminder.relatedRequestId === req.id ? "opacity-100" : "opacity-0"
-                                                )}
-                                            />
-                                            #{req.id.substring(0, 5)}... ({req.description || 'No description'})
-                                        </CommandItem>
-                                    ))}
-                                </CommandGroup>
-                            </CommandList>
-                        </Command>
-                    </PopoverContent>
-                </Popover>
-              </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="relatedRequest">Related Request (Optional)</Label>
+                  <Popover open={relatedRequestPopover} onOpenChange={setRelatedRequestPopover}>
+                      <PopoverTrigger asChild>
+                          <Button
+                              variant="outline"
+                              role="combobox"
+                              aria-expanded={relatedRequestPopover}
+                              className="w-full justify-between"
+                          >
+                              <span className="truncate">
+                                  {editingReminder.relatedRequestId
+                                      ? `#${requests.find(r => r.id === editingReminder.relatedRequestId)?.id.substring(0,5)}...`
+                                      : "Link to a request..."}
+                              </span>
+                              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command>
+                              <CommandInput placeholder="Search requests..." />
+                              <CommandList>
+                                  <CommandEmpty>No requests found.</CommandEmpty>
+                                  <CommandGroup>
+                                      <CommandItem
+                                          value="none"
+                                          onSelect={() => {
+                                              setEditingReminder(prev => ({...prev, relatedRequestId: ''}));
+                                              setRelatedRequestPopover(false);
+                                          }}
+                                      >
+                                          <Check
+                                              className={cn(
+                                                  "mr-2 h-4 w-4",
+                                                  !editingReminder.relatedRequestId ? "opacity-100" : "opacity-0"
+                                              )}
+                                          />
+                                          None
+                                      </CommandItem>
+                                      {requests.map(req => (
+                                          <CommandItem
+                                              key={req.id}
+                                              value={`${req.id} ${req.description}`}
+                                              onSelect={() => {
+                                                  setEditingReminder(prev => ({...prev, relatedRequestId: req.id}));
+                                                  setRelatedRequestPopover(false);
+                                              }}
+                                          >
+                                              <Check
+                                                  className={cn(
+                                                      "mr-2 h-4 w-4",
+                                                      editingReminder.relatedRequestId === req.id ? "opacity-100" : "opacity-0"
+                                                  )}
+                                              />
+                                              #{req.id.substring(0, 5)}... ({req.description || 'No description'})
+                                          </CommandItem>
+                                      ))}
+                                  </CommandGroup>
+                              </CommandList>
+                          </Command>
+                      </PopoverContent>
+                  </Popover>
+                </div>
+              </fieldset>
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSaveReminder}>Save Reminder</Button>
+            <Button variant="outline" onClick={() => setIsDialogOpen(false)}>{isReminderPreview ? 'Close' : 'Cancel'}</Button>
+            {!isReminderPreview && <Button onClick={handleSaveReminder}>Save Reminder</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
