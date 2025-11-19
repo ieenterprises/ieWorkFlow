@@ -119,13 +119,15 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
 
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
+    const [isManualItem, setIsManualItem] = useState(true);
+    const [inventoryPopoverOpen, setInventoryPopoverOpen] = useState(false);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -477,9 +479,11 @@ export default function JobOrdersPage() {
     const handleOpenItemDialog = (item: JobOrderItem | null) => {
         if (!editingJobOrder) return;
         const serialNumber = ((editingJobOrder.items?.length || 0) + 1).toString();
-        setEditingItem(item ? { ...item } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber });
+        const newItem = item ? { ...item } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber };
+        setEditingItem(newItem);
+        setIsManualItem(!newItem.inventoryItemId);
         setIsItemDialogOpen(true);
-    }
+    };
 
     const handleSaveItem = () => {
         if (!editingItem || !editingJobOrder) return;
@@ -964,6 +968,32 @@ export default function JobOrdersPage() {
             toast({ title: 'Error Processing Return', description: error.message, variant: 'destructive' });
         } finally {
             setIsProcessingReturn(false);
+        }
+    };
+
+    const handleSetManualItem = (manual: boolean) => {
+        setIsManualItem(manual);
+        if (manual && editingItem) {
+            // Give a clean slate
+            setEditingItem(prev => ({
+                ...(prev || EMPTY_JOB_ORDER_ITEM),
+                description: '',
+                price: 0,
+                inventoryItemId: undefined
+            }));
+        }
+    };
+
+    const handleInventoryItemSelect = (invItem: InventoryItem) => {
+        if (editingItem) {
+            const updatedItem: JobOrderItem = {
+                ...editingItem,
+                description: invItem.name,
+                price: invItem.price,
+                inventoryItemId: invItem.id,
+            };
+            setEditingItem(updatedItem);
+            setInventoryPopoverOpen(false);
         }
     };
 
@@ -1497,14 +1527,72 @@ export default function JobOrdersPage() {
                     <DialogHeader>
                         <DialogTitle>{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
                     </DialogHeader>
+                    {editingItem && (
                     <div className="grid gap-4 py-4">
+                        <div className="flex items-center space-x-2">
+                          <input type="radio" id="from-inventory-job" name="item-source-job" checked={!isManualItem} onChange={() => handleSetManualItem(false)} />
+                          <Label htmlFor="from-inventory-job">Select from Inventory</Label>
+                          <input type="radio" id="manual-job" name="item-source-job" checked={isManualItem} onChange={() => handleSetManualItem(true)} />
+                          <Label htmlFor="manual-job">Add Manually</Label>
+                      </div>
+
+                      {!isManualItem ? (
+                          <div className="space-y-2">
+                              <Label>Inventory Item</Label>
+                               <Popover open={inventoryPopoverOpen} onOpenChange={setInventoryPopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            aria-expanded={inventoryPopoverOpen}
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                {editingItem.inventoryItemId
+                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
+                                                    : "Select an item..."}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search inventory..." />
+                                            <CommandList>
+                                                <CommandEmpty>No items found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {inventory.map(item => (
+                                                        <CommandItem
+                                                            key={item.id}
+                                                            value={item.name}
+                                                            onSelect={() => handleInventoryItemSelect(item)}
+                                                            disabled={item.quantity <= 0}
+                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
+                                                        >
+                                                            <Check
+                                                                className={cn(
+                                                                    "mr-2 h-4 w-4",
+                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                )}
+                                                            />
+                                                            {item.name} ({item.quantity} in stock)
+                                                        </CommandItem>
+                                                    ))}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                          </div>
+                      ) : (
+                         <div className="space-y-2">
+                            <Label htmlFor="item-desc">Equipment Description</Label>
+                            <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} />
+                        </div>
+                      )}
                         <div className="space-y-2">
                             <Label htmlFor="item-sn">S/N</Label>
                             <Input id="item-sn" value={editingItem?.serialNumber || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, serialNumber: e.target.value} : null)} />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="item-desc">Equipment Description</Label>
-                            <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} />
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
@@ -1513,7 +1601,7 @@ export default function JobOrdersPage() {
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="item-price">Price</Label>
-                                <Input id="item-price" type="number" step="0.01" value={editingItem?.price || 0} onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value)} : null)} />
+                                <Input id="item-price" type="number" step="0.01" value={editingItem?.price || 0} onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value)} : null)} disabled={!isManualItem} />
                             </div>
                         </div>
                         <div className="space-y-2">
@@ -1521,6 +1609,7 @@ export default function JobOrdersPage() {
                             <Textarea id="item-remark" value={editingItem?.remark || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, remark: e.target.value} : null)} />
                         </div>
                     </div>
+                    )}
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveItem}>Save Item</Button>
