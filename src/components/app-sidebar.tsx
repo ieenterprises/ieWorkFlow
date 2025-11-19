@@ -68,7 +68,6 @@ type NavItem = {
   permission?: AnyPermission | AnyPermission[];
   featureFlag?: string;
   offlineDisabled?: boolean;
-  tempAccessAware?: boolean;
 };
 
 const allNavItems: NavItem[] = [
@@ -80,8 +79,8 @@ const allNavItems: NavItem[] = [
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER", featureFlag: 'operations-tracker' },
-  { href: "/inventory", icon: Warehouse, label: "Inventory", permission: "MANAGE_INVENTORY", featureFlag: 'inventory', tempAccessAware: true },
-  { href: "/quick-inventory", icon: Camera, label: "Quick Add", permission: "MANAGE_INVENTORY", featureFlag: 'quick-inventory', tempAccessAware: true },
+  { href: "/inventory", icon: Warehouse, label: "Inventory", permission: "MANAGE_INVENTORY", featureFlag: 'inventory' },
+  { href: "/quick-inventory", icon: Camera, label: "Quick Add", permission: "MANAGE_INVENTORY", featureFlag: 'quick-inventory' },
   { href: "/file-manager", icon: Folder, label: "File Manager", featureFlag: 'file-manager' },
   { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE", featureFlag: 'client-base' },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true, featureFlag: 'team' },
@@ -137,8 +136,8 @@ export function AppSidebar() {
         return item.href === '/settings';
     }
     
-    // Grant access if temporary access flag is set for aware items
-    if (item.tempAccessAware && loggedInUser.temp_access_given) {
+    // Grant access if temporary access flag is set
+    if (loggedInUser.temp_access_given) {
         return true;
     }
     
@@ -176,7 +175,7 @@ export function AppSidebar() {
     if (loggedInUser?.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
         return allNavItems
-            .filter(item => (staffPages.includes(item.href) || (item.tempAccessAware && loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
+            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 

@@ -247,6 +247,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
             if (userDoc.exists()) {
                 const userProfile = { id: userDoc.id, ...userDoc.data() } as User;
+                
+                // --- Start of Temporary Access Logic ---
+                if (userProfile.temp_access_given && userProfile.businessId) {
+                    const departmentsQuery = query(collection(db, "departments"), where("businessId", "==", userProfile.businessId), where("name", "==", "Administrator"));
+                    const querySnapshot = await getDocs(departmentsQuery);
+                    if (!querySnapshot.empty) {
+                        const adminRole = querySnapshot.docs[0].data() as Role;
+                        userProfile.permissions = adminRole.permissions;
+                    }
+                }
+                // --- End of Temporary Access Logic ---
+
                 setLoggedInUser(userProfile);
                 setLoadingUser(false);
                 return userProfile;
