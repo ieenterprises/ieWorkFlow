@@ -32,14 +32,20 @@ export const pageAccessPermissions = {
     VIEW_FINANCIALS: { label: "View Financials page" },
     VIEW_OPERATIONS_TRACKER: { label: "View Operations Tracker page" },
     VIEW_CLIENT_BASE: { label: "View Client Base page" },
-}
+};
+
+export const inventoryPermissions = {
+    MANAGE_INVENTORY: { label: "Access Inventory and Quick Inventory pages" },
+};
 
 export type FileManagementPermission = keyof typeof fileManagementPermissions;
 export type TeamManagementPermission = keyof typeof teamManagementPermissions;
 export type SettingsPermission = keyof typeof settingsPermissions;
 export type PageAccessPermission = keyof typeof pageAccessPermissions;
+export type InventoryPermission = keyof typeof inventoryPermissions;
 
-export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission | PageAccessPermission;
+
+export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission | PageAccessPermission | InventoryPermission;
     
 export const allFeatures = [
     { id: 'job-orders', label: 'Job Orders', icon: Briefcase, description: 'Manage and track all customer job orders.' },
