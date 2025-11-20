@@ -143,7 +143,7 @@ export default function JobOrdersPage() {
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote'; items: JobOrderItem[] } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -854,7 +854,7 @@ export default function JobOrdersPage() {
         setIsPrintDialogOpen(true);
     };
 
-    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice') => {
+    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Full Report') => {
       if (!selectedJobOrder) return;
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
       setIsPrintDialogOpen(true);
@@ -1164,6 +1164,9 @@ export default function JobOrdersPage() {
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={selectedJobOrder.type === 'Quote'}>
                                                     <FileText className="mr-2 h-4 w-4" /> Generate Waybill
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Full Report')}>
+                                                    <FileText className="mr-2 h-4 w-4" /> Generate Full Report
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
                                                 <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder)}>
@@ -1940,5 +1943,6 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 

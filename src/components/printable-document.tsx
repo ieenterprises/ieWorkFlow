@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 
-type DocumentType = 'Invoice' | 'Waybill' | 'Quote';
+type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report';
 
 type PrintableDocumentProps = {
   data: JobOrder;
@@ -43,6 +43,94 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
     
     const itemsToDisplay = items;
+
+    if (type === 'Full Report') {
+        const associatedCost = jobOrderRequests.reduce((acc, req) => acc + req.items.reduce((itemAcc, item) => itemAcc + (item.utilizedQuantity || 0) * item.price, 0), 0);
+
+        return (
+             <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
+                {/* Header */}
+                <header className="flex justify-between items-start pb-4 border-b">
+                    <div className="flex items-center gap-4">
+                        {businessProfile?.logoUrl && (
+                            <div className="relative w-16 h-16">
+                                <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                            </div>
+                        )}
+                        <div>
+                        <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+                        <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address, Anytown'}</p>
+                        </div>
+                    </div>
+                    <div className="text-right">
+                        <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
+                        <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
+                        <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
+                    </div>
+                </header>
+
+                <section className="my-6">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Job Details</h3>
+                    <div className="grid grid-cols-2 gap-8 text-sm">
+                        <div>
+                            <p><span className="font-medium text-gray-600">Customer:</span> {jobOrder.customerName}</p>
+                            <p><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
+                        </div>
+                        <div className="text-right">
+                             <p><span className="font-medium text-gray-600">Status:</span> {jobOrder.status}</p>
+                             <p><span className="font-medium text-gray-600">Deadline:</span> {jobOrder.deadline ? format(new Date(jobOrder.deadline), "PPP") : 'N/A'}</p>
+                        </div>
+                    </div>
+                </section>
+                
+                <section className="my-4">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Items & Services</h3>
+                    <Table>
+                        <TableHeader><TableRow className="bg-gray-50"><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                        <TableBody>
+                            {jobOrder.items.map(item => (
+                                <TableRow key={item.id}><TableCell>{item.description}</TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </section>
+
+                <section className="my-4">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Financial Summary</h3>
+                    <div className="flex justify-end mt-4">
+                        <div className="w-1/2 space-y-2 text-sm">
+                            <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currency}{associatedCost.toFixed(2)}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Total Billed to Customer:</span><span>{currency}{totalCost.toFixed(2)}</span></div>
+                            <Separator />
+                            {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span>({currency}{p.amount.toFixed(2)})</span></div>))}
+                            <div className="flex justify-between font-semibold"><span >Total Paid:</span><span>{currency}{totalPaid.toFixed(2)}</span></div>
+                            <Separator />
+                            <div className="flex justify-between font-bold text-lg"><span >Balance Due:</span><span>{currency}{balanceDue.toFixed(2)}</span></div>
+                        </div>
+                    </div>
+                </section>
+
+                 <section className="my-4">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Associated Requests</h3>
+                     {jobOrderRequests.length > 0 ? (
+                        <Table>
+                            <TableHeader><TableRow className="bg-gray-50"><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
+                            <TableBody>
+                            {jobOrderRequests.map(req => (
+                                <TableRow key={req.id}><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{req.totalCost.toFixed(2)}</TableCell></TableRow>
+                            ))}
+                            </TableBody>
+                        </Table>
+                    ) : <p className="text-sm text-gray-500">No requests for this job.</p>}
+                </section>
+
+                 <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
+                    <p className="text-center">This is a system-generated report.</p>
+                </footer>
+            </div>
+        );
+    }
+
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
