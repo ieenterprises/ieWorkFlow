@@ -1193,7 +1193,7 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Not Started'}>
+                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Not Started' || selectedJobOrder.type === 'Quote'}>
                                                     <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed' && selectedJobOrder.status !== 'Rented Out'}>
@@ -1993,6 +1993,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
