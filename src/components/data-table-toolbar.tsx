@@ -192,15 +192,6 @@ export function DataTableToolbar<TData extends {id: string}>({
                 <Trash2 className="mr-2 h-4 w-4" /> Delete ({table.getFilteredSelectedRowModel().rows.length})
             </Button>
         )}
-         <Button
-            variant="outline"
-            size="sm"
-            className="h-8"
-            onClick={handleExport}
-            disabled={isExporting}
-        >
-            <Download className="mr-2 h-4 w-4" /> Export
-        </Button>
         {children}
         <DataTableViewOptions table={table} />
       </div>

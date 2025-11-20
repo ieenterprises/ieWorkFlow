@@ -4,13 +4,14 @@
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { format, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
+import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -177,6 +178,7 @@ export default function JobOrdersPage() {
     const [itemToReturn, setItemToReturn] = useState<JobOrderItem | null>(null);
     const [returnWaybillFile, setReturnWaybillFile] = useState<File | null>(null);
     const [isProcessingReturn, setIsProcessingReturn] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
 
 
     const { toast } = useToast();
@@ -1023,6 +1025,44 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleExport = async () => {
+        if (!loggedInUser?.businessId) {
+            toast({ title: "Error", description: "Could not identify business to save the export.", variant: "destructive" });
+            return;
+        }
+        setIsExporting(true);
+
+        const dataToExport = sortedJobOrders.map(jo => ({
+            "Date": format(new Date(jo.date), 'yyyy-MM-dd'),
+            "Job Number": jo.jobOrderNumber,
+            "Customer": jo.customerName,
+            "Type": jo.type,
+            "Status": jo.status,
+            "Payment Status": jo.paymentStatus,
+            "Total Billed": jo.finalCost || 0,
+            "Amount Paid": (jo.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        }));
+
+        const csv = Papa.unparse(dataToExport);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const fileName = `job_orders_export_${new Date().toISOString().split('T')[0]}.csv`;
+        const filePath = `generated_documents/${fileName}`;
+
+        try {
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+
+        } catch (error: any) {
+            toast({ title: "Export Failed", description: error.message, variant: "destructive" });
+        } finally {
+            setIsExporting(false);
+        }
+    }
+
 
     return (
         <ResizablePanelGroup
@@ -1038,6 +1078,9 @@ export default function JobOrdersPage() {
                         </div>
                         <div className="flex flex-col items-end gap-2">
                             <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                             <Button onClick={handleExport} variant="outline" size="sm" className="w-full" disabled={isExporting}>
+                                {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-2 h-4 w-4" />} Export
+                            </Button>
                             {canBulkDelete && selectedJobOrderIds.size > 0 && (
                                 <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full">
                                     <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
@@ -1953,6 +1996,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
