@@ -396,8 +396,8 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleMoveToWorkFlow = async (jobOrderId: string, type: JobOrder['type']) => {
-        const newStatus = type === 'Rental' ? 'Rented Out' : 'In Progress';
+    const handleMoveToWorkFlow = async (jobOrderId: string) => {
+        const newStatus = 'In Progress';
         try {
             await updateDoc(doc(db, 'job_orders', jobOrderId), { status: newStatus });
             
@@ -1143,10 +1143,10 @@ export default function JobOrdersPage() {
                                                 <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id, selectedJobOrder.type)} disabled={selectedJobOrder.status !== 'Not Started'}>
-                                                    <Wrench className="mr-2 h-4 w-4" /> {selectedJobOrder.type === 'Rental' ? 'Dispatch Rental' : `Move to ${workshopSettings?.pageTitle || 'WorkFlow'}`}
+                                                <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Not Started'}>
+                                                    <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed'}>
+                                                <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed' && selectedJobOrder.status !== 'Rented Out'}>
                                                     <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => {setJobForUpload(selectedJobOrder); setIsUploadDialogOpen(true);}}>
@@ -1943,6 +1943,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 

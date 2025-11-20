@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -240,12 +240,10 @@ export default function WorkFlowPage() {
         await updateDoc(jobRef, { items: updatedItems });
     };
 
-    const handleCompleteJob = async (jobId: string) => {
+    const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
         const jobRef = doc(db, 'job_orders', jobId);
-        await updateDoc(jobRef, {
-            status: 'Completed'
-        });
-        toast({ title: "Job Completed", description: "The job status has been updated." });
+        await updateDoc(jobRef, { status: newStatus });
+        toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
     };
 
     const handleOpenUploadDialog = (job: JobOrder) => {
@@ -299,8 +297,13 @@ export default function WorkFlowPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            {allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleCompleteJob(job.id)}>
+                                            {job.type === 'Rental' && allItemsIndividuallyCompleted && (
+                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')}>
+                                                    <Truck className="mr-2 h-4 w-4" /> Dispatch Rental
+                                                </Button>
+                                            )}
+                                            {job.type !== 'Rental' && allItemsIndividuallyCompleted && (
+                                                <Button onClick={() => handleJobAction(job.id, 'Completed')}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
                                             )}
@@ -529,3 +532,4 @@ export default function WorkFlowPage() {
         </div>
     );
 }
+

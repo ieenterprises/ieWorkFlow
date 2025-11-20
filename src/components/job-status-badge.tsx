@@ -1,12 +1,13 @@
 
 import { Badge } from "@/components/ui/badge";
 import { JobOrder } from "@/lib/types";
-import { CheckCircle, Truck, Eye, DollarSign } from "lucide-react";
+import { CheckCircle, Truck, Eye, DollarSign, Wrench } from "lucide-react";
 
 export const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
         'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
-        'In Progress': { variant: 'secondary', icon: Truck, label: 'In Progress' },
+        'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
+        'Rented Out': { variant: 'secondary', icon: Truck, label: 'Rented Out' },
         'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },
         'Billed': { variant: 'default', icon: DollarSign, label: 'Billed' },
     };
