@@ -2,7 +2,7 @@
 "use client"
 
 import * as React from "react"
-import { X, Trash2, Download } from "lucide-react"
+import { X, Trash2, Download, Loader2 } from "lucide-react"
 import { Table } from "@tanstack/react-table"
 import { DateRange } from "react-day-picker"
 import { format, startOfMonth, endOfMonth } from "date-fns"
@@ -193,6 +193,9 @@ export function DataTableToolbar<TData extends {id: string}>({
             </Button>
         )}
         {children}
+        <Button onClick={handleExport} variant="outline" size="sm" className="h-8" disabled={isExporting}>
+            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-2 h-4 w-4" />} Export
+        </Button>
         <DataTableViewOptions table={table} />
       </div>
     </div>
