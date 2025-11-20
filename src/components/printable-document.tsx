@@ -1,10 +1,9 @@
 
-
 "use client";
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { JobOrder, Request, WorkshopStage, JobOrderItem } from "@/lib/types";
+import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -20,11 +19,15 @@ type PrintableDocumentProps = {
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
   ({ data: jobOrder, type, items }, ref) => {
-    const { users, requests, currency, businessProfile, workshopStages } = useSettings();
+    const { users, requests, currency, businessProfile, workshopStages, complaints } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
         return requests.filter(r => r.jobOrderId === jobOrder.id);
     }, [requests, jobOrder.id]);
+    
+    const jobComplaints = useMemo(() => {
+        return complaints.filter(c => c.jobOrderId === jobOrder.id);
+    }, [complaints, jobOrder.id]);
 
     const totalCost = useMemo(() => {
         if (jobOrder.finalCost && jobOrder.finalCost > 0) {
@@ -122,6 +125,24 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </TableBody>
                         </Table>
                     ) : <p className="text-sm text-gray-500">No requests for this job.</p>}
+                </section>
+
+                <section className="my-4">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Complaint History</h3>
+                     {jobComplaints.length > 0 ? (
+                        <Table>
+                            <TableHeader><TableRow className="bg-gray-50"><TableHead>Date</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                            <TableBody>
+                            {jobComplaints.map(complaint => (
+                                <TableRow key={complaint.id}>
+                                    <TableCell>{format(new Date(complaint.date), "PPP")}</TableCell>
+                                    <TableCell>{complaint.subject}</TableCell>
+                                    <TableCell>{complaint.status}</TableCell>
+                                </TableRow>
+                            ))}
+                            </TableBody>
+                        </Table>
+                    ) : <p className="text-sm text-gray-500">No complaints logged for this job.</p>}
                 </section>
 
                  <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
