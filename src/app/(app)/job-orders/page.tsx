@@ -444,6 +444,7 @@ export default function JobOrdersPage() {
         }
 
         try {
+            // 1. Log the complaint
             const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
                 jobOrderId: jobToCallBack.id,
                 customerId: jobToCallBack.customerId,
@@ -454,12 +455,21 @@ export default function JobOrdersPage() {
                 status: 'Open',
             };
             await addComplaint(complaintData);
-            
-            await updateDoc(doc(db, 'job_orders', jobToCallBack.id), { 
+
+            // 2. Reset workflow stages for all items
+            const updatedItems = jobToCallBack.items.map(item => ({
+                ...item,
+                completedStages: [], // Reset the stages
+                isCompleted: false, // Mark as not completed
+            }));
+
+            // 3. Update the job order status and items
+            await updateDoc(doc(db, 'job_orders', jobToCallBack.id), {
                 status: 'In Progress',
+                items: updatedItems,
             });
 
-            toast({ title: "Job Called Back", description: "Complaint has been logged and the job is now 'In Progress'." });
+            toast({ title: "Job Called Back", description: "Complaint logged and workflow has been reset." });
             setIsCallbackDialogOpen(false);
             setJobToCallBack(null);
 
@@ -1943,6 +1953,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
