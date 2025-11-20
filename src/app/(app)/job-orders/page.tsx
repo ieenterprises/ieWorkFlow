@@ -1038,9 +1038,6 @@ export default function JobOrdersPage() {
             "Customer": jo.customerName,
             "Type": jo.type,
             "Status": jo.status,
-            "Payment Status": jo.paymentStatus,
-            "Total Billed": jo.finalCost || 0,
-            "Amount Paid": (jo.payments || []).reduce((acc, p) => acc + p.amount, 0),
         }));
 
         const csv = Papa.unparse(dataToExport);
@@ -1996,6 +1993,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
