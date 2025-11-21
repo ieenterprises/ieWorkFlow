@@ -87,7 +87,21 @@ export function DataTableToolbar<TData extends {id: string}>({
                 const header = typeof column.columnDef.header === 'string'
                     ? column.columnDef.header
                     : column.id;
-                exportedRow[header] = cell.getValue();
+                
+                let value = cell.getValue();
+
+                if (typeof value === 'string' && /^\D\d/.test(value)) {
+                    // This regex checks if the string starts with a non-digit followed by a digit.
+                    // This is a simple way to guess it's a currency string.
+                    // It then attempts to parse the number out of it.
+                    const numericPart = value.replace(/[^\d.-]/g, '');
+                    const parsedNumber = parseFloat(numericPart);
+                    if (!isNaN(parsedNumber)) {
+                        value = parsedNumber;
+                    }
+                }
+
+                exportedRow[header] = value;
             }
         });
 
