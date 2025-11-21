@@ -122,6 +122,7 @@ export type Request = {
     jobOrderId?: string;
     requestedById: string;
     assignedToIds?: string[];
+    approvedById?: string;
     vendorName?: string;
     vendorId?: string;
     date: string;
@@ -782,3 +783,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    

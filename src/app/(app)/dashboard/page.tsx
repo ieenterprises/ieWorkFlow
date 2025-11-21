@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState } from 'react';
@@ -139,15 +140,14 @@ export default function DashboardPage() {
         return requests
             .filter(req => req.requestedById === loggedInUser.id && (req.status === 'Approved' || req.status === 'Completed'))
             .map(req => {
-                const assigneeNames = (req.assignedToIds || [])
-                    .map(id => users.find(u => u.id === id)?.name)
-                    .filter(Boolean)
-                    .join(', ');
-
+                let approverName = 'N/A';
+                if (req.approvedById) {
+                    approverName = users.find(u => u.id === req.approvedById)?.name || 'N/A';
+                }
                 return {
                     ...req,
                     jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
-                    assignee: { name: assigneeNames || 'N/A' },
+                    assignee: { name: approverName },
                 }
             })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -178,8 +178,12 @@ export default function DashboardPage() {
     }, [reminders, users, requests, loggedInUser]);
 
     const handleApprove = async (requestId: string) => {
+        if (!loggedInUser) return;
         try {
-            await updateDoc(doc(db, 'requests', requestId), { status: 'Approved' });
+            await updateDoc(doc(db, 'requests', requestId), { 
+                status: 'Approved',
+                approvedById: loggedInUser.id 
+            });
             toast({ title: 'Request Approved' });
         } catch (error: any) {
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
@@ -620,12 +624,15 @@ export default function DashboardPage() {
                             <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                             <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                             <div>
-                                <span className="font-semibold">Approved By:</span> {
+                                <span className="font-semibold">Assigned To:</span> {
                                     (requestToPreview.assignedToIds || [])
                                     .map(id => users.find(u => u.id === id)?.name)
                                     .filter(Boolean)
                                     .join(', ') || 'N/A'
                                 }
+                            </div>
+                            <div>
+                                <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                             </div>
                             <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
                             <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
@@ -746,3 +753,6 @@ export default function DashboardPage() {
     );
 }
 
+
+
+    

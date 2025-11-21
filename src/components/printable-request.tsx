@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React from "react";
@@ -23,6 +24,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         .map(id => users.find(u => u.id === id)?.name)
         .filter(Boolean)
         .join(', ');
+    const approvedBy = data.approvedById ? users.find(u => u.id === data.approvedById)?.name : 'N/A';
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
@@ -56,6 +58,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span>{requester?.name || 'N/A'}</span>
                     <span className="font-medium text-gray-600">Assigned To:</span>
                     <span>{assigneeNames || 'Unassigned'}</span>
+                     <span className="font-medium text-gray-600">Approved By:</span>
+                    <span>{approvedBy}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
                     {type === 'Requisition' && data.vendorName && (
@@ -121,7 +125,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div className="grid grid-cols-2 gap-16">
                 <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{assigneeNames || '____________________'}</p>
+                    <p className="font-semibold text-sm text-black">{approvedBy !== 'N/A' ? approvedBy : '____________________'}</p>
                     <p>Approved By</p>
                 </div>
                  <div className="text-center">
@@ -137,3 +141,5 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   }
 );
 PrintableRequest.displayName = "PrintableRequest";
+
+    

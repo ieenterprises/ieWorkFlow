@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -183,12 +184,14 @@ export default function RequisitionsPage() {
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
             .join(', ');
+        const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: assigneeNames || 'Unassigned',
+          approvedByName,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -1022,13 +1025,16 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Approved By:</span> {
+                          <span className="font-semibold">Assigned To:</span> {
                             (requestToPreview.assignedToIds || [])
                               .map(id => users.find(u => u.id === id)?.name)
                               .filter(Boolean)
                               .join(', ') || 'N/A'
                           }
                       </div>
+                      <div>
+                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
+                        </div>
                       <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
                       {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
                       <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
@@ -1129,3 +1135,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    

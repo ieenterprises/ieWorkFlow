@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -334,12 +335,15 @@ export default function RequestsPage() {
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
             .join(', ');
+        
+        const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
 
         return {
             ...req,
             jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
             requesterName: users.find(u => u.id === req.requestedById)?.name,
             assigneeName: assigneeNames,
+            approvedByName,
         }
     });
   }, [requests, jobOrders, users]);
@@ -810,12 +814,15 @@ export default function RequestsPage() {
                         <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                         <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                         <div>
-                            <span className="font-semibold">Approved By:</span> {
+                            <span className="font-semibold">Assigned To:</span> {
                                 (requestToPreview.assignedToIds || [])
                                 .map(id => users.find(u => u.id === id)?.name)
                                 .filter(Boolean)
                                 .join(', ') || 'N/A'
                             }
+                        </div>
+                         <div>
+                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                         </div>
                         <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
                         <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
@@ -886,3 +893,5 @@ export default function RequestsPage() {
     </div>
   );
 }
+
+    

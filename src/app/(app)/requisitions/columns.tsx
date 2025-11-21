@@ -1,4 +1,5 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -26,6 +27,7 @@ export type RequisitionRow = Request & {
   jobOrderNumber?: string;
   requesterName?: string;
   assigneeName?: string;
+  approvedByName?: string;
   amountPaid: number;
 }
 
@@ -104,6 +106,10 @@ export const getColumns = ({
         },
         {
             accessorKey: "assigneeName",
+            header: "Assigned To",
+        },
+         {
+            accessorKey: "approvedByName",
             header: "Approved By",
         },
     ];
@@ -202,3 +208,5 @@ export const getColumns = ({
 
     return columns;
 }
+
+    
