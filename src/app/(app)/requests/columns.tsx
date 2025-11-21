@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse, Eye } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -30,6 +30,7 @@ type GetColumnsProps = {
     handleOpenRequestDialog: (req: Request) => void;
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequest: (id: string) => void;
+    handlePreviewRequest: (req: Request) => void;
 }
 
 export const getColumns = ({
@@ -37,7 +38,8 @@ export const getColumns = ({
     loggedInUser,
     handleOpenRequestDialog,
     handleOpenPrintDialog,
-    handleDeleteRequest
+    handleDeleteRequest,
+    handlePreviewRequest,
 }: GetColumnsProps): ColumnDef<RequestRow>[] => [
   {
     id: "select",
@@ -138,6 +140,9 @@ export const getColumns = ({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => handlePreviewRequest(request)}>
+                <Eye className="mr-2 h-4 w-4" /> Preview
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleOpenPrintDialog(request)}>
                 <Printer className="mr-2 h-4 w-4" /> Print
             </DropdownMenuItem>

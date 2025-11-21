@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -56,6 +55,8 @@ import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -141,8 +142,10 @@ export default function RequisitionsPage() {
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   
-  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+  const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
+  const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -471,32 +474,28 @@ export default function RequisitionsPage() {
       setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
   };
   
-  const handlePreviewInvoice = async (requisition: Request) => {
-    if (!requisition.requestDocuments || requisition.requestDocuments.length === 0 || !loggedInUser?.businessId) {
-        toast({ variant: 'destructive', title: 'No Invoice Found', description: 'This requisition does not have any documents attached.' });
-        return;
-    }
-    const invoiceDoc = requisition.requestDocuments[0];
-    const invoicePath = typeof invoiceDoc === 'string' ? invoiceDoc : invoiceDoc.path;
-
+  const handlePreviewRequest = (request: Request) => {
+    setRequestToPreview(request);
+    setIsPreviewDialogOpen(true);
+  };
+  
+  const handlePreviewDocument = async (doc: DocumentReference) => {
+    if (!loggedInUser?.businessId) return;
     try {
-        const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
-        const extension = invoicePath.split('.').pop()?.toLowerCase();
+        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
+        const extension = doc.path.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
-        if (extension === 'pdf') {
-          fileType = 'application/pdf';
-        } else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
-            fileType = `image/${extension}`;
-        } else if (['doc', 'docx'].includes(extension || '')) {
-            fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        }
+        if (extension === 'pdf') fileType = 'application/pdf';
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         
-        setPreviewFile({ url, name: invoicePath.split('/').pop() || 'Invoice', type: fileType });
-        setIsPreviewDialogOpen(true);
+        setPreviewFile({ url, name: doc.path.split('/').pop() || 'Document', type: fileType });
+        setIsDocPreviewOpen(true);
     } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
+        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
   };
+
 
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
@@ -517,7 +516,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewInvoice: handlePreviewInvoice, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -971,15 +970,13 @@ export default function RequisitionsPage() {
           </DialogContent>
       </Dialog>
       
-      {uploadContext && (
-        <DocumentUploadDialog
-            isOpen={isUploadDialogOpen}
-            onOpenChange={setIsUploadDialogOpen}
-            jobOrder={uploadContext.jobOrder}
-            requisition={uploadContext.requisition}
-            onUploadComplete={handleUploadComplete}
-        />
-      )}
+      <DocumentUploadDialog
+        isOpen={isUploadDialogOpen}
+        onOpenChange={setIsUploadDialogOpen}
+        jobOrder={uploadContext?.jobOrder}
+        requisition={uploadContext?.requisition}
+        onUploadComplete={handleUploadComplete}
+      />
         
         {/* Print Dialog */}
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -1005,24 +1002,92 @@ export default function RequisitionsPage() {
             </DialogContent>
       </Dialog>
       
-       {/* Preview Invoice Dialog */}
-       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
-            <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
-                {previewFile && (
-                    <>
-                        <DialogHeader>
-                            <DialogTitle>{previewFile.name}</DialogTitle>
-                        </DialogHeader>
-                        <div className="mt-4 flex-1 overflow-auto">
-                            <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
-                        </div>
-                        <DialogFooter className="mt-4 flex-shrink-0">
-                            <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
-                        </DialogFooter>
-                    </>
-                )}
-            </DialogContent>
-        </Dialog>
+       {/* Preview Dialog */}
+      <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+           <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                  <DialogTitle>Requisition Details</DialogTitle>
+                  <DialogDescription>
+                       Preview of requisition #{requestToPreview?.id.substring(0, 5)}...
+                  </DialogDescription>
+              </DialogHeader>
+              {requestToPreview && (
+              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                  <div className="space-y-1">
+                      <h4 className="font-semibold text-sm">Description</h4>
+                      <p className="text-sm text-muted-foreground">{requestToPreview.description || "N/A"}</p>
+                  </div>
+                  <Separator />
+                  <div className="grid grid-cols-2 gap-4 text-sm">
+                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
+                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
+                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                      <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                      {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
+                  </div>
+                  <Separator />
+                  <div>
+                      <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
+                      <Table>
+                          <TableHeader>
+                              <TableRow>
+                                  <TableHead>Item</TableHead>
+                                  <TableHead className="text-right">Qty</TableHead>
+                                  <TableHead className="text-right">Price</TableHead>
+                              </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                              {requestToPreview.items.map(item => (
+                                  <TableRow key={item.id}>
+                                      <TableCell>{item.name}</TableCell>
+                                      <TableCell className="text-right">{item.quantity}</TableCell>
+                                      <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
+                                  </TableRow>
+                              ))}
+                          </TableBody>
+                      </Table>
+                  </div>
+                   <Separator />
+                   <div>
+                      <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
+                       {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
+                          <div className="space-y-2">
+                              {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
+                                  const docPath = typeof doc === 'string' ? doc : doc.path;
+                                  return (
+                                      <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                          <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
+                                      </Button>
+                                  )
+                              })}
+                          </div>
+                      ) : (
+                          <p className="text-sm text-muted-foreground">No documents attached.</p>
+                      )}
+                   </div>
+              </div>
+              )}
+          </DialogContent>
+      </Dialog>
+
+       {/* Document Preview Dialog */}
+      <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
+        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+            {previewFile && (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>{previewFile.name}</DialogTitle>
+                    </DialogHeader>
+                    <div className="mt-4 flex-1 overflow-auto">
+                        <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
+                    </div>
+                    <DialogFooter className="mt-4 flex-shrink-0">
+                        <Button variant="outline" onClick={() => setIsDocPreviewOpen(false)}>Close</Button>
+                    </DialogFooter>
+                </>
+            )}
+        </DialogContent>
+      </Dialog>
         
         {/* Add New Vendor Dialog */}
         <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
@@ -1056,4 +1121,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-

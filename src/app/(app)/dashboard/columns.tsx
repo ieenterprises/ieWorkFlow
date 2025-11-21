@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -35,7 +35,7 @@ export type DashboardRequestRow = Request & {
 export const getAssignedRequestsColumns = (
     handleApprove: (requestId: string) => void,
     handleReject: (requestId: string) => void,
-    onPreviewInvoice: (request: Request) => void
+    onPreviewRequest: (request: Request) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -62,18 +62,14 @@ export const getAssignedRequestsColumns = (
         accessorFn: row => row.requester?.name || 'N/A',
     },
      {
-        id: "invoice",
-        header: "Invoice",
+        id: "preview",
+        header: "Details",
         cell: ({ row }) => {
             const request = row.original;
-            const hasInvoice = request.requestDocuments && request.requestDocuments.length > 0;
-            
-            return hasInvoice ? (
-                <Button variant="outline" size="sm" onClick={() => onPreviewInvoice(request)}>
-                    <FileIcon className="mr-2 h-4 w-4" /> View
+            return (
+                <Button variant="outline" size="sm" onClick={() => onPreviewRequest(request)}>
+                    <Eye className="mr-2 h-4 w-4" /> Preview
                 </Button>
-            ) : (
-                <span className="text-xs text-muted-foreground">N/A</span>
             );
         }
     },
@@ -201,3 +197,4 @@ export const getDashboardColumns = (
         },
     },
 ]
+

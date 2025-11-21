@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,12 +36,12 @@ import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request, InventoryItem, RequestItem } from "@/lib/types";
+import { Reminder, Request, InventoryItem, RequestItem, DocumentReference } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 
@@ -104,7 +104,10 @@ export default function DashboardPage() {
     const [isReminderPreview, setIsReminderPreview] = useState(false);
 
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+    const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
+    
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+    const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
@@ -190,6 +193,11 @@ export default function DashboardPage() {
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
         }
+    };
+    
+    const handleOpenRequestPreview = (request: Request) => {
+        setRequestToPreview(request);
+        setIsPreviewDialogOpen(true);
     };
 
     const handleOpenRequestDetails = (request: Request) => {
@@ -329,18 +337,11 @@ export default function DashboardPage() {
         }
     };
 
-    const handlePreviewInvoice = async (request: Request) => {
-        if (!request.requestDocuments || request.requestDocuments.length === 0 || !loggedInUser?.businessId) {
-            toast({ variant: 'destructive', title: 'No Invoice Found', description: 'This request does not have any documents attached.' });
-            return;
-        }
-        // Assuming the first document is the invoice
-        const invoiceDoc = request.requestDocuments[0];
-        const invoicePath = typeof invoiceDoc === 'string' ? invoiceDoc : invoiceDoc.path;
-
+    const handlePreviewDocument = async (doc: DocumentReference) => {
+        if (!loggedInUser?.businessId) return;
         try {
-            const url = await getPublicUrl(loggedInUser.businessId, invoicePath);
-            const extension = invoicePath.split('.').pop()?.toLowerCase();
+            const url = await getPublicUrl(loggedInUser.businessId, doc.path);
+            const extension = doc.path.split('.').pop()?.toLowerCase();
             let fileType = 'application/octet-stream'; // default
             if (extension === 'pdf') fileType = 'application/pdf';
             else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
@@ -348,12 +349,12 @@ export default function DashboardPage() {
             
             setPreviewFile({
                 url,
-                name: invoicePath.split('/').pop() || 'Invoice',
+                name: doc.path.split('/').pop() || 'Document',
                 type: fileType, 
             });
-            setIsPreviewDialogOpen(true);
+            setIsDocPreviewOpen(true);
         } catch (error: any) {
-            toast({ variant: 'destructive', title: 'Error Loading Invoice', description: error.message });
+            toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
         }
     };
     
@@ -401,7 +402,7 @@ export default function DashboardPage() {
       );
     }
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handlePreviewInvoice), []);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview), []);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
 
 
@@ -580,8 +581,8 @@ export default function DashboardPage() {
                 </DialogContent>
             </Dialog>
 
-             {/* Preview Invoice Dialog */}
-            <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+             {/* Document Preview Dialog */}
+            <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
                 <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
                     {previewFile && (
                         <>
@@ -592,13 +593,80 @@ export default function DashboardPage() {
                                 <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
                             </div>
                             <DialogFooter className="mt-4 flex-shrink-0">
-                                <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
+                                <Button variant="outline" onClick={() => setIsDocPreviewOpen(false)}>Close</Button>
                             </DialogFooter>
                         </>
                     )}
                 </DialogContent>
             </Dialog>
             
+            {/* Request Preview Dialog */}
+            <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+                 <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogDescription>
+                             Preview of request #{requestToPreview?.id.substring(0, 5)}...
+                        </DialogDescription>
+                    </DialogHeader>
+                    {requestToPreview && (
+                    <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                        <div className="space-y-1">
+                            <h4 className="font-semibold text-sm">Description</h4>
+                            <p className="text-sm text-muted-foreground">{requestToPreview.description || "N/A"}</p>
+                        </div>
+                        <Separator />
+                        <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
+                            <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
+                            <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                            <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                        </div>
+                        <Separator />
+                        <div>
+                            <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Item</TableHead>
+                                        <TableHead className="text-right">Qty</TableHead>
+                                        <TableHead className="text-right">Price</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {requestToPreview.items.map(item => (
+                                        <TableRow key={item.id}>
+                                            <TableCell>{item.name}</TableCell>
+                                            <TableCell className="text-right">{item.quantity}</TableCell>
+                                            <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                         <Separator />
+                         <div>
+                            <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
+                             {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
+                                <div className="space-y-2">
+                                    {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
+                                        const docPath = typeof doc === 'string' ? doc : doc.path;
+                                        return (
+                                            <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                                <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
+                                            </Button>
+                                        )
+                                    })}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">No documents attached.</p>
+                            )}
+                         </div>
+                    </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
@@ -669,3 +737,4 @@ export default function DashboardPage() {
         </div>
     );
 }
+
