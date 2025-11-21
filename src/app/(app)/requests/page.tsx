@@ -807,10 +807,18 @@ export default function RequestsPage() {
                   </div>
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
-                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
-                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                        <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
+                        <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
+                        <div>
+                            <span className="font-semibold">Approved By:</span> {
+                                (requestToPreview.assignedToIds || [])
+                                .map(id => users.find(u => u.id === id)?.name)
+                                .filter(Boolean)
+                                .join(', ') || 'N/A'
+                            }
+                        </div>
+                        <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                        <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
                   </div>
                   <Separator />
                   <div>
