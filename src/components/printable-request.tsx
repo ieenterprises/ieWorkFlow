@@ -1,3 +1,4 @@
+
 "use client";
 
 import React from "react";
@@ -18,7 +19,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const { users, jobOrders, currency, businessProfile } = useSettings();
     
     const requester = users.find(u => u.id === data.requestedById);
-    const assignee = users.find(u => u.id === data.assignedToId);
+    const assigneeNames = (data.assignedToIds || [])
+        .map(id => users.find(u => u.id === id)?.name)
+        .filter(Boolean)
+        .join(', ');
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
@@ -51,7 +55,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span className="font-medium text-gray-600">Requested By:</span>
                     <span>{requester?.name || 'N/A'}</span>
                     <span className="font-medium text-gray-600">Assigned To:</span>
-                    <span>{assignee?.name || 'Unassigned'}</span>
+                    <span>{assigneeNames || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
                     {type === 'Requisition' && data.vendorName && (
@@ -117,7 +121,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div className="grid grid-cols-2 gap-16">
                 <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{assignee?.name || '____________________'}</p>
+                    <p className="font-semibold text-sm text-black">{assigneeNames || '____________________'}</p>
                     <p>Approved By</p>
                 </div>
                  <div className="text-center">

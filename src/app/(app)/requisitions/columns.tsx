@@ -104,7 +104,7 @@ export const getColumns = ({
         },
         {
             accessorKey: "assigneeName",
-            header: "Assigned To",
+            header: "Approved By",
         },
     ];
 
