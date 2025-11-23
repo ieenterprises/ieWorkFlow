@@ -18,11 +18,12 @@ import {
   LogOut,
   Settings,
   ShoppingCart,
+  RefreshCw
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { useSettings } from "@/hooks/use-settings";
-import { Tooltip } from "./ui/tooltip";
+import { Tooltip, TooltipContent } from "./ui/tooltip";
 import { IELogo } from "./ie-logo";
 import {
   AlertDialog,
@@ -35,6 +36,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+import { useOnlineStatus } from "@/hooks/use-online-status";
 
 const navItems = [
   { href: "/super-admin", icon: Building, label: "Businesses" },
@@ -45,9 +49,25 @@ const navItems = [
 export function SuperAdminSidebar() {
   const pathname = usePathname();
   const { loggedInUser, logout } = useSettings();
+  const [isSyncing, setIsSyncing] = useState(false);
+  const { toast } = useToast();
+  const isOnline = useOnlineStatus();
 
   const handleLogout = async () => {
     await logout();
+  };
+
+  const handleSync = () => {
+    if (!isOnline) {
+      toast({ title: "Offline", description: "You must be online to sync data.", variant: "destructive" });
+      return;
+    }
+    setIsSyncing(true);
+    toast({
+      title: "Syncing Data...",
+      description: "Refreshing the application with the latest data.",
+    });
+    window.location.reload();
   };
 
   return (
@@ -74,6 +94,16 @@ export function SuperAdminSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}
+            <SidebarMenuItem>
+                <SidebarMenuButton
+                    onClick={handleSync}
+                    disabled={!isOnline || isSyncing}
+                    tooltip="Sync Data"
+                >
+                    <RefreshCw className={isSyncing ? "animate-spin" : ""} />
+                    <span>{isSyncing ? 'Syncing...' : 'Sync Data'}</span>
+                </SidebarMenuButton>
+           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarContent>
       <SidebarFooter>
@@ -94,13 +124,12 @@ export function SuperAdminSidebar() {
                 </div>
                 <AlertDialog>
                     <Tooltip>
-                        <Tooltip>
-                          <AlertDialogTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 group-data-[collapsible=icon]:hidden">
-                                  <LogOut className="h-4 w-4" />
-                              </Button>
-                          </AlertDialogTrigger>
-                        </Tooltip>
+                        <TooltipContent>Log out</TooltipContent>
+                        <AlertDialogTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 group-data-[collapsible=icon]:hidden">
+                                <LogOut className="h-4 w-4" />
+                            </Button>
+                        </AlertDialogTrigger>
                       </Tooltip>
                       <AlertDialogContent>
                         <AlertDialogHeader>
