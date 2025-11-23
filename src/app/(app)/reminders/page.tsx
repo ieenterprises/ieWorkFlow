@@ -167,10 +167,9 @@ export default function RemindersPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-center">
-        <PageHeader title="Reminders" description="Manage your tasks and reminders." />
+      <PageHeader title="Reminders" description="Manage your tasks and reminders.">
         <Button onClick={() => handleOpenDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Reminder</Button>
-      </div>
+      </PageHeader>
       
       <div className="grid md:grid-cols-2 gap-8">
         <Card>

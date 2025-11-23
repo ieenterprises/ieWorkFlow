@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState } from 'react';
@@ -416,11 +415,10 @@ export default function DashboardPage() {
 
     return (
         <div className="space-y-8">
-            <div className="flex justify-between items-start">
-                <PageHeader 
-                    title={`Welcome back, ${loggedInUser.name}!`}
-                    description="Here's a quick overview of your assigned tasks and notifications."
-                />
+            <PageHeader 
+                title={`Welcome back, ${loggedInUser.name}!`}
+                description="Here's a quick overview of your assigned tasks and notifications."
+            >
                 <div className="flex gap-2">
                     <Button onClick={() => handleOpenReminderDialog(null)} variant="outline"><PlusCircle className="mr-2 h-4 w-4" /> New Reminder</Button>
                      <AlertDialog>
@@ -441,7 +439,7 @@ export default function DashboardPage() {
                         </AlertDialogContent>
                     </AlertDialog>
                 </div>
-            </div>
+            </PageHeader>
             
              <div className="grid md:grid-cols-2 gap-8">
                 <Card>
@@ -752,7 +750,3 @@ export default function DashboardPage() {
         </div>
     );
 }
-
-
-
-    
