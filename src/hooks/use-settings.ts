@@ -241,39 +241,51 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const fetchAndSetUser = useCallback(async (uid: string) => {
         setLoadingUser(true);
-        try {
-            const userDocRef = doc(db, "users", uid);
-            const userDoc = await getDoc(userDocRef);
+        const maxRetries = 5;
+        const retryDelay = 500; // ms
 
-            if (userDoc.exists()) {
-                const userProfile = { id: userDoc.id, ...userDoc.data() } as User;
-                
-                // --- Start of Temporary Access Logic ---
-                if (userProfile.temp_access_given && userProfile.businessId) {
-                    const departmentsQuery = query(collection(db, "departments"), where("businessId", "==", userProfile.businessId), where("name", "==", "Administrator"));
-                    const querySnapshot = await getDocs(departmentsQuery);
-                    if (!querySnapshot.empty) {
-                        const adminRole = querySnapshot.docs[0].data() as Role;
-                        userProfile.permissions = adminRole.permissions;
+        for (let i = 0; i < maxRetries; i++) {
+            try {
+                const userDocRef = doc(db, "users", uid);
+                const userDoc = await getDoc(userDocRef);
+
+                if (userDoc.exists()) {
+                    const userProfile = { id: userDoc.id, ...userDoc.data() } as User;
+
+                    if (userProfile.temp_access_given && userProfile.businessId) {
+                        const departmentsQuery = query(collection(db, "departments"), where("businessId", "==", userProfile.businessId), where("name", "==", "Administrator"));
+                        const querySnapshot = await getDocs(departmentsQuery);
+                        if (!querySnapshot.empty) {
+                            const adminRole = querySnapshot.docs[0].data() as Role;
+                            userProfile.permissions = adminRole.permissions;
+                        }
+                    }
+
+                    setLoggedInUser(userProfile);
+                    setLoadingUser(false);
+                    return userProfile;
+                } else {
+                    // If the document doesn't exist, wait and retry.
+                    // This handles the race condition during sign-up.
+                    if (i < maxRetries - 1) {
+                        await new Promise(resolve => setTimeout(resolve, retryDelay));
+                        continue;
+                    } else {
+                        // After all retries, if still not found, then it's a real issue.
+                        console.error("User profile not found in database for UID:", uid);
+                        setLoadingUser(false);
+                        logout();
+                        return null;
                     }
                 }
-                // --- End of Temporary Access Logic ---
-
-                setLoggedInUser(userProfile);
+            } catch (error) {
+                console.error("Error fetching user profile:", error);
                 setLoadingUser(false);
-                return userProfile;
-            } else {
-                 console.error("User profile not found in database for UID:", uid);
-                 setLoadingUser(false);
-                 logout();
-                 return null;
+                logout();
+                return null;
             }
-        } catch (error) {
-            console.error("Error fetching user profile:", error);
-            setLoadingUser(false);
-            logout();
-            return null;
         }
+        return null;
     }, []);
 
     // Effect to process pending actions when coming online
