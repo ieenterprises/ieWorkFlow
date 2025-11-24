@@ -3,13 +3,13 @@
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import type { JobOrder, JobOrderItem, Customer, Role, AnyPermission } from "./types";
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
 
 // --- MOCK DATA GENERATION ---
 
 export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
-    { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
-    { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions)] as AnyPermission[] },
+    { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions), ...Object.keys(inventoryPermissions), ...Object.keys(pageAccessPermissions)] as AnyPermission[] },
+    { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions), ...Object.keys(inventoryPermissions), ...Object.keys(pageAccessPermissions)] as AnyPermission[] },
     { name: "Manager", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES", "APPROVE_DOCUMENTS", "VIEW_USERS", "MANAGE_USERS"] },
     { name: "Staff", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES"] },
     { name: 'Cashier', permissions: [] },
@@ -97,21 +97,14 @@ const generateInitialBusinessData = (ownerId: string, businessName: string) => {
 export const seedDatabaseWithMockData = (batch: WriteBatch, businessId: string, ownerId: string) => {
   const addWithBusinessId = (collectionName: string, data: any, idField?: string) => {
     const docRef = idField ? doc(db, collectionName, idField) : doc(collection(db, collectionName));
-    const item = { ...data, id: docRef.id, businessId, created_at: new Date().toISOString() };
+    const item = { ...data, businessId, created_at: new Date().toISOString() };
     batch.set(docRef, item);
-    return item; // Return the full item with its new ID
+    return { ...item, id: docRef.id }; // Return the full item with its new ID
   };
     
   // --- Add essential configuration data to batch ---
   MOCK_INITIAL_DEPARTMENTS.forEach(item => {
-    const permissions = [...item.permissions];
-    if (item.name === 'Owner' || item.name === 'Administrator') {
-      permissions.push('BULK_DELETE_RECORDS');
-      permissions.push('VIEW_FINANCIALS');
-      permissions.push('VIEW_OPERATIONS_TRACKER');
-      permissions.push('VIEW_CLIENT_BASE');
-    }
-    addWithBusinessId("departments", { name: item.name, permissions: permissions });
+    addWithBusinessId("departments", item);
   });
   
   MOCK_TAXES.forEach(item => addWithBusinessId("taxes", item));
