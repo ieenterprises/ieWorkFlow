@@ -51,7 +51,7 @@ export default function SignUpPage() {
         }
         
         toast({
-            title: "Account Created",
+            title: "Account Created!",
             description: "Your business has been registered successfully. Please sign in.",
         });
 
@@ -76,10 +76,6 @@ export default function SignUpPage() {
                     <ArrowLeft className="mr-2 h-4 w-4" />
                     Back to Home
                 </Link>
-            </Button>
-             <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Refresh
             </Button>
         </div>
       <Card className="w-full max-w-sm">
