@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -19,6 +20,9 @@ import { auth } from "@/lib/firebase";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 import { ArrowLeft, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
 import { createBusinessAndOwner } from "./actions";
+
+// Helper function to introduce a delay
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -52,8 +56,11 @@ export default function SignUpPage() {
         
         toast({
             title: "Account Created!",
-            description: "Your business has been registered successfully. Please sign in.",
+            description: "Your business has been registered successfully. Redirecting to sign in...",
         });
+        
+        // Add a short delay to allow the database to be ready before redirect.
+        await delay(2000); 
 
         router.push("/sign-in");
 
