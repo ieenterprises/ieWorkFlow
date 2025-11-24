@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -16,13 +15,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Link from "next/link";
-import { auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { createUserWithEmailAndPassword } from "firebase/auth";
+import { doc, writeBatch, collection, getDoc } from "firebase/firestore";
+import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { ArrowLeft, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
-import { createBusinessAndOwner } from "./actions";
-
-// Helper function to introduce a delay
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+import type { AnyPermission } from "@/lib/permissions";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -41,26 +40,67 @@ export default function SignUpPage() {
     const businessName = formData.get("business_name") as string;
 
     try {
-        // Step 1: Create the user in Firebase Authentication on the client.
+        // 1. Create user in Firebase Auth
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         const user = userCredential.user;
 
-        // Step 2: Call the secure server action to perform all database operations.
-        const result = await createBusinessAndOwner(user.uid, businessName, ownerName, email, password);
+        const batch = writeBatch(db);
 
-        if (!result.success) {
-            // If the server action fails, we should ideally delete the auth user to allow retry.
-            // This is an advanced operation and for now, we'll show an error.
-            throw new Error(result.error || "Failed to set up business account on the server.");
+        // 2. Create a new business document
+        const businessDocRef = doc(collection(db, "businesses"));
+        const now = new Date();
+        
+        // Fetch trial period from global settings
+        const settingsDocRef = doc(db, 'global_settings', 'platform');
+        const settingsSnap = await getDoc(settingsDocRef);
+        const trialPeriodDays = settingsSnap.exists() ? settingsSnap.data().trialPeriod || 0 : 0;
+        
+        const subscriptionEndDate = new Date(now);
+        if (trialPeriodDays > 0) {
+            subscriptionEndDate.setDate(subscriptionEndDate.getDate() + trialPeriodDays);
         }
+
+        const businessData = { 
+            name: businessName, 
+            owner_id: user.uid, 
+            created_at: now.toISOString(),
+            subscriptionEndDate: subscriptionEndDate.toISOString(),
+        };
+        batch.set(businessDocRef, businessData);
+        const businessId = businessDocRef.id;
+
+        // 3. Seed initial data for this new business
+        seedDatabaseWithMockData(batch, businessId, user.uid);
+        
+        const ownerRolePermissions: AnyPermission[] = [
+            ...Object.keys(pageAccessPermissions),
+            ...Object.keys(fileManagementPermissions),
+            ...Object.keys(teamManagementPermissions),
+            ...Object.keys(settingsPermissions),
+            ...Object.keys(inventoryPermissions),
+        ];
+
+        const newUserProfile = {
+          name: ownerName,
+          email: email,
+          password: password, // For re-auth purposes if needed by an action
+          department: 'Owner',
+          avatar_url: `https://placehold.co/100x100.png?text=${ownerName.charAt(0)}`,
+          permissions: ownerRolePermissions,
+          created_at: new Date().toISOString(),
+          businessId: businessId,
+          isSuperAdmin: false, 
+        };
+
+        const userDocRef = doc(db, "users", user.uid);
+        batch.set(userDocRef, newUserProfile);
+        
+        await batch.commit();
         
         toast({
             title: "Account Created!",
-            description: "Your business has been registered successfully. Redirecting to sign in...",
+            description: "Your business has been registered successfully. Please sign in.",
         });
-        
-        // Add a short delay to allow the database to be ready before redirect.
-        await delay(2000); 
 
         router.push("/sign-in");
 
@@ -71,7 +111,7 @@ export default function SignUpPage() {
             variant: "destructive",
         });
     } finally {
-        setIsLoading(false);
+      setIsLoading(false);
     }
   };
 
@@ -83,6 +123,10 @@ export default function SignUpPage() {
                     <ArrowLeft className="mr-2 h-4 w-4" />
                     Back to Home
                 </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Refresh
             </Button>
         </div>
       <Card className="w-full max-w-sm">

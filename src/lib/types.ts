@@ -10,6 +10,7 @@ export type Business = {
     address?: string;
     logoUrl?: string | null;
     subscriptionEndDate?: string | null;
+    subscriptionStartDate?: string | null;
 }
 
 export type SubscriptionRequest = {
@@ -293,6 +294,10 @@ export type ReceiptSettings = {
 };
 
 export type FeatureSettings = Record<string, boolean>;
+
+export type SuperAdminSettings = {
+    trialPeriodDays: number;
+}
 
 export type BusinessSettings = {
     featureSettings: FeatureSettings;
