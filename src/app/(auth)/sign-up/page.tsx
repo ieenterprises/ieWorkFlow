@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState } from "react";
@@ -23,7 +22,7 @@ import { createUserWithEmailAndPassword } from "firebase/auth";
 import { doc, writeBatch, collection, getDocs, query, where, setDoc, addDoc, getDoc } from "firebase/firestore";
 import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, pageAccessPermissions, AnyPermission } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, RefreshCw } from "lucide-react";
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -117,12 +116,18 @@ export default function SignUpPage() {
 
   return (
     <div className="relative">
-      <Button variant="outline" size="sm" className="absolute -top-16 left-0" asChild>
-        <Link href="/">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Home
-        </Link>
-      </Button>
+      <div className="absolute -top-16 left-0 flex gap-2">
+            <Button variant="outline" size="sm" asChild>
+                <Link href="/">
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    Back to Home
+                </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Refresh
+            </Button>
+        </div>
       <Card className="w-full max-w-sm">
         <form onSubmit={handleSubmit}>
           <CardHeader>

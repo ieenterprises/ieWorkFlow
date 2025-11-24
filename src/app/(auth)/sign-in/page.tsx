@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
 
 export default function SignInPage() {
   const router = useRouter();
@@ -67,12 +67,18 @@ export default function SignInPage() {
 
   return (
     <div className="relative">
-      <Button variant="outline" size="sm" className="absolute -top-16 left-0" asChild>
-        <Link href="/">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Home
-        </Link>
-      </Button>
+       <div className="absolute -top-16 left-0 flex gap-2">
+            <Button variant="outline" size="sm" asChild>
+                <Link href="/">
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    Back to Home
+                </Link>
+            </Button>
+             <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Refresh
+            </Button>
+        </div>
       <Card className="w-full max-w-sm">
         <form onSubmit={handlePasswordSignIn}>
           <CardHeader>
