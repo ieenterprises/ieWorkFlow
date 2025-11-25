@@ -20,6 +20,7 @@ type DocumentUploadDialogProps = {
   onOpenChange: (open: boolean) => void;
   jobOrder?: JobOrder | null;
   requisition?: Request | null;
+  subfolder?: string;
   onUploadComplete: (uploadedPaths: DocumentReference[]) => void;
 };
 
@@ -28,6 +29,7 @@ export function DocumentUploadDialog({
   onOpenChange,
   jobOrder,
   requisition,
+  subfolder,
   onUploadComplete,
 }: DocumentUploadDialogProps) {
   const { loggedInUser } = useSettings();
@@ -45,12 +47,23 @@ export function DocumentUploadDialog({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
 
-  const basePath = jobOrder 
-    ? `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`
-    : requisition ? `requests/${requisition.id}` : '';
+  const basePath = useMemo(() => {
+      let path = '';
+      if (jobOrder) {
+          path = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
+      } else if (requisition) {
+          path = `requests/${requisition.id}`;
+      }
+      
+      if (subfolder) {
+          return `${path}/${subfolder}`;
+      }
+      return path;
+  }, [jobOrder, requisition, subfolder]);
+  
   
   const fetchFolders = useCallback(async () => {
-    if (!isOpen || !basePath || !loggedInUser?.businessId) return;
+    if (!basePath || !loggedInUser?.businessId) return;
 
     setIsLoadingFolders(true);
     try {
@@ -71,10 +84,12 @@ export function DocumentUploadDialog({
     } finally {
       setIsLoadingFolders(false);
     }
-  }, [isOpen, basePath, loggedInUser?.businessId, targetFolder]);
+  }, [basePath, loggedInUser?.businessId, targetFolder]);
 
   useEffect(() => {
-    fetchFolders();
+    if (isOpen) {
+      fetchFolders();
+    }
   }, [isOpen, fetchFolders]);
 
   const resetState = () => {
