@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,29 +49,41 @@ export function DocumentUploadDialog({
     ? `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`
     : requisition ? `requests/${requisition.id}` : '';
   
-  useEffect(() => {
-    if (isOpen && basePath && loggedInUser?.businessId) {
-      setIsLoadingFolders(true);
-      listItems(loggedInUser.businessId, basePath, 'folders')
-        .then(folders => {
-          setExistingFolders(folders);
-          // Default to first existing folder if available, else switch to new folder mode
-          if (folders.length > 0) {
-            setTargetFolder(folders[0].name);
-            setUploadMode('existing');
-          } else {
-            setUploadMode('new');
-          }
-        })
-        .finally(() => setIsLoadingFolders(false));
-    } else {
-        // Reset state when dialog closes
-        setExistingFolders([]);
-        setTargetFolder('');
-        setNewFolderName('');
-        setFiles(null);
+  const fetchFolders = useCallback(async () => {
+    if (!isOpen || !basePath || !loggedInUser?.businessId) return;
+
+    setIsLoadingFolders(true);
+    try {
+      const folders = await listItems(loggedInUser.businessId, basePath, 'folders');
+      setExistingFolders(folders);
+      if (folders.length > 0) {
+        if (!targetFolder || !folders.some(f => f.name === targetFolder)) {
+          setTargetFolder(folders[0].name);
+        }
+        setUploadMode('existing');
+      } else {
+        setUploadMode('new');
+      }
+    } catch (error) {
+      console.error("Failed to fetch folders:", error);
+      setExistingFolders([]);
+      setUploadMode('new');
+    } finally {
+      setIsLoadingFolders(false);
     }
-  }, [isOpen, basePath, loggedInUser?.businessId]);
+  }, [isOpen, basePath, loggedInUser?.businessId, targetFolder]);
+
+  useEffect(() => {
+    fetchFolders();
+  }, [isOpen, fetchFolders]);
+
+  const resetState = () => {
+      setFiles(null);
+      setNewFolderName('');
+      setIsUploading(false);
+      setUploadProgress(0);
+      setCurrentFileIndex(0);
+  };
 
   const finalFolderName = uploadMode === 'new' ? newFolderName : targetFolder;
 
@@ -108,12 +120,17 @@ export function DocumentUploadDialog({
 
     onUploadComplete(uploadedPaths);
     toast({ title: 'Upload Complete', description: `${files.length} file(s) uploaded to "${finalFolderName}".`});
-    setIsUploading(false);
-    onOpenChange(false);
+    
+    // Reset form and refresh folder list for next upload
+    resetState();
+    await fetchFolders(); 
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+    <Dialog open={isOpen} onOpenChange={(open) => {
+        onOpenChange(open);
+        if (!open) resetState();
+    }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Upload Documents</DialogTitle>
@@ -132,7 +149,8 @@ export function DocumentUploadDialog({
                   {uploadMode === 'existing' && (
                     <div className="pl-6">
                       <ScrollArea className="h-24 rounded-md border p-2">
-                        {existingFolders.map(folder => (
+                        {isLoadingFolders ? <p className="text-sm text-muted-foreground">Loading folders...</p> :
+                          existingFolders.map(folder => (
                           <div key={folder.name} className="flex items-center p-1">
                             <input
                               type="radio"
@@ -190,7 +208,7 @@ export function DocumentUploadDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </Button>
           <Button onClick={handleUpload} disabled={!files || !finalFolderName || isUploading}>
             {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
