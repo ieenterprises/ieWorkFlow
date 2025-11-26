@@ -331,7 +331,7 @@ export default function RequestsPage() {
   };
 
   const handleExportTemplate = () => {
-    const headers = ["Equipment", "S/N", "Quantity", "Price"];
+    const headers = ["Item Name", "Quantity", "Unit Price", "Total Price"];
     const csv = Papa.unparse([headers]);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
@@ -353,20 +353,30 @@ export default function RequestsPage() {
         complete: (results) => {
             try {
                 const newItems = results.data.map((row: any, index: number) => {
-                    const name = row.Equipment || row.name;
-                    const quantity = parseInt(row.Quantity || row.quantity, 10);
-                    const price = parseFloat(row.Price || row.price);
+                    const name = row["Item Name"];
+                    const quantity = parseInt(row["Quantity"], 10);
+                    const unitPrice = parseFloat(row["Unit Price"]);
+                    const totalPrice = parseFloat(row["Total Price"]);
 
-                    if (!name || isNaN(quantity) || isNaN(price)) {
-                        throw new Error(`Invalid data in row ${index + 2}. Required fields: Equipment, Quantity, Price.`);
+                    if (!name || isNaN(quantity)) {
+                        throw new Error(`Row ${index + 2}: 'Item Name' and 'Quantity' are required.`);
+                    }
+
+                    let finalPrice = 0;
+                    if (!isNaN(unitPrice)) {
+                        finalPrice = unitPrice;
+                    } else if (!isNaN(totalPrice) && quantity > 0) {
+                        finalPrice = parseFloat((totalPrice / quantity).toFixed(2));
+                    } else {
+                        throw new Error(`Row ${index + 2}: You must provide either 'Unit Price' or 'Total Price'.`);
                     }
 
                     return {
                         id: uid(),
                         name,
                         quantity,
-                        price,
-                        inventoryItemId: null, // Imported items are considered manual
+                        price: finalPrice,
+                        inventoryItemId: null,
                     };
                 });
 
