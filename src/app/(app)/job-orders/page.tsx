@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, Upload } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -130,6 +130,7 @@ export default function JobOrdersPage() {
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
     const [isManualItem, setIsManualItem] = useState(true);
     const [inventoryPopoverOpen, setInventoryPopoverOpen] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -239,7 +240,7 @@ export default function JobOrdersPage() {
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
         return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [selectedJobOrder, complaints]);
 
     const associatedCost = useMemo(() => {
@@ -538,6 +539,69 @@ export default function JobOrdersPage() {
         setEditingJobOrder(prev => ({...prev, items: newItems}));
         toast({ title: "Item Removed", variant: "destructive" });
     }
+    
+    const handleExportTemplate = () => {
+        const headers = ["Equipment", "S/N", "Quantity", "Price"];
+        const csv = Papa.unparse([headers]);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "job_order_items_template.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        if (!file || !editingJobOrder) return;
+
+        Papa.parse(file, {
+            header: true,
+            skipEmptyLines: true,
+            complete: (results) => {
+                try {
+                    const newItems = results.data.map((row: any, index: number) => {
+                        const description = row.Equipment || row.description;
+                        const serialNumber = row['S/N'] || String((editingJobOrder.items?.length || 0) + index + 1);
+                        const quantity = parseInt(row.Quantity || row.quantity, 10);
+                        const price = parseFloat(row.Price || row.price);
+
+                        if (!description || isNaN(quantity) || isNaN(price)) {
+                            throw new Error(`Invalid data in row ${index + 2}. Required fields: Equipment, S/N, Quantity, Price.`);
+                        }
+
+                        return {
+                            id: uid(),
+                            description,
+                            serialNumber,
+                            quantity,
+                            price,
+                            remark: 'Pending',
+                            inventoryItemId: null,
+                        };
+                    });
+
+                    const combinedItems = [...(editingJobOrder.items || []), ...newItems];
+                    setEditingJobOrder(prev => ({ ...prev, items: combinedItems }));
+                    toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
+
+                } catch (error: any) {
+                    toast({ title: "Import Error", description: error.message, variant: "destructive" });
+                }
+            },
+            error: (error: any) => {
+                toast({ title: "Import Error", description: error.message, variant: "destructive" });
+            }
+        });
+
+        // Reset file input
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+    };
+
 
     const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
         if (!jobForUpload) return;
@@ -1598,7 +1662,14 @@ export default function JobOrdersPage() {
              <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                        <div className="flex justify-between items-center">
+                            <DialogTitle>{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                             <div className="flex items-center gap-2">
+                                <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
+                                <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
+                                <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
+                            </div>
+                        </div>
                     </DialogHeader>
                     {editingItem && (
                     <div className="grid gap-4 py-4">
@@ -1993,6 +2064,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
