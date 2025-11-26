@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, Upload } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -218,7 +218,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [jobOrders, date, searchQuery]);
     
     const jobOrderRequests = useMemo(() => {
@@ -541,7 +541,7 @@ export default function JobOrdersPage() {
     }
     
     const handleExportTemplate = () => {
-        const headers = ["Equipment", "S/N", "Quantity", "Price"];
+        const headers = ["S/N", "Equipment", "Quantity", "Price"];
         const csv = Papa.unparse([headers]);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
@@ -569,7 +569,7 @@ export default function JobOrdersPage() {
                         const price = parseFloat(row.Price || row.price);
 
                         if (!description || isNaN(quantity) || isNaN(price)) {
-                            throw new Error(`Invalid data in row ${index + 2}. Required fields: Equipment, S/N, Quantity, Price.`);
+                            throw new Error(`Invalid data in row ${index + 2}. Required fields: S/N, Equipment, Quantity, Price.`);
                         }
 
                         return {
@@ -1729,15 +1729,17 @@ export default function JobOrdersPage() {
                                 </Popover>
                           </div>
                       ) : (
-                         <div className="space-y-2">
-                            <Label htmlFor="item-desc">Equipment Description</Label>
-                            <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} required />
-                        </div>
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-sn">S/N</Label>
+                                <Input id="item-sn" value={editingItem?.serialNumber || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, serialNumber: e.target.value} : null)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="item-desc">Equipment Description</Label>
+                                <Textarea id="item-desc" value={editingItem?.description || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, description: e.target.value} : null)} required />
+                            </div>
+                        </>
                       )}
-                        <div className="space-y-2">
-                            <Label htmlFor="item-sn">S/N</Label>
-                            <Input id="item-sn" value={editingItem?.serialNumber || ''} onChange={(e) => setEditingItem(prev => prev ? {...prev, serialNumber: e.target.value} : null)} />
-                        </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label htmlFor="item-qty">Quantity</Label>
@@ -2064,6 +2066,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
