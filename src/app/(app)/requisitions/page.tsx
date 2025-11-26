@@ -1,9 +1,9 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
 import { format } from "date-fns";
+import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,7 +41,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -134,6 +134,7 @@ export default function RequisitionsPage() {
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
   const [isManualItem, setIsManualItem] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
@@ -194,7 +195,7 @@ export default function RequisitionsPage() {
           approvedByName,
         }
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
   }, [requests, jobOrders, users]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
@@ -451,6 +452,64 @@ export default function RequisitionsPage() {
     } finally {
         setIsGeneratingPdf(false);
         setIsPrintDialogOpen(false);
+    }
+  };
+
+  const handleExportTemplate = () => {
+    const headers = ["Equipment", "S/N", "Quantity", "Price"];
+    const csv = Papa.unparse([headers]);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", "requisition_items_template.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !editingRequisition) return;
+
+    Papa.parse(file, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results) => {
+            try {
+                const newItems = results.data.map((row: any, index: number) => {
+                    const name = row.Equipment || row.name;
+                    const quantity = parseInt(row.Quantity || row.quantity, 10);
+                    const price = parseFloat(row.Price || row.price);
+
+                    if (!name || isNaN(quantity) || isNaN(price)) {
+                        throw new Error(`Invalid data in row ${index + 2}. Required fields: Equipment, Quantity, Price.`);
+                    }
+
+                    return {
+                        id: uid(),
+                        name,
+                        quantity,
+                        price,
+                        inventoryItemId: null, // Imported items are considered manual
+                    };
+                });
+
+                const combinedItems = [...(editingRequisition.items || []), ...newItems];
+                setEditingRequisition(prev => ({ ...prev, items: combinedItems }));
+                toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
+
+            } catch (error: any) {
+                toast({ title: "Import Error", description: error.message, variant: "destructive" });
+            }
+        },
+        error: (error: any) => {
+            toast({ title: "Import Error", description: error.message, variant: "destructive" });
+        }
+    });
+
+    if (fileInputRef.current) {
+        fileInputRef.current.value = "";
     }
   };
 
@@ -883,7 +942,16 @@ export default function RequisitionsPage() {
       {/* Add/Edit Item Dialog */}
       <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
           <DialogContent>
-              <DialogHeader><DialogTitle>Add/Edit Requisition Item</DialogTitle></DialogHeader>
+               <DialogHeader>
+                <div className="flex justify-between items-center">
+                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
+                    <div className="flex items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
+                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
+                        <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
+                    </div>
+                </div>
+              </DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
                        <div className="flex items-center space-x-2">
@@ -1135,5 +1203,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    
