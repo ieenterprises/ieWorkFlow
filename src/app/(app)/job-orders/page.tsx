@@ -563,8 +563,8 @@ export default function JobOrdersPage() {
             complete: (results) => {
                 try {
                     const newItems = results.data.map((row: any, index: number) => {
-                        const description = row.Equipment || row.description;
                         const serialNumber = row['S/N'] || String((editingJobOrder.items?.length || 0) + index + 1);
+                        const description = row.Equipment || row.description;
                         const quantity = parseInt(row.Quantity || row.quantity, 10);
                         const price = parseFloat(row.Price || row.price);
 
@@ -586,6 +586,7 @@ export default function JobOrdersPage() {
                     const combinedItems = [...(editingJobOrder.items || []), ...newItems];
                     setEditingJobOrder(prev => ({ ...prev, items: combinedItems }));
                     toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
+                    setIsItemDialogOpen(false);
 
                 } catch (error: any) {
                     toast({ title: "Import Error", description: error.message, variant: "destructive" });
@@ -2066,6 +2067,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -508,6 +509,7 @@ export default function RequisitionsPage() {
                 const combinedItems = [...(editingRequisition.items || []), ...newItems];
                 setEditingRequisition(prev => ({ ...prev, items: combinedItems }));
                 toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
+                setIsItemDialogOpen(false);
 
             } catch (error: any) {
                 toast({ title: "Import Error", description: error.message, variant: "destructive" });
