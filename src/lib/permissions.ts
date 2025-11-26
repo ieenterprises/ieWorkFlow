@@ -32,6 +32,7 @@ export const pageAccessPermissions = {
     VIEW_FINANCIALS: { label: "View Financials page" },
     VIEW_OPERATIONS_TRACKER: { label: "View Operations Tracker page" },
     VIEW_CLIENT_BASE: { label: "View Client Base page" },
+    PERFORM_USAGE_INSPECTION: { label: "Perform Usage Inspection" },
 };
 
 export const inventoryPermissions = {
@@ -55,6 +56,7 @@ export const allFeatures = [
     { id: 'requisitions', label: 'Requisitions', icon: ShoppingCart, description: 'Create and manage purchase requisitions for new stock.' },
     { id: 'financials', label: 'Financials', icon: DollarSign, description: 'Get an overview of income and expenditures.' },
     { id: 'operations-tracker', label: 'Operations Tracker', icon: TrendingUp, description: 'Track all paid and unpaid jobs and expenses.' },
+    { id: 'usage-inspection', label: 'Usage Inspection', icon: TrendingUp, description: 'Inspect and confirm item usage for accountability.' },
     { id: 'inventory', label: 'Inventory', icon: Warehouse, description: 'Full inventory management system.' },
     { id: 'quick-inventory', label: 'Quick Inventory', icon: Camera, description: 'Quickly add items to inventory using a camera.' },
     { id: 'file-manager', label: 'File Manager', icon: Folder, description: 'Cloud storage for all your business documents.' },

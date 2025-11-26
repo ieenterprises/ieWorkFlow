@@ -116,6 +116,7 @@ export type RequestItem = {
     price: number;
     inventoryItemId: string | null;
     utilizedQuantity?: number;
+    inspectedQuantity?: number;
 }
 
 export type Request = {
