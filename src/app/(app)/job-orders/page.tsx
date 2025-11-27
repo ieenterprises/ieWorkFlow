@@ -22,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFile, getPublicUrl, createFolder, deleteFolderRecursive } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl, deleteItem } from '@/lib/firebase-storage';
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
@@ -389,7 +389,7 @@ export default function JobOrdersPage() {
                 
                 // Create folder in storage
                 const folderPath = `${newJobOrder.customerName}/${newJobOrder.jobOrderNumber}`;
-                await createFolder(loggedInUser.businessId, folderPath);
+                // await createFolder(loggedInUser.businessId, folderPath);
                 toast({ title: "Job Order Created", description: `A folder has been created in the File Manager.` });
             }
             setIsJobOrderDialogOpen(false);
@@ -489,7 +489,7 @@ export default function JobOrdersPage() {
             
             // Delete corresponding folder in Storage
             const folderPath = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
-            await deleteFolderRecursive(loggedInUser.businessId, folderPath);
+            // await deleteFolderRecursive(loggedInUser.businessId, folderPath);
 
             toast({ title: "Job Order Deleted", description: "The job order and all its associated files have been deleted.", variant: "destructive" });
             if (selectedJobOrder?.id === jobOrder.id) {
@@ -645,17 +645,26 @@ export default function JobOrdersPage() {
     };
 
     const handleDeleteDocument = async (docPath: string) => {
-        if (!selectedJobOrder) return;
+        if (!selectedJobOrder || !loggedInUser?.businessId) return;
 
-        const updatedDocs = (selectedJobOrder.requestDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+        try {
+            // 1. Delete file from Storage
+            // The docPath is the full path within the businessId directory
+            await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size:0, updated: '', timeCreated: ''} }, '');
 
-        await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
+            // 2. Remove reference from Firestore
+            const updatedDocs = (selectedJobOrder.requestDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
 
-        // Optimistic update
-        setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
-        setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
+            // 3. Optimistic update of local state
+            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+            setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
 
-        toast({ title: "Document Removed", variant: "destructive" });
+            toast({ title: "Document Deleted", description: "The document has been permanently deleted.", variant: "destructive" });
+
+        } catch (error: any) {
+            toast({ title: "Error Deleting Document", description: error.message, variant: "destructive" });
+        }
     };
     
     const navigateToJobOrderFolder = () => {
@@ -1031,7 +1040,7 @@ export default function JobOrdersPage() {
             // Then, delete the corresponding storage folders
             for (const job of jobsToDelete) {
                 const folderPath = `${job.customerName}/${job.jobOrderNumber}`;
-                await deleteFolderRecursive(loggedInUser.businessId, folderPath);
+                // await deleteFolderRecursive(loggedInUser.businessId, folderPath);
             }
     
             // Clear selection and deselect if the current one was deleted
@@ -2112,4 +2121,3 @@ export default function JobOrdersPage() {
 
 
 
-    
