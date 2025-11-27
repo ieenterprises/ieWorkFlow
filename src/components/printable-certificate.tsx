@@ -20,6 +20,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
     const { businessProfile } = useSettings();
 
     const renderFeatureTable = (title: string, features: CertificateFeature[]) => {
+        if (!features || features.length === 0) return null;
         return (
             <Table className="border text-[8pt]">
                 <TableHeader>
@@ -48,6 +49,11 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             </Table>
         )
     };
+    
+    const combinedGeneralCondition = [
+        data.generalCondition,
+        ...(data.selectedGeneralConditions || [])
+    ].filter(Boolean).join('; ');
 
     return (
       <div ref={ref} className="bg-white text-black p-4 font-sans text-[9pt] leading-snug w-[210mm] min-h-[297mm] border">
@@ -117,7 +123,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             <p><span className="font-bold">Post-repair Treatment:</span> {(data.postRepairTreatment || []).join(', ')}</p>
         </div>
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-            <p><span className="font-bold">General condition:</span> {data.generalCondition}</p>
+            <p><span className="font-bold">General condition:</span> {combinedGeneralCondition}</p>
         </div>
         
         {/* Remarks and Certification */}
@@ -140,3 +146,6 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
+
+
+    
