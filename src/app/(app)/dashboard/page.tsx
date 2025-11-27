@@ -476,6 +476,7 @@ export default function DashboardPage() {
                         {task.status === 'Pending' && (
                             <>
                                 <Button size="sm" variant="destructive" onClick={() => handleTaskAction(task, 'Rejected')}><ThumbsDown className="mr-2 h-4 w-4"/> Reject</Button>
+                                <Button size="sm" variant="outline" onClick={() => handleOpenTaskEdit(task)}><UserCheck className="mr-2 h-4 w-4"/> Re-assign</Button>
                                 <Button size="sm" onClick={() => handleTaskAction(task, 'In Progress')}><Play className="mr-2 h-4 w-4"/> Accept & Start</Button>
                             </>
                         )}
@@ -1031,3 +1032,4 @@ export default function DashboardPage() {
         </div>
     );
 }
+
