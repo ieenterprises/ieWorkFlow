@@ -36,6 +36,8 @@ import {
   TrendingUp,
   Banknote,
   FileSignature,
+  ClipboardList,
+  BarChart,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -74,6 +76,8 @@ const allNavItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
   { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle', featureFlag: 'workshop' },
+  { href: "/tasks", icon: ClipboardList, label: "Tasks", featureFlag: 'tasks' },
+  { href: "/work-performance", icon: BarChart, label: "Work Performance", featureFlag: 'work-performance' },
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
@@ -358,5 +362,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-    
