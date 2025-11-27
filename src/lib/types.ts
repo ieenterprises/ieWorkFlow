@@ -98,6 +98,7 @@ export type Certificate = {
     threadFeaturesA: CertificateFeature[];
     threadFeaturesB: CertificateFeature[];
     generalCondition: string;
+    selectedGeneralConditions?: string[];
     remarks: string;
     inspectorName: string;
     inspectorQualification: string;

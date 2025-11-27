@@ -75,6 +75,12 @@ const initialPostRepairTreatments: CertificateStatusOption[] = [
     { id: 'p3', name: 'Anneal' },
 ];
 
+const initialGeneralConditions: CertificateStatusOption[] = [
+    { id: 'gc1', name: 'Acceptable for service' },
+    { id: 'gc2', name: 'Requires minor repairs' },
+    { id: 'gc3', name: 'Not suitable for service' },
+];
+
 const initialCertificateState: Partial<Certificate> = {
     customer: "",
     supplier: "",
@@ -94,6 +100,7 @@ const initialCertificateState: Partial<Certificate> = {
     threadFeaturesA: initialFeaturesA,
     threadFeaturesB: initialFeaturesB,
     generalCondition: "Acceptable for service.",
+    selectedGeneralConditions: [],
     remarks: "I certify that the item(s) described above has (have) been fully examined and found in conformance with the prescribed specification.",
     inspectorName: "",
     inspectorQualification: "",
@@ -103,7 +110,7 @@ const initialCertificateState: Partial<Certificate> = {
 };
 
 
-type OptionManagerType = 'inspectionStatus' | 'inspectionType' | 'postRepair';
+type OptionManagerType = 'inspectionStatus' | 'inspectionType' | 'postRepair' | 'generalCondition';
 
 export default function CertificatePage() {
     const { jobOrders, businessProfile, loggedInUser } = useSettings();
@@ -117,6 +124,7 @@ export default function CertificatePage() {
     const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
     const [inspectionTypeOptions, setInspectionTypeOptions] = useState<CertificateStatusOption[]>(initialInspectionTypes);
     const [postRepairOptions, setPostRepairOptions] = useState<CertificateStatusOption[]>(initialPostRepairTreatments);
+    const [generalConditionOptions, setGeneralConditionOptions] = useState<CertificateStatusOption[]>(initialGeneralConditions);
 
 
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -321,6 +329,7 @@ export default function CertificatePage() {
                 case 'inspectionStatus': return { options: inspectionStatusOptions, setter: setInspectionStatusOptions };
                 case 'inspectionType': return { options: inspectionTypeOptions, setter: setInspectionTypeOptions };
                 case 'postRepair': return { options: postRepairOptions, setter: setPostRepairOptions };
+                case 'generalCondition': return { options: generalConditionOptions, setter: setGeneralConditionOptions };
             }
         };
 
@@ -340,13 +349,14 @@ export default function CertificatePage() {
                 case 'inspectionStatus': return { setter: setInspectionStatusOptions };
                 case 'inspectionType': return { setter: setInspectionTypeOptions };
                 case 'postRepair': return { setter: setPostRepairOptions };
+                case 'generalCondition': return { setter: setGeneralConditionOptions };
             }
         };
         const { setter } = getManager();
         setter(prev => prev.filter(opt => opt.id !== optionId));
     };
 
-    const handleChecklistChange = (field: 'typeOfInspection' | 'postRepairTreatment', value: string, isChecked: boolean) => {
+    const handleChecklistChange = (field: 'typeOfInspection' | 'postRepairTreatment' | 'selectedGeneralConditions', value: string, isChecked: boolean) => {
         setCertificateData(prev => {
             const currentValues = (prev[field] || []) as string[];
             const newValues = isChecked
@@ -557,8 +567,25 @@ export default function CertificatePage() {
                     <Separator />
                     <div className="grid md:grid-cols-2 gap-6">
                         <div className="space-y-2">
-                            <Label>General Condition</Label>
-                            <Input value={certificateData.generalCondition} onChange={(e) => handleDataChange('generalCondition', e.target.value)} />
+                            <div className="flex items-center gap-4 mb-2">
+                                <h3 className="font-semibold text-lg">General Condition</h3>
+                                <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('generalCondition')}>
+                                    <ListPlus className="mr-2 h-4 w-4"/>Manage Conditions
+                                </Button>
+                            </div>
+                            <Input placeholder="Enter custom condition text here..." value={certificateData.generalCondition} onChange={(e) => handleDataChange('generalCondition', e.target.value)} />
+                             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 border rounded-md">
+                                {(generalConditionOptions || []).map(opt => (
+                                    <div key={opt.id} className="flex items-center space-x-2">
+                                        <Checkbox
+                                            id={`condition-${opt.id}`}
+                                            checked={(certificateData.selectedGeneralConditions || []).includes(opt.name)}
+                                            onCheckedChange={(checked) => handleChecklistChange('selectedGeneralConditions', opt.name, !!checked)}
+                                        />
+                                        <Label htmlFor={`condition-${opt.id}`} className="font-normal">{opt.name}</Label>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                         <div className="space-y-2">
                              <Label>Remarks</Label>
@@ -637,6 +664,7 @@ export default function CertificatePage() {
                            Manage Options for {
                                 optionManagerType === 'inspectionStatus' ? 'Inspection Status' :
                                 optionManagerType === 'inspectionType' ? 'Type of Inspection' :
+                                optionManagerType === 'generalCondition' ? 'General Condition' :
                                 'Post-repair Treatment'
                             }
                         </DialogTitle>
@@ -660,6 +688,7 @@ export default function CertificatePage() {
                             {(
                                 optionManagerType === 'inspectionStatus' ? inspectionStatusOptions :
                                 optionManagerType === 'inspectionType' ? inspectionTypeOptions :
+                                optionManagerType === 'generalCondition' ? generalConditionOptions :
                                 postRepairOptions
                             ).map(opt => (
                                 <div key={opt.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
