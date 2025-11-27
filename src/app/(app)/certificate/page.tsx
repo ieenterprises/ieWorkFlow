@@ -54,7 +54,7 @@ const initialCertificateState: Partial<Certificate> = {
         threadPerInch: "OK", lead: "OK",
     },
     threadFeaturesB: {
-        threadProfile: "OK", taper: "OK", shoulderTo1ThreadFlank: "OK", threadLength: "OK",
+        finishedProfile: "OK", threadProfile: "OK", taper: "OK", shoulderTo1ThreadFlank: "OK", threadLength: "OK",
         seal: "OK", reliefGrooveWidth: "OK", outerDiameter: "OK", boreBackDiameter: "OK",
         threadPerInch: "OK", lead: "OK", internalDiameter: "OK"
     },
@@ -279,6 +279,7 @@ export default function CertificatePage() {
                                 value={certificateData.threadFeatureBTitle} 
                                 onChange={(e) => handleDataChange('threadFeatureBTitle', e.target.value)}
                             />
+                            {renderFeatureRow("B", "finishedProfile", "Finished Profile")}
                             {renderFeatureRow("B", "threadProfile", "Thread Profile")}
                             {renderFeatureRow("B", "taper", "Taper")}
                             {renderFeatureRow("B", "shoulderTo1ThreadFlank", "Shoulder to 1\" Thread Flank")}
@@ -361,3 +362,4 @@ export default function CertificatePage() {
     
 
     
+

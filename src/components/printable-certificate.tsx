@@ -18,10 +18,10 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   ({ data }, ref) => {
     const { businessProfile } = useSettings();
 
-    const renderFeatureRow = (label: string, status?: 'OK' | 'NS' | 'DIM' | string) => (
+    const renderFeatureRow = (label: string, status?: 'OK' | 'AS' | 'NS' | 'DIM' | string) => (
         <TableRow>
             <TableCell className="border-r py-0.5 px-2">{label}</TableCell>
-            <TableCell className="border-r text-center py-0.5 px-2">{status === 'OK' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
+            <TableCell className="border-r text-center py-0.5 px-2">{status === 'AS' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
             <TableCell className="text-center py-0.5 px-2">{status === 'DIM' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
         </TableRow>
     );
@@ -93,6 +93,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                 <Table className="border-r border-b text-[8pt]">
                     <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                      <TableBody>
+                        {renderFeatureRow("Finished Profile", data.threadFeaturesB?.finishedProfile)}
                         {renderFeatureRow("Thread Profile", data.threadFeaturesB?.threadProfile)}
                         {renderFeatureRow("Taper", data.threadFeaturesB?.taper)}
                         {renderFeatureRow("Shoulder to 1\" thread flank", data.threadFeaturesB?.shoulderTo1ThreadFlank)}
