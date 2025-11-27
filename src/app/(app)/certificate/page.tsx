@@ -244,7 +244,7 @@ export default function CertificatePage() {
         setCertificateData(prev => ({
             ...prev,
             customSupplierProfile: {
-                ...(prev.customSupplierProfile || { name: '' }),
+                ...(prev.customSupplierProfile || { name: '', slogan: '' }),
                 [field]: value,
             },
             // Also update the main supplier field if the name is changed
@@ -326,7 +326,7 @@ export default function CertificatePage() {
                 await uploadFile(loggedInUser.businessId, 'certificate_logos', customSupplierLogoFile, () => {});
                 const logoUrl = await getPublicUrl(loggedInUser.businessId, `certificate_logos/${customSupplierLogoFile.name}`);
                 finalCertificateData.customSupplierProfile = {
-                    ...(finalCertificateData.customSupplierProfile || { name: '' }),
+                    ...(finalCertificateData.customSupplierProfile || { name: '', slogan: '' }),
                     logoUrl: logoUrl,
                 };
             }
@@ -434,7 +434,7 @@ export default function CertificatePage() {
         ...(certificateData as Certificate),
         isoLogoUrl: isoLogoPreviewUrl || certificateData.isoLogoUrl,
         customSupplierProfile: {
-            ...(certificateData.customSupplierProfile || { name: '' }),
+            ...(certificateData.customSupplierProfile || { name: '', slogan: '' }),
             logoUrl: customSupplierLogoPreviewUrl || certificateData.customSupplierProfile?.logoUrl
         }
     };
@@ -555,6 +555,10 @@ export default function CertificatePage() {
                                 <div className="space-y-2">
                                     <Label>Supplier Logo</Label>
                                     <Input type="file" accept="image/*" onChange={(e) => setCustomSupplierLogoFile(e.target.files ? e.target.files[0] : null)} />
+                                </div>
+                                <div className="space-y-2 md:col-span-2">
+                                    <Label>Supplier Slogan/Motto</Label>
+                                    <Input value={certificateData.customSupplierProfile?.slogan || ''} onChange={(e) => handleCustomSupplierChange('slogan', e.target.value)} />
                                 </div>
                                 <div className="space-y-2 md:col-span-2">
                                     <Label>Supplier Address</Label>
@@ -823,5 +827,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-    

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -110,6 +111,7 @@ export default function SettingsPage() {
   
   const [editingBusinessName, setEditingBusinessName] = useState('');
   const [editingBusinessAddress, setEditingBusinessAddress] = useState('');
+  const [editingBusinessSlogan, setEditingBusinessSlogan] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -129,6 +131,7 @@ export default function SettingsPage() {
     if (businessProfile) {
       setEditingBusinessName(businessProfile.name || '');
       setEditingBusinessAddress(businessProfile.address || '');
+      setEditingBusinessSlogan(businessProfile.slogan || '');
     }
   }, [businessProfile]);
   
@@ -169,6 +172,7 @@ export default function SettingsPage() {
       const profileData = {
         name: editingBusinessName,
         address: editingBusinessAddress,
+        slogan: editingBusinessSlogan,
         logoUrl: logoUrl
       };
 
@@ -401,6 +405,10 @@ export default function SettingsPage() {
                         <div className="space-y-2">
                             <Label htmlFor="business-name">Business Name</Label>
                             <Input id="business-name" value={editingBusinessName} onChange={(e) => setEditingBusinessName(e.target.value)} />
+                        </div>
+                         <div className="space-y-2">
+                            <Label htmlFor="business-slogan">Business Slogan/Motto</Label>
+                            <Input id="business-slogan" value={editingBusinessSlogan} onChange={(e) => setEditingBusinessSlogan(e.target.value)} />
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="business-address">Business Address</Label>
@@ -798,5 +806,3 @@ export default function SettingsPage() {
     </div>
   );
 }
-
-    

@@ -9,6 +9,7 @@ export type Business = {
     created_at: string;
     address?: string;
     logoUrl?: string | null;
+    slogan?: string;
     subscriptionEndDate?: string | null;
     subscriptionStartDate?: string | null;
 }
@@ -82,6 +83,7 @@ export type CustomSupplierProfile = {
     logoUrl?: string | null;
     email?: string;
     phone?: string;
+    slogan?: string;
 };
 
 export type Certificate = {
