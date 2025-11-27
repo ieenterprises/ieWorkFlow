@@ -3,7 +3,7 @@
 
 import React from "react";
 import { format } from "date-fns";
-import type { Certificate } from "@/lib/types";
+import type { Certificate, CertificateFeature } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -18,11 +18,11 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   ({ data }, ref) => {
     const { businessProfile } = useSettings();
 
-    const renderFeatureRow = (label: string, status?: 'OK' | 'AS' | 'NS' | 'DIM' | string) => (
-        <TableRow>
-            <TableCell className="border-r py-0.5 px-2">{label}</TableCell>
-            <TableCell className="border-r text-center py-0.5 px-2">{status === 'AS' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
-            <TableCell className="text-center py-0.5 px-2">{status === 'DIM' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
+    const renderFeatureRow = (feature: CertificateFeature) => (
+        <TableRow key={feature.id}>
+            <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
+            <TableCell className="border-r text-center py-0.5 px-2">{feature.status === 'AS' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
+            <TableCell className="text-center py-0.5 px-2">{feature.status === 'DIM' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
         </TableRow>
     );
 
@@ -78,33 +78,13 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                 <Table className="border text-[8pt]">
                     <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                     <TableBody>
-                        {renderFeatureRow("Finished Profile", data.threadFeaturesA?.finishedProfile)}
-                        {renderFeatureRow("Thread Profile", data.threadFeaturesA?.threadProfile)}
-                        {renderFeatureRow("Taper", data.threadFeaturesA?.taper)}
-                        {renderFeatureRow("Outer diameter", data.threadFeaturesA?.outerDiameter)}
-                        {renderFeatureRow("Counter bore depth", data.threadFeaturesA?.counterBoreDepth)}
-                        {renderFeatureRow("Thread length", data.threadFeaturesA?.threadLength)}
-                        {renderFeatureRow("Bore back length", data.threadFeaturesA?.boreBackLength)}
-                        {renderFeatureRow("Bore back diameter", data.threadFeaturesA?.boreBackDiameter)}
-                        {renderFeatureRow("Seal", data.threadFeaturesA?.seal)}
-                        {renderFeatureRow("Thread Per Inch", data.threadFeaturesA?.threadPerInch)}
-                        {renderFeatureRow("Lead", data.threadFeaturesA?.lead)}
+                        {(data.threadFeaturesA || []).map(feature => renderFeatureRow(feature))}
                     </TableBody>
                 </Table>
                 <Table className="border-r border-b text-[8pt]">
                     <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                      <TableBody>
-                        {renderFeatureRow("Finished Profile", data.threadFeaturesB?.finishedProfile)}
-                        {renderFeatureRow("Thread Profile", data.threadFeaturesB?.threadProfile)}
-                        {renderFeatureRow("Taper", data.threadFeaturesB?.taper)}
-                        {renderFeatureRow("Shoulder to 1\" thread flank", data.threadFeaturesB?.shoulderTo1ThreadFlank)}
-                        {renderFeatureRow("Thread length", data.threadFeaturesB?.threadLength)}
-                        {renderFeatureRow("Seal", data.threadFeaturesB?.seal)}
-                        {renderFeatureRow("Relief groove width:", data.threadFeaturesB?.reliefGrooveWidth)}
-                        {renderFeatureRow("Outer diameter:", data.threadFeaturesB?.outerDiameter)}
-                        {renderFeatureRow("Thread Per Inch:", data.threadFeaturesB?.threadPerInch)}
-                        {renderFeatureRow("Lead:", data.threadFeaturesB?.lead)}
-                        {renderFeatureRow("Internal diameter:", data.threadFeaturesB?.internalDiameter)}
+                        {(data.threadFeaturesB || []).map(feature => renderFeatureRow(feature))}
                     </TableBody>
                 </Table>
             </div>

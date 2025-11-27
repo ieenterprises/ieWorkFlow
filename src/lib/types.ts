@@ -1,4 +1,5 @@
 
+
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -64,6 +65,12 @@ export type JobOrderItem = {
     inventoryItemId?: string | null;
 };
 
+export type CertificateFeature = {
+    id: string;
+    name: string;
+    status: 'AS' | 'NS' | 'DIM' | string;
+};
+
 export type Certificate = {
     id: string;
     jobOrderId: string;
@@ -89,8 +96,8 @@ export type Certificate = {
     apiRp5ct: 'OK' | 'NS' | 'DIM' | string;
     threadFeatureATitle: string;
     threadFeatureBTitle: string;
-    threadFeaturesA: Record<string, 'OK' | 'NS' | 'DIM' | string>;
-    threadFeaturesB: Record<string, 'OK' | 'NS' | 'DIM' | string>;
+    threadFeaturesA: CertificateFeature[];
+    threadFeaturesB: CertificateFeature[];
     postRepairTreatment: string;
     generalCondition: string;
     remarks: string;
