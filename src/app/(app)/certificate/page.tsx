@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useRef } from "react";
@@ -465,7 +464,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-    
-
-    
