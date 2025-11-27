@@ -240,7 +240,7 @@ export default function JobOrdersPage() {
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
         return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [selectedJobOrder, complaints]);
 
     const associatedCost = useMemo(() => {
@@ -250,7 +250,7 @@ export default function JobOrdersPage() {
     
     const finalBilledCost = useMemo(() => {
         if (!selectedJobOrder) return 0;
-        return selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        return selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
     }, [selectedJobOrder]);
     
     const totalPaid = useMemo(() => {
@@ -623,10 +623,10 @@ export default function JobOrdersPage() {
         setJobForUpload(null);
     };
 
-    const handleToggleDocumentPrivacy = (docPath: string) => {
-        if (!editingJobOrder) return;
+    const handleToggleDocumentPrivacy = async (docPath: string) => {
+        if (!selectedJobOrder) return;
         
-        const updatedDocs = (editingJobOrder.requestDocuments || []).map(doc => {
+        const updatedDocs = (selectedJobOrder.requestDocuments || []).map(doc => {
             const path = typeof doc === 'string' ? doc : doc.path;
             if (path === docPath) {
                 const currentPrivacy = typeof doc === 'string' ? false : (doc.isPrivate || false);
@@ -635,7 +635,27 @@ export default function JobOrdersPage() {
             return typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
         });
 
-        setEditingJobOrder(prev => ({ ...prev, requestDocuments: updatedDocs }));
+        await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
+        
+        // Optimistic update of local state
+        setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+        setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
+
+        toast({ title: "Document Privacy Updated" });
+    };
+
+    const handleDeleteDocument = async (docPath: string) => {
+        if (!selectedJobOrder) return;
+
+        const updatedDocs = (selectedJobOrder.requestDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+
+        await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
+
+        // Optimistic update
+        setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+        setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
+
+        toast({ title: "Document Removed", variant: "destructive" });
     };
     
     const navigateToJobOrderFolder = () => {
@@ -1408,22 +1428,34 @@ export default function JobOrdersPage() {
                                         <h3 className="text-lg font-semibold mb-2">All Documents</h3>
                                         {allJobDocuments.length > 0 ? (
                                             <div className="space-y-2">
-                                                {allJobDocuments.map(doc => (
-                                                    <div key={doc.path} className="flex items-center justify-between p-2 border rounded-md">
-                                                        <div className="flex items-center gap-2 text-sm overflow-hidden">
-                                                        {doc.isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground flex-shrink-0" /> : <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
-                                                        <div className="flex flex-col overflow-hidden">
-                                                            <span className="truncate flex-1 font-medium">{doc.path.split('/').pop()}</span>
-                                                            <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                {allJobDocuments.map(doc => {
+                                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                    const isPrivate = typeof doc === 'string' ? false : (doc.isPrivate || false);
+                                                    return (
+                                                        <div key={docPath} className="flex items-center justify-between p-2 border rounded-md">
+                                                            <div className="flex items-center gap-2 text-sm overflow-hidden">
+                                                            {isPrivate ? <EyeOff className="h-4 w-4 text-muted-foreground flex-shrink-0" /> : <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />}
+                                                            <div className="flex flex-col overflow-hidden">
+                                                                <span className="truncate flex-1 font-medium">{docPath.split('/').pop()}</span>
+                                                                <span className="text-xs text-muted-foreground">{doc.source}</span>
+                                                            </div>
+                                                            </div>
+                                                            <div className="flex items-center flex-shrink-0">
+                                                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleToggleDocumentPrivacy(docPath)}>
+                                                                    {isPrivate ? <Eye className="h-4 w-4"/> : <EyeOff className="h-4 w-4" />}
+                                                                </Button>
+                                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDeleteDocument(docPath)}>
+                                                                    <Trash2 className="h-4 w-4" />
+                                                                </Button>
+                                                                {documentUrls[docPath] ? (
+                                                                    <Button variant="ghost" size="sm" asChild>
+                                                                        <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
+                                                                    </Button>
+                                                                ) : <Loader2 className="h-4 w-4 animate-spin"/>}
+                                                            </div>
                                                         </div>
-                                                        </div>
-                                                        {documentUrls[doc.path] ? (
-                                                            <Button variant="ghost" size="sm" asChild className="flex-shrink-0">
-                                                                <a href={documentUrls[doc.path]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                            </Button>
-                                                        ) : <Loader2 className="h-4 w-4 animate-spin flex-shrink-0"/>}
-                                                    </div>
-                                                ))}
+                                                    )
+                                                })}
                                             </div>
                                         ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
                                     </div>
@@ -2078,3 +2110,6 @@ export default function JobOrdersPage() {
 
 
 
+
+
+    

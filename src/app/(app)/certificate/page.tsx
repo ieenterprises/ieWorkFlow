@@ -554,7 +554,10 @@ export default function CertificatePage() {
                                 </div>
                                 <div className="space-y-2">
                                     <Label>Supplier Logo</Label>
-                                    <Input type="file" accept="image/*" onChange={(e) => setCustomSupplierLogoFile(e.target.files ? e.target.files[0] : null)} />
+                                    <div className="flex items-center gap-2">
+                                        <Input type="file" accept="image/*" onChange={(e) => setCustomSupplierLogoFile(e.target.files ? e.target.files[0] : null)} className="flex-1" />
+                                        {customSupplierLogoFile && <Button variant="ghost" size="sm" onClick={() => setCustomSupplierLogoFile(null)}>Remove</Button>}
+                                    </div>
                                 </div>
                                 <div className="space-y-2 md:col-span-2">
                                     <Label>Supplier Slogan/Motto</Label>
@@ -590,7 +593,10 @@ export default function CertificatePage() {
                         <div className="space-y-2"><Label>Inspection/Exam. Date</Label><Input type="date" value={certificateData.inspectionDate} onChange={(e) => handleDataChange('inspectionDate', e.target.value)} /></div>
                         <div className="space-y-2 col-span-1 md:col-span-2 lg:col-span-3">
                             <Label htmlFor="iso-logo">ISO Certification Logo (Optional)</Label>
-                            <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files ? e.target.files[0] : null)} />
+                            <div className="flex items-center gap-2">
+                                <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files ? e.target.files[0] : null)} className="flex-1" />
+                                {isoLogoFile && <Button variant="ghost" size="sm" onClick={() => setIsoLogoFile(null)}>Remove</Button>}
+                            </div>
                         </div>
                     </div>
 
@@ -827,3 +833,6 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+
+    

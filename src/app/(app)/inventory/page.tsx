@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -469,6 +470,10 @@ export default function InventoryPage() {
             };
         }
         
+        // Remove file references if they were explicitly removed
+        if (editingItem.imageUrl === null) finalItemData.imageUrl = null;
+        if (editingItem.invoicePath === null) finalItemData.invoicePath = null;
+        
         const { id, ...dataToSave } = finalItemData;
 
         if (dialogMode === 'new') {
@@ -929,14 +934,19 @@ export default function InventoryPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="item-image">Item Image</Label>
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
                     {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={48} height={48} className="rounded-md object-cover" />}
-                    <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} />
+                    <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="flex-1" />
+                    {editingItem?.imageUrl && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
                 </div>
               </div>
                <div className="space-y-2">
                 <Label htmlFor="item-invoice">Item Invoice</Label>
-                <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} />
+                 <div className="flex items-center gap-2">
+                    {editingItem?.invoicePath && <Button variant="outline" size="sm" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
+                    <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="flex-1" />
+                    {editingItem?.invoicePath && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
+                </div>
               </div>
               {isSaving && <Progress value={uploadProgress} />}
             </div>
@@ -1293,3 +1303,6 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
+
+    

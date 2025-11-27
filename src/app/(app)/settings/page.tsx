@@ -63,7 +63,6 @@ export default function SettingsPage() {
     workshopStages,
     workshopSettings,
     setWorkshopSettings,
-    certificateStatusOptions,
     addCertificateStatusOption,
     updateCertificateStatusOption,
     deleteCertificateStatusOption,
@@ -114,7 +113,6 @@ export default function SettingsPage() {
   const [editingBusinessEmail, setEditingBusinessEmail] = useState('');
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [isoLogoFile, setIsoLogoFile] = useState<File | null>(null);
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -160,11 +158,15 @@ export default function SettingsPage() {
     toast({ title: 'WorkFlow title updated' });
   };
   
-  const handleSaveProfile = async () => {
+  const handleSaveProfile = async (removeLogo: boolean = false) => {
     if (!loggedInUser?.businessId || !businessProfile) return;
     
     setIsSavingProfile(true);
     let logoUrl = businessProfile.logoUrl;
+    
+    if(removeLogo) {
+        logoUrl = null;
+    }
 
     try {
       if (logoFile) {
@@ -181,13 +183,12 @@ export default function SettingsPage() {
         slogan: editingBusinessSlogan,
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
-        logoUrl: logoUrl || null,
+        logoUrl: logoUrl,
       };
 
       await updateBusinessProfile(profileData);
-      toast({ title: "Business Profile Updated" });
+      toast({ title: removeLogo ? "Logo removed" : "Business Profile Updated" });
       setLogoFile(null);
-      setIsoLogoFile(null);
 
     } catch (error: any) {
       toast({ title: "Error saving profile", description: error.message, variant: "destructive" });
@@ -438,16 +439,21 @@ export default function SettingsPage() {
                             <div className="flex items-center gap-4">
                             {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
                             <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
+                             {businessProfile?.logoUrl && (
+                                <Button variant="destructive" size="sm" onClick={() => handleSaveProfile(true)}>
+                                    <Trash2 className="mr-2 h-4 w-4" /> Remove Logo
+                                </Button>
+                            )}
                             </div>
                         </div>
                          {isSavingProfile && <Progress value={uploadProgress} className="mt-2" />}
                     </CardContent>
-                    <CardHeader>
-                        <Button onClick={handleSaveProfile} disabled={isSavingProfile}>
+                    <CardFooter>
+                        <Button onClick={() => handleSaveProfile()} disabled={isSavingProfile}>
                             {isSavingProfile ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                             Save Profile
                         </Button>
-                    </CardHeader>
+                    </CardFooter>
                 </Card>
             )}
 
@@ -789,3 +795,6 @@ export default function SettingsPage() {
     </div>
   );
 }
+
+
+    
