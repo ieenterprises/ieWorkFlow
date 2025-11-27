@@ -60,9 +60,6 @@ const initialStatusOptions: CertificateStatusOption[] = [
     { id: '1', name: 'AS' },
     { id: '2', name: 'NS' },
     { id: '3', name: 'DIM' },
-    { id: '4', name: 'RE' },
-    { id: '5', name: 'MF' },
-    { id: '6', name: 'N/A' },
 ];
 
 const initialInspectionTypes: CertificateStatusOption[] = [
