@@ -23,10 +23,15 @@ export type TaskRow = Task & {
   createdByInfo?: User;
 }
 
-const CountdownCell = ({ dueDate }: { dueDate: string }) => {
+const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
+    const { dueDate, status, startedAt, completedAt } = row.original;
     const [timeRemaining, setTimeRemaining] = useState('');
 
     useEffect(() => {
+        if (status === 'Completed' || status === 'Rejected') {
+            return; // Stop the timer if task is completed or rejected
+        }
+
         const updateTimer = () => {
             const now = new Date();
             const due = new Date(dueDate);
@@ -54,7 +59,25 @@ const CountdownCell = ({ dueDate }: { dueDate: string }) => {
         const timerId = setInterval(updateTimer, 1000);
 
         return () => clearInterval(timerId);
-    }, [dueDate]);
+    }, [dueDate, status]);
+
+    if (status === 'Completed' && startedAt && completedAt) {
+        const duration = intervalToDuration({
+            start: new Date(startedAt),
+            end: new Date(completedAt)
+        });
+        const parts = [];
+        if (duration.days) parts.push(`${duration.days}d`);
+        if (duration.hours) parts.push(`${duration.hours}h`);
+        if (duration.minutes) parts.push(`${duration.minutes}m`);
+        if (duration.seconds) parts.push(`${duration.seconds}s`);
+        const completionTime = parts.length > 0 ? parts.join(' ') : '0s';
+        return <Badge variant="default">Done in {completionTime}</Badge>;
+    }
+    
+    if (status === 'Rejected') {
+        return <Badge variant="destructive">Rejected</Badge>
+    }
 
     return (
         <Badge variant={timeRemaining === 'Overdue' ? 'destructive' : 'outline'} className="font-mono text-sm">
@@ -97,7 +120,7 @@ export const getColumns = (
   {
     id: 'timeRemaining',
     header: "Time Remaining",
-    cell: ({ row }) => <CountdownCell dueDate={row.original.dueDate} />,
+    cell: ({ row }) => <CountdownCell row={row} />,
   },
   {
     accessorKey: "jobOrderNumber",
