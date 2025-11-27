@@ -14,12 +14,12 @@ type PrintableReceiptProps = {
 
 export const PrintableReceipt = React.forwardRef<HTMLDivElement, PrintableReceiptProps>(
   ({ data, type }, ref) => {
-    const { receiptSettings, currency, loggedInUser } = useSettings();
+    const { receiptSettings, currency, loggedInUser, businessProfile } = useSettings();
     
     const isSale = (d: any): d is Sale => type === 'receipt' && 'order_number' in d;
 
-    // Simplified logic, assumes single business entity for now
-    const currentBranch = { name: "ieWorkFlow", address: "" };
+    // Simplified logic, assumes single business entity
+    const currentBranch = { name: businessProfile?.name, address: businessProfile?.address, slogan: businessProfile?.slogan, email: businessProfile?.email, phone: businessProfile?.phone };
     const branchId = 'main'; // Placeholder
 
     const defaultSettings = {
@@ -52,8 +52,11 @@ export const PrintableReceipt = React.forwardRef<HTMLDivElement, PrintableReceip
               />
             </div>
           )}
-          <h1 className="text-sm font-bold">{currentBranch?.name || "ieOrderFlow POS"}</h1>
-          <p>{currentBranch?.address}</p>
+          <h1 className="text-sm font-bold">{currentBranch?.name || "ieWorkFlow POS"}</h1>
+          {currentBranch.slogan && <p className="italic">{currentBranch.slogan}</p>}
+          {currentBranch.address && <p>{currentBranch.address}</p>}
+          {currentBranch.email && <p>{currentBranch.email}</p>}
+          {currentBranch.phone && <p>{currentBranch.phone}</p>}
           <p>{format(new Date(data.created_at!), "LLL dd, y HH:mm")}</p>
           
           {currentReceiptSettings.header && <p className="pt-1">{currentReceiptSettings.header}</p>}
@@ -143,3 +146,5 @@ export const PrintableReceipt = React.forwardRef<HTMLDivElement, PrintableReceip
   }
 );
 PrintableReceipt.displayName = "PrintableReceipt";
+
+    

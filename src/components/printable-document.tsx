@@ -61,8 +61,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </div>
                         )}
                         <div>
-                        <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
-                        <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address, Anytown'}</p>
+                            <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+                            {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
+                            <div className="text-xs space-y-px mt-1">
+                                {businessProfile?.address && <p>{businessProfile.address}</p>}
+                                {businessProfile?.email && <p>{businessProfile.email}</p>}
+                                {businessProfile?.phone && <p>{businessProfile.phone}</p>}
+                            </div>
                         </div>
                     </div>
                     <div className="text-right">
@@ -165,7 +170,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             )}
             <div>
               <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
-              <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address, Anytown'}</p>
+               {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
+                <div className="text-xs space-y-px mt-1">
+                    {businessProfile?.address && <p>{businessProfile.address}</p>}
+                    {businessProfile?.email && <p>{businessProfile.email}</p>}
+                    {businessProfile?.phone && <p>{businessProfile.phone}</p>}
+                </div>
             </div>
           </div>
           <div className="text-right">
@@ -233,8 +243,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             <span>({currency}{p.amount.toFixed(2)})</span>
                         </div>
                     ))}
-                    <div className="flex justify-between">
-                        <span className="font-semibold">Total Paid:</span>
+                    <div className="flex justify-between font-semibold">
+                        <span >Total Paid:</span>
                         <span className="font-semibold">{currency}{totalPaid.toFixed(2)}</span>
                     </div>
                     <Separator />
@@ -278,3 +288,5 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
   }
 );
 PrintableDocument.displayName = "PrintableDocument";
+
+    
