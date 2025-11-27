@@ -18,13 +18,17 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   ({ data }, ref) => {
     const { businessProfile } = useSettings();
 
-    const renderFeatureRow = (feature: CertificateFeature) => (
-        <TableRow key={feature.id}>
-            <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
-            <TableCell className="border-r text-center py-0.5 px-2">{feature.status === 'AS' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
-            <TableCell className="text-center py-0.5 px-2">{feature.status === 'DIM' ? <Check className="h-4 w-4 inline"/> : ''}</TableCell>
-        </TableRow>
-    );
+    const renderFeatureRow = (feature: CertificateFeature) => {
+        // This function will need to be adapted based on how you want to display multiple statuses.
+        // For now, let's join them.
+        const statusString = Array.isArray(feature.status) ? feature.status.join(', ') : feature.status;
+        return (
+            <TableRow key={feature.id}>
+                <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
+                <TableCell className="text-center py-0.5 px-2">{statusString}</TableCell>
+            </TableRow>
+        );
+    };
 
     return (
       <div ref={ref} className="bg-white text-black p-4 font-sans text-[9pt] leading-snug w-[210mm] min-h-[297mm] border">
@@ -72,17 +76,30 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
              <p><span className="font-bold">Type of inspection:</span> {data.typeOfInspection}</p>
         </div>
 
+        {/* Standard Inspection Grid */}
+        <div className="border-x-2 border-b-2 border-black p-1 text-xs">
+             <div className="grid grid-cols-4">
+                <div className="flex items-center gap-2"><span className="font-bold">Visual Inspection:</span> {data.visualInspection}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">MPI:</span> {data.mpi}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">LPI:</span> {data.lpi}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">API Spec 7-2:</span> {data.apiSpec72}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">API RP7G:</span> {data.apiRp7g}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">DS-1 CAT 2:</span> {data.ds1Cat2}</div>
+                <div className="flex items-center gap-2"><span className="font-bold">API RP 5CT:</span> {data.apiRp5ct}</div>
+            </div>
+        </div>
+
         {/* Thread Features */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
             <div className="grid grid-cols-2">
                 <Table className="border text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="text-center font-bold h-6">Status</TableHead></TableRow></TableHeader>
                     <TableBody>
                         {(data.threadFeaturesA || []).map(feature => renderFeatureRow(feature))}
                     </TableBody>
                 </Table>
                 <Table className="border-r border-b text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="text-center font-bold h-6">Status</TableHead></TableRow></TableHeader>
                      <TableBody>
                         {(data.threadFeaturesB || []).map(feature => renderFeatureRow(feature))}
                     </TableBody>
