@@ -10,6 +10,8 @@ export type Business = {
     address?: string;
     logoUrl?: string | null;
     slogan?: string;
+    email?: string;
+    phone?: string;
     subscriptionEndDate?: string | null;
     subscriptionStartDate?: string | null;
 }

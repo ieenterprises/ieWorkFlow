@@ -75,7 +75,11 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                  <div>
                     <h1 className="text-lg font-bold">{displayProfile?.name || 'Your Company'}</h1>
                     {displayProfile?.slogan && <p className="text-xs italic text-gray-600">{displayProfile.slogan}</p>}
-                    <p className="text-xs">{displayProfile?.address || 'Your Business Address'}</p>
+                    <div className="text-xs space-y-px">
+                        {displayProfile?.address && <p>{displayProfile.address}</p>}
+                        {displayProfile?.email && <p>{displayProfile.email}</p>}
+                        {displayProfile?.phone && <p>{displayProfile.phone}</p>}
+                    </div>
                 </div>
             </div>
              {data.isoLogoUrl && (

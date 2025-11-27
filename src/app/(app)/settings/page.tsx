@@ -112,7 +112,11 @@ export default function SettingsPage() {
   const [editingBusinessName, setEditingBusinessName] = useState('');
   const [editingBusinessAddress, setEditingBusinessAddress] = useState('');
   const [editingBusinessSlogan, setEditingBusinessSlogan] = useState('');
+  const [editingBusinessEmail, setEditingBusinessEmail] = useState('');
+  const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [isoLogoFile, setIsoLogoFile] = useState<File | null>(null);
+
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
@@ -132,6 +136,8 @@ export default function SettingsPage() {
       setEditingBusinessName(businessProfile.name || '');
       setEditingBusinessAddress(businessProfile.address || '');
       setEditingBusinessSlogan(businessProfile.slogan || '');
+      setEditingBusinessEmail(businessProfile.email || '');
+      setEditingBusinessPhone(businessProfile.phone || '');
     }
   }, [businessProfile]);
   
@@ -160,25 +166,38 @@ export default function SettingsPage() {
     
     setIsSavingProfile(true);
     let logoUrl = businessProfile.logoUrl;
+    let isoLogoUrl = businessProfile.isoLogoUrl;
 
     try {
       if (logoFile) {
-        setUploadProgress(0);
+        setUploadProgress(10);
         const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
-        await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, setUploadProgress);
+        await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(10 + p*0.4));
         logoUrl = await getPublicUrl(loggedInUser.businessId, filePath);
       }
+
+      if (isoLogoFile) {
+          setUploadProgress(50);
+          const isoFilePath = `business_logos/${loggedInUser.businessId}/iso_${isoLogoFile.name}`;
+          await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, isoLogoFile, p => setUploadProgress(50 + p * 0.4));
+          isoLogoUrl = await getPublicUrl(loggedInUser.businessId, isoFilePath);
+      }
+      setUploadProgress(100);
 
       const profileData = {
         name: editingBusinessName,
         address: editingBusinessAddress,
         slogan: editingBusinessSlogan,
-        logoUrl: logoUrl
+        email: editingBusinessEmail,
+        phone: editingBusinessPhone,
+        logoUrl,
+        isoLogoUrl,
       };
 
       await updateBusinessProfile(profileData);
       toast({ title: "Business Profile Updated" });
       setLogoFile(null);
+      setIsoLogoFile(null);
 
     } catch (error: any) {
       toast({ title: "Error saving profile", description: error.message, variant: "destructive" });
@@ -414,14 +433,33 @@ export default function SettingsPage() {
                             <Label htmlFor="business-address">Business Address</Label>
                             <Textarea id="business-address" value={editingBusinessAddress} onChange={(e) => setEditingBusinessAddress(e.target.value)} />
                         </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="business-logo">Business Logo</Label>
-                          <div className="flex items-center gap-4">
-                            {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                            <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
-                          </div>
-                           {isSavingProfile && logoFile && <Progress value={uploadProgress} className="mt-2" />}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                                <Label htmlFor="business-email">Business Email</Label>
+                                <Input id="business-email" type="email" value={editingBusinessEmail} onChange={(e) => setEditingBusinessEmail(e.target.value)} />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="business-phone">Business Phone</Label>
+                                <Input id="business-phone" type="tel" value={editingBusinessPhone} onChange={(e) => setEditingBusinessPhone(e.target.value)} />
+                            </div>
                         </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                              <Label htmlFor="business-logo">Business Logo</Label>
+                              <div className="flex items-center gap-4">
+                                {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                                <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
+                              </div>
+                            </div>
+                             <div className="space-y-2">
+                              <Label htmlFor="iso-logo">ISO Certification Logo</Label>
+                              <div className="flex items-center gap-4">
+                                {businessProfile?.isoLogoUrl && <Image src={businessProfile.isoLogoUrl} alt="Current ISO logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                                <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
+                              </div>
+                            </div>
+                        </div>
+                         {isSavingProfile && <Progress value={uploadProgress} className="mt-2" />}
                     </CardContent>
                     <CardHeader>
                         <Button onClick={handleSaveProfile} disabled={isSavingProfile}>
