@@ -78,6 +78,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                 <Table className="border text-[8pt]">
                     <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                     <TableBody>
+                        {renderFeatureRow("Finished Profile", data.threadFeaturesA?.finishedProfile)}
                         {renderFeatureRow("Thread Profile", data.threadFeaturesA?.threadProfile)}
                         {renderFeatureRow("Taper", data.threadFeaturesA?.taper)}
                         {renderFeatureRow("Outer diameter", data.threadFeaturesA?.outerDiameter)}
@@ -137,6 +138,8 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
+
+    
 
     
 

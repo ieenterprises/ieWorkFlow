@@ -49,6 +49,7 @@ const initialCertificateState: Partial<Certificate> = {
     threadFeatureATitle: '6⅝" VAMTOP Box',
     threadFeatureBTitle: '4.75-8 Stub Acme Box',
     threadFeaturesA: {
+        finishedProfile: "OK",
         threadProfile: "OK", taper: "OK", outerDiameter: "OK", counterBoreDepth: "OK",
         threadLength: "OK", boreBackLength: "OK", boreBackDiameter: "OK", seal: "OK",
         threadPerInch: "OK", lead: "OK",
@@ -262,6 +263,7 @@ export default function CertificatePage() {
                                 value={certificateData.threadFeatureATitle} 
                                 onChange={(e) => handleDataChange('threadFeatureATitle', e.target.value)}
                             />
+                            {renderFeatureRow("A", "finishedProfile", "Finished Profile")}
                             {renderFeatureRow("A", "threadProfile", "Thread Profile")}
                             {renderFeatureRow("A", "taper", "Taper")}
                             {renderFeatureRow("A", "outerDiameter", "Outer Diameter")}
@@ -363,3 +365,6 @@ export default function CertificatePage() {
 
     
 
+
+
+    
