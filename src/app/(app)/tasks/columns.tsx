@@ -2,7 +2,7 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { format } from "date-fns"
+import { format, intervalToDuration } from "date-fns"
 import { MoreHorizontal, Edit, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,12 +15,53 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Task, User } from "@/lib/types"
+import { useEffect, useState } from "react"
 
 export type TaskRow = Task & {
   jobOrderNumber?: string;
   assigneesInfo?: User[];
   createdByInfo?: User;
 }
+
+const CountdownCell = ({ dueDate }: { dueDate: string }) => {
+    const [timeRemaining, setTimeRemaining] = useState('');
+
+    useEffect(() => {
+        const updateTimer = () => {
+            const now = new Date();
+            const due = new Date(dueDate);
+            if (now > due) {
+                setTimeRemaining('Overdue');
+                return;
+            }
+
+            const duration = intervalToDuration({ start: now, end: due });
+            const parts = [
+                duration.days ? `${duration.days}d` : '',
+                duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+            ];
+            
+            if (duration.days) {
+                setTimeRemaining(`${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}`);
+            } else {
+                setTimeRemaining(`${parts[1]}:${parts[2]}:${parts[3]}`);
+            }
+        };
+
+        updateTimer();
+        const timerId = setInterval(updateTimer, 1000);
+
+        return () => clearInterval(timerId);
+    }, [dueDate]);
+
+    return (
+        <Badge variant={timeRemaining === 'Overdue' ? 'destructive' : 'outline'} className="font-mono text-sm">
+            {timeRemaining}
+        </Badge>
+    );
+};
 
 export const getColumns = (
     handleOpenDialog: (task: Task) => void,
@@ -52,6 +93,11 @@ export const getColumns = (
     accessorKey: "dueDate",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Due Date" />,
     cell: ({ row }) => format(new Date(row.original.dueDate), 'MMM d, yyyy p'),
+  },
+  {
+    id: 'timeRemaining',
+    header: "Time Remaining",
+    cell: ({ row }) => <CountdownCell dueDate={row.original.dueDate} />,
   },
   {
     accessorKey: "jobOrderNumber",
@@ -90,6 +136,32 @@ export const getColumns = (
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id))
     },
+  },
+  {
+      id: 'timeToComplete',
+      header: 'Time to Complete',
+      accessorFn: (row) => {
+          if (row.status === 'Completed' && row.startedAt && row.completedAt) {
+              const duration = intervalToDuration({
+                  start: new Date(row.startedAt),
+                  end: new Date(row.completedAt)
+              });
+              
+              const parts = [];
+              if (duration.days) parts.push(`${duration.days}d`);
+              if (duration.hours) parts.push(`${duration.hours}h`);
+              if (duration.minutes) parts.push(`${duration.minutes}m`);
+              if (duration.seconds) parts.push(`${duration.seconds}s`);
+
+              return parts.length > 0 ? parts.join(' ') : '0s';
+          }
+          if (row.status === 'In Progress') return 'In Progress...';
+          return 'N/A';
+      },
+      cell: ({ row }) => {
+        const timeToComplete = row.getValue("timeToComplete") as string;
+        return <div className="text-sm text-muted-foreground">{timeToComplete}</div>;
+      }
   },
   {
     id: "actions",
