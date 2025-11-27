@@ -452,9 +452,6 @@ export default function DashboardPage() {
                             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenTaskPreview(task)}>
                                 <Eye className="h-4 w-4"/>
                             </Button>
-                             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenTaskEdit(task)}>
-                                <Edit className="h-4 w-4"/>
-                            </Button>
                         </div>
                     </div>
                     <Separator />
