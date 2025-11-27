@@ -106,7 +106,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
 
         {/* Thread Features */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-            <div className="grid grid-cols-2 gap-px bg-black">
+            <div className="grid grid-cols-2 gap-2">
                 {renderFeatureTable(data.threadFeatureATitle, data.threadFeaturesA || [])}
                 {renderFeatureTable(data.threadFeatureBTitle, data.threadFeaturesB || [])}
             </div>
