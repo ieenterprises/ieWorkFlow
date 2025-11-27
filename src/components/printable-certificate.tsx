@@ -3,7 +3,7 @@
 
 import React from "react";
 import { format } from "date-fns";
-import type { Certificate, CertificateFeature } from "@/lib/types";
+import type { Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -12,20 +12,41 @@ import { Check } from "lucide-react";
 
 type PrintableCertificateProps = {
   data: Certificate;
+  inspectionStatusOptions: CertificateStatusOption[];
 };
 
 export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCertificateProps>(
-  ({ data }, ref) => {
+  ({ data, inspectionStatusOptions }, ref) => {
     const { businessProfile } = useSettings();
 
-    const renderFeatureRow = (feature: CertificateFeature) => {
-        const statusString = Array.isArray(feature.status) ? feature.status.join(', ') : feature.status;
+    const renderFeatureTable = (title: string, features: CertificateFeature[]) => {
         return (
-            <TableRow key={feature.id}>
-                <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
-                <TableCell className="text-center py-0.5 px-2">{statusString}</TableCell>
-            </TableRow>
-        );
+            <Table className="border text-[8pt]">
+                <TableHeader>
+                    <TableRow>
+                        <TableHead className="border-r font-bold h-6 text-center" colSpan={1 + inspectionStatusOptions.length}>{title}</TableHead>
+                    </TableRow>
+                     <TableRow>
+                        <TableHead className="border-r font-bold h-6">FEATURES</TableHead>
+                        {inspectionStatusOptions.map(opt => (
+                            <TableHead key={opt.id} className="text-center font-bold h-6 w-12">{opt.name}</TableHead>
+                        ))}
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    {features.map(feature => (
+                         <TableRow key={feature.id}>
+                            <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
+                            {inspectionStatusOptions.map(opt => (
+                                <TableCell key={opt.id} className="text-center py-0.5 px-2">
+                                    {(feature.status || []).includes(opt.name) && <Check className="h-3 w-3 mx-auto" />}
+                                </TableCell>
+                            ))}
+                        </TableRow>
+                    ))}
+                </TableBody>
+            </Table>
+        )
     };
 
     return (
@@ -85,19 +106,9 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
 
         {/* Thread Features */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-            <div className="grid grid-cols-2">
-                <Table className="border text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="text-center font-bold h-6">Status</TableHead></TableRow></TableHeader>
-                    <TableBody>
-                        {(data.threadFeaturesA || []).map(feature => renderFeatureRow(feature))}
-                    </TableBody>
-                </Table>
-                <Table className="border-r border-b text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="text-center font-bold h-6">Status</TableHead></TableRow></TableHeader>
-                     <TableBody>
-                        {(data.threadFeaturesB || []).map(feature => renderFeatureRow(feature))}
-                    </TableBody>
-                </Table>
+            <div className="grid grid-cols-2 gap-px bg-black">
+                {renderFeatureTable(data.threadFeatureATitle, data.threadFeaturesA || [])}
+                {renderFeatureTable(data.threadFeatureBTitle, data.threadFeaturesB || [])}
             </div>
         </div>
 

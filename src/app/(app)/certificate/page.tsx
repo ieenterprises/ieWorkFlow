@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
-import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, Settings, ListPlus } from "lucide-react";
+import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, ListPlus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
@@ -591,7 +591,7 @@ export default function CertificatePage() {
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
-                                <PrintableCertificate ref={printRef} data={printableCertificateData} />
+                                <PrintableCertificate ref={printRef} data={printableCertificateData} inspectionStatusOptions={inspectionStatusOptions} />
                             </div>
                         </ScrollArea>
                     </div>
