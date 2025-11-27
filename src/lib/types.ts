@@ -71,6 +71,12 @@ export type CertificateFeature = {
     status: string[];
 };
 
+export type CertificateStatusOption = {
+    id: string;
+    name: string;
+    businessId: string;
+};
+
 export type Certificate = {
     id: string;
     jobOrderId: string;
@@ -829,6 +835,8 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
 
     
 

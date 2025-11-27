@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart, Banknote } from "lucide-react";
+import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart, Banknote, FileSignature } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings } from "@/hooks/use-settings";
+import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption } from "@/hooks/use-settings";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -30,6 +30,7 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
+  { id: "certificate", label: "Certificate", icon: FileSignature },
   { id: "taxes_currency", label: "Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
   { id: "subscription", label: "Subscription", icon: ShoppingCart },
@@ -52,6 +53,7 @@ const currencies = [
 const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: false };
 const EMPTY_PAYMENT_TYPE: Partial<PaymentType> = { name: '', type: 'Other' };
 const EMPTY_WORKSHOP_STAGE: Partial<WorkshopStage> = { name: '', order: 1 };
+const EMPTY_CERTIFICATE_STATUS: Partial<CertificateStatusOption> = { name: '' };
 
 export default function SettingsPage() {
   const { 
@@ -61,6 +63,10 @@ export default function SettingsPage() {
     workshopStages,
     workshopSettings,
     setWorkshopSettings,
+    certificateStatusOptions,
+    addCertificateStatusOption,
+    updateCertificateStatusOption,
+    deleteCertificateStatusOption,
     taxes,
     currency,
     paymentTypes,
@@ -93,6 +99,9 @@ export default function SettingsPage() {
   
   const [isWorkshopStageDialogOpen, setIsWorkshopStageDialogOpen] = useState(false);
   const [editingWorkshopStage, setEditingWorkshopStage] = useState<Partial<WorkshopStage> | null>(null);
+
+  const [isCertificateStatusDialogOpen, setIsCertificateStatusDialogOpen] = useState(false);
+  const [editingCertificateStatus, setEditingCertificateStatus] = useState<Partial<CertificateStatusOption> | null>(null);
 
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [generatedCode, setGeneratedCode] = useState<AccessCode | null>(null);
@@ -206,6 +215,29 @@ export default function SettingsPage() {
       toast({ title: "WorkFlow Stage Added" });
     }
     setIsWorkshopStageDialogOpen(false);
+  };
+
+  // Certificate Status Handlers
+  const handleOpenCertificateStatusDialog = (status: Partial<CertificateStatusOption> | null) => {
+    setEditingCertificateStatus(status ? { ...status } : EMPTY_CERTIFICATE_STATUS);
+    setIsCertificateStatusDialogOpen(true);
+  };
+
+  const handleSaveCertificateStatus = () => {
+    if (!editingCertificateStatus?.name) return;
+    if (editingCertificateStatus.id) {
+      updateCertificateStatusOption(editingCertificateStatus.id, { name: editingCertificateStatus.name });
+      toast({ title: "Status Option Updated" });
+    } else {
+      addCertificateStatusOption({ name: editingCertificateStatus.name });
+      toast({ title: "Status Option Added" });
+    }
+    setIsCertificateStatusDialogOpen(false);
+  };
+
+  const handleDeleteCertificateStatus = (id: string) => {
+    deleteCertificateStatusOption(id);
+    toast({ title: "Status Option Deleted" });
   };
 
 
@@ -466,6 +498,41 @@ export default function SettingsPage() {
                     </Card>
                 </div>
             )}
+            
+            {activeSection === 'certificate' && (
+                 <Card>
+                    <CardHeader className="flex flex-row items-start justify-between">
+                        <div>
+                            <CardTitle>Certificate Status Options</CardTitle>
+                            <CardDescription>Manage the checklist options for the Certificate of Conformity.</CardDescription>
+                        </div>
+                        <Button onClick={() => handleOpenCertificateStatusDialog(null)}>
+                            <PlusCircle className="mr-2 h-4 w-4"/> Add Option
+                        </Button>
+                    </CardHeader>
+                    <CardContent>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Option Name</TableHead>
+                                    <TableHead className="text-right">Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {certificateStatusOptions.map(opt => (
+                                    <TableRow key={opt.id}>
+                                        <TableCell className="font-medium">{opt.name}</TableCell>
+                                        <TableCell className="text-right">
+                                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleOpenCertificateStatusDialog(opt)}><Edit className="h-4 w-4" /></Button>
+                                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleDeleteCertificateStatus(opt.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+            )}
 
 
             {activeSection === 'taxes_currency' && (
@@ -706,6 +773,30 @@ export default function SettingsPage() {
             </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={isCertificateStatusDialogOpen} onOpenChange={setIsCertificateStatusDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+                <DialogTitle>{editingCertificateStatus?.id ? 'Edit Status Option' : 'Add New Status Option'}</DialogTitle>
+            </DialogHeader>
+            <div className="py-4 space-y-2">
+                <Label htmlFor="status-name">Option Name</Label>
+                <Input 
+                    id="status-name" 
+                    value={editingCertificateStatus?.name || ''} 
+                    onChange={(e) => setEditingCertificateStatus(prev => ({...prev, name: e.target.value}))}
+                    placeholder="e.g., AS, NS, REPAIR"
+                />
+            </div>
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsCertificateStatusDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleSaveCertificateStatus}>Save</Button>
+            </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </div>
   );
 }
+
+    

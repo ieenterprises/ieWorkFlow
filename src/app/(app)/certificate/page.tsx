@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, Certificate, CertificateFeature } from "@/lib/types";
+import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
 import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -88,10 +88,8 @@ const initialCertificateState: Partial<Certificate> = {
     jobOrderItemId: "",
 };
 
-const STATUS_OPTIONS = ["AS", "NS", "DIM", "RE", "MF", "N/A"];
-
 export default function CertificatePage() {
-    const { jobOrders, businessProfile, loggedInUser } = useSettings();
+    const { jobOrders, businessProfile, loggedInUser, certificateStatusOptions } = useSettings();
     const [selectedJobId, setSelectedJobId] = useState<string>('');
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
@@ -248,15 +246,15 @@ export default function CertificatePage() {
         <div key={feature.id} className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 border-b py-2">
             <Label className="truncate font-medium">{feature.name}</Label>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                {STATUS_OPTIONS.map(opt => (
-                    <div key={opt} className="flex items-center space-x-2">
+                {(certificateStatusOptions || []).map(opt => (
+                    <div key={opt.id} className="flex items-center space-x-2">
                         <Checkbox
-                            id={`${section}-${feature.id}-${opt}`}
-                            checked={(feature.status || []).includes(opt)}
-                            onCheckedChange={(checked) => handleFeatureChange(section, feature.id, opt, !!checked)}
+                            id={`${section}-${feature.id}-${opt.name}`}
+                            checked={(feature.status || []).includes(opt.name)}
+                            onCheckedChange={(checked) => handleFeatureChange(section, feature.id, opt.name, !!checked)}
                         />
-                        <Label htmlFor={`${section}-${feature.id}-${opt}`} className="text-sm font-normal">
-                            {opt}
+                        <Label htmlFor={`${section}-${feature.id}-${opt.name}`} className="text-sm font-normal">
+                            {opt.name}
                         </Label>
                     </div>
                 ))}
@@ -464,3 +462,5 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+    
