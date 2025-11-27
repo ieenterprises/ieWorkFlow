@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
-import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2 } from "lucide-react";
+import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, Settings } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
@@ -55,6 +55,15 @@ const initialFeaturesB: CertificateFeature[] = [
     { id: '23', name: 'Internal Diameter', status: ['AS'] },
 ];
 
+const initialStatusOptions: Omit<CertificateStatusOption, 'businessId'>[] = [
+    { id: '1', name: 'AS' },
+    { id: '2', name: 'NS' },
+    { id: '3', name: 'DIM' },
+    { id: '4', name: 'RE' },
+    { id: '5', name: 'MF' },
+    { id: '6', name: 'N/A' },
+];
+
 const initialCertificateState: Partial<Certificate> = {
     customer: "",
     supplier: "",
@@ -89,10 +98,12 @@ const initialCertificateState: Partial<Certificate> = {
 };
 
 export default function CertificatePage() {
-    const { jobOrders, businessProfile, loggedInUser, certificateStatusOptions } = useSettings();
+    const { jobOrders, businessProfile, loggedInUser } = useSettings();
     const [selectedJobId, setSelectedJobId] = useState<string>('');
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
+    const [certificateStatusOptions, setCertificateStatusOptions] = useState(initialStatusOptions);
+
 
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
     const [itemPopover, setItemPopover] = useState(false);
@@ -106,6 +117,9 @@ export default function CertificatePage() {
 
     const [isFeatureDialogOpen, setIsFeatureDialogOpen] = useState(false);
     const [editingFeature, setEditingFeature] = useState<{ section: 'A' | 'B', feature: CertificateFeature } | null>(null);
+
+    const [isStatusOptionDialogOpen, setIsStatusOptionDialogOpen] = useState(false);
+    const [editingStatusOption, setEditingStatusOption] = useState<Omit<CertificateStatusOption, 'businessId'> | null>(null);
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
@@ -242,6 +256,29 @@ export default function CertificatePage() {
         }
     };
 
+    const handleOpenStatusOptionDialog = (option: Omit<CertificateStatusOption, 'businessId'> | null) => {
+        setEditingStatusOption(option);
+        setIsStatusOptionDialogOpen(true);
+    };
+
+    const handleSaveStatusOption = () => {
+        if (!editingStatusOption?.name) return;
+
+        if (editingStatusOption.id) {
+            // Update existing
+            setCertificateStatusOptions(prev => prev.map(opt => opt.id === editingStatusOption.id ? editingStatusOption : opt));
+        } else {
+            // Add new
+            setCertificateStatusOptions(prev => [...prev, { ...editingStatusOption, id: Date.now().toString() }]);
+        }
+        setEditingStatusOption(null); // Clear editing state after save
+    };
+
+    const handleDeleteStatusOption = (optionId: string) => {
+        setCertificateStatusOptions(prev => prev.filter(opt => opt.id !== optionId));
+    };
+
+
     const renderFeatureRow = (section: 'A' | 'B', feature: CertificateFeature) => (
         <div key={feature.id} className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 border-b py-2">
             <Label className="truncate font-medium">{feature.name}</Label>
@@ -272,8 +309,15 @@ export default function CertificatePage() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Certificate Details</CardTitle>
-                    <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
+                    <div className="flex justify-between items-start">
+                        <div>
+                            <CardTitle>Certificate Details</CardTitle>
+                            <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
+                        </div>
+                        <Button variant="outline" size="sm" onClick={() => handleOpenStatusOptionDialog(null)}>
+                            <Settings className="mr-2 h-4 w-4" /> Manage Status Options
+                        </Button>
+                    </div>
                 </CardHeader>
                 <CardContent className="space-y-6">
                     {/* --- Job and Item Selection --- */}
@@ -459,6 +503,51 @@ export default function CertificatePage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* Manage Status Options Dialog */}
+            <Dialog open={isStatusOptionDialogOpen} onOpenChange={setIsStatusOptionDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Manage Certificate Status Options</DialogTitle>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="flex items-center gap-2">
+                            <Input
+                                placeholder={editingStatusOption ? "Enter new name..." : "New status option name..."}
+                                value={editingStatusOption?.name || ''}
+                                onChange={(e) => setEditingStatusOption(prev => ({ ...(prev || { id: '', name: '' }), name: e.target.value }))}
+                            />
+                            <Button onClick={handleSaveStatusOption}>
+                                {editingStatusOption?.id ? "Update" : "Add"}
+                            </Button>
+                            {editingStatusOption && (
+                                <Button variant="ghost" onClick={() => setEditingStatusOption(null)}>Cancel</Button>
+                            )}
+                        </div>
+                        <ScrollArea className="h-48">
+                            <div className="space-y-2 pr-4">
+                            {certificateStatusOptions.map(opt => (
+                                <div key={opt.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <span className="font-medium">{opt.name}</span>
+                                    <div className="flex gap-1">
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenStatusOptionDialog(opt)}>
+                                            <Edit className="h-4 w-4" />
+                                        </Button>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteStatusOption(opt.id)}>
+                                            <Trash2 className="h-4 w-4 text-destructive" />
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))}
+                            </div>
+                        </ScrollArea>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsStatusOptionDialogOpen(false)}>Close</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
         </div>
     );
 }

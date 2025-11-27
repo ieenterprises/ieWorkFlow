@@ -93,13 +93,13 @@ export type Certificate = {
     materialGrade: string;
     scopeOfWork: string;
     typeOfInspection: string;
-    visualInspection: 'OK' | 'NS' | 'DIM' | string;
-    mpi: 'OK' | 'NS' | 'DIM' | string;
-    lpi: 'OK' | 'NS' | 'DIM' | string;
-    apiSpec72: 'OK' | 'NS' | 'DIM' | string;
-    apiRp7g: 'OK' | 'NS' | 'DIM' | string;
-    ds1Cat2: 'OK' | 'NS' | 'DIM' | string;
-    apiRp5ct: 'OK' | 'NS' | 'DIM' | string;
+    visualInspection: 'AS' | 'NS' | 'DIM' | string;
+    mpi: 'AS' | 'NS' | 'DIM' | string;
+    lpi: 'AS' | 'NS' | 'DIM' | string;
+    apiSpec72: 'AS' | 'NS' | 'DIM' | string;
+    apiRp7g: 'AS' | 'NS' | 'DIM' | string;
+    ds1Cat2: 'AS' | 'NS' | 'DIM' | string;
+    apiRp5ct: 'AS' | 'NS' | 'DIM' | string;
     threadFeatureATitle: string;
     threadFeatureBTitle: string;
     threadFeaturesA: CertificateFeature[];
@@ -835,6 +835,8 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
 
     
 

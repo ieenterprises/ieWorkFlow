@@ -48,7 +48,6 @@ type SettingsContextType = {
     posDevices: PosDeviceType[];
     printers: PrinterType[];
     workshopStages: WorkshopStage[];
-    certificateStatusOptions: CertificateStatusOption[];
     receiptSettings: Record<string, ReceiptSettings>;
     paymentTypes: PaymentType[];
     taxes: Tax[];
@@ -85,9 +84,6 @@ type SettingsContextType = {
     addWorkshopStage: (stage: Omit<WorkshopStage, 'id' | 'businessId'>) => Promise<void>;
     updateWorkshopStage: (id: string, stage: Partial<WorkshopStage>) => Promise<void>;
     deleteWorkshopStage: (id: string) => Promise<boolean>;
-    addCertificateStatusOption: (option: Omit<CertificateStatusOption, 'id' | 'businessId'>) => Promise<void>;
-    updateCertificateStatusOption: (id: string, option: Partial<CertificateStatusOption>) => Promise<void>;
-    deleteCertificateStatusOption: (id: string) => Promise<void>;
     setReceiptSettings: (value: React.SetStateAction<Record<string, ReceiptSettings>>) => void;
     addPaymentType: (pt: Omit<PaymentType, 'id' | 'businessId'>) => Promise<void>;
     updatePaymentType: (id: string, pt: Partial<PaymentType>) => Promise<void>;
@@ -199,7 +195,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [posDevices, setPosDevices] = useState<PosDeviceType[]>([]);
     const [printers, setPrintersState] = useState<PrinterType[]>([]);
     const [workshopStages, setWorkshopStagesState] = useState<WorkshopStage[]>([]);
-    const [certificateStatusOptions, setCertificateStatusOptionsState] = useState<CertificateStatusOption[]>([]);
     const [receiptSettings, setReceiptSettingsState] = useState<Record<string, ReceiptSettings>>({});
     const [paymentTypes, setPaymentTypesState] = useState<PaymentType[]>([]);
     const [taxes, setTaxesState] = useState<Tax[]>([]);
@@ -381,7 +376,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         pos_devices: setPosDevices,
                         printers: setPrintersState,
                         workshop_stages: setWorkshopStagesState,
-                        certificate_status_options: setCertificateStatusOptionsState,
                         taxes: setTaxesState,
                         payment_types: setPaymentTypesState,
                         shifts: setShiftsState,
@@ -431,7 +425,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCategoriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
-                    setShiftsState, setAccessCodes, setCertificateStatusOptionsState
+                    setShiftsState, setAccessCodes, 
                 ];
                 allSetters.forEach(setter => (setter as any)([])); // Reset array states
                 setPlatformSettings({}); setBusinessProfile(null);
@@ -592,9 +586,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         await deleteDoc(doc(db, 'workshop_stages', id));
         return true;
     };
-    const addCertificateStatusOption = addDocFactory('certificate_status_options');
-    const updateCertificateStatusOption = updateDocFactory('certificate_status_options');
-    const deleteCertificateStatusOption = deleteDocFactory('certificate_status_options');
     const addPaymentType = addDocFactory('payment_types');
     const updatePaymentType = updateDocFactory('payment_types');
     const deletePaymentType = deleteDocFactory('payment_types');
@@ -866,7 +857,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         posDevices, addPosDevice, updatePosDevice, deletePosDevice,
         printers, 
         workshopStages, addWorkshopStage, updateWorkshopStage, deleteWorkshopStage,
-        certificateStatusOptions, addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         receiptSettings, setReceiptSettings,
         paymentTypes, addPaymentType, updatePaymentType, deletePaymentType,
         taxes, addTax, updateTax, deleteTax,
@@ -923,5 +913,7 @@ export function useSettings() {
     }
     return context;
 }
+
+    
 
     
