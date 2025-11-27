@@ -19,8 +19,6 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
     const { businessProfile } = useSettings();
 
     const renderFeatureRow = (feature: CertificateFeature) => {
-        // This function will need to be adapted based on how you want to display multiple statuses.
-        // For now, let's join them.
         const statusString = Array.isArray(feature.status) ? feature.status.join(', ') : feature.status;
         return (
             <TableRow key={feature.id}>
@@ -33,14 +31,23 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
     return (
       <div ref={ref} className="bg-white text-black p-4 font-sans text-[9pt] leading-snug w-[210mm] min-h-[297mm] border">
         {/* Header */}
-        <header className="text-center mb-4">
-            {businessProfile?.logoUrl && (
-                <div className="relative w-20 h-10 mx-auto mb-1">
-                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+        <header className="flex justify-between items-center mb-4">
+            <div className="flex items-center gap-2">
+                {businessProfile?.logoUrl && (
+                    <div className="relative w-24 h-12">
+                        <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                    </div>
+                )}
+                 <div>
+                    <h1 className="text-lg font-bold">{businessProfile?.name || 'Your Company'}</h1>
+                    <p className="text-xs">{businessProfile?.address || 'Your Business Address'}</p>
+                </div>
+            </div>
+             {data.isoLogoUrl && (
+                <div className="relative w-16 h-16">
+                    <Image src={data.isoLogoUrl} alt="ISO Logo" fill style={{objectFit: 'contain'}} />
                 </div>
             )}
-            <h1 className="text-lg font-bold">{businessProfile?.name || 'Your Company'}</h1>
-            <p className="text-xs">{businessProfile?.address || 'Your Business Address'}</p>
         </header>
 
         <h2 className="text-center font-bold text-lg border-y-2 border-black py-1 my-2">CERTIFICATE OF CONFORMITY</h2>
@@ -73,20 +80,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
 
         {/* Inspection Type */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-             <p><span className="font-bold">Type of inspection:</span> {data.typeOfInspection}</p>
-        </div>
-
-        {/* Standard Inspection Grid */}
-        <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-             <div className="grid grid-cols-4">
-                <div className="flex items-center gap-2"><span className="font-bold">Visual Inspection:</span> {data.visualInspection}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">MPI:</span> {data.mpi}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">LPI:</span> {data.lpi}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">API Spec 7-2:</span> {data.apiSpec72}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">API RP7G:</span> {data.apiRp7g}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">DS-1 CAT 2:</span> {data.ds1Cat2}</div>
-                <div className="flex items-center gap-2"><span className="font-bold">API RP 5CT:</span> {data.apiRp5ct}</div>
-            </div>
+             <p><span className="font-bold">Type of inspection:</span> {(data.typeOfInspection || []).join(', ')}</p>
         </div>
 
         {/* Thread Features */}
@@ -109,7 +103,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
 
         {/* Post-repair & General Condition */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
-            <p><span className="font-bold">Post-repair Treatment:</span> {data.postRepairTreatment}</p>
+            <p><span className="font-bold">Post-repair Treatment:</span> {(data.postRepairTreatment || []).join(', ')}</p>
         </div>
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
             <p><span className="font-bold">General condition:</span> {data.generalCondition}</p>
@@ -135,9 +129,3 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
-
-    
-
-    
-
-    

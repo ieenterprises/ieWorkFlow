@@ -91,24 +91,19 @@ export type Certificate = {
     quantity: string;
     materialGrade: string;
     scopeOfWork: string;
-    typeOfInspection: string[]; // Changed to array
-    visualInspection: string;
-    mpi: string;
-    lpi: string;
-    apiSpec72: string;
-    apiRp7g: string;
-    ds1Cat2: string;
-    apiRp5ct: string;
+    typeOfInspection: string[]; 
+    postRepairTreatment: string[];
     threadFeatureATitle: string;
     threadFeatureBTitle: string;
     threadFeaturesA: CertificateFeature[];
     threadFeaturesB: CertificateFeature[];
-    postRepairTreatment: string[]; // Changed to array
     generalCondition: string;
     remarks: string;
     inspectorName: string;
     inspectorQualification: string;
+    isoLogoUrl?: string | null;
 }
+
 
 export type Payment = {
     id: string;
@@ -834,11 +829,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    
-
-    
-
-    
-
-    

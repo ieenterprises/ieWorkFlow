@@ -99,6 +99,7 @@ const initialCertificateState: Partial<Certificate> = {
     inspectorQualification: "",
     jobOrderId: "",
     jobOrderItemId: "",
+    isoLogoUrl: null,
 };
 
 
@@ -109,6 +110,7 @@ export default function CertificatePage() {
     const [selectedJobId, setSelectedJobId] = useState<string>('');
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
+    const [isoLogoFile, setIsoLogoFile] = useState<File | null>(null);
     
     // State for dynamic options
     const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
@@ -228,11 +230,40 @@ export default function CertificatePage() {
             [featureKey]: prev[featureKey]?.filter(f => f.id !== featureId)
         }));
     };
-    
-    const handleGeneratePdf = async () => {
-        if (!printRef.current || !certificateData || !loggedInUser?.businessId) return;
-      
+
+    const handlePrepareAndGeneratePdf = async () => {
+        if (!loggedInUser?.businessId) return;
+
         setIsGeneratingPdf(true);
+        let finalCertificateData = { ...certificateData };
+
+        try {
+            if (isoLogoFile) {
+                const logoPath = `certificate_logos/${Date.now()}_${isoLogoFile.name}`;
+                await uploadFile(loggedInUser.businessId, 'certificate_logos', isoLogoFile, () => {});
+                const logoUrl = await getPublicUrl(loggedInUser.businessId, logoPath);
+                finalCertificateData.isoLogoUrl = logoUrl;
+                setCertificateData(finalCertificateData); // Update state to pass to printable component
+            }
+
+            // The state update might not be synchronous, so we pass the final data directly
+            await generatePdf(finalCertificateData as Certificate);
+            
+        } catch (error: any) {
+             toast({ title: "Error Processing PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
+             setIsGeneratingPdf(false);
+        }
+    };
+    
+    const generatePdf = async (certData: Certificate) => {
+        if (!printRef.current) return;
+        // Temporarily set data for printing
+        const originalData = certificateData;
+        setCertificateData(certData);
+
+        // Allow time for the component to re-render with the new data
+        await new Promise(resolve => setTimeout(resolve, 100));
+      
         try {
             const content = printRef.current;
             const canvas = await html2canvas(content, { scale: 2, useCORS: true });
@@ -250,21 +281,22 @@ export default function CertificatePage() {
             pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
             const pdfBlob = pdf.output('blob');
 
-            const fileName = `certificate-${certificateData.certificateNumber || Date.now()}.pdf`;
+            const fileName = `certificate-${certData.certificateNumber || Date.now()}.pdf`;
             const filePath = `generated_documents/${fileName}`;
-            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+            await uploadFile(loggedInUser!.businessId!, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
             
-            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            const url = await getPublicUrl(loggedInUser!.businessId!, filePath);
             
             sessionStorage.setItem('pdfUrl', url);
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
       
         } catch (error: any) {
-            toast({ title: "Error Processing PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
+            toast({ title: "Error Generating PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
         } finally {
             setIsGeneratingPdf(false);
             setIsPrintDialogOpen(false);
+            setCertificateData(originalData); // Restore original data
         }
     };
     
@@ -420,6 +452,10 @@ export default function CertificatePage() {
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
                         <div className="space-y-2"><Label>PO Ref</Label><Input value={certificateData.poRef} onChange={(e) => handleDataChange('poRef', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Inspection/Exam. Date</Label><Input type="date" value={certificateData.inspectionDate} onChange={(e) => handleDataChange('inspectionDate', e.target.value)} /></div>
+                        <div className="space-y-2 col-span-1 md:col-span-2 lg:col-span-3">
+                            <Label htmlFor="iso-logo">ISO Certification Logo (Optional)</Label>
+                            <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files ? e.target.files[0] : null)} />
+                        </div>
                     </div>
 
                     <Separator />
@@ -547,7 +583,7 @@ export default function CertificatePage() {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                        <Button onClick={handlePrepareAndGeneratePdf} disabled={isGeneratingPdf}>
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
                             {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
                         </Button>
