@@ -1,17 +1,16 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -24,10 +23,18 @@ import { db } from "@/lib/firebase";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 
+const EMPTY_TASK: Partial<Task> = {
+  description: "",
+  assignedTo: "",
+  dueDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0],
+  status: "Pending",
+};
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, addTask } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -41,6 +48,10 @@ export default function WorkFlowPage() {
 
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
+    
+    const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
+    const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
+    const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
 
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
@@ -270,6 +281,39 @@ export default function WorkFlowPage() {
             toast({ title: "Error updating status", description: error.message, variant: "destructive" });
         }
     };
+    
+    const handleOpenTaskDialog = (job: JobOrder) => {
+        setSelectedJobForTask(job);
+        setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id });
+        setIsTaskDialogOpen(true);
+    };
+
+    const handleSaveTask = async () => {
+        if (!editingTask || !loggedInUser?.businessId || !editingTask.description || !editingTask.assignedTo || !editingTask.dueDate) {
+            toast({ title: "Missing Information", description: "Please fill out all required task fields.", variant: "destructive" });
+            return;
+        }
+
+        const taskData: Omit<Task, 'id' | 'businessId'> = {
+            description: editingTask.description,
+            jobOrderId: editingTask.jobOrderId || "",
+            assignedTo: editingTask.assignedTo,
+            createdBy: loggedInUser.id,
+            dueDate: editingTask.dueDate,
+            status: 'Pending',
+            createdAt: new Date().toISOString(),
+        };
+
+        try {
+            await addTask(taskData);
+            toast({ title: "Task Created" });
+            setIsTaskDialogOpen(false);
+            setEditingTask(null);
+            setSelectedJobForTask(null);
+        } catch (error: any) {
+            toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -307,6 +351,9 @@ export default function WorkFlowPage() {
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
                                             )}
+                                            <Button variant="outline" size="sm" onClick={() => handleOpenTaskDialog(job)}>
+                                                <ListChecks className="mr-2 h-4 w-4" /> Create Task
+                                            </Button>
                                             <Button variant="outline" size="sm" onClick={() => handleOpenUploadDialog(job)}>
                                                 <UploadCloud className="mr-2 h-4 w-4" /> Upload Document
                                             </Button>
@@ -523,13 +570,63 @@ export default function WorkFlowPage() {
                 </DialogContent>
             </Dialog>
 
-             <DocumentUploadDialog
+            <DocumentUploadDialog
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
                 jobOrder={selectedJobForUpload}
                 onUploadComplete={handleUploadComplete}
             />
+
+            {/* Create Task Dialog */}
+            <Dialog open={isTaskDialogOpen} onOpenChange={setIsTaskDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Create Task for Job #{selectedJobForTask?.jobOrderNumber}</DialogTitle>
+                    </DialogHeader>
+                    {editingTask && (
+                        <div className="space-y-4 py-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="task-description">Task Description</Label>
+                                <Textarea
+                                    id="task-description"
+                                    placeholder="Describe the task to be performed..."
+                                    value={editingTask.description || ''}
+                                    onChange={(e) => setEditingTask(prev => prev ? { ...prev, description: e.target.value } : null)}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="task-assignee">Assign To</Label>
+                                <Select
+                                    value={editingTask.assignedTo}
+                                    onValueChange={(value) => setEditingTask(prev => prev ? { ...prev, assignedTo: value } : null)}
+                                >
+                                    <SelectTrigger id="task-assignee">
+                                        <SelectValue placeholder="Select an employee..." />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {users.map(user => (
+                                            <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="task-due-date">Due Date</Label>
+                                <Input
+                                    id="task-due-date"
+                                    type="date"
+                                    value={editingTask.dueDate}
+                                    onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
+                                />
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsTaskDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveTask}>Create Task</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
-
