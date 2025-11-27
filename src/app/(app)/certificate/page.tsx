@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useRef } from "react";
@@ -461,7 +460,7 @@ export default function CertificatePage() {
                         <div className="flex items-center gap-4 mb-2">
                             <h3 className="font-semibold text-lg">Inspection Details</h3>
                              <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('inspectionStatus')}>
-                                <Settings className="mr-2 h-4 w-4" /> Manage Status Options
+                                <ListPlus className="mr-2 h-4 w-4" /> Manage Status Options
                             </Button>
                         </div>
                         <div className="grid md:grid-cols-2 gap-8">
@@ -640,7 +639,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-    
-
-
