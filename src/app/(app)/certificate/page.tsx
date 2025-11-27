@@ -126,6 +126,10 @@ export default function CertificatePage() {
     const [postRepairOptions, setPostRepairOptions] = useState<CertificateStatusOption[]>(initialPostRepairTreatments);
     const [generalConditionOptions, setGeneralConditionOptions] = useState<CertificateStatusOption[]>(initialGeneralConditions);
 
+    // State for initials
+    const [supplierInitial, setSupplierInitial] = useState('');
+    const [customerInitial, setCustomerInitial] = useState('');
+
 
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
     const [itemPopover, setItemPopover] = useState(false);
@@ -146,6 +150,17 @@ export default function CertificatePage() {
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
+
+    // Effect for initials
+    useEffect(() => {
+        const certPrefix = [supplierInitial, customerInitial].filter(Boolean).join('-');
+        const serialPrefix = [supplierInitial, customerInitial].filter(Boolean).join('/');
+        
+        handleDataChange('certificateNumber', certPrefix ? `${certPrefix}-` : '');
+        handleDataChange('serialBatchNo', serialPrefix ? `${serialPrefix}/` : '');
+
+    }, [supplierInitial, customerInitial]);
+    
 
     // Create a local URL for previewing the logo instantly
     useEffect(() => {
@@ -469,9 +484,15 @@ export default function CertificatePage() {
                     <Separator />
 
                     {/* --- Certificate Form --- */}
-                    <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        <div className="space-y-2"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} /></div>
+                    <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 items-end">
+                        <div className="flex items-end gap-2">
+                            <div className="space-y-2 flex-1"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
+                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={customerInitial} onChange={(e) => setCustomerInitial(e.target.value)} /></div>
+                        </div>
+                        <div className="flex items-end gap-2">
+                            <div className="space-y-2 flex-1"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} /></div>
+                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={supplierInitial} onChange={(e) => setSupplierInitial(e.target.value)} /></div>
+                        </div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
                         <div className="space-y-2"><Label>PO Ref</Label><Input value={certificateData.poRef} onChange={(e) => handleDataChange('poRef', e.target.value)} /></div>
@@ -715,3 +736,5 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+    
