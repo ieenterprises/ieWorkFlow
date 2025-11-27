@@ -25,6 +25,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { useRouter, usePathname } from "next/navigation";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const initialFeaturesA: CertificateFeature[] = [
     { id: '1', name: 'Finished Profile', status: ['AS'] },
@@ -397,6 +398,61 @@ export default function CertificatePage() {
                         <div className="space-y-2 lg:col-span-2"><Label>Scope of Work</Label><Input value={certificateData.scopeOfWork} onChange={(e) => handleDataChange('scopeOfWork', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Type of Inspection</Label><Input value={certificateData.typeOfInspection} onChange={(e) => handleDataChange('typeOfInspection', e.target.value)} /></div>
                     </div>
+                    
+                    <Separator />
+                     <h3 className="font-semibold text-lg">Standard Inspection</h3>
+                     <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <div className="space-y-2">
+                            <Label>Visual Inspection</Label>
+                            <Select value={certificateData.visualInspection} onValueChange={(value) => handleDataChange('visualInspection', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>MPI</Label>
+                            <Select value={certificateData.mpi} onValueChange={(value) => handleDataChange('mpi', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>LPI</Label>
+                             <Select value={certificateData.lpi} onValueChange={(value) => handleDataChange('lpi', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                         <div className="space-y-2">
+                            <Label>API Spec 7-2</Label>
+                            <Select value={certificateData.apiSpec72} onValueChange={(value) => handleDataChange('apiSpec72', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                         <div className="space-y-2">
+                            <Label>API RP7G</Label>
+                             <Select value={certificateData.apiRp7g} onValueChange={(value) => handleDataChange('apiRp7g', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                         <div className="space-y-2">
+                            <Label>DS-1 CAT 2</Label>
+                            <Select value={certificateData.ds1Cat2} onValueChange={(value) => handleDataChange('ds1Cat2', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                         <div className="space-y-2">
+                            <Label>API RP 5CT</Label>
+                            <Select value={certificateData.apiRp5ct} onValueChange={(value) => handleDataChange('apiRp5ct', value)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+
 
                     <Separator />
                     <h3 className="font-semibold text-lg">Inspection Details</h3>
