@@ -226,6 +226,20 @@ export type Reminder = {
     createdAt: string;
 }
 
+export type Task = {
+    id: string;
+    businessId: string;
+    jobOrderId: string;
+    createdBy: string;
+    assignedToIds: string[];
+    description: string;
+    dueDate: string;
+    status: 'Pending' | 'In Progress' | 'Completed' | 'Rejected';
+    createdAt: string;
+    startedAt?: string;
+    completedAt?: string;
+};
+
 
 export type BranchProduct = {
   id: string;

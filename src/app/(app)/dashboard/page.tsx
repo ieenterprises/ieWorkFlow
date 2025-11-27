@@ -1,14 +1,15 @@
 
+
 "use client";
 
 import { useMemo, useState } from 'react';
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { format } from 'date-fns';
+import { format, formatDistanceToNowStrict } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,13 +37,14 @@ import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request, InventoryItem, RequestItem, DocumentReference } from "@/lib/types";
+import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Progress } from '@/components/ui/progress';
 
 
 const EMPTY_REMINDER: Partial<Reminder> = {
@@ -95,7 +97,9 @@ export default function DashboardPage() {
         reminders,
         addReminder,
         updateReminder,
-        deleteReminder 
+        deleteReminder,
+        tasks,
+        updateTask,
     } = useSettings();
     const { toast } = useToast();
     
@@ -175,6 +179,18 @@ export default function DashboardPage() {
           }))
           .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
     }, [reminders, users, requests, loggedInUser]);
+
+    const myTasks = useMemo(() => {
+        if (!loggedInUser) return [];
+        return tasks
+            .filter(t => t.assignedToIds.includes(loggedInUser.id) && t.status !== 'Completed' && t.status !== 'Rejected')
+            .map(t => ({
+                ...t,
+                jobOrder: jobOrders.find(j => j.id === t.jobOrderId),
+                createdByInfo: users.find(u => u.id === t.createdBy),
+            }))
+            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+    }, [tasks, loggedInUser, jobOrders, users]);
 
     const handleApprove = async (requestId: string) => {
         if (!loggedInUser) return;
@@ -360,6 +376,63 @@ export default function DashboardPage() {
             toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
         }
     };
+
+    const handleTaskAction = async (task: Task, newStatus: Task['status']) => {
+        let updateData: Partial<Task> = { status: newStatus };
+        if (newStatus === 'In Progress' && !task.startedAt) {
+            updateData.startedAt = new Date().toISOString();
+        } else if (newStatus === 'Completed') {
+            updateData.completedAt = new Date().toISOString();
+        }
+        await updateTask(task.id, updateData);
+        toast({ title: `Task status updated to "${newStatus}"` });
+    };
+
+    const TaskCard = ({ task }: { task: any }) => {
+        const timeRemaining = formatDistanceToNowStrict(new Date(task.dueDate), { addSuffix: true });
+        const totalDuration = new Date(task.dueDate).getTime() - new Date(task.createdAt).getTime();
+        const elapsedDuration = new Date().getTime() - new Date(task.createdAt).getTime();
+        const progress = totalDuration > 0 ? Math.min(100, (elapsedDuration / totalDuration) * 100) : 0;
+        const isOverdue = new Date(task.dueDate) < new Date() && task.status !== 'Completed';
+
+        return (
+            <Card className="relative">
+                <CardContent className="p-4 space-y-3">
+                    <div className="flex justify-between items-start">
+                        <p className="font-semibold pr-4">{task.description}</p>
+                    </div>
+                    <Separator />
+                    <div className="space-y-2">
+                        <div className="text-xs text-muted-foreground">
+                            <span>Job: <span className="font-medium">#{task.jobOrder?.jobOrderNumber}</span> ({task.jobOrder?.description})</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                            <span>Assigned by: <span className="font-medium">{task.createdByInfo?.name}</span></span>
+                        </div>
+                         <div className="space-y-1">
+                            <div className="flex justify-between text-xs text-muted-foreground">
+                                <span>Timeline</span>
+                                <span className={isOverdue ? "font-semibold text-destructive" : ""}>{isOverdue ? `Overdue by ${timeRemaining.replace('ago', '')}` : `${timeRemaining} remaining`}</span>
+                            </div>
+                            <Progress value={progress} className={isOverdue ? "[&>div]:bg-destructive" : ""} />
+                        </div>
+                    </div>
+                    <Separator />
+                    <div className="flex justify-end items-center gap-2">
+                        {task.status === 'Pending' && (
+                            <>
+                                <Button size="sm" variant="destructive" onClick={() => handleTaskAction(task, 'Rejected')}><ThumbsDown className="mr-2 h-4 w-4"/> Reject</Button>
+                                <Button size="sm" onClick={() => handleTaskAction(task, 'In Progress')}><Play className="mr-2 h-4 w-4"/> Accept & Start</Button>
+                            </>
+                        )}
+                         {task.status === 'In Progress' && (
+                            <Button size="sm" onClick={() => handleTaskAction(task, 'Completed')}><CheckCircle className="mr-2 h-4 w-4"/> Mark as Completed</Button>
+                         )}
+                    </div>
+                </CardContent>
+            </Card>
+        );
+    };
     
     const ReminderCard = ({ reminder, isSent = false }: { reminder: any, isSent?: boolean }) => {
       const isOverdue = new Date(reminder.dueDate) < new Date() && reminder.status === 'Pending';
@@ -420,7 +493,7 @@ export default function DashboardPage() {
                 description="Here's a quick overview of your assigned tasks and notifications."
             >
                 <div className="flex gap-2">
-                    <Button onClick={() => handleOpenReminderDialog(null)} variant="outline"><PlusCircle className="mr-2 h-4 w-4" /> New Reminder</Button>
+                    <Button onClick={() => handleOpenReminderDialog(null)} variant="outline"><Bell className="mr-2 h-4 w-4" /> New Reminder</Button>
                      <AlertDialog>
                         <AlertDialogTrigger asChild>
                            <Button variant="outline"><ArrowRightLeft className="mr-2 h-4 w-4" /> Switch User</Button>
@@ -440,6 +513,16 @@ export default function DashboardPage() {
                     </AlertDialog>
                 </div>
             </PageHeader>
+
+             <Card>
+                <CardHeader>
+                    <CardTitle>My Assigned Tasks</CardTitle>
+                    <CardDescription>Job-related tasks assigned to you. Accept a task to begin.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 max-h-96 overflow-y-auto">
+                    {myTasks.length > 0 ? myTasks.map(t => <TaskCard key={t.id} task={t} />) : <p className="text-sm text-muted-foreground">You have no pending tasks.</p>}
+                </CardContent>
+            </Card>
             
              <div className="grid md:grid-cols-2 gap-8">
                 <Card>

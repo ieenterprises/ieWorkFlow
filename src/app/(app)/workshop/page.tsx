@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
@@ -25,10 +26,13 @@ import { Progress } from "@/components/ui/progress";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { cn } from "@/lib/utils";
 
 const EMPTY_TASK: Partial<Task> = {
   description: "",
-  assignedTo: "",
+  assignedToIds: [],
   dueDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0],
   status: "Pending",
 };
@@ -52,6 +56,7 @@ export default function WorkFlowPage() {
     const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
     const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
     const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
+    const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
 
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
@@ -284,20 +289,20 @@ export default function WorkFlowPage() {
     
     const handleOpenTaskDialog = (job: JobOrder) => {
         setSelectedJobForTask(job);
-        setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id });
+        setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id, assignedToIds: [] });
         setIsTaskDialogOpen(true);
     };
 
     const handleSaveTask = async () => {
-        if (!editingTask || !loggedInUser?.businessId || !editingTask.description || !editingTask.assignedTo || !editingTask.dueDate) {
-            toast({ title: "Missing Information", description: "Please fill out all required task fields.", variant: "destructive" });
+        if (!editingTask || !loggedInUser?.businessId || !editingTask.description || !editingTask.assignedToIds || editingTask.assignedToIds.length === 0 || !editingTask.dueDate) {
+            toast({ title: "Missing Information", description: "Please fill out all required task fields, including assigning at least one user.", variant: "destructive" });
             return;
         }
 
         const taskData: Omit<Task, 'id' | 'businessId'> = {
             description: editingTask.description,
             jobOrderId: editingTask.jobOrderId || "",
-            assignedTo: editingTask.assignedTo,
+            assignedToIds: editingTask.assignedToIds,
             createdBy: loggedInUser.id,
             dueDate: editingTask.dueDate,
             status: 'Pending',
@@ -596,19 +601,51 @@ export default function WorkFlowPage() {
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="task-assignee">Assign To</Label>
-                                <Select
-                                    value={editingTask.assignedTo}
-                                    onValueChange={(value) => setEditingTask(prev => prev ? { ...prev, assignedTo: value } : null)}
-                                >
-                                    <SelectTrigger id="task-assignee">
-                                        <SelectValue placeholder="Select an employee..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {users.map(user => (
-                                            <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                 {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
+                                                    ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                                    : "Select employees..."}
+                                            </span>
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search employees..." />
+                                            <CommandList>
+                                                <CommandEmpty>No employees found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {users.map(user => {
+                                                        const isSelected = editingTask.assignedToIds?.includes(user.id);
+                                                        return (
+                                                            <CommandItem
+                                                                key={user.id}
+                                                                onSelect={() => {
+                                                                    setEditingTask(prev => {
+                                                                        if (!prev) return null;
+                                                                        const newAssignedToIds = isSelected
+                                                                            ? prev.assignedToIds?.filter(id => id !== user.id)
+                                                                            : [...(prev.assignedToIds || []), user.id];
+                                                                        return { ...prev, assignedToIds: newAssignedToIds };
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                                {user.name}
+                                                            </CommandItem>
+                                                        )
+                                                    })}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="task-due-date">Due Date</Label>
