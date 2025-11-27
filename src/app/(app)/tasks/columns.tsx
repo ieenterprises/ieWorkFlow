@@ -24,19 +24,22 @@ export type TaskRow = Task & {
 }
 
 const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
-    const { dueDate, status, startedAt, completedAt } = row.original;
+    const { dueDate, status } = row.original;
     const [timeRemaining, setTimeRemaining] = useState('');
 
     useEffect(() => {
         if (status === 'Completed' || status === 'Rejected') {
-            return; // Stop the timer if task is completed or rejected
+            setTimeRemaining("00:00:00");
+            return;
         }
 
-        const updateTimer = () => {
+        const timerId = setInterval(() => {
             const now = new Date();
             const due = new Date(dueDate);
+
             if (now > due) {
                 setTimeRemaining('Overdue');
+                clearInterval(timerId);
                 return;
             }
 
@@ -53,34 +56,14 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
             } else {
                 setTimeRemaining(`${parts[1]}:${parts[2]}:${parts[3]}`);
             }
-        };
-
-        updateTimer();
-        const timerId = setInterval(updateTimer, 1000);
+        }, 1000);
 
         return () => clearInterval(timerId);
     }, [dueDate, status]);
 
-    if (status === 'Completed' && startedAt && completedAt) {
-        const duration = intervalToDuration({
-            start: new Date(startedAt),
-            end: new Date(completedAt)
-        });
-        const parts = [];
-        if (duration.days) parts.push(`${duration.days}d`);
-        if (duration.hours) parts.push(`${duration.hours}h`);
-        if (duration.minutes) parts.push(`${duration.minutes}m`);
-        if (duration.seconds) parts.push(`${duration.seconds}s`);
-        const completionTime = parts.length > 0 ? parts.join(' ') : '0s';
-        return <Badge variant="default">Done in {completionTime}</Badge>;
-    }
-    
-    if (status === 'Rejected') {
-        return <Badge variant="destructive">Rejected</Badge>
-    }
 
     return (
-        <Badge variant={timeRemaining === 'Overdue' ? 'destructive' : 'outline'} className="font-mono text-sm">
+        <Badge variant={timeRemaining === 'Overdue' || timeRemaining === '00:00:00' ? 'destructive' : 'outline'} className="font-mono text-sm">
             {timeRemaining}
         </Badge>
     );
@@ -178,6 +161,7 @@ export const getColumns = (
 
               return parts.length > 0 ? parts.join(' ') : '0s';
           }
+          if (row.status === 'Rejected') return 'Rejected';
           if (row.status === 'In Progress') return 'In Progress...';
           return 'N/A';
       },
