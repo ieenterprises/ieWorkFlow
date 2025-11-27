@@ -356,9 +356,6 @@ export default function CertificatePage() {
                             <CardTitle>Certificate Details</CardTitle>
                             <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
                         </div>
-                         <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('inspectionStatus')}>
-                            <Settings className="mr-2 h-4 w-4" /> Manage Status Options
-                        </Button>
                     </div>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -460,29 +457,36 @@ export default function CertificatePage() {
                     </div>
 
                     <Separator />
-                    <h3 className="font-semibold text-lg">Inspection Details</h3>
-                    <div className="grid md:grid-cols-2 gap-8">
-                        <div>
-                            <div className="flex items-center justify-between mb-2">
-                                <Input 
-                                    className="font-medium h-8 flex-1" 
-                                    value={certificateData.threadFeatureATitle} 
-                                    onChange={(e) => handleDataChange('threadFeatureATitle', e.target.value)}
-                                />
-                                <Button size="sm" variant="outline" className="ml-2" onClick={() => handleOpenFeatureDialog('A', null)}><PlusCircle className="mr-2 h-4 w-4"/>Add</Button>
-                            </div>
-                            {(certificateData.threadFeaturesA || []).map(feature => renderFeatureRow("A", feature))}
+                     <div>
+                        <div className="flex items-center gap-4 mb-2">
+                            <h3 className="font-semibold text-lg">Inspection Details</h3>
+                             <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('inspectionStatus')}>
+                                <Settings className="mr-2 h-4 w-4" /> Manage Status Options
+                            </Button>
                         </div>
-                        <div>
-                             <div className="flex items-center justify-between mb-2">
-                                <Input 
-                                    className="font-medium h-8 flex-1" 
-                                    value={certificateData.threadFeatureBTitle} 
-                                    onChange={(e) => handleDataChange('threadFeatureBTitle', e.target.value)}
-                                />
-                                <Button size="sm" variant="outline" className="ml-2" onClick={() => handleOpenFeatureDialog('B', null)}><PlusCircle className="mr-2 h-4 w-4"/>Add</Button>
+                        <div className="grid md:grid-cols-2 gap-8">
+                            <div>
+                                <div className="flex items-center justify-between mb-2">
+                                    <Input 
+                                        className="font-medium h-8 flex-1" 
+                                        value={certificateData.threadFeatureATitle} 
+                                        onChange={(e) => handleDataChange('threadFeatureATitle', e.target.value)}
+                                    />
+                                    <Button size="sm" variant="outline" className="ml-2" onClick={() => handleOpenFeatureDialog('A', null)}><PlusCircle className="mr-2 h-4 w-4"/>Add</Button>
+                                </div>
+                                {(certificateData.threadFeaturesA || []).map(feature => renderFeatureRow("A", feature))}
                             </div>
-                            {(certificateData.threadFeaturesB || []).map(feature => renderFeatureRow("B", feature))}
+                            <div>
+                                 <div className="flex items-center justify-between mb-2">
+                                    <Input 
+                                        className="font-medium h-8 flex-1" 
+                                        value={certificateData.threadFeatureBTitle} 
+                                        onChange={(e) => handleDataChange('threadFeatureBTitle', e.target.value)}
+                                    />
+                                    <Button size="sm" variant="outline" className="ml-2" onClick={() => handleOpenFeatureDialog('B', null)}><PlusCircle className="mr-2 h-4 w-4"/>Add</Button>
+                                </div>
+                                {(certificateData.threadFeaturesB || []).map(feature => renderFeatureRow("B", feature))}
+                            </div>
                         </div>
                     </div>
                      <div>
@@ -638,4 +642,5 @@ export default function CertificatePage() {
 }
 
     
+
 
