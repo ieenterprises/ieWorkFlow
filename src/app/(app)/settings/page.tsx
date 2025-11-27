@@ -443,20 +443,11 @@ export default function SettingsPage() {
                                 <Input id="business-phone" type="tel" value={editingBusinessPhone} onChange={(e) => setEditingBusinessPhone(e.target.value)} />
                             </div>
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="space-y-2">
-                              <Label htmlFor="business-logo">Business Logo</Label>
-                              <div className="flex items-center gap-4">
-                                {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                                <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
-                              </div>
-                            </div>
-                             <div className="space-y-2">
-                              <Label htmlFor="iso-logo">ISO Certification Logo</Label>
-                              <div className="flex items-center gap-4">
-                                {businessProfile?.isoLogoUrl && <Image src={businessProfile.isoLogoUrl} alt="Current ISO logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                                <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
-                              </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="business-logo">Business Logo</Label>
+                            <div className="flex items-center gap-4">
+                            {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                            <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
                             </div>
                         </div>
                          {isSavingProfile && <Progress value={uploadProgress} className="mt-2" />}
