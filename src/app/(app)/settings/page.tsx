@@ -190,8 +190,8 @@ export default function SettingsPage() {
         slogan: editingBusinessSlogan,
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
-        logoUrl,
-        isoLogoUrl,
+        logoUrl: logoUrl || null,
+        isoLogoUrl: isoLogoUrl || null,
       };
 
       await updateBusinessProfile(profileData);
