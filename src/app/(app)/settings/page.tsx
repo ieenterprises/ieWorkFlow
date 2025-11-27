@@ -31,7 +31,6 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
-  { id: "certificate", label: "Certificate", icon: FileSignature },
   { id: "taxes_currency", label: "Currency", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
   { id: "subscription", label: "Subscription", icon: ShoppingCart },
@@ -166,7 +165,6 @@ export default function SettingsPage() {
     
     setIsSavingProfile(true);
     let logoUrl = businessProfile.logoUrl;
-    let isoLogoUrl = businessProfile.isoLogoUrl;
 
     try {
       if (logoFile) {
@@ -174,13 +172,6 @@ export default function SettingsPage() {
         const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
         await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(10 + p*0.4));
         logoUrl = await getPublicUrl(loggedInUser.businessId, filePath);
-      }
-
-      if (isoLogoFile) {
-          setUploadProgress(50);
-          const isoFilePath = `business_logos/${loggedInUser.businessId}/iso_${isoLogoFile.name}`;
-          await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, isoLogoFile, p => setUploadProgress(50 + p * 0.4));
-          isoLogoUrl = await getPublicUrl(loggedInUser.businessId, isoFilePath);
       }
       setUploadProgress(100);
 
@@ -191,7 +182,6 @@ export default function SettingsPage() {
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
         logoUrl: logoUrl || null,
-        isoLogoUrl: isoLogoUrl || null,
       };
 
       await updateBusinessProfile(profileData);
@@ -536,42 +526,6 @@ export default function SettingsPage() {
                 </div>
             )}
             
-            {activeSection === 'certificate' && (
-                 <Card>
-                    <CardHeader className="flex flex-row items-start justify-between">
-                        <div>
-                            <CardTitle>Certificate Status Options</CardTitle>
-                            <CardDescription>Manage the checklist options for the Certificate of Conformity.</CardDescription>
-                        </div>
-                        <Button onClick={() => handleOpenCertificateStatusDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4"/> Add Option
-                        </Button>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Option Name</TableHead>
-                                    <TableHead className="text-right">Actions</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {certificateStatusOptions.map(opt => (
-                                    <TableRow key={opt.id}>
-                                        <TableCell className="font-medium">{opt.name}</TableCell>
-                                        <TableCell className="text-right">
-                                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleOpenCertificateStatusDialog(opt)}><Edit className="h-4 w-4" /></Button>
-                                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleDeleteCertificateStatus(opt.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
-            )}
-
-
             {activeSection === 'taxes_currency' && (
                  <div className="space-y-6">
                     <Card>
