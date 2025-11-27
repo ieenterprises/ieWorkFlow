@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect } from 'react';
@@ -392,7 +393,7 @@ export default function DashboardPage() {
     };
 
     const handleTaskAction = async (task: Task, newStatus: Task['status']) => {
-        let updateData: Partial<Task> = { status: newStatus };
+        let updateData: Partial<Task> = { status: newStatus, statusUpdatedAt: new Date().toISOString() };
         if (newStatus === 'In Progress' && !task.startedAt) {
             updateData.startedAt = new Date().toISOString();
         } else if (newStatus === 'Completed') {

@@ -1,4 +1,5 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -24,12 +25,27 @@ export type TaskRow = Task & {
 }
 
 const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
-    const { dueDate, status } = row.original;
+    const { dueDate, status, statusUpdatedAt } = row.original;
     const [timeRemaining, setTimeRemaining] = useState('');
 
     useEffect(() => {
         if (status === 'Completed' || status === 'Rejected') {
-            setTimeRemaining("00:00:00");
+            const due = new Date(dueDate);
+            const statusUpdated = new Date(statusUpdatedAt || due); // Fallback to due date if not set
+            const finalTime = due.getTime() - statusUpdated.getTime();
+
+            if (finalTime <= 0) {
+                 setTimeRemaining('Overdue');
+            } else {
+                const duration = intervalToDuration({ start: 0, end: finalTime });
+                 const parts = [
+                    duration.days ? `${duration.days}d` : '',
+                    duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                    duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                    duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                ];
+                setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+            }
             return;
         }
 
@@ -59,11 +75,11 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
         }, 1000);
 
         return () => clearInterval(timerId);
-    }, [dueDate, status]);
+    }, [dueDate, status, statusUpdatedAt]);
 
 
     return (
-        <Badge variant={timeRemaining === 'Overdue' || timeRemaining === '00:00:00' ? 'destructive' : 'outline'} className="font-mono text-sm">
+        <Badge variant={timeRemaining === 'Overdue' ? 'destructive' : 'outline'} className="font-mono text-sm">
             {timeRemaining}
         </Badge>
     );
