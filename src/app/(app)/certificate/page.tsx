@@ -337,7 +337,8 @@ export default function CertificatePage() {
                         <div className="space-y-2"><Label>Serial/Batch No</Label><Input value={certificateData.serialBatchNo} onChange={(e) => handleDataChange('serialBatchNo', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Quantity</Label><Input value={certificateData.quantity} onChange={(e) => handleDataChange('quantity', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Material Grade</Label><Input value={certificateData.materialGrade} onChange={(e) => handleDataChange('materialGrade', e.target.value)} /></div>
-                        <div className="space-y-2 lg:col-span-3"><Label>Scope of Work</Label><Input value={certificateData.scopeOfWork} onChange={(e) => handleDataChange('scopeOfWork', e.target.value)} /></div>
+                        <div className="space-y-2 lg:col-span-2"><Label>Scope of Work</Label><Input value={certificateData.scopeOfWork} onChange={(e) => handleDataChange('scopeOfWork', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Type of Inspection</Label><Input value={certificateData.typeOfInspection} onChange={(e) => handleDataChange('typeOfInspection', e.target.value)} /></div>
                     </div>
 
                     <Separator />
@@ -454,5 +455,7 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+    
 
     
