@@ -1,7 +1,8 @@
 
+
 "use client";
 
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/components/ui/checkbox";
 import { PrintableCertificate } from "@/components/printable-certificate";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -27,32 +28,32 @@ import { useRouter, usePathname } from "next/navigation";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 
 const initialFeaturesA: CertificateFeature[] = [
-    { id: '1', name: 'Finished Profile', status: 'AS' },
-    { id: '2', name: 'Thread Profile', status: 'AS' },
-    { id: '3', name: 'Taper', status: 'AS' },
-    { id: '4', name: 'Outer Diameter', status: 'AS' },
-    { id: '5', name: 'Counter Bore Depth', status: 'AS' },
-    { id: '6', name: 'Thread Length', status: 'AS' },
-    { id: '7', name: 'Bore Back Length', status: 'AS' },
-    { id: '8', name: 'Bore Back Diameter', status: 'AS' },
-    { id: '9', name: 'Seal', status: 'AS' },
-    { id: '10', name: 'Thread Per Inch', status: 'AS' },
-    { id: '11', name: 'Lead', status: 'AS' },
+    { id: '1', name: 'Finished Profile', status: ['AS'] },
+    { id: '2', name: 'Thread Profile', status: ['AS'] },
+    { id: '3', name: 'Taper', status: ['AS'] },
+    { id: '4', name: 'Outer Diameter', status: ['AS'] },
+    { id: '5', name: 'Counter Bore Depth', status: ['AS'] },
+    { id: '6', name: 'Thread Length', status: ['AS'] },
+    { id: '7', name: 'Bore Back Length', status: ['AS'] },
+    { id: '8', name: 'Bore Back Diameter', status: ['AS'] },
+    { id: '9', name: 'Seal', status: ['AS'] },
+    { id: '10', name: 'Thread Per Inch', status: ['AS'] },
+    { id: '11', name: 'Lead', status: ['AS'] },
 ];
 
 const initialFeaturesB: CertificateFeature[] = [
-    { id: '12', name: 'Finished Profile', status: 'AS' },
-    { id: '13', name: 'Thread Profile', status: 'AS' },
-    { id: '14', name: 'Taper', status: 'AS' },
-    { id: '15', name: 'Shoulder to 1" Thread Flank', status: 'AS' },
-    { id: '16', name: 'Thread Length', status: 'AS' },
-    { id: '17', name: 'Seal', status: 'AS' },
-    { id: '18', name: 'Relief Groove Width', status: 'AS' },
-    { id: '19', name: 'Outer Diameter', status: 'AS' },
-    { id: '20', name: 'Bore Back Diameter', status: 'AS' },
-    { id: '21', name: 'Thread Per Inch', status: 'AS' },
-    { id: '22', name: 'Lead', status: 'AS' },
-    { id: '23', name: 'Internal Diameter', status: 'AS' },
+    { id: '12', name: 'Finished Profile', status: ['AS'] },
+    { id: '13', name: 'Thread Profile', status: ['AS'] },
+    { id: '14', name: 'Taper', status: ['AS'] },
+    { id: '15', name: 'Shoulder to 1" Thread Flank', status: ['AS'] },
+    { id: '16', name: 'Thread Length', status: ['AS'] },
+    { id: '17', name: 'Seal', status: ['AS'] },
+    { id: '18', name: 'Relief Groove Width', status: ['AS'] },
+    { id: '19', name: 'Outer Diameter', status: ['AS'] },
+    { id: '20', name: 'Bore Back Diameter', status: ['AS'] },
+    { id: '21', name: 'Thread Per Inch', status: ['AS'] },
+    { id: '22', name: 'Lead', status: ['AS'] },
+    { id: '23', name: 'Internal Diameter', status: ['AS'] },
 ];
 
 const initialCertificateState: Partial<Certificate> = {
@@ -88,6 +89,7 @@ const initialCertificateState: Partial<Certificate> = {
     jobOrderItemId: "",
 };
 
+const STATUS_OPTIONS = ["AS", "NS", "DIM", "RE", "MF", "N/A"];
 
 export default function CertificatePage() {
     const { jobOrders, businessProfile, loggedInUser } = useSettings();
@@ -151,11 +153,20 @@ export default function CertificatePage() {
         setCertificateData(prev => ({ ...prev, [field]: value }));
     };
     
-    const handleFeatureChange = (section: 'A' | 'B', featureId: string, value: string) => {
+    const handleFeatureChange = (section: 'A' | 'B', featureId: string, statusValue: string, isChecked: boolean) => {
         const featureKey = section === 'A' ? 'threadFeaturesA' : 'threadFeaturesB';
         setCertificateData(prev => ({
             ...prev,
-            [featureKey]: prev[featureKey]?.map(f => f.id === featureId ? { ...f, status: value } : f)
+            [featureKey]: prev[featureKey]?.map(f => {
+                if (f.id === featureId) {
+                    const currentStatus = f.status || [];
+                    const newStatus = isChecked
+                        ? [...currentStatus, statusValue]
+                        : currentStatus.filter(s => s !== statusValue);
+                    return { ...f, status: newStatus };
+                }
+                return f;
+            })
         }));
     };
 
@@ -163,7 +174,7 @@ export default function CertificatePage() {
         if (feature) {
             setEditingFeature({ section, feature: { ...feature } });
         } else {
-            setEditingFeature({ section, feature: { id: Date.now().toString(), name: '', status: 'AS' } });
+            setEditingFeature({ section, feature: { id: Date.now().toString(), name: '', status: ['AS'] } });
         }
         setIsFeatureDialogOpen(true);
     };
@@ -235,20 +246,25 @@ export default function CertificatePage() {
     };
 
     const renderFeatureRow = (section: 'A' | 'B', feature: CertificateFeature) => (
-        <div key={feature.id} className="grid grid-cols-5 items-center gap-2 border-b py-1">
-            <Label className="col-span-2 truncate">{feature.name}</Label>
-            <RadioGroup
-                value={feature.status}
-                onValueChange={(value) => handleFeatureChange(section, feature.id, value)}
-                className="col-span-2 grid grid-cols-3"
-            >
-                <div className="flex items-center space-x-2"><RadioGroupItem value="AS" id={`${section}-${feature.id}-as`} /><Label htmlFor={`${section}-${feature.id}-as`}>AS</Label></div>
-                <div className="flex items-center space-x-2"><RadioGroupItem value="NS" id={`${section}-${feature.id}-ns`} /><Label htmlFor={`${section}-${feature.id}-ns`}>NS</Label></div>
-                <div className="flex items-center space-x-2"><RadioGroupItem value="DIM" id={`${section}-${feature.id}-dim`} /><Label htmlFor={`${section}-${feature.id}-dim`}>DIM</Label></div>
-            </RadioGroup>
-             <div className="flex justify-end gap-1">
-                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => handleOpenFeatureDialog(section, feature)}><Edit className="h-3 w-3" /></Button>
-                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => handleDeleteFeature(section, feature.id)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+        <div key={feature.id} className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 border-b py-2">
+            <Label className="truncate font-medium">{feature.name}</Label>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {STATUS_OPTIONS.map(opt => (
+                    <div key={opt} className="flex items-center space-x-2">
+                        <Checkbox
+                            id={`${section}-${feature.id}-${opt}`}
+                            checked={(feature.status || []).includes(opt)}
+                            onCheckedChange={(checked) => handleFeatureChange(section, feature.id, opt, !!checked)}
+                        />
+                        <Label htmlFor={`${section}-${feature.id}-${opt}`} className="text-sm font-normal">
+                            {opt}
+                        </Label>
+                    </div>
+                ))}
+                <div className="flex gap-1 ml-auto">
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenFeatureDialog(section, feature)}><Edit className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteFeature(section, feature.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                </div>
             </div>
         </div>
     );
@@ -369,13 +385,7 @@ export default function CertificatePage() {
                     </div>
                      <div className="space-y-2">
                         <Label>Post-repair Treatment</Label>
-                        <RadioGroup value={certificateData.postRepairTreatment} onValueChange={(v) => handleDataChange('postRepairTreatment', v)} className="flex gap-4">
-                            <div className="flex items-center space-x-2"><RadioGroupItem value="Not Applicable" id="prt-na" /><Label htmlFor="prt-na">Not Applicable</Label></div>
-                            <div className="flex items-center space-x-2"><RadioGroupItem value="Phosphate" id="prt-phos" /><Label htmlFor="prt-phos">Phosphate</Label></div>
-                            <div className="flex items-center space-x-2"><RadioGroupItem value="Anneal" id="prt-ann" /><Label htmlFor="prt-ann">Anneal</Label></div>
-                            <div className="flex items-center space-x-2"><RadioGroupItem value="Carbonize" id="prt-carb" /><Label htmlFor="prt-carb">Carbonize</Label></div>
-                            <div className="flex items-center space-x-2"><RadioGroupItem value="Chrome" id="prt-chrome" /><Label htmlFor="prt-chrome">Chrome</Label></div>
-                        </RadioGroup>
+                        <Textarea value={certificateData.postRepairTreatment} onChange={(e) => handleDataChange('postRepairTreatment', e.target.value)} />
                     </div>
 
                     <Separator />

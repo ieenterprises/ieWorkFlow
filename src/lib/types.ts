@@ -68,7 +68,7 @@ export type JobOrderItem = {
 export type CertificateFeature = {
     id: string;
     name: string;
-    status: 'AS' | 'NS' | 'DIM' | string;
+    status: string[];
 };
 
 export type Certificate = {
