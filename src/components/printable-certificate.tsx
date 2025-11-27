@@ -1,9 +1,10 @@
 
+
 "use client";
 
 import React from "react";
 import { format } from "date-fns";
-import type { Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
+import type { Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -19,34 +20,40 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   ({ data, inspectionStatusOptions }, ref) => {
     const { businessProfile } = useSettings();
 
+    const displayProfile: Partial<CustomSupplierProfile & {logoUrl?: string | null}> = data.useBusinessProfile
+        ? businessProfile
+        : data.customSupplierProfile || {};
+
     const renderFeatureTable = (title: string, features: CertificateFeature[]) => {
         if (!features || features.length === 0) return null;
         return (
-            <Table className="border text-[8pt]">
-                <TableHeader>
-                    <TableRow>
-                        <TableHead className="border-r font-bold h-6 text-center" colSpan={1 + inspectionStatusOptions.length}>{title}</TableHead>
-                    </TableRow>
-                     <TableRow>
-                        <TableHead className="border-r font-bold h-6">FEATURES</TableHead>
-                        {inspectionStatusOptions.map(opt => (
-                            <TableHead key={opt.id} className="text-center font-bold h-6 w-12">{opt.name}</TableHead>
-                        ))}
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {features.map(feature => (
-                         <TableRow key={feature.id}>
-                            <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
+             <div className="grid grid-cols-1">
+                 <Table className="border text-[8pt]">
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead className="border-r font-bold h-6 text-center" colSpan={1 + inspectionStatusOptions.length}>{title}</TableHead>
+                        </TableRow>
+                         <TableRow>
+                            <TableHead className="border-r font-bold h-6">FEATURES</TableHead>
                             {inspectionStatusOptions.map(opt => (
-                                <TableCell key={opt.id} className="text-center py-0.5 px-2">
-                                    {(feature.status || []).includes(opt.name) && <Check className="h-3 w-3 mx-auto" />}
-                                </TableCell>
+                                <TableHead key={opt.id} className="text-center font-bold h-6 w-12">{opt.name}</TableHead>
                             ))}
                         </TableRow>
-                    ))}
-                </TableBody>
-            </Table>
+                    </TableHeader>
+                    <TableBody>
+                        {features.map(feature => (
+                             <TableRow key={feature.id}>
+                                <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
+                                {inspectionStatusOptions.map(opt => (
+                                    <TableCell key={opt.id} className="text-center py-0.5 px-2">
+                                        {(feature.status || []).includes(opt.name) && <Check className="h-3 w-3 mx-auto" />}
+                                    </TableCell>
+                                ))}
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            </div>
         )
     };
     
@@ -60,14 +67,14 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
         {/* Header */}
         <header className="flex justify-between items-start mb-4">
             <div className="flex items-center gap-2">
-                {businessProfile?.logoUrl && (
+                {displayProfile?.logoUrl && (
                     <div className="relative w-24 h-12">
-                        <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                        <Image src={displayProfile.logoUrl} alt={`${displayProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
                     </div>
                 )}
                  <div>
-                    <h1 className="text-lg font-bold">{businessProfile?.name || 'Your Company'}</h1>
-                    <p className="text-xs">{businessProfile?.address || 'Your Business Address'}</p>
+                    <h1 className="text-lg font-bold">{displayProfile?.name || 'Your Company'}</h1>
+                    <p className="text-xs">{displayProfile?.address || 'Your Business Address'}</p>
                 </div>
             </div>
              {data.isoLogoUrl && (

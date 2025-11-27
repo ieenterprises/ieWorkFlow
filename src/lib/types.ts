@@ -76,6 +76,14 @@ export type CertificateStatusOption = {
     name: string;
 };
 
+export type CustomSupplierProfile = {
+    name: string;
+    address?: string;
+    logoUrl?: string | null;
+    email?: string;
+    phone?: string;
+};
+
 export type Certificate = {
     id: string;
     jobOrderId: string;
@@ -103,6 +111,8 @@ export type Certificate = {
     inspectorName: string;
     inspectorQualification: string;
     isoLogoUrl?: string | null;
+    useBusinessProfile: boolean;
+    customSupplierProfile?: CustomSupplierProfile | null;
 }
 
 

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
+import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile } from "@/lib/types";
 import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, ListPlus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -26,6 +27,7 @@ import html2canvas from 'html2canvas';
 import { useRouter, usePathname } from "next/navigation";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 
 const initialFeaturesA: CertificateFeature[] = [
     { id: '1', name: 'Finished Profile', status: ['AS'] },
@@ -107,6 +109,8 @@ const initialCertificateState: Partial<Certificate> = {
     jobOrderId: "",
     jobOrderItemId: "",
     isoLogoUrl: null,
+    useBusinessProfile: true,
+    customSupplierProfile: null,
 };
 
 
@@ -119,6 +123,9 @@ export default function CertificatePage() {
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
     const [isoLogoFile, setIsoLogoFile] = useState<File | null>(null);
     const [isoLogoPreviewUrl, setIsoLogoPreviewUrl] = useState<string | null>(null);
+
+    const [customSupplierLogoFile, setCustomSupplierLogoFile] = useState<File | null>(null);
+    const [customSupplierLogoPreviewUrl, setCustomSupplierLogoPreviewUrl] = useState<string | null>(null);
     
     // State for dynamic options
     const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
@@ -151,6 +158,15 @@ export default function CertificatePage() {
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
 
+    // Set supplier based on toggle
+    useEffect(() => {
+        if (certificateData.useBusinessProfile) {
+            handleDataChange('supplier', businessProfile?.name || "");
+        } else {
+            handleDataChange('supplier', certificateData.customSupplierProfile?.name || "");
+        }
+    }, [certificateData.useBusinessProfile, businessProfile, certificateData.customSupplierProfile?.name]);
+    
     // Effect for initials
     useEffect(() => {
         const certPrefix = [supplierInitial, customerInitial].filter(Boolean).join('-');
@@ -167,12 +183,20 @@ export default function CertificatePage() {
         if (isoLogoFile) {
             const objectUrl = URL.createObjectURL(isoLogoFile);
             setIsoLogoPreviewUrl(objectUrl);
-
-            // Clean up the object URL when the component unmounts or the file changes
             return () => URL.revokeObjectURL(objectUrl);
         }
         setIsoLogoPreviewUrl(null);
     }, [isoLogoFile]);
+
+    // Create a local URL for custom supplier logo
+    useEffect(() => {
+        if (customSupplierLogoFile) {
+            const objectUrl = URL.createObjectURL(customSupplierLogoFile);
+            setCustomSupplierLogoPreviewUrl(objectUrl);
+            return () => URL.revokeObjectURL(objectUrl);
+        }
+        setCustomSupplierLogoPreviewUrl(null);
+    }, [customSupplierLogoFile]);
 
 
     const handleJobSelect = (jobId: string) => {
@@ -183,6 +207,7 @@ export default function CertificatePage() {
             ...initialCertificateState,
             customer: job?.customerName || "",
             supplier: businessProfile?.name || "",
+            useBusinessProfile: true, // Reset to default
         }));
         setJobOrderPopover(false);
     };
@@ -213,6 +238,18 @@ export default function CertificatePage() {
     
     const handleDataChange = (field: keyof Certificate, value: any) => {
         setCertificateData(prev => ({ ...prev, [field]: value }));
+    };
+
+    const handleCustomSupplierChange = (field: keyof CustomSupplierProfile, value: string) => {
+        setCertificateData(prev => ({
+            ...prev,
+            customSupplierProfile: {
+                ...(prev.customSupplierProfile || { name: '' }),
+                [field]: value,
+            },
+            // Also update the main supplier field if the name is changed
+            ...(field === 'name' && { supplier: value })
+        }));
     };
     
     const handleFeatureChange = (section: 'A' | 'B', featureId: string, statusValue: string, isChecked: boolean) => {
@@ -275,15 +312,26 @@ export default function CertificatePage() {
         let finalCertificateData = { ...certificateData };
 
         try {
+            // Upload ISO logo if present
             if (isoLogoFile) {
-                const logoPath = `certificate_logos/${Date.now()}_${isoLogoFile.name}`;
+                const logoPath = `certificate_logos/iso_${Date.now()}_${isoLogoFile.name}`;
                 await uploadFile(loggedInUser.businessId, 'certificate_logos', isoLogoFile, () => {});
-                const logoUrl = await getPublicUrl(loggedInUser.businessId, logoPath);
+                const logoUrl = await getPublicUrl(loggedInUser.businessId, `certificate_logos/${isoLogoFile.name}`);
                 finalCertificateData.isoLogoUrl = logoUrl;
-                setCertificateData(finalCertificateData); // Update state to pass to printable component
             }
 
-            // The state update might not be synchronous, so we pass the final data directly
+            // Upload custom supplier logo if present
+            if (customSupplierLogoFile && !certificateData.useBusinessProfile) {
+                const logoPath = `certificate_logos/custom_${Date.now()}_${customSupplierLogoFile.name}`;
+                await uploadFile(loggedInUser.businessId, 'certificate_logos', customSupplierLogoFile, () => {});
+                const logoUrl = await getPublicUrl(loggedInUser.businessId, `certificate_logos/${customSupplierLogoFile.name}`);
+                finalCertificateData.customSupplierProfile = {
+                    ...(finalCertificateData.customSupplierProfile || { name: '' }),
+                    logoUrl: logoUrl,
+                };
+            }
+            
+            setCertificateData(finalCertificateData); // Update state to pass to printable component
             await generatePdf(finalCertificateData as Certificate);
             
         } catch (error: any) {
@@ -381,11 +429,15 @@ export default function CertificatePage() {
         });
     };
     
-    // Combine form data with the logo preview URL for rendering
-    const printableCertificateData = {
-        ...certificateData,
+    // Combine form data with the logo preview URLs for rendering
+    const printableCertificateData: Certificate = {
+        ...(certificateData as Certificate),
         isoLogoUrl: isoLogoPreviewUrl || certificateData.isoLogoUrl,
-    } as Certificate;
+        customSupplierProfile: {
+            ...(certificateData.customSupplierProfile || { name: '' }),
+            logoUrl: customSupplierLogoPreviewUrl || certificateData.customSupplierProfile?.logoUrl
+        }
+    };
 
 
     const renderFeatureRow = (section: 'A' | 'B', feature: CertificateFeature) => (
@@ -422,6 +474,14 @@ export default function CertificatePage() {
                         <div>
                             <CardTitle>Certificate Details</CardTitle>
                             <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
+                        </div>
+                         <div className="flex items-center space-x-2">
+                            <Switch
+                                id="use-business-profile"
+                                checked={certificateData.useBusinessProfile}
+                                onCheckedChange={(checked) => handleDataChange('useBusinessProfile', checked)}
+                            />
+                            <Label htmlFor="use-business-profile">Use my business profile as Supplier</Label>
                         </div>
                     </div>
                 </CardHeader>
@@ -484,14 +544,41 @@ export default function CertificatePage() {
                     <Separator />
 
                     {/* --- Certificate Form --- */}
+                     {!certificateData.useBusinessProfile && (
+                        <div className="p-4 border border-dashed rounded-lg space-y-4">
+                            <h3 className="font-semibold text-lg">Custom Supplier Details</h3>
+                            <div className="grid md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label>Supplier Name</Label>
+                                    <Input value={certificateData.customSupplierProfile?.name || ''} onChange={(e) => handleCustomSupplierChange('name', e.target.value)} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Supplier Logo</Label>
+                                    <Input type="file" accept="image/*" onChange={(e) => setCustomSupplierLogoFile(e.target.files ? e.target.files[0] : null)} />
+                                </div>
+                                <div className="space-y-2 md:col-span-2">
+                                    <Label>Supplier Address</Label>
+                                    <Input value={certificateData.customSupplierProfile?.address || ''} onChange={(e) => handleCustomSupplierChange('address', e.target.value)} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Supplier Email</Label>
+                                    <Input type="email" value={certificateData.customSupplierProfile?.email || ''} onChange={(e) => handleCustomSupplierChange('email', e.target.value)} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Supplier Phone</Label>
+                                    <Input type="tel" value={certificateData.customSupplierProfile?.phone || ''} onChange={(e) => handleCustomSupplierChange('phone', e.target.value)} />
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 items-end">
                         <div className="flex items-end gap-2">
                             <div className="space-y-2 flex-1"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
-                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={customerInitial} onChange={(e) => setCustomerInitial(e.target.value)} /></div>
+                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={customerInitial} onChange={(e) => setCustomerInitial(e.target.value)} maxLength={5} /></div>
                         </div>
-                        <div className="flex items-end gap-2">
-                            <div className="space-y-2 flex-1"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} /></div>
-                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={supplierInitial} onChange={(e) => setSupplierInitial(e.target.value)} /></div>
+                         <div className="flex items-end gap-2">
+                            <div className="space-y-2 flex-1"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
+                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={supplierInitial} onChange={(e) => setSupplierInitial(e.target.value)} maxLength={5} /></div>
                         </div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
