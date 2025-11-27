@@ -68,7 +68,7 @@ const initialCertificateState: Partial<Certificate> = {
     materialGrade: "",
     scopeOfWork: "",
     typeOfInspection: "SI-TD 7501",
-    visualInspection: "OK",
+    visualInspection: "AS",
     mpi: "N/A",
     lpi: "N/A",
     apiSpec72: "N/A",
@@ -92,7 +92,7 @@ const initialCertificateState: Partial<Certificate> = {
 export default function CertificatePage() {
     const { jobOrders, businessProfile, loggedInUser } = useSettings();
     const [selectedJobId, setSelectedJobId] = useState<string>('');
-    const [selectedItemId, setSelectedItemId] = useState<string>('');
+    const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
 
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -109,11 +109,11 @@ export default function CertificatePage() {
     const [editingFeature, setEditingFeature] = useState<{ section: 'A' | 'B', feature: CertificateFeature } | null>(null);
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
-    const selectedItem = useMemo(() => selectedJob?.items.find(item => item.id === selectedItemId), [selectedJob, selectedItemId]);
+    const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
 
     const handleJobSelect = (jobId: string) => {
         setSelectedJobId(jobId);
-        setSelectedItemId(''); // Reset item when job changes
+        setSelectedItemIds([]); // Reset items when job changes
         const job = jobOrders.find(jo => jo.id === jobId);
         setCertificateData(prev => ({
             ...initialCertificateState,
@@ -123,20 +123,28 @@ export default function CertificatePage() {
         setJobOrderPopover(false);
     };
 
-    const handleItemSelect = (itemId: string) => {
-        setSelectedItemId(itemId);
-        const item = selectedJob?.items.find(i => i.id === itemId);
+    const handleItemToggle = (itemId: string) => {
+        const newSelectedItemIds = selectedItemIds.includes(itemId)
+            ? selectedItemIds.filter(id => id !== itemId)
+            : [...selectedItemIds, itemId];
+        
+        setSelectedItemIds(newSelectedItemIds);
+        
+        const newSelectedItems = selectedJob?.items.filter(i => newSelectedItemIds.includes(i.id)) || [];
+
+        const combinedDescription = newSelectedItems.map(i => i.description).join(', ');
+        const totalQuantity = newSelectedItems.reduce((acc, i) => acc + i.quantity, 0);
+
         setCertificateData(prev => ({
             ...prev,
-            materialDescription: item?.description || "",
-            quantity: item?.quantity.toString() || "",
-            scopeOfWork: `SUPPLY OF: ${item?.description || ""}`,
+            materialDescription: combinedDescription,
+            quantity: totalQuantity.toString(),
+            scopeOfWork: `SUPPLY OF: ${combinedDescription}`,
             jobOrderId: selectedJobId,
-            jobOrderItemId: itemId,
-            threadFeatureATitle: item?.description || "",
-            threadFeatureBTitle: item?.description || "",
+            jobOrderItemId: newSelectedItemIds.join(','), // Store as comma-separated string
+            threadFeatureATitle: combinedDescription,
+            threadFeatureBTitle: combinedDescription,
         }));
-        setItemPopover(false);
     };
     
     const handleDataChange = (field: keyof Certificate, value: any) => {
@@ -252,7 +260,7 @@ export default function CertificatePage() {
             <Card>
                 <CardHeader>
                     <CardTitle>Certificate Details</CardTitle>
-                    <CardDescription>Select a job and item, then fill in the certificate information.</CardDescription>
+                    <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                     {/* --- Job and Item Selection --- */}
@@ -274,18 +282,37 @@ export default function CertificatePage() {
                             </Popover>
                         </div>
                          <div className="space-y-2">
-                            <Label htmlFor="job-item">Item from Job</Label>
+                            <Label htmlFor="job-item">Item(s) from Job</Label>
                             <Popover open={itemPopover} onOpenChange={setItemPopover}>
                                 <PopoverTrigger asChild>
                                     <Button id="job-item" variant="outline" role="combobox" className="w-full justify-between" disabled={!selectedJob}>
-                                        <span className="truncate">{selectedItem?.description || "Select an item..."}</span>
+                                        <span className="truncate">
+                                            {selectedItems.length > 0
+                                                ? `${selectedItems.length} item(s) selected`
+                                                : "Select item(s)..."}
+                                        </span>
                                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                     </Button>
                                 </PopoverTrigger>
                                 <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                    <Command><CommandInput placeholder="Search items..." /><CommandList><CommandEmpty>No items found.</CommandEmpty><CommandGroup>
-                                        {selectedJob?.items.map(item => (<CommandItem key={item.id} value={item.description} onSelect={() => handleItemSelect(item.id)}><Check className={cn("mr-2 h-4 w-4", selectedItemId === item.id ? "opacity-100" : "opacity-0")}/>{item.description}</CommandItem>))}
-                                    </CommandGroup></CommandList></Command>
+                                    <Command>
+                                        <CommandInput placeholder="Search items..." />
+                                        <CommandList>
+                                            <CommandEmpty>No items found.</CommandEmpty>
+                                            <CommandGroup>
+                                                {selectedJob?.items.map(item => (
+                                                    <CommandItem 
+                                                        key={item.id} 
+                                                        value={item.description} 
+                                                        onSelect={() => handleItemToggle(item.id)}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", selectedItemIds.includes(item.id) ? "opacity-100" : "opacity-0")}/>
+                                                        {item.description}
+                                                    </CommandItem>
+                                                ))}
+                                            </CommandGroup>
+                                        </CommandList>
+                                    </Command>
                                 </PopoverContent>
                             </Popover>
                         </div>
@@ -372,7 +399,7 @@ export default function CertificatePage() {
 
                 </CardContent>
                 <CardFooter>
-                    <Button size="lg" onClick={() => setIsPrintDialogOpen(true)} disabled={!selectedItemId}>
+                    <Button size="lg" onClick={() => setIsPrintDialogOpen(true)} disabled={selectedItemIds.length === 0}>
                         <FileSignature className="mr-2 h-5 w-5" />
                         Generate Certificate
                     </Button>
@@ -427,3 +454,5 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+    
