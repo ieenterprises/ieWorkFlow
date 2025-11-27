@@ -181,7 +181,7 @@ export default function DashboardPage() {
     }, [reminders, users, requests, loggedInUser]);
 
     const myTasks = useMemo(() => {
-        if (!loggedInUser) return [];
+        if (!loggedInUser || !tasks) return [];
         return tasks
             .filter(t => t.assignedToIds.includes(loggedInUser.id) && t.status !== 'Completed' && t.status !== 'Rejected')
             .map(t => ({
