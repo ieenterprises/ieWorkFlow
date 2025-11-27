@@ -87,6 +87,8 @@ export type Certificate = {
     apiRp7g: 'OK' | 'NS' | 'DIM' | string;
     ds1Cat2: 'OK' | 'NS' | 'DIM' | string;
     apiRp5ct: 'OK' | 'NS' | 'DIM' | string;
+    threadFeatureATitle: string;
+    threadFeatureBTitle: string;
     threadFeaturesA: Record<string, 'OK' | 'NS' | 'DIM' | string>;
     threadFeaturesB: Record<string, 'OK' | 'NS' | 'DIM' | string>;
     postRepairTreatment: string;
@@ -820,5 +822,7 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
 
     

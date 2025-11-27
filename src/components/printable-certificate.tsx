@@ -76,7 +76,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
             <div className="grid grid-cols-2">
                 <Table className="border text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">6⅝" VAMTOP BOX</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureATitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                     <TableBody>
                         {renderFeatureRow("Thread Profile", data.threadFeaturesA?.threadProfile)}
                         {renderFeatureRow("Taper", data.threadFeaturesA?.taper)}
@@ -91,7 +91,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                     </TableBody>
                 </Table>
                 <Table className="border-r border-b text-[8pt]">
-                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">4.75-8 STUB ACME BOX</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead className="border-r font-bold h-6">{data.threadFeatureBTitle}</TableHead><TableHead className="border-r text-center font-bold h-6">AS</TableHead><TableHead className="text-center font-bold h-6">DIM</TableHead></TableRow></TableHeader>
                      <TableBody>
                         {renderFeatureRow("Thread Profile", data.threadFeaturesB?.threadProfile)}
                         {renderFeatureRow("Taper", data.threadFeaturesB?.taper)}
@@ -136,5 +136,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
+
+    
 
     
