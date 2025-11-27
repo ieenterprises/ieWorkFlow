@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter } from "next/navigation";
@@ -38,7 +38,7 @@ const EMPTY_TASK: Partial<Task> = {
 };
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, addTask } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const { toast } = useToast();
@@ -98,14 +98,21 @@ export default function WorkFlowPage() {
             const jobComplaints = complaints.filter(c => c.jobOrderId === job.id)
                 .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
+            const jobTasks = tasks.filter(t => t.jobOrderId === job.id).map(t => ({
+                ...t,
+                createdByInfo: users.find(u => u.id === t.createdBy),
+                assigneesInfo: t.assignedToIds.map(id => users.find(u => u.id === id)).filter(Boolean) as User[],
+            })).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
             return {
                 ...job,
                 requests: jobRequests,
                 documents: allDocuments,
                 complaints: jobComplaints,
+                tasks: jobTasks,
             };
         });
-    }, [inProgressJobs, requests, users, complaints]);
+    }, [inProgressJobs, requests, users, complaints, tasks]);
     
     const allPublicDocuments = useMemo(() => {
         return jobOrderDetails.flatMap(jod => jod.documents);
@@ -326,6 +333,15 @@ export default function WorkFlowPage() {
         }
     };
 
+    const handleCallbackTask = async (task: Task) => {
+        if (task.status !== 'Pending') {
+            toast({ title: "Cannot Callback", description: "Only pending tasks can be called back.", variant: 'destructive' });
+            return;
+        }
+        await updateTask(task.id, { assignedToIds: [] });
+        toast({ title: "Task Called Back", description: "The task has been un-assigned and can be re-assigned." });
+    };
+
 
     return (
         <div className="space-y-8">
@@ -450,6 +466,44 @@ export default function WorkFlowPage() {
                                         </div>
                                     </div>
                                     
+                                    <Separator className="my-6" />
+
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-4">Task History</h3>
+                                        <div className="space-y-2">
+                                            {job.tasks.length > 0 ? (
+                                                job.tasks.map(task => (
+                                                     <Card key={task.id} className="bg-muted/30">
+                                                        <CardContent className="p-3 text-sm">
+                                                            <div className="flex justify-between items-start gap-4">
+                                                                <div>
+                                                                    <p><span className="font-semibold">Task:</span> {task.description}</p>
+                                                                    <p className="text-xs text-muted-foreground">
+                                                                        Created by {task.createdByInfo?.name} on {format(new Date(task.createdAt), "MMM d")}
+                                                                    </p>
+                                                                </div>
+                                                                <div className="text-right flex-shrink-0">
+                                                                     <Button size="xs" variant="outline" onClick={() => handleCallbackTask(task)} disabled={task.status !== 'Pending'}>
+                                                                        <RotateCcw className="mr-2 h-3 w-3"/> Callback
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex justify-between items-end mt-2">
+                                                                <div>
+                                                                    <p className="text-xs font-medium">Assigned To:</p>
+                                                                    <p className="text-xs">{task.assigneesInfo.map(u => u.name).join(', ') || 'Unassigned'}</p>
+                                                                </div>
+                                                                <Badge variant={task.status === 'Completed' ? 'default' : 'secondary'}>{task.status}</Badge>
+                                                            </div>
+                                                        </CardContent>
+                                                    </Card>
+                                                ))
+                                            ) : (
+                                                <p className="text-sm text-muted-foreground text-center pt-4">No tasks created for this job yet.</p>
+                                            )}
+                                        </div>
+                                    </div>
+
                                     <Separator className="my-6" />
                                     
                                     <div>
