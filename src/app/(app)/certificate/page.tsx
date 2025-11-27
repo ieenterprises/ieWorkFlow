@@ -108,6 +108,8 @@ export default function CertificatePage() {
             scopeOfWork: `SUPPLY OF: ${item?.description || ""}`,
             jobOrderId: selectedJobId,
             jobOrderItemId: itemId,
+            threadFeatureATitle: item?.description || "",
+            threadFeatureBTitle: item?.description || "",
         }));
         setItemPopover(false);
     };
@@ -175,7 +177,7 @@ export default function CertificatePage() {
                 onValueChange={(value) => handleThreadFeatureChange(section, feature, value)}
                 className="col-span-2 grid grid-cols-3"
             >
-                <div className="flex items-center space-x-2"><RadioGroupItem value="OK" id={`${section}-${feature}-as`} /><Label htmlFor={`${section}-${feature}-as`}>AS</Label></div>
+                <div className="flex items-center space-x-2"><RadioGroupItem value="AS" id={`${section}-${feature}-as`} /><Label htmlFor={`${section}-${feature}-as`}>AS</Label></div>
                 <div className="flex items-center space-x-2"><RadioGroupItem value="NS" id={`${section}-${feature}-ns`} /><Label htmlFor={`${section}-${feature}-ns`}>NS</Label></div>
                 <div className="flex items-center space-x-2"><RadioGroupItem value="DIM" id={`${section}-${feature}-dim`} /><Label htmlFor={`${section}-${feature}-dim`}>DIM</Label></div>
             </RadioGroup>
