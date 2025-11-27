@@ -2,14 +2,14 @@
 
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { format, formatDistanceToNowStrict } from 'date-fns';
+import { format, formatDistanceToNowStrict, intervalToDuration } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +45,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from '@/components/ui/progress';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { cn } from '@/lib/utils';
 
 
 const EMPTY_REMINDER: Partial<Reminder> = {
@@ -119,6 +122,14 @@ export default function DashboardPage() {
     const [itemUsageOpen, setItemUsageOpen] = useState(false);
     const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+    
+    const [isTaskPreviewOpen, setIsTaskPreviewOpen] = useState(false);
+    const [taskToPreview, setTaskToPreview] = useState<any | null>(null);
+    
+    const [isTaskEditOpen, setIsTaskEditOpen] = useState(false);
+    const [editingTask, setEditingTask] = useState<Task | null>(null);
+    const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
+    const [dueTime, setDueTime] = useState("17:00");
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
@@ -389,14 +400,62 @@ export default function DashboardPage() {
     };
 
     const TaskCard = ({ task }: { task: any }) => {
-        const timeRemaining = formatDistanceToNowStrict(new Date(task.dueDate), { addSuffix: true });
-        const isOverdue = new Date(task.dueDate) < new Date() && task.status !== 'Completed';
+        const [timeRemaining, setTimeRemaining] = useState('');
+    
+        useEffect(() => {
+            const updateTimer = () => {
+                const now = new Date();
+                const due = new Date(task.dueDate);
+                if (now > due) {
+                    setTimeRemaining('Overdue');
+                    return;
+                }
+    
+                const duration = intervalToDuration({ start: now, end: due });
+                const parts = [
+                    duration.days ? `${duration.days}d` : '',
+                    duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                    duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                    duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                ];
+                
+                if (duration.days) {
+                     setTimeRemaining(`${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}`);
+                } else {
+                    setTimeRemaining(`${parts[1]}:${parts[2]}:${parts[3]}`);
+                }
+            };
+    
+            updateTimer();
+            const timerId = setInterval(updateTimer, 1000);
+    
+            return () => clearInterval(timerId);
+        }, [task.dueDate]);
+        
+        const handleOpenTaskPreview = (task: any) => {
+            setTaskToPreview(task);
+            setIsTaskPreviewOpen(true);
+        };
+        
+        const handleOpenTaskEdit = (task: Task) => {
+            setEditingTask(task);
+            setDueTime(format(new Date(task.dueDate), 'HH:mm'));
+            setIsTaskEditOpen(true);
+        };
 
         return (
             <Card className="relative">
                 <CardContent className="p-4 space-y-3">
                     <div className="flex justify-between items-start">
                         <p className="font-semibold pr-4">{task.description}</p>
+                         <div className="flex items-center gap-2">
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenTaskPreview(task)}>
+                                <Eye className="h-4 w-4"/>
+                            </Button>
+                             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenTaskEdit(task)}>
+                                <Edit className="h-4 w-4"/>
+                            </Button>
+                        </div>
                     </div>
                     <Separator />
                     <div className="space-y-2">
@@ -406,10 +465,12 @@ export default function DashboardPage() {
                         <div className="text-xs text-muted-foreground">
                             <span>Assigned by: <span className="font-medium">{task.createdByInfo?.name}</span></span>
                         </div>
-                         <div className="space-y-1">
-                            <div className="flex justify-between text-xs text-muted-foreground">
-                                <span>Timeline</span>
-                                <span className={isOverdue ? "font-semibold text-destructive" : ""}>{isOverdue ? `Overdue by ${timeRemaining.replace('ago', '')}` : `${timeRemaining} remaining`}</span>
+                        <div className="space-y-1">
+                            <div className="flex justify-between items-center text-xs text-muted-foreground">
+                                <span>Time Remaining</span>
+                                <Badge variant={timeRemaining === 'Overdue' ? 'destructive' : 'outline'} className="font-mono text-sm">
+                                    {timeRemaining}
+                                </Badge>
                             </div>
                         </div>
                     </div>
@@ -473,6 +534,32 @@ export default function DashboardPage() {
         </Card>
       );
     }
+    
+     const handleSaveTaskEdit = async () => {
+        if (!editingTask || !loggedInUser?.businessId || !editingTask.description || !editingTask.assignedToIds || editingTask.assignedToIds.length === 0 || !editingTask.dueDate) {
+            toast({ title: "Missing Information", description: "Please fill out all required task fields.", variant: "destructive" });
+            return;
+        }
+
+        const [hours, minutes] = dueTime.split(':').map(Number);
+        const finalDueDate = new Date(editingTask.dueDate);
+        finalDueDate.setUTCHours(hours, minutes, 0, 0);
+
+        const taskData: Partial<Task> = {
+            description: editingTask.description,
+            assignedToIds: editingTask.assignedToIds,
+            dueDate: finalDueDate.toISOString(),
+        };
+
+        try {
+            await updateTask(editingTask.id, taskData);
+            toast({ title: "Task Updated" });
+            setIsTaskEditOpen(false);
+            setEditingTask(null);
+        } catch (error: any) {
+            toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
+        }
+    };
 
     const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview), []);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
@@ -823,6 +910,124 @@ export default function DashboardPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveItemUsage}>Save</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+             <Dialog open={isTaskPreviewOpen} onOpenChange={setIsTaskPreviewOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Task Details</DialogTitle>
+                    </DialogHeader>
+                    {taskToPreview && (
+                        <div className="py-4 space-y-4">
+                            <div>
+                                <Label className="text-muted-foreground">Task</Label>
+                                <p className="font-semibold">{taskToPreview.description}</p>
+                            </div>
+                            <Separator/>
+                            <div>
+                                <Label className="text-muted-foreground">Associated Job</Label>
+                                <p>#{taskToPreview.jobOrder?.jobOrderNumber} - {taskToPreview.jobOrder?.description}</p>
+                            </div>
+                             <div>
+                                <Label className="text-muted-foreground">Assigned By</Label>
+                                <p>{taskToPreview.createdByInfo?.name}</p>
+                            </div>
+                             <div>
+                                <Label className="text-muted-foreground">Due Date</Label>
+                                <p>{format(new Date(taskToPreview.dueDate), "PPP 'at' p")}</p>
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={isTaskEditOpen} onOpenChange={setIsTaskEditOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Edit Task for Job #{editingTask?.jobOrder?.jobOrderNumber}</DialogTitle>
+                    </DialogHeader>
+                    {editingTask && (
+                         <div className="space-y-4 py-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="task-description">Task Description</Label>
+                                <Textarea
+                                    id="task-description"
+                                    placeholder="Describe the task to be performed..."
+                                    value={editingTask.description || ''}
+                                    onChange={(e) => setEditingTask(prev => prev ? { ...prev, description: e.target.value } : null)}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="task-assignee">Assign To</Label>
+                                <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button variant="outline" role="combobox" className="w-full justify-between">
+                                            <span className="truncate">
+                                                 {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
+                                                    ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                                    : "Select employees..."}
+                                            </span>
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search employees..." />
+                                            <CommandList>
+                                                <CommandEmpty>No employees found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {users.map(user => {
+                                                        const isSelected = editingTask.assignedToIds?.includes(user.id);
+                                                        return (
+                                                            <CommandItem
+                                                                key={user.id}
+                                                                onSelect={() => {
+                                                                    setEditingTask(prev => {
+                                                                        if (!prev) return null;
+                                                                        const newAssignedToIds = isSelected
+                                                                            ? prev.assignedToIds?.filter(id => id !== user.id)
+                                                                            : [...(prev.assignedToIds || []), user.id];
+                                                                        return { ...prev, assignedToIds: newAssignedToIds };
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                                {user.name}
+                                                            </CommandItem>
+                                                        )
+                                                    })}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="task-due-date">Due Date</Label>
+                                    <Input
+                                        id="task-due-date"
+                                        type="date"
+                                        value={editingTask.dueDate ? format(new Date(editingTask.dueDate), 'yyyy-MM-dd') : ''}
+                                        onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="task-due-time">Due Time</Label>
+                                    <Input
+                                        id="task-due-time"
+                                        type="time"
+                                        value={dueTime}
+                                        onChange={(e) => setDueTime(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsTaskEditOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveTaskEdit}>Save Changes</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
