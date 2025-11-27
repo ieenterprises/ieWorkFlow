@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useRef } from "react";
@@ -11,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption } from "@/lib/types";
-import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, Settings } from "lucide-react";
+import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, Settings, ListPlus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
@@ -56,13 +57,26 @@ const initialFeaturesB: CertificateFeature[] = [
     { id: '23', name: 'Internal Diameter', status: ['AS'] },
 ];
 
-const initialStatusOptions: Omit<CertificateStatusOption, 'businessId'>[] = [
+const initialStatusOptions: CertificateStatusOption[] = [
     { id: '1', name: 'AS' },
     { id: '2', name: 'NS' },
     { id: '3', name: 'DIM' },
     { id: '4', name: 'RE' },
     { id: '5', name: 'MF' },
     { id: '6', name: 'N/A' },
+];
+
+const initialInspectionTypes: CertificateStatusOption[] = [
+    { id: 't1', name: 'Visual Inspection' },
+    { id: 't2', name: 'MPI' },
+    { id: 't3', name: 'LPI' },
+    { id: 't4', name: 'API Spec 7-2' },
+];
+
+const initialPostRepairTreatments: CertificateStatusOption[] = [
+    { id: 'p1', name: 'Not Applicable' },
+    { id: 'p2', name: 'Phosphate' },
+    { id: 'p3', name: 'Anneal' },
 ];
 
 const initialCertificateState: Partial<Certificate> = {
@@ -77,19 +91,12 @@ const initialCertificateState: Partial<Certificate> = {
     quantity: "",
     materialGrade: "",
     scopeOfWork: "",
-    typeOfInspection: "SI-TD 7501",
-    visualInspection: "AS",
-    mpi: "N/A",
-    lpi: "N/A",
-    apiSpec72: "N/A",
-    apiRp7g: "N/A",
-    ds1Cat2: "N/A",
-    apiRp5ct: "N/A",
+    typeOfInspection: [],
+    postRepairTreatment: [],
     threadFeatureATitle: "",
     threadFeatureBTitle: "",
     threadFeaturesA: initialFeaturesA,
     threadFeaturesB: initialFeaturesB,
-    postRepairTreatment: "Not Applicable",
     generalCondition: "Acceptable for service.",
     remarks: "I certify that the item(s) described above has (have) been fully examined and found in conformance with the prescribed specification.",
     inspectorName: "",
@@ -98,12 +105,19 @@ const initialCertificateState: Partial<Certificate> = {
     jobOrderItemId: "",
 };
 
+
+type OptionManagerType = 'inspectionStatus' | 'inspectionType' | 'postRepair';
+
 export default function CertificatePage() {
     const { jobOrders, businessProfile, loggedInUser } = useSettings();
     const [selectedJobId, setSelectedJobId] = useState<string>('');
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
-    const [certificateStatusOptions, setCertificateStatusOptions] = useState(initialStatusOptions);
+    
+    // State for dynamic options
+    const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
+    const [inspectionTypeOptions, setInspectionTypeOptions] = useState<CertificateStatusOption[]>(initialInspectionTypes);
+    const [postRepairOptions, setPostRepairOptions] = useState<CertificateStatusOption[]>(initialPostRepairTreatments);
 
 
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -119,8 +133,9 @@ export default function CertificatePage() {
     const [isFeatureDialogOpen, setIsFeatureDialogOpen] = useState(false);
     const [editingFeature, setEditingFeature] = useState<{ section: 'A' | 'B', feature: CertificateFeature } | null>(null);
 
-    const [isStatusOptionDialogOpen, setIsStatusOptionDialogOpen] = useState(false);
-    const [editingStatusOption, setEditingStatusOption] = useState<Omit<CertificateStatusOption, 'businessId'> | null>(null);
+    const [isOptionManagerOpen, setIsOptionManagerOpen] = useState(false);
+    const [optionManagerType, setOptionManagerType] = useState<OptionManagerType>('inspectionStatus');
+    const [editingOption, setEditingOption] = useState<CertificateStatusOption | null>(null);
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
@@ -256,35 +271,61 @@ export default function CertificatePage() {
             setIsPrintDialogOpen(false);
         }
     };
-
-    const handleOpenStatusOptionDialog = (option: Omit<CertificateStatusOption, 'businessId'> | null) => {
-        setEditingStatusOption(option);
-        setIsStatusOptionDialogOpen(true);
+    
+    const handleOpenOptionManager = (type: OptionManagerType) => {
+        setOptionManagerType(type);
+        setEditingOption(null);
+        setIsOptionManagerOpen(true);
     };
+    
+    const handleSaveOption = () => {
+        if (!editingOption?.name) return;
 
-    const handleSaveStatusOption = () => {
-        if (!editingStatusOption?.name) return;
+        const getManager = () => {
+            switch (optionManagerType) {
+                case 'inspectionStatus': return { options: inspectionStatusOptions, setter: setInspectionStatusOptions };
+                case 'inspectionType': return { options: inspectionTypeOptions, setter: setInspectionTypeOptions };
+                case 'postRepair': return { options: postRepairOptions, setter: setPostRepairOptions };
+            }
+        };
 
-        if (editingStatusOption.id) {
-            // Update existing
-            setCertificateStatusOptions(prev => prev.map(opt => opt.id === editingStatusOption.id ? editingStatusOption : opt));
-        } else {
-            // Add new
-            setCertificateStatusOptions(prev => [...prev, { ...editingStatusOption, id: Date.now().toString() }]);
+        const { options, setter } = getManager();
+        
+        if (editingOption.id) { // Update existing
+            setter(options.map(opt => opt.id === editingOption.id ? editingOption : opt));
+        } else { // Add new
+            setter([...options, { ...editingOption, id: Date.now().toString() }]);
         }
-        setEditingStatusOption(null); // Clear editing state after save
+        setEditingOption(null);
     };
 
-    const handleDeleteStatusOption = (optionId: string) => {
-        setCertificateStatusOptions(prev => prev.filter(opt => opt.id !== optionId));
+    const handleDeleteOption = (optionId: string) => {
+        const getManager = () => {
+            switch (optionManagerType) {
+                case 'inspectionStatus': return { setter: setInspectionStatusOptions };
+                case 'inspectionType': return { setter: setInspectionTypeOptions };
+                case 'postRepair': return { setter: setPostRepairOptions };
+            }
+        };
+        const { setter } = getManager();
+        setter(prev => prev.filter(opt => opt.id !== optionId));
     };
 
+    const handleChecklistChange = (field: 'typeOfInspection' | 'postRepairTreatment', value: string, isChecked: boolean) => {
+        setCertificateData(prev => {
+            const currentValues = (prev[field] || []) as string[];
+            const newValues = isChecked
+                ? [...currentValues, value]
+                : currentValues.filter(v => v !== value);
+            return { ...prev, [field]: newValues };
+        });
+    };
 
     const renderFeatureRow = (section: 'A' | 'B', feature: CertificateFeature) => (
         <div key={feature.id} className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 border-b py-2">
             <Label className="truncate font-medium">{feature.name}</Label>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                {(certificateStatusOptions || []).map(opt => (
+                {(inspectionStatusOptions || []).map(opt => (
                     <div key={opt.id} className="flex items-center space-x-2">
                         <Checkbox
                             id={`${section}-${feature.id}-${opt.name}`}
@@ -315,7 +356,7 @@ export default function CertificatePage() {
                             <CardTitle>Certificate Details</CardTitle>
                             <CardDescription>Select a job and item(s), then fill in the certificate information.</CardDescription>
                         </div>
-                        <Button variant="outline" size="sm" onClick={() => handleOpenStatusOptionDialog(null)}>
+                         <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('inspectionStatus')}>
                             <Settings className="mr-2 h-4 w-4" /> Manage Status Options
                         </Button>
                     </div>
@@ -396,63 +437,27 @@ export default function CertificatePage() {
                         <div className="space-y-2"><Label>Quantity</Label><Input value={certificateData.quantity} onChange={(e) => handleDataChange('quantity', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Material Grade</Label><Input value={certificateData.materialGrade} onChange={(e) => handleDataChange('materialGrade', e.target.value)} /></div>
                         <div className="space-y-2 lg:col-span-2"><Label>Scope of Work</Label><Input value={certificateData.scopeOfWork} onChange={(e) => handleDataChange('scopeOfWork', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Type of Inspection</Label><Input value={certificateData.typeOfInspection} onChange={(e) => handleDataChange('typeOfInspection', e.target.value)} /></div>
-                    </div>
-                    
-                    <Separator />
-                     <h3 className="font-semibold text-lg">Standard Inspection</h3>
-                     <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-                        <div className="space-y-2">
-                            <Label>Visual Inspection</Label>
-                            <Select value={certificateData.visualInspection} onValueChange={(value) => handleDataChange('visualInspection', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                        <div className="space-y-2">
-                            <Label>MPI</Label>
-                            <Select value={certificateData.mpi} onValueChange={(value) => handleDataChange('mpi', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                        <div className="space-y-2">
-                            <Label>LPI</Label>
-                             <Select value={certificateData.lpi} onValueChange={(value) => handleDataChange('lpi', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                         <div className="space-y-2">
-                            <Label>API Spec 7-2</Label>
-                            <Select value={certificateData.apiSpec72} onValueChange={(value) => handleDataChange('apiSpec72', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                         <div className="space-y-2">
-                            <Label>API RP7G</Label>
-                             <Select value={certificateData.apiRp7g} onValueChange={(value) => handleDataChange('apiRp7g', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                         <div className="space-y-2">
-                            <Label>DS-1 CAT 2</Label>
-                            <Select value={certificateData.ds1Cat2} onValueChange={(value) => handleDataChange('ds1Cat2', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
-                         <div className="space-y-2">
-                            <Label>API RP 5CT</Label>
-                            <Select value={certificateData.apiRp5ct} onValueChange={(value) => handleDataChange('apiRp5ct', value)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>{(certificateStatusOptions || []).map(opt => <SelectItem key={opt.id} value={opt.name}>{opt.name}</SelectItem>)}</SelectContent>
-                            </Select>
-                        </div>
                     </div>
 
+                    <Separator />
+                     <div>
+                        <div className="flex items-center gap-4 mb-2">
+                           <h3 className="font-semibold text-lg">Type of Inspection</h3>
+                           <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('inspectionType')}><ListPlus className="mr-2 h-4 w-4"/>Manage Types</Button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 border rounded-md">
+                            {(inspectionTypeOptions || []).map(opt => (
+                                <div key={opt.id} className="flex items-center space-x-2">
+                                    <Checkbox
+                                        id={`type-${opt.id}`}
+                                        checked={(certificateData.typeOfInspection || []).includes(opt.name)}
+                                        onCheckedChange={(checked) => handleChecklistChange('typeOfInspection', opt.name, !!checked)}
+                                    />
+                                    <Label htmlFor={`type-${opt.id}`} className="font-normal">{opt.name}</Label>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
 
                     <Separator />
                     <h3 className="font-semibold text-lg">Inspection Details</h3>
@@ -480,9 +485,23 @@ export default function CertificatePage() {
                             {(certificateData.threadFeaturesB || []).map(feature => renderFeatureRow("B", feature))}
                         </div>
                     </div>
-                     <div className="space-y-2">
-                        <Label>Post-repair Treatment</Label>
-                        <Textarea value={certificateData.postRepairTreatment} onChange={(e) => handleDataChange('postRepairTreatment', e.target.value)} />
+                     <div>
+                        <div className="flex items-center gap-4 mb-2">
+                           <h3 className="font-semibold text-lg">Post-repair Treatment</h3>
+                           <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('postRepair')}><ListPlus className="mr-2 h-4 w-4"/>Manage Treatments</Button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 border rounded-md">
+                            {(postRepairOptions || []).map(opt => (
+                                <div key={opt.id} className="flex items-center space-x-2">
+                                    <Checkbox
+                                        id={`post-repair-${opt.id}`}
+                                        checked={(certificateData.postRepairTreatment || []).includes(opt.name)}
+                                        onCheckedChange={(checked) => handleChecklistChange('postRepairTreatment', opt.name, !!checked)}
+                                    />
+                                    <Label htmlFor={`post-repair-${opt.id}`} className="font-normal">{opt.name}</Label>
+                                </div>
+                            ))}
+                        </div>
                     </div>
 
                     <Separator />
@@ -560,36 +579,46 @@ export default function CertificatePage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Manage Status Options Dialog */}
-            <Dialog open={isStatusOptionDialogOpen} onOpenChange={setIsStatusOptionDialogOpen}>
+            {/* Manage Options Dialog */}
+            <Dialog open={isOptionManagerOpen} onOpenChange={setIsOptionManagerOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Manage Certificate Status Options</DialogTitle>
+                        <DialogTitle>
+                           Manage Options for {
+                                optionManagerType === 'inspectionStatus' ? 'Inspection Status' :
+                                optionManagerType === 'inspectionType' ? 'Type of Inspection' :
+                                'Post-repair Treatment'
+                            }
+                        </DialogTitle>
                     </DialogHeader>
                     <div className="py-4 space-y-4">
                         <div className="flex items-center gap-2">
                             <Input
-                                placeholder={editingStatusOption ? "Enter new name..." : "New status option name..."}
-                                value={editingStatusOption?.name || ''}
-                                onChange={(e) => setEditingStatusOption(prev => ({ ...(prev || { id: '', name: '' }), name: e.target.value }))}
+                                placeholder={editingOption ? "Enter new name..." : "New option name..."}
+                                value={editingOption?.name || ''}
+                                onChange={(e) => setEditingOption(prev => ({ ...(prev || { id: '', name: '' }), name: e.target.value }))}
                             />
-                            <Button onClick={handleSaveStatusOption}>
-                                {editingStatusOption?.id ? "Update" : "Add"}
+                            <Button onClick={handleSaveOption}>
+                                {editingOption?.id ? "Update" : "Add"}
                             </Button>
-                            {editingStatusOption && (
-                                <Button variant="ghost" onClick={() => setEditingStatusOption(null)}>Cancel</Button>
+                            {editingOption && (
+                                <Button variant="ghost" onClick={() => setEditingOption(null)}>Cancel</Button>
                             )}
                         </div>
                         <ScrollArea className="h-48">
                             <div className="space-y-2 pr-4">
-                            {certificateStatusOptions.map(opt => (
+                            {(
+                                optionManagerType === 'inspectionStatus' ? inspectionStatusOptions :
+                                optionManagerType === 'inspectionType' ? inspectionTypeOptions :
+                                postRepairOptions
+                            ).map(opt => (
                                 <div key={opt.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <span className="font-medium">{opt.name}</span>
                                     <div className="flex gap-1">
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenStatusOptionDialog(opt)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingOption(opt)}>
                                             <Edit className="h-4 w-4" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteStatusOption(opt.id)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteOption(opt.id)}>
                                             <Trash2 className="h-4 w-4 text-destructive" />
                                         </Button>
                                     </div>
@@ -599,7 +628,7 @@ export default function CertificatePage() {
                         </ScrollArea>
                     </div>
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsStatusOptionDialogOpen(false)}>Close</Button>
+                        <Button variant="outline" onClick={() => setIsOptionManagerOpen(false)}>Close</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -609,3 +638,4 @@ export default function CertificatePage() {
 }
 
     
+

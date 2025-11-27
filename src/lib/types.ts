@@ -74,7 +74,6 @@ export type CertificateFeature = {
 export type CertificateStatusOption = {
     id: string;
     name: string;
-    businessId: string;
 };
 
 export type Certificate = {
@@ -92,7 +91,7 @@ export type Certificate = {
     quantity: string;
     materialGrade: string;
     scopeOfWork: string;
-    typeOfInspection: string;
+    typeOfInspection: string[]; // Changed to array
     visualInspection: string;
     mpi: string;
     lpi: string;
@@ -104,7 +103,7 @@ export type Certificate = {
     threadFeatureBTitle: string;
     threadFeaturesA: CertificateFeature[];
     threadFeaturesB: CertificateFeature[];
-    postRepairTreatment: string;
+    postRepairTreatment: string[]; // Changed to array
     generalCondition: string;
     remarks: string;
     inspectorName: string;
