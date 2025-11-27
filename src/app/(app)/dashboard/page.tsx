@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect } from 'react';
@@ -130,6 +129,10 @@ export default function DashboardPage() {
     const [editingTask, setEditingTask] = useState<Task | null>(null);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
+    
+    const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
+    const [taskToReassign, setTaskToReassign] = useState<Task | null>(null);
+    const [newAssigneeIds, setNewAssigneeIds] = useState<string[]>([]);
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
@@ -399,6 +402,27 @@ export default function DashboardPage() {
         toast({ title: `Task status updated to "${newStatus}"` });
     };
 
+    const handleOpenReassignDialog = (task: Task) => {
+        setTaskToReassign(task);
+        setNewAssigneeIds(task.assignedToIds); // Pre-fill with current assignees
+        setIsReassignDialogOpen(true);
+    };
+    
+    const handleConfirmReassign = async () => {
+        if (!taskToReassign || newAssigneeIds.length === 0) {
+            toast({ title: 'Please select at least one assignee.', variant: 'destructive' });
+            return;
+        }
+        try {
+            await updateTask(taskToReassign.id, { assignedToIds: newAssigneeIds });
+            toast({ title: 'Task Re-assigned' });
+            setIsReassignDialogOpen(false);
+            setTaskToReassign(null);
+        } catch (error: any) {
+            toast({ title: 'Error Re-assigning Task', description: error.message, variant: 'destructive' });
+        }
+    };
+
     const TaskCard = ({ task }: { task: any }) => {
         const [timeRemaining, setTimeRemaining] = useState('');
     
@@ -476,7 +500,7 @@ export default function DashboardPage() {
                         {task.status === 'Pending' && (
                             <>
                                 <Button size="sm" variant="destructive" onClick={() => handleTaskAction(task, 'Rejected')}><ThumbsDown className="mr-2 h-4 w-4"/> Reject</Button>
-                                <Button size="sm" variant="outline" onClick={() => handleOpenTaskEdit(task)}><UserCheck className="mr-2 h-4 w-4"/> Re-assign</Button>
+                                <Button size="sm" variant="outline" onClick={() => handleOpenReassignDialog(task)}><UserCheck className="mr-2 h-4 w-4"/> Re-assign</Button>
                                 <Button size="sm" onClick={() => handleTaskAction(task, 'In Progress')}><Play className="mr-2 h-4 w-4"/> Accept & Start</Button>
                             </>
                         )}
@@ -1029,7 +1053,62 @@ export default function DashboardPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Re-assign Task</DialogTitle>
+                        <DialogDescription>Select a new employee to assign this task to.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <Label htmlFor="reassign-task-assignee">Assign To</Label>
+                        <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button variant="outline" role="combobox" className="w-full justify-between mt-2">
+                                    <span className="truncate">
+                                         {newAssigneeIds.length > 0
+                                            ? newAssigneeIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                            : "Select employees..."}
+                                    </span>
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search employees..." />
+                                    <CommandList>
+                                        <CommandEmpty>No employees found.</CommandEmpty>
+                                        <CommandGroup>
+                                            {users.map(user => {
+                                                const isSelected = newAssigneeIds.includes(user.id);
+                                                return (
+                                                    <CommandItem
+                                                        key={user.id}
+                                                        onSelect={() => {
+                                                            setNewAssigneeIds(prev =>
+                                                                isSelected
+                                                                    ? prev.filter(id => id !== user.id)
+                                                                    : [...prev, user.id]
+                                                            );
+                                                        }}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                        {user.name}
+                                                    </CommandItem>
+                                                )
+                                            })}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsReassignDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmReassign}>Confirm Re-assignment</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
-
+    
