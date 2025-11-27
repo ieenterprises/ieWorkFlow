@@ -390,9 +390,6 @@ export default function DashboardPage() {
 
     const TaskCard = ({ task }: { task: any }) => {
         const timeRemaining = formatDistanceToNowStrict(new Date(task.dueDate), { addSuffix: true });
-        const totalDuration = new Date(task.dueDate).getTime() - new Date(task.createdAt).getTime();
-        const elapsedDuration = new Date().getTime() - new Date(task.createdAt).getTime();
-        const progress = totalDuration > 0 ? Math.min(100, (elapsedDuration / totalDuration) * 100) : 0;
         const isOverdue = new Date(task.dueDate) < new Date() && task.status !== 'Completed';
 
         return (
@@ -414,7 +411,6 @@ export default function DashboardPage() {
                                 <span>Timeline</span>
                                 <span className={isOverdue ? "font-semibold text-destructive" : ""}>{isOverdue ? `Overdue by ${timeRemaining.replace('ago', '')}` : `${timeRemaining} remaining`}</span>
                             </div>
-                            <Progress value={progress} className={isOverdue ? "[&>div]:bg-destructive" : ""} />
                         </div>
                     </div>
                     <Separator />

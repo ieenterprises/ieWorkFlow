@@ -3,7 +3,7 @@
 "use client";
 
 import { useMemo, useState, useEffect, useCallback } from "react";
-import { format, formatDistanceToNow } from "date-fns";
+import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
@@ -57,6 +57,7 @@ export default function WorkFlowPage() {
     const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
     const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
+    const [dueTime, setDueTime] = useState("17:00");
 
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
@@ -290,6 +291,7 @@ export default function WorkFlowPage() {
     const handleOpenTaskDialog = (job: JobOrder) => {
         setSelectedJobForTask(job);
         setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id, assignedToIds: [] });
+        setDueTime("17:00");
         setIsTaskDialogOpen(true);
     };
 
@@ -299,12 +301,16 @@ export default function WorkFlowPage() {
             return;
         }
 
+        const [hours, minutes] = dueTime.split(':').map(Number);
+        const finalDueDate = new Date(editingTask.dueDate);
+        finalDueDate.setUTCHours(hours, minutes, 0, 0);
+
         const taskData: Omit<Task, 'id' | 'businessId'> = {
             description: editingTask.description,
             jobOrderId: editingTask.jobOrderId || "",
             assignedToIds: editingTask.assignedToIds,
             createdBy: loggedInUser.id,
-            dueDate: editingTask.dueDate,
+            dueDate: finalDueDate.toISOString(),
             status: 'Pending',
             createdAt: new Date().toISOString(),
         };
@@ -341,7 +347,7 @@ export default function WorkFlowPage() {
                                             <CardDescription>For {job.customerName}</CardDescription>
                                             {job.deadline && (
                                                 <p className="text-sm text-muted-foreground mt-1">
-                                                    Deadline: {format(new Date(job.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(job.deadline), { addSuffix: true })})
+                                                    Deadline: {format(new Date(job.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNowStrict(new Date(job.deadline), { addSuffix: true })})
                                                 </p>
                                             )}
                                         </div>
@@ -647,14 +653,25 @@ export default function WorkFlowPage() {
                                     </PopoverContent>
                                 </Popover>
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="task-due-date">Due Date</Label>
-                                <Input
-                                    id="task-due-date"
-                                    type="date"
-                                    value={editingTask.dueDate}
-                                    onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
-                                />
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="task-due-date">Due Date</Label>
+                                    <Input
+                                        id="task-due-date"
+                                        type="date"
+                                        value={editingTask.dueDate ? format(new Date(editingTask.dueDate), 'yyyy-MM-dd') : ''}
+                                        onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="task-due-time">Due Time</Label>
+                                    <Input
+                                        id="task-due-time"
+                                        type="time"
+                                        value={dueTime}
+                                        onChange={(e) => setDueTime(e.target.value)}
+                                    />
+                                </div>
                             </div>
                         </div>
                     )}
