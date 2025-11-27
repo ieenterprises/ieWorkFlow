@@ -1,5 +1,4 @@
 
-
 import type { AnyPermission } from "./permissions";
 
 export type Business = {
@@ -64,6 +63,38 @@ export type JobOrderItem = {
     returnDocumentPath?: string;
     inventoryItemId?: string | null;
 };
+
+export type Certificate = {
+    id: string;
+    jobOrderId: string;
+    jobOrderItemId: string;
+    customer: string;
+    supplier: string;
+    location: string;
+    certificateNumber: string;
+    poRef: string;
+    inspectionDate: string;
+    materialDescription: string;
+    serialBatchNo: string;
+    quantity: string;
+    materialGrade: string;
+    scopeOfWork: string;
+    typeOfInspection: string;
+    visualInspection: 'OK' | 'NS' | 'DIM' | string;
+    mpi: 'OK' | 'NS' | 'DIM' | string;
+    lpi: 'OK' | 'NS' | 'DIM' | string;
+    apiSpec72: 'OK' | 'NS' | 'DIM' | string;
+    apiRp7g: 'OK' | 'NS' | 'DIM' | string;
+    ds1Cat2: 'OK' | 'NS' | 'DIM' | string;
+    apiRp5ct: 'OK' | 'NS' | 'DIM' | string;
+    threadFeaturesA: Record<string, 'OK' | 'NS' | 'DIM' | string>;
+    threadFeaturesB: Record<string, 'OK' | 'NS' | 'DIM' | string>;
+    postRepairTreatment: string;
+    generalCondition: string;
+    remarks: string;
+    inspectorName: string;
+    inspectorQualification: string;
+}
 
 export type Payment = {
     id: string;
