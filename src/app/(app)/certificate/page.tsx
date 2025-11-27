@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -111,6 +111,7 @@ export default function CertificatePage() {
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
     const [certificateData, setCertificateData] = useState<Partial<Certificate>>(initialCertificateState);
     const [isoLogoFile, setIsoLogoFile] = useState<File | null>(null);
+    const [isoLogoPreviewUrl, setIsoLogoPreviewUrl] = useState<string | null>(null);
     
     // State for dynamic options
     const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
@@ -137,6 +138,19 @@ export default function CertificatePage() {
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
+
+    // Create a local URL for previewing the logo instantly
+    useEffect(() => {
+        if (isoLogoFile) {
+            const objectUrl = URL.createObjectURL(isoLogoFile);
+            setIsoLogoPreviewUrl(objectUrl);
+
+            // Clean up the object URL when the component unmounts or the file changes
+            return () => URL.revokeObjectURL(objectUrl);
+        }
+        setIsoLogoPreviewUrl(null);
+    }, [isoLogoFile]);
+
 
     const handleJobSelect = (jobId: string) => {
         setSelectedJobId(jobId);
@@ -255,15 +269,9 @@ export default function CertificatePage() {
         }
     };
     
-    const generatePdf = async (certData: Certificate) => {
+    const generatePdf = async (certDataForUpload: Certificate) => {
         if (!printRef.current) return;
-        // Temporarily set data for printing
-        const originalData = certificateData;
-        setCertificateData(certData);
-
-        // Allow time for the component to re-render with the new data
-        await new Promise(resolve => setTimeout(resolve, 100));
-      
+        
         try {
             const content = printRef.current;
             const canvas = await html2canvas(content, { scale: 2, useCORS: true });
@@ -281,7 +289,7 @@ export default function CertificatePage() {
             pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
             const pdfBlob = pdf.output('blob');
 
-            const fileName = `certificate-${certData.certificateNumber || Date.now()}.pdf`;
+            const fileName = `certificate-${certDataForUpload.certificateNumber || Date.now()}.pdf`;
             const filePath = `generated_documents/${fileName}`;
             await uploadFile(loggedInUser!.businessId!, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
             
@@ -296,7 +304,6 @@ export default function CertificatePage() {
         } finally {
             setIsGeneratingPdf(false);
             setIsPrintDialogOpen(false);
-            setCertificateData(originalData); // Restore original data
         }
     };
     
@@ -348,6 +355,13 @@ export default function CertificatePage() {
             return { ...prev, [field]: newValues };
         });
     };
+    
+    // Combine form data with the logo preview URL for rendering
+    const printableCertificateData = {
+        ...certificateData,
+        isoLogoUrl: isoLogoPreviewUrl || certificateData.isoLogoUrl,
+    } as Certificate;
+
 
     const renderFeatureRow = (section: 'A' | 'B', feature: CertificateFeature) => (
         <div key={feature.id} className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 border-b py-2">
@@ -577,7 +591,7 @@ export default function CertificatePage() {
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
-                                <PrintableCertificate ref={printRef} data={certificateData as Certificate} />
+                                <PrintableCertificate ref={printRef} data={printableCertificateData} />
                             </div>
                         </ScrollArea>
                     </div>

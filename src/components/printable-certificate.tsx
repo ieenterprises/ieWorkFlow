@@ -31,7 +31,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
     return (
       <div ref={ref} className="bg-white text-black p-4 font-sans text-[9pt] leading-snug w-[210mm] min-h-[297mm] border">
         {/* Header */}
-        <header className="flex justify-between items-center mb-4">
+        <header className="flex justify-between items-start mb-4">
             <div className="flex items-center gap-2">
                 {businessProfile?.logoUrl && (
                     <div className="relative w-24 h-12">
@@ -62,7 +62,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             <div className="text-left">
                 <p><span className="font-bold w-32 inline-block">Cert. No:</span> {data.certificateNumber}</p>
                 <p><span className="font-bold w-32 inline-block">PO Ref:</span> {data.poRef}</p>
-                <p><span className="font-bold w-32 inline-block">Insp./Exam. Date:</span> {format(new Date(data.inspectionDate), "dd MMMM, yyyy")}</p>
+                <p><span className="font-bold w-32 inline-block">Insp./Exam. Date:</span> {data.inspectionDate ? format(new Date(data.inspectionDate), "dd MMMM, yyyy") : ''}</p>
             </div>
         </div>
 
