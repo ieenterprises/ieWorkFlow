@@ -433,25 +433,22 @@ export default function DashboardPage() {
         }
     };
 
-    const TaskCard = ({ task }: { task: any }) => {
+    const TaskCard = ({ task, now }: { task: any, now: Date }) => {
         const [timeRemaining, setTimeRemaining] = useState('');
     
         useEffect(() => {
             const updateTimer = () => {
-                const now = new Date();
                 const due = new Date(task.dueDate);
     
                 if (task.status === 'Completed' || task.status === 'Rejected') {
                     const updated = new Date(task.statusUpdatedAt || due);
                     
-                    const timeDifference = due.getTime() - updated.getTime();
-    
-                    if (timeDifference < 0) {
-                        setTimeRemaining("00:00:00");
+                    if (updated > due) {
+                        setTimeRemaining("Overdue");
                         return;
                     }
     
-                    const duration = intervalToDuration({ start: 0, end: timeDifference });
+                    const duration = intervalToDuration({ start: updated, end: due });
                     const parts = [
                         duration.days ? `${duration.days}d` : '',
                         duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
@@ -483,10 +480,8 @@ export default function DashboardPage() {
             };
     
             updateTimer();
-            const timerId = setInterval(updateTimer, 1000);
-    
-            return () => clearInterval(timerId);
-        }, [task.dueDate, task.status, task.statusUpdatedAt]);
+            // The timer will now re-run whenever `now` (the dashboard clock) updates.
+        }, [now, task.dueDate, task.status, task.statusUpdatedAt]);
         
         const handleOpenTaskPreview = (task: any) => {
             setTaskToPreview(task);
@@ -683,7 +678,7 @@ export default function DashboardPage() {
                     <CardDescription>Job-related tasks assigned to you. Accept a task to begin.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 max-h-96 overflow-y-auto">
-                    {myTasks.length > 0 ? myTasks.map(t => <TaskCard key={t.id} task={t} />) : <p className="text-sm text-muted-foreground">You have no pending tasks.</p>}
+                    {myTasks.length > 0 ? myTasks.map(t => <TaskCard key={t.id} task={t} now={currentDateTime} />) : <p className="text-sm text-muted-foreground">You have no pending tasks.</p>}
                 </CardContent>
             </Card>
             
@@ -1172,3 +1167,4 @@ export default function DashboardPage() {
     
 
     
+

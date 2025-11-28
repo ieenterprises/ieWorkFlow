@@ -30,8 +30,10 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
 
     useEffect(() => {
         const updateTimer = () => {
+            const now = new Date();
+            const due = new Date(dueDate);
+
             if (status === 'Completed' || status === 'Rejected') {
-                const due = new Date(dueDate);
                 const updated = new Date(statusUpdatedAt || due); // Fallback to due date if not set
                 
                 if (updated > due) {
@@ -39,6 +41,7 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
                     return;
                 }
 
+                // Calculate the "frozen" time remaining
                 const duration = intervalToDuration({ start: updated, end: due });
                 const parts = [
                     duration.days ? `${duration.days}d` : '',
@@ -50,14 +53,12 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
                 return;
             }
 
-            const now = new Date();
-            const due = new Date(dueDate);
-
             if (now > due) {
                 setTimeRemaining('Overdue');
                 return;
             }
 
+            // Live countdown
             const duration = intervalToDuration({ start: now, end: due });
             const parts = [
                 duration.days ? `${duration.days}d` : '',
