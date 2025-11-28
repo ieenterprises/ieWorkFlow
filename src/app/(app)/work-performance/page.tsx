@@ -284,7 +284,7 @@ export default function WorkPerformancePage() {
                                     dataKey="value"
                                     nameKey="name"
                                     cx="50%"
-                                    cy="50%"
+                                    cy="40%"
                                     outerRadius={120}
                                     innerRadius={80}
                                     labelLine={false}
