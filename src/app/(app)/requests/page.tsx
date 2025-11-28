@@ -300,6 +300,20 @@ export default function RequestsPage() {
     }));
   };
 
+  const handleSetManualItem = (manual: boolean) => {
+    setIsManualItem(manual);
+    if (manual && editingItem) {
+        // Give a clean slate
+        setEditingItem(prev => ({
+            ...prev!,
+            name: '',
+            price: 0,
+            inventoryItemId: null
+        }));
+        setItemTotalPrice(0);
+    }
+  };
+
   const handleOpenUploadDialog = () => {
     if (!editingRequest) return;
     const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
@@ -317,17 +331,85 @@ export default function RequestsPage() {
       setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
   };
 
-  const handleSetManualItem = (manual: boolean) => {
-    setIsManualItem(manual);
-    if (manual && editingItem) {
-        // Give a clean slate
-        setEditingItem(prev => ({
-            ...prev!,
-            name: '',
-            price: 0,
-            inventoryItemId: null
-        }));
-        setItemTotalPrice(0);
+  const handleOpenPrintDialog = (request: Request) => {
+    setRequestToPrint(request);
+    setIsPrintDialogOpen(true);
+  };
+  
+  const handlePreviewRequest = (request: Request) => {
+    setRequestToPreview(request);
+    setIsPreviewDialogOpen(true);
+  };
+
+  const handlePreviewDocument = async (doc: DocumentReference) => {
+    if (!loggedInUser?.businessId) return;
+    try {
+        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
+        const extension = doc.path.split('.').pop()?.toLowerCase();
+        let fileType = 'application/octet-stream'; // default
+        if (extension === 'pdf') fileType = 'application/pdf';
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        
+        setPreviewFile({
+            url,
+            name: doc.path.split('/').pop() || 'Document',
+            type: fileType, 
+        });
+        setIsDocPreviewOpen(true);
+    } catch (error: any) {
+        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
+    }
+  };
+
+
+  const handleGeneratePdf = async () => {
+    if (!printRef.current || !requestToPrint || !loggedInUser?.businessId) return;
+
+    setIsGeneratingPdf(true);
+    try {
+        const content = printRef.current;
+        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+        const imgData = canvas.toDataURL('image/png');
+            
+        const pdf = new jsPDF({
+            orientation: 'portrait',
+            unit: 'px',
+            format: 'a4',
+        });
+
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = canvas.width;
+        const imgHeight = canvas.height;
+        const ratio = imgWidth / imgHeight;
+        const newImgWidth = pdfWidth;
+        const newImgHeight = newImgWidth / ratio;
+        
+        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const pdfBlob = pdf.output('blob');
+        
+        const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
+        const filePath = `generated_documents/${fileName}`;
+
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        
+        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+        sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
+        router.push('/pdf-viewer');
+
+    } catch (error: any) {
+        console.error("PDF Generation/Upload Error: ", error);
+        toast({
+            title: "Error Processing PDF",
+            description: `An unexpected error occurred: ${error.message}`,
+            variant: "destructive"
+        });
+    } finally {
+        setIsGeneratingPdf(false);
+        setIsPrintDialogOpen(false);
     }
   };
 
@@ -419,88 +501,6 @@ export default function RequestsPage() {
     });
   }, [requests, jobOrders, users]);
   
-  const handleOpenPrintDialog = (request: Request) => {
-    setRequestToPrint(request);
-    setIsPrintDialogOpen(true);
-  };
-  
-  const handlePreviewRequest = (request: Request) => {
-    setRequestToPreview(request);
-    setIsPreviewDialogOpen(true);
-  };
-
-  const handlePreviewDocument = async (doc: DocumentReference) => {
-    if (!loggedInUser?.businessId) return;
-    try {
-        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
-        const extension = doc.path.split('.').pop()?.toLowerCase();
-        let fileType = 'application/octet-stream'; // default
-        if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
-        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        
-        setPreviewFile({
-            url,
-            name: doc.path.split('/').pop() || 'Document',
-            type: fileType, 
-        });
-        setIsDocPreviewOpen(true);
-    } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
-    }
-  };
-
-
-  const handleGeneratePdf = async () => {
-    if (!printRef.current || !requestToPrint || !loggedInUser?.businessId) return;
-
-    setIsGeneratingPdf(true);
-    try {
-        const content = printRef.current;
-        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const imgData = canvas.toDataURL('image/png');
-            
-        const pdf = new jsPDF({
-            orientation: 'portrait',
-            unit: 'px',
-            format: 'a4',
-        });
-
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = imgWidth / imgHeight;
-        const newImgWidth = pdfWidth;
-        const newImgHeight = newImgWidth / ratio;
-        
-        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
-        const pdfBlob = pdf.output('blob');
-        
-        const fileName = `request-${requestToPrint.id.substring(0, 7)}.pdf`;
-        const filePath = `generated_documents/${fileName}`;
-
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
-        
-        const url = await getPublicUrl(loggedInUser.businessId, filePath);
-
-        sessionStorage.setItem('pdfUrl', url);
-        sessionStorage.setItem('returnPath', pathname);
-        router.push('/pdf-viewer');
-
-    } catch (error: any) {
-        console.error("PDF Generation/Upload Error: ", error);
-        toast({
-            title: "Error Processing PDF",
-            description: `An unexpected error occurred: ${error.message}`,
-            variant: "destructive"
-        });
-    } finally {
-        setIsGeneratingPdf(false);
-        setIsPrintDialogOpen(false);
-    }
-  };
-
   const { isInventorySource, isManualSource } = useMemo(() => {
     if (!editingRequest?.items || editingRequest.items.length === 0) {
       return { isInventorySource: false, isManualSource: false };
@@ -878,7 +878,7 @@ export default function RequestsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Request Details</DialogTitle>
+                  <DialogTitle>Requisition Details</DialogTitle>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
@@ -891,21 +891,22 @@ export default function RequestsPage() {
                   </div>
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
-                        <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
-                        <div>
-                            <span className="font-semibold">Assigned To:</span> {
-                                (requestToPreview.assignedToIds || [])
-                                .map(id => users.find(u => u.id === id)?.name)
-                                .filter(Boolean)
-                                .join(', ') || 'N/A'
-                            }
-                        </div>
-                         <div>
+                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
+                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
+                      <div>
+                          <span className="font-semibold">Assigned To:</span> {
+                            (requestToPreview.assignedToIds || [])
+                              .map(id => users.find(u => u.id === id)?.name)
+                              .filter(Boolean)
+                              .join(', ') || 'N/A'
+                          }
+                      </div>
+                      <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                         </div>
-                        <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                        <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                      {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
+                      <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
                   </div>
                   <Separator />
                   <div>

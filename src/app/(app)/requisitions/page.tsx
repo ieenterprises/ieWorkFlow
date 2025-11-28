@@ -1091,7 +1091,7 @@ export default function RequisitionsPage() {
               <DialogHeader>
                   <DialogTitle>Requisition Details</DialogTitle>
                   <DialogDescription>
-                       Preview of requisition #{requestToPreview?.id.substring(0, 5)}...
+                       Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
               </DialogHeader>
               {requestToPreview && (
