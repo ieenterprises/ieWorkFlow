@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -292,7 +293,7 @@ export default function WorkPerformancePage() {
                                         <Cell key={`cell-${index}`} fill={entry.fill} />
                                     ))}
                                 </Pie>
-                                <Legend layout="vertical" align="right" verticalAlign="middle" iconSize={14} />
+                                <Legend layout="horizontal" align="center" verticalAlign="bottom" iconSize={14} />
                             </PieChart>
                         </ResponsiveContainer>
                     </ChartContainer>
