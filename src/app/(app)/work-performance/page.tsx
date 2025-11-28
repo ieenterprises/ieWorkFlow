@@ -274,8 +274,8 @@ export default function WorkPerformancePage() {
                     <CardTitle>On-Time vs. Late</CardTitle>
                     <CardDescription>Proportion of completed tasks that were on-time.</CardDescription>
                 </CardHeader>
-                <CardContent>
-                    <ChartContainer config={{}} className="h-[350px]">
+                <CardContent className="flex justify-start">
+                    <ChartContainer config={{}} className="h-[350px] w-full">
                         <ResponsiveContainer width="100%" height="100%">
                             <PieChart>
                                 <ChartTooltip content={<ChartTooltipContent hideLabel />} />
@@ -285,15 +285,15 @@ export default function WorkPerformancePage() {
                                     nameKey="name"
                                     cx="50%"
                                     cy="40%"
-                                    outerRadius={120}
-                                    innerRadius={80}
+                                    outerRadius="80%"
+                                    innerRadius="60%"
                                     labelLine={false}
                                 >
                                     {performanceData.pieData.map((entry, index) => (
                                         <Cell key={`cell-${index}`} fill={entry.fill} />
                                     ))}
                                 </Pie>
-                                <Legend layout="horizontal" align="center" verticalAlign="bottom" iconSize={14} />
+                                <Legend layout="horizontal" align="center" verticalAlign="bottom" />
                             </PieChart>
                         </ResponsiveContainer>
                     </ChartContainer>
