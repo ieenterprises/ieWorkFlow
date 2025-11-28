@@ -42,7 +42,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             )}
             <div>
               <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
-              <p className="text-sm text-gray-600">{businessProfile?.address || 'Your Business Address'}</p>
+              {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
+                <div className="text-xs space-y-px mt-1">
+                    {businessProfile?.address && <p>{businessProfile.address}</p>}
+                    {businessProfile?.email && <p>{businessProfile.email}</p>}
+                    {businessProfile?.phone && <p>{businessProfile.phone}</p>}
+                </div>
             </div>
           </div>
           <div className="text-right">
@@ -166,3 +171,4 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   }
 );
 PrintableRequest.displayName = "PrintableRequest";
+

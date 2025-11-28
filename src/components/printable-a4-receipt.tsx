@@ -16,12 +16,12 @@ type PrintableA4ReceiptProps = {
 
 export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4ReceiptProps>(
   ({ data, type }, ref) => {
-    const { receiptSettings, currency } = useSettings();
+    const { receiptSettings, currency, businessProfile } = useSettings();
     
     const isSale = (d: any): d is Sale => type === 'receipt' && 'order_number' in d;
 
     // Simplified logic, assumes single business entity
-    const currentBranch = { name: "ieWorkFlow", address: "" };
+    const currentBranch = { name: businessProfile?.name, address: businessProfile?.address, slogan: businessProfile?.slogan, email: businessProfile?.email, phone: businessProfile?.phone };
     const branchId = 'main'; // Placeholder
 
     const defaultSettings = {
@@ -56,7 +56,12 @@ export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4Re
             )}
             <div>
               <h1 className="text-2xl font-bold">{currentBranch?.name || "ieOrderFlow POS"}</h1>
-              <p className="text-sm text-gray-600">{currentBranch?.address}</p>
+              {currentBranch.slogan && <p className="text-sm italic">{currentBranch.slogan}</p>}
+              <div className="text-xs space-y-px mt-1">
+                {currentBranch.address && <p>{currentBranch.address}</p>}
+                {currentBranch.email && <p>{currentBranch.email}</p>}
+                {currentBranch.phone && <p>{currentBranch.phone}</p>}
+              </div>
             </div>
           </div>
           <div className="text-right">
