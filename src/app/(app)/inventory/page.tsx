@@ -282,7 +282,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-      .filter(req => req.status === 'Approved' && req.isStockRequisition && !req.isMovedToInventory)
+      .filter(req => req.isStockRequisition && !req.isMovedToInventory)
       .map(req => {
         const updatedItems = req.items.map(item => ({
           ...item,
@@ -1279,7 +1279,6 @@ export default function InventoryPage() {
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
                 requisition={uploadContext.requisition}
-                subfolder="waybills"
                 onUploadComplete={handleWaybillUploadComplete}
             />
         )}
