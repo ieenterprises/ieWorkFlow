@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React from "react";
@@ -28,6 +27,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
+    
+    const totalPaid = (data.payments || []).reduce((acc, p) => acc + p.amount, 0);
+    const balanceDue = data.totalCost - totalPaid;
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
@@ -112,13 +114,36 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </TableRow>
               ))}
             </TableBody>
-            <TableFooter>
-                <TableRow className="font-bold text-base bg-gray-50">
-                    <TableCell colSpan={3} className="text-right">Grand Total</TableCell>
-                    <TableCell className="text-right">{currency}{data.totalCost.toFixed(2)}</TableCell>
-                </TableRow>
-            </TableFooter>
           </Table>
+
+          <div className="flex justify-end mt-6">
+                <div className="w-1/2 space-y-3 text-sm">
+                    <div className="flex justify-between font-bold text-base">
+                        <span>Total Cost:</span>
+                        <span>{currency}{data.totalCost.toFixed(2)}</span>
+                    </div>
+                    {(data.payments || []).length > 0 && <Separator />}
+                    {(data.payments || []).map(p => (
+                        <div key={p.id} className="flex justify-between text-gray-600">
+                            <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
+                            <span>({currency}{p.amount.toFixed(2)})</span>
+                        </div>
+                    ))}
+                    {(data.payments || []).length > 0 && (
+                      <>
+                        <div className="flex justify-between font-semibold">
+                            <span >Total Paid:</span>
+                            <span>{currency}{totalPaid.toFixed(2)}</span>
+                        </div>
+                        <Separator />
+                      </>
+                    )}
+                    <div className="flex justify-between font-bold text-lg">
+                        <span>Balance Due:</span>
+                        <span>{currency}{balanceDue.toFixed(2)}</span>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
@@ -141,5 +166,3 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   }
 );
 PrintableRequest.displayName = "PrintableRequest";
-
-    
