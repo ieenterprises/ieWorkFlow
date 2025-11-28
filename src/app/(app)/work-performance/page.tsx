@@ -54,7 +54,7 @@ const CustomTreemapContent = (props: any) => {
         <foreignObject x={x + 4} y={y + 4} width={width - 8} height={height - 8} className="overflow-hidden">
             <div className="text-white text-xs whitespace-pre-wrap">
                 <p className="font-bold">{name}</p>
-                <p>Count: {payload.value}</p>
+                {payload && <p>Count: {payload.value}</p>}
             </div>
         </foreignObject>
     </g>
