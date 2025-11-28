@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -85,7 +84,9 @@ const initialGeneralConditions: CertificateStatusOption[] = [
 
 const initialCertificateState: Partial<Certificate> = {
     customer: "",
+    customerInitial: "",
     supplier: "",
+    supplierInitial: "",
     location: "",
     certificateNumber: "",
     poRef: "",
@@ -595,14 +596,20 @@ export default function CertificatePage() {
                             </div>
                         </div>
                     )}
-                    <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 items-end">
-                        <div className="space-y-2"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
+                    <div className="grid md:grid-cols-3 lg:grid-cols-4 gap-6 items-end">
+                        <div className="space-y-2 md:col-span-2 lg:col-span-2"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.customerInitial} onChange={(e) => handleDataChange('customerInitial', e.target.value)} /></div>
+                        <div></div> {/* Empty div for spacing */}
+
+                        <div className="space-y-2 md:col-span-2 lg:col-span-2"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
+                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.supplierInitial} onChange={(e) => handleDataChange('supplierInitial', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
+                        
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
                         <div className="space-y-2"><Label>PO Ref</Label><Input value={certificateData.poRef} onChange={(e) => handleDataChange('poRef', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Inspection/Exam. Date</Label><Input type="date" value={certificateData.inspectionDate} onChange={(e) => handleDataChange('inspectionDate', e.target.value)} /></div>
-                        <div className="space-y-2 col-span-1 md:col-span-2 lg:col-span-3">
+
+                        <div className="space-y-2 col-span-1 md:col-span-full">
                             <Label htmlFor="iso-logo">ISO Certification Logo (Optional)</Label>
                             <div className="flex items-center gap-2">
                                 <Input id="iso-logo" type="file" accept="image/*" onChange={(e) => setIsoLogoFile(e.target.files ? e.target.files[0] : null)} className="flex-1" />

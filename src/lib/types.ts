@@ -93,7 +93,9 @@ export type Certificate = {
     jobOrderId: string;
     jobOrderItemId: string;
     customer: string;
+    customerInitial?: string;
     supplier: string;
+    supplierInitial?: string;
     location: string;
     certificateNumber: string;
     poRef: string;
