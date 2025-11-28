@@ -292,16 +292,7 @@ export default function WorkPerformancePage() {
                                         <Cell key={`cell-${index}`} fill={entry.fill} />
                                     ))}
                                 </Pie>
-                                <Legend content={({ payload }) => (
-                                    <div className="flex justify-center gap-4 mt-4">
-                                    {payload?.map((entry, index) => (
-                                        <div key={`item-${index}`} className="flex items-center gap-2 text-sm">
-                                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
-                                        <span>{entry.value} ({entry.payload.value})</span>
-                                        </div>
-                                    ))}
-                                    </div>
-                                )} />
+                                <Legend layout="vertical" align="right" verticalAlign="middle" iconSize={14} />
                             </PieChart>
                         </ResponsiveContainer>
                     </ChartContainer>
