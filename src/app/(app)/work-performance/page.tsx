@@ -89,7 +89,7 @@ export default function WorkPerformancePage() {
         name: user.name,
         'Tasks Completed': userStats[user.id]?.completed || 0,
         'Avg Time (mins)': userStats[user.id]?.count > 0 ? (userStats[user.id].totalTime / userStats[user.id].count / 60000) : 0,
-    })).filter(u => user['Tasks Completed'] > 0);
+    })).filter(u => u['Tasks Completed'] > 0);
     
     return { kpis, chartData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
   }, [tasks, users]);
