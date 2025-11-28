@@ -46,7 +46,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                                 {inspectionStatusOptions.map(opt => (
                                     <TableCell key={opt.id} className="text-center py-0.5 px-2">
                                         {(feature.status || []).includes(opt.name) && (
-                                            <span className="font-bold">✔</span>
+                                            <span className="font-bold text-black">✔</span>
                                         )}
                                     </TableCell>
                                 ))}
@@ -159,4 +159,5 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
+
 
