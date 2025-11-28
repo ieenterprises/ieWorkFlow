@@ -106,6 +106,7 @@ export default function DashboardPage() {
     } = useSettings();
     const { toast } = useToast();
     
+    const [currentDateTime, setCurrentDateTime] = useState(new Date());
     const [isReminderDialogOpen, setIsReminderDialogOpen] = useState(false);
     const [editingReminder, setEditingReminder] = useState<Partial<Reminder> | null>(null);
     const [isReminderPreview, setIsReminderPreview] = useState(false);
@@ -134,6 +135,13 @@ export default function DashboardPage() {
     const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
     const [taskToReassign, setTaskToReassign] = useState<Task | null>(null);
     const [newAssigneeIds, setNewAssigneeIds] = useState<string[]>([]);
+    
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setCurrentDateTime(new Date());
+        }, 1000);
+        return () => clearInterval(timer);
+    }, []);
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
@@ -393,11 +401,12 @@ export default function DashboardPage() {
     };
 
     const handleTaskAction = async (task: Task, newStatus: Task['status']) => {
-        let updateData: Partial<Task> = { status: newStatus, statusUpdatedAt: new Date().toISOString() };
+        const now = new Date().toISOString();
+        let updateData: Partial<Task> = { status: newStatus, statusUpdatedAt: now };
         if (newStatus === 'In Progress' && !task.startedAt) {
-            updateData.startedAt = new Date().toISOString();
+            updateData.startedAt = now;
         } else if (newStatus === 'Completed') {
-            updateData.completedAt = new Date().toISOString();
+            updateData.completedAt = now;
         }
         await updateTask(task.id, updateData);
         toast({ title: `Task status updated to "${newStatus}"` });
@@ -429,16 +438,20 @@ export default function DashboardPage() {
     
         useEffect(() => {
             const updateTimer = () => {
+                const now = new Date();
+                const due = new Date(task.dueDate);
+    
                 if (task.status === 'Completed' || task.status === 'Rejected') {
-                    const due = new Date(task.dueDate);
                     const updated = new Date(task.statusUpdatedAt || due);
                     
-                    if (updated > due) {
-                        setTimeRemaining('Overdue');
+                    const timeDifference = due.getTime() - updated.getTime();
+    
+                    if (timeDifference < 0) {
+                        setTimeRemaining("00:00:00");
                         return;
                     }
-
-                    const duration = intervalToDuration({ start: updated, end: due });
+    
+                    const duration = intervalToDuration({ start: 0, end: timeDifference });
                     const parts = [
                         duration.days ? `${duration.days}d` : '',
                         duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
@@ -448,9 +461,7 @@ export default function DashboardPage() {
                     setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
                     return;
                 }
-
-                const now = new Date();
-                const due = new Date(task.dueDate);
+    
                 if (now > due) {
                     setTimeRemaining('Overdue');
                     return;
@@ -639,6 +650,32 @@ export default function DashboardPage() {
                     </AlertDialog>
                 </div>
             </PageHeader>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                <Card className="lg:col-span-2">
+                    <CardHeader className="pb-2">
+                        <CardDescription>{format(currentDateTime, 'EEEE, MMMM do')}</CardDescription>
+                        <CardTitle className="text-5xl font-bold font-mono tracking-tighter">
+                            {format(currentDateTime, 'h:mm:ss a')}
+                        </CardTitle>
+                    </CardHeader>
+                </Card>
+                <div className="lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Card>
+                        <CardHeader className="pb-2">
+                            <CardDescription>My Pending Tasks</CardDescription>
+                            <CardTitle className="text-3xl">{myTasks.length}</CardTitle>
+                        </CardHeader>
+                    </Card>
+                     <Card>
+                        <CardHeader className="pb-2">
+                            <CardDescription>Assigned Requests</CardDescription>
+                            <CardTitle className="text-3xl">{assignedRequests.length}</CardTitle>
+                        </CardHeader>
+                    </Card>
+                </div>
+            </div>
+
 
              <Card>
                 <CardHeader>
