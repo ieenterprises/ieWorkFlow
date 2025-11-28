@@ -11,9 +11,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment, Task } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -79,6 +79,14 @@ const EMPTY_PAYMENT: Payment = {
     method: 'Cash',
 }
 
+const EMPTY_TASK: Partial<Task> = {
+  description: "",
+  assignedToIds: [],
+  dueDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0],
+  status: "Pending",
+};
+
+
 const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
     const isQuote = type === 'Quote';
     const isRental = type === 'Rental';
@@ -121,7 +129,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, tasks, addTask } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -180,6 +188,11 @@ export default function JobOrdersPage() {
     const [returnWaybillFile, setReturnWaybillFile] = useState<File | null>(null);
     const [isProcessingReturn, setIsProcessingReturn] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
+    
+    const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
+    const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
+    const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
+    const [dueTime, setDueTime] = useState("17:00");
 
 
     const { toast } = useToast();
@@ -218,7 +231,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders, date, searchQuery]);
     
     const jobOrderRequests = useMemo(() => {
@@ -1153,6 +1166,46 @@ export default function JobOrdersPage() {
             setIsExporting(false);
         }
     }
+    
+    const handleOpenTaskDialog = (job: JobOrder) => {
+        if (job.status !== 'In Progress') {
+            toast({ title: "Action Not Allowed", description: "Tasks can only be added to jobs that are in progress.", variant: 'destructive'});
+            return;
+        }
+        setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id });
+        setDueTime("17:00");
+        setIsTaskDialogOpen(true);
+    };
+
+    const handleSaveTask = async () => {
+        if (!editingTask || !loggedInUser?.businessId || !editingTask.jobOrderId || !editingTask.description || !editingTask.assignedToIds || editingTask.assignedToIds.length === 0 || !editingTask.dueDate) {
+            toast({ title: "Missing Information", description: "Please fill out all required task fields.", variant: "destructive" });
+            return;
+        }
+        
+        const [hours, minutes] = dueTime.split(':').map(Number);
+        const finalDueDate = new Date(editingTask.dueDate);
+        finalDueDate.setUTCHours(hours, minutes, 0, 0);
+
+        const taskData: Omit<Task, 'id' | 'businessId'> = {
+            jobOrderId: editingTask.jobOrderId,
+            description: editingTask.description,
+            assignedToIds: editingTask.assignedToIds,
+            createdBy: loggedInUser.id,
+            dueDate: finalDueDate.toISOString(),
+            status: 'Pending',
+            createdAt: new Date().toISOString(),
+        };
+
+        try {
+            await addTask(taskData);
+            toast({ title: "Task Created" });
+            setIsTaskDialogOpen(false);
+            setEditingTask(null);
+        } catch (error: any) {
+            toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
+        }
+    };
 
 
     return (
@@ -1289,6 +1342,9 @@ export default function JobOrdersPage() {
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Not Started' || selectedJobOrder.type === 'Quote'}>
                                                     <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
+                                                </DropdownMenuItem>
+                                                 <DropdownMenuItem onSelect={() => handleOpenTaskDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'In Progress'}>
+                                                    <ListChecks className="mr-2 h-4 w-4" /> Create Task
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed' && selectedJobOrder.status !== 'Rented Out'}>
                                                     <Repeat className="mr-2 h-4 w-4" /> Call Back Job
@@ -2103,11 +2159,107 @@ export default function JobOrdersPage() {
                 </form>
               </DialogContent>
             </Dialog>
+
+             {/* Create Task Dialog */}
+            <Dialog open={isTaskDialogOpen} onOpenChange={setIsTaskDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Create Task</DialogTitle>
+                    </DialogHeader>
+                    {editingTask && (
+                        <div className="space-y-4 py-4">
+                             <div className="space-y-2">
+                                <Label>Job Order</Label>
+                                <Input value={`#${selectedJobOrder?.jobOrderNumber}`} disabled />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="task-description">Task Description</Label>
+                                <Textarea
+                                    id="task-description"
+                                    placeholder="Describe the task..."
+                                    value={editingTask.description || ""}
+                                    onChange={(e) => setEditingTask(prev => prev ? ({...prev, description: e.target.value}) : null)}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="task-assignee">Assign To</Label>
+                                <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button variant="outline" role="combobox" className="w-full justify-between">
+                                            <span className="truncate">
+                                                {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
+                                                ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                                : "Select employees..."}
+                                            </span>
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search employees..." />
+                                            <CommandList>
+                                                <CommandEmpty>No employees found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {users.map(user => {
+                                                        const isSelected = editingTask.assignedToIds?.includes(user.id);
+                                                        return (
+                                                            <CommandItem
+                                                                key={user.id}
+                                                                onSelect={() => {
+                                                                    setEditingTask(prev => {
+                                                                        if (!prev) return null;
+                                                                        const newAssignedToIds = isSelected
+                                                                            ? prev.assignedToIds?.filter(id => id !== user.id)
+                                                                            : [...(prev.assignedToIds || []), user.id];
+                                                                        return { ...prev, assignedToIds: newAssignedToIds };
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                                {user.name}
+                                                            </CommandItem>
+                                                        )
+                                                    })}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="due-date">Due Date</Label>
+                                    <Input
+                                        id="due-date"
+                                        type="date"
+                                        value={editingTask.dueDate ? format(new Date(editingTask.dueDate), 'yyyy-MM-dd') : ''}
+                                        onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="due-time">Due Time</Label>
+                                    <Input
+                                        id="due-time"
+                                        type="time"
+                                        value={dueTime}
+                                        onChange={(e) => setDueTime(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsTaskDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveTask}>Save Task</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
         </ResizablePanelGroup>
     );
 }
 
     
+
 
 
 

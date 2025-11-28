@@ -137,6 +137,10 @@ export default function TasksPage() {
   const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteTask), []);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
+  
+  const availableJobOrders = useMemo(() => {
+    return jobOrders.filter(jo => jo.status === 'In Progress');
+  }, [jobOrders]);
 
   return (
     <div className="space-y-8">
@@ -190,9 +194,9 @@ export default function TasksPage() {
                         <Command>
                             <CommandInput placeholder="Search job orders..." />
                             <CommandList>
-                                <CommandEmpty>No job orders found.</CommandEmpty>
+                                <CommandEmpty>No in-progress jobs found.</CommandEmpty>
                                 <CommandGroup>
-                                    {jobOrders.map(jo => (
+                                    {availableJobOrders.map(jo => (
                                         <CommandItem
                                             key={jo.id}
                                             value={jo.jobOrderNumber}
@@ -298,3 +302,4 @@ export default function TasksPage() {
     </div>
   );
 }
+
