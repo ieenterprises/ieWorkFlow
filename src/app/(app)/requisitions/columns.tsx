@@ -175,7 +175,7 @@ export const getColumns = ({
                             </DropdownMenuItem>
                              <DropdownMenuItem
                                 onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={requisition.status !== 'Approved' || requisition.isStockRequisition}
+                                disabled={requisition.isStockRequisition}
                             >
                                 <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                             </DropdownMenuItem>
@@ -208,5 +208,3 @@ export const getColumns = ({
 
     return columns;
 }
-
-    
