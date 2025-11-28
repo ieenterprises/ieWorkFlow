@@ -175,13 +175,12 @@ export const getColumns = ({
                             </DropdownMenuItem>
                              <DropdownMenuItem
                                 onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={requisition.isStockRequisition}
+                                disabled={requisition.isMovedToInventory}
                             >
                                 <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
-                                disabled={requisition.paymentStatus === 'Unpaid'}
                             >
                                 <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
