@@ -57,6 +57,12 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
         )
     };
     
+     const renderCustomSectionContent = (section: any) => {
+        const selectedOptionsText = (section.selectedOptions || []).join(', ');
+        const allContent = [selectedOptionsText, section.content].filter(Boolean).join('; ');
+        return allContent;
+    };
+    
     const combinedGeneralCondition = [
         data.generalCondition,
         ...(data.selectedGeneralConditions || [])
@@ -136,7 +142,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
         </div>
         {(data.customSections || []).map(section => (
             <div key={section.id} className="border-x-2 border-b-2 border-black p-1 text-xs">
-                <p><span className="font-bold">{section.title}:</span> {section.content}</p>
+                <p><span className="font-bold">{section.title}:</span> {renderCustomSectionContent(section)}</p>
             </div>
         ))}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">

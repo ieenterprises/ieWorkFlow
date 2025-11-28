@@ -92,6 +92,8 @@ export type CustomCertificateSection = {
     id: string;
     title: string;
     content: string;
+    options?: CertificateStatusOption[];
+    selectedOptions?: string[];
 };
 
 export type Certificate = {

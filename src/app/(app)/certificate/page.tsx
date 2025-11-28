@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile } from "@/lib/types";
+import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile, CustomCertificateSection } from "@/lib/types";
 import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, ListPlus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -116,7 +116,7 @@ const initialCertificateState: Partial<Certificate> = {
 };
 
 
-type OptionManagerType = 'inspectionStatus' | 'inspectionType' | 'postRepair' | 'generalCondition';
+type OptionManagerType = 'inspectionStatus' | 'inspectionType' | 'postRepair' | 'generalCondition' | 'custom';
 
 export default function CertificatePage() {
     const { jobOrders, businessProfile, loggedInUser } = useSettings();
@@ -151,6 +151,7 @@ export default function CertificatePage() {
     const [isOptionManagerOpen, setIsOptionManagerOpen] = useState(false);
     const [optionManagerType, setOptionManagerType] = useState<OptionManagerType>('inspectionStatus');
     const [editingOption, setEditingOption] = useState<CertificateStatusOption | null>(null);
+    const [currentCustomSectionId, setCurrentCustomSectionId] = useState<string | null>(null);
 
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
@@ -194,35 +195,28 @@ export default function CertificatePage() {
         setCertificateData(prev => {
             const currentCertNumber = prev.certificateNumber || '';
             let certNumberWithoutPrefix = currentCertNumber;
+            const oldCertNumber = prev.certificateNumber || '';
+            const oldSerialNumbers = prev.serialBatchNo || [''];
+            let certSuffix = oldCertNumber;
 
-            // More robust prefix removal
-            if (prev.supplierInitial && prev.customerInitial) {
-                const oldPrefix = `${prev.supplierInitial}-${prev.customerInitial}-`;
-                if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
-                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
-                }
-            } else if (prev.supplierInitial) {
-                 const oldPrefix = `${prev.supplierInitial}-`;
-                 if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
-                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
-                }
-            } else if (prev.customerInitial) {
-                const oldPrefix = `-${prev.customerInitial}-`;
-                 if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
-                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
-                }
+            // This logic attempts to find and remove the old prefix from the number
+            // It's imperfect but prevents some duplication issues. A cleaner way would be to store prefix and suffix separately.
+            const oldCertPrefix = `${prev.supplierInitial || ''}${prev.customerInitial ? '-' + prev.customerInitial : ''}${prev.supplierInitial || prev.customerInitial ? '-' : ''}`;
+            if(oldCertNumber.startsWith(oldCertPrefix)) {
+                 certSuffix = oldCertNumber.substring(oldCertPrefix.length);
             }
             
-            const currentSerials = prev.serialBatchNo || [''];
-            const updatedSerials = currentSerials.map(serial => {
-                const parts = serial.split('/');
-                const serialContent = parts.length > 2 ? parts.slice(2).join('/') : serial;
-                return serialPrefix + serialContent;
+            const updatedSerials = oldSerialNumbers.map(serial => {
+                const oldSerialPrefix = `${prev.supplierInitial || ''}${prev.customerInitial ? '/' + prev.customerInitial : ''}${prev.supplierInitial || prev.customerInitial ? '/' : ''}`;
+                if (serial.startsWith(oldSerialPrefix)) {
+                    return serialPrefix + serial.substring(oldSerialPrefix.length);
+                }
+                return serialPrefix + serial; // Fallback for when prefix doesn't match
             });
             
             return {
                 ...prev,
-                certificateNumber: certPrefix + certNumberWithoutPrefix,
+                certificateNumber: certPrefix + certSuffix,
                 serialBatchNo: updatedSerials,
             };
         });
@@ -369,7 +363,13 @@ export default function CertificatePage() {
     };
     
     const handleAddCustomSection = () => {
-        const newSection = { id: Date.now().toString(), title: 'New Section', content: '' };
+        const newSection: CustomCertificateSection = {
+            id: Date.now().toString(),
+            title: 'New Section',
+            content: '',
+            options: [],
+            selectedOptions: [],
+        };
         handleDataChange('customSections', [...(certificateData.customSections || []), newSection]);
     };
 
@@ -450,8 +450,9 @@ export default function CertificatePage() {
         }
     };
     
-    const handleOpenOptionManager = (type: OptionManagerType) => {
+    const handleOpenOptionManager = (type: OptionManagerType, sectionId?: string) => {
         setOptionManagerType(type);
+        setCurrentCustomSectionId(sectionId || null);
         setEditingOption(null);
         setIsOptionManagerOpen(true);
     };
@@ -465,16 +466,32 @@ export default function CertificatePage() {
                 case 'inspectionType': return { options: inspectionTypeOptions, setter: setInspectionTypeOptions };
                 case 'postRepair': return { options: postRepairOptions, setter: setPostRepairOptions };
                 case 'generalCondition': return { options: generalConditionOptions, setter: setGeneralConditionOptions };
+                case 'custom': {
+                    const customSection = (certificateData.customSections || []).find(s => s.id === currentCustomSectionId);
+                    const setter = (updater: (prev: CertificateStatusOption[]) => CertificateStatusOption[]) => {
+                        const newSections = (certificateData.customSections || []).map(s => {
+                            if (s.id === currentCustomSectionId) {
+                                return { ...s, options: updater(s.options || []) };
+                            }
+                            return s;
+                        });
+                        handleDataChange('customSections', newSections);
+                    };
+                    return { options: customSection?.options || [], setter };
+                }
             }
         };
 
         const { options, setter } = getManager();
         
-        if (editingOption.id) { // Update existing
-            setter(options.map(opt => opt.id === editingOption.id ? editingOption : opt));
-        } else { // Add new
-            setter([...options, { ...editingOption, id: Date.now().toString() }]);
-        }
+        setter(prevOptions => {
+            if (editingOption.id) { // Update existing
+                return prevOptions.map(opt => opt.id === editingOption.id ? editingOption : opt);
+            } else { // Add new
+                return [...prevOptions, { ...editingOption, id: Date.now().toString() }];
+            }
+        });
+        
         setEditingOption(null);
     };
 
@@ -485,6 +502,18 @@ export default function CertificatePage() {
                 case 'inspectionType': return { setter: setInspectionTypeOptions };
                 case 'postRepair': return { setter: setPostRepairOptions };
                 case 'generalCondition': return { setter: setGeneralConditionOptions };
+                case 'custom': {
+                    const setter = (updater: (prev: CertificateStatusOption[]) => CertificateStatusOption[]) => {
+                        const newSections = (certificateData.customSections || []).map(s => {
+                            if (s.id === currentCustomSectionId) {
+                                return { ...s, options: updater(s.options || []) };
+                            }
+                            return s;
+                        });
+                        handleDataChange('customSections', newSections);
+                    };
+                    return { setter };
+                }
             }
         };
         const { setter } = getManager();
@@ -499,6 +528,20 @@ export default function CertificatePage() {
                 : currentValues.filter(v => v !== value);
             return { ...prev, [field]: newValues };
         });
+    };
+
+    const handleCustomSectionChecklistChange = (sectionId: string, value: string, isChecked: boolean) => {
+        const newSections = (certificateData.customSections || []).map(s => {
+            if (s.id === sectionId) {
+                const currentValues = s.selectedOptions || [];
+                const newValues = isChecked
+                    ? [...currentValues, value]
+                    : currentValues.filter(v => v !== value);
+                return { ...s, selectedOptions: newValues };
+            }
+            return s;
+        });
+        handleDataChange('customSections', newSections);
     };
     
     // Combine form data with the logo preview URLs for rendering
@@ -788,22 +831,39 @@ export default function CertificatePage() {
                             </Button>
                         </div>
                         <div className="space-y-4">
-                            {(certificateData.customSections || []).map(section => (
-                                <div key={section.id} className="p-4 border rounded-lg space-y-2 relative">
+                           {(certificateData.customSections || []).map((section, index) => (
+                                <div key={section.id} className="p-4 border rounded-lg space-y-4 relative">
                                     <div className="absolute top-2 right-2 flex gap-1">
                                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteCustomSection(section.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                                     </div>
-                                    <Input
-                                        value={section.title}
-                                        onChange={(e) => {
-                                            const newSections = (certificateData.customSections || []).map(s =>
-                                                s.id === section.id ? { ...s, title: e.target.value } : s
-                                            );
-                                            handleDataChange('customSections', newSections);
-                                        }}
-                                        placeholder="Enter a title for this section"
-                                        className="font-semibold border-0 border-b-2 rounded-none px-0 focus-visible:ring-0"
-                                    />
+                                    <div className="flex items-center gap-4">
+                                        <Input
+                                            value={section.title}
+                                            onChange={(e) => {
+                                                const newSections = (certificateData.customSections || []).map(s =>
+                                                    s.id === section.id ? { ...s, title: e.target.value } : s
+                                                );
+                                                handleDataChange('customSections', newSections);
+                                            }}
+                                            placeholder="Enter a title for this section"
+                                            className="font-semibold border-0 border-b-2 rounded-none px-0 focus-visible:ring-0 text-base"
+                                        />
+                                        <Button variant="outline" size="sm" onClick={() => handleOpenOptionManager('custom', section.id)}>
+                                            <ListPlus className="mr-2 h-4 w-4"/>Manage Options
+                                        </Button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 p-2 border rounded-md">
+                                        {(section.options || []).map(opt => (
+                                            <div key={opt.id} className="flex items-center space-x-2">
+                                                <Checkbox
+                                                    id={`custom-${section.id}-${opt.id}`}
+                                                    checked={(section.selectedOptions || []).includes(opt.name)}
+                                                    onCheckedChange={(checked) => handleCustomSectionChecklistChange(section.id, opt.name, !!checked)}
+                                                />
+                                                <Label htmlFor={`custom-${section.id}-${opt.id}`} className="font-normal">{opt.name}</Label>
+                                            </div>
+                                        ))}
+                                    </div>
                                     <Textarea
                                         value={section.content}
                                         onChange={(e) => {
@@ -812,7 +872,8 @@ export default function CertificatePage() {
                                             );
                                             handleDataChange('customSections', newSections);
                                         }}
-                                        placeholder="Enter custom content..."
+                                        placeholder="Enter any additional custom content here..."
+                                        rows={2}
                                     />
                                 </div>
                             ))}
@@ -921,6 +982,7 @@ export default function CertificatePage() {
                                 optionManagerType === 'inspectionStatus' ? 'Inspection Status' :
                                 optionManagerType === 'inspectionType' ? 'Type of Inspection' :
                                 optionManagerType === 'generalCondition' ? 'General Condition' :
+                                optionManagerType === 'custom' ? `Custom Section: "${certificateData.customSections?.find(s => s.id === currentCustomSectionId)?.title}"` :
                                 'Post-repair Treatment'
                             }
                         </DialogTitle>
@@ -945,7 +1007,8 @@ export default function CertificatePage() {
                                 optionManagerType === 'inspectionStatus' ? inspectionStatusOptions :
                                 optionManagerType === 'inspectionType' ? inspectionTypeOptions :
                                 optionManagerType === 'generalCondition' ? generalConditionOptions :
-                                postRepairOptions
+                                optionManagerType === 'postRepair' ? postRepairOptions :
+                                (certificateData.customSections?.find(s => s.id === currentCustomSectionId)?.options || [])
                             ).map(opt => (
                                 <div key={opt.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
                                     <span className="font-medium">{opt.name}</span>
@@ -971,6 +1034,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-
-    
