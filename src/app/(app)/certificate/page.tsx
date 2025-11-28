@@ -151,10 +151,6 @@ export default function CertificatePage() {
     const [isOptionManagerOpen, setIsOptionManagerOpen] = useState(false);
     const [optionManagerType, setOptionManagerType] = useState<OptionManagerType>('inspectionStatus');
     const [editingOption, setEditingOption] = useState<CertificateStatusOption | null>(null);
-    
-    // Custom Sections state
-    const [isCustomSectionDialogOpen, setIsCustomSectionDialogOpen] = useState(false);
-    const [editingCustomSection, setEditingCustomSection] = useState<{ id: string; title: string; content: string; } | null>(null);
 
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
@@ -196,14 +192,34 @@ export default function CertificatePage() {
         const serialPrefix = `${supplierInitial || ''}${customerInitial ? '/' + customerInitial : ''}${supplierInitial || customerInitial ? '/' : ''}`;
 
         setCertificateData(prev => {
+            const currentCertNumber = prev.certificateNumber || '';
+            let certNumberWithoutPrefix = currentCertNumber;
+
+            // More robust prefix removal
+            if (prev.supplierInitial && prev.customerInitial) {
+                const oldPrefix = `${prev.supplierInitial}-${prev.customerInitial}-`;
+                if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
+                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
+                }
+            } else if (prev.supplierInitial) {
+                 const oldPrefix = `${prev.supplierInitial}-`;
+                 if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
+                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
+                }
+            } else if (prev.customerInitial) {
+                const oldPrefix = `-${prev.customerInitial}-`;
+                 if (certNumberWithoutPrefix.startsWith(oldPrefix)) {
+                    certNumberWithoutPrefix = certNumberWithoutPrefix.substring(oldPrefix.length);
+                }
+            }
+            
             const currentSerials = prev.serialBatchNo || [''];
             const updatedSerials = currentSerials.map(serial => {
-                const serialWithoutPrefix = serial.split('/').slice(2).join('/');
-                return serialPrefix + serialWithoutPrefix;
+                const parts = serial.split('/');
+                const serialContent = parts.length > 2 ? parts.slice(2).join('/') : serial;
+                return serialPrefix + serialContent;
             });
-
-            const certNumberWithoutPrefix = prev.certificateNumber?.split('-').slice(2).join('-') || '';
-
+            
             return {
                 ...prev,
                 certificateNumber: certPrefix + certNumberWithoutPrefix,
@@ -352,28 +368,9 @@ export default function CertificatePage() {
         }));
     };
     
-    const handleOpenCustomSectionDialog = (section: { id: string; title: string; content: string; } | null) => {
-        if (section) {
-            setEditingCustomSection({ ...section });
-        } else {
-            setEditingCustomSection({ id: Date.now().toString(), title: '', content: '' });
-        }
-        setIsCustomSectionDialogOpen(true);
-    };
-
-    const handleSaveCustomSection = () => {
-        if (!editingCustomSection || !editingCustomSection.title) return;
-        const sections = certificateData.customSections || [];
-        const exists = sections.some(s => s.id === editingCustomSection.id);
-        
-        if (exists) {
-            handleDataChange('customSections', sections.map(s => s.id === editingCustomSection.id ? editingCustomSection : s));
-        } else {
-            handleDataChange('customSections', [...sections, editingCustomSection]);
-        }
-
-        setIsCustomSectionDialogOpen(false);
-        setEditingCustomSection(null);
+    const handleAddCustomSection = () => {
+        const newSection = { id: Date.now().toString(), title: 'New Section', content: '' };
+        handleDataChange('customSections', [...(certificateData.customSections || []), newSection]);
     };
 
     const handleDeleteCustomSection = (sectionId: string) => {
@@ -786,18 +783,27 @@ export default function CertificatePage() {
                     <div>
                         <div className="flex items-center gap-4 mb-2">
                             <h3 className="font-semibold text-lg">Custom Sections</h3>
-                            <Button variant="outline" size="sm" onClick={() => handleOpenCustomSectionDialog(null)}>
-                                <ListPlus className="mr-2 h-4 w-4" /> Manage Custom Sections
+                            <Button variant="outline" size="sm" onClick={handleAddCustomSection}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> Add Custom Section
                             </Button>
                         </div>
                         <div className="space-y-4">
                             {(certificateData.customSections || []).map(section => (
                                 <div key={section.id} className="p-4 border rounded-lg space-y-2 relative">
                                     <div className="absolute top-2 right-2 flex gap-1">
-                                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenCustomSectionDialog(section)}><Edit className="h-4 w-4" /></Button>
                                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteCustomSection(section.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                                     </div>
-                                    <Label className="font-semibold">{section.title}</Label>
+                                    <Input
+                                        value={section.title}
+                                        onChange={(e) => {
+                                            const newSections = (certificateData.customSections || []).map(s =>
+                                                s.id === section.id ? { ...s, title: e.target.value } : s
+                                            );
+                                            handleDataChange('customSections', newSections);
+                                        }}
+                                        placeholder="Enter a title for this section"
+                                        className="font-semibold border-0 border-b-2 rounded-none px-0 focus-visible:ring-0"
+                                    />
                                     <Textarea
                                         value={section.content}
                                         onChange={(e) => {
@@ -905,30 +911,6 @@ export default function CertificatePage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-            
-            <Dialog open={isCustomSectionDialogOpen} onOpenChange={setIsCustomSectionDialogOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{editingCustomSection?.id.startsWith('temp_') ? 'Add Custom Section' : 'Edit Custom Section'}</DialogTitle>
-                    </DialogHeader>
-                    <div className="py-4 space-y-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="custom-section-title">Section Title</Label>
-                            <Input
-                                id="custom-section-title"
-                                value={editingCustomSection?.title || ''}
-                                onChange={(e) => setEditingCustomSection(prev => prev ? { ...prev, title: e.target.value } : null)}
-                                placeholder="Enter a title for this section"
-                            />
-                        </div>
-                        {/* The content will be edited on the main page form */}
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsCustomSectionDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveCustomSection}>Save Section</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
 
             {/* Manage Options Dialog */}
             <Dialog open={isOptionManagerOpen} onOpenChange={setIsOptionManagerOpen}>
@@ -989,3 +971,6 @@ export default function CertificatePage() {
         </div>
     );
 }
+
+
+    
