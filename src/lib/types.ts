@@ -239,7 +239,6 @@ export type Task = {
     startedAt?: string;
     completedAt?: string;
     statusUpdatedAt?: string;
-    reassignedTo?: string;
 };
 
 

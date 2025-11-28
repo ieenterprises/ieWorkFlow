@@ -1,0 +1,203 @@
+
+"use client";
+
+import { useMemo } from "react";
+import { PageHeader } from "@/components/page-header";
+import { useSettings } from "@/hooks/use-settings";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+import { getColumns, type CompletedTaskRow } from "./columns";
+import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
+
+export default function WorkPerformancePage() {
+  const { tasks, users } = useSettings();
+
+  const performanceData = useMemo(() => {
+    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [] };
+
+    let totalCompleted = 0;
+    let totalCompletionTime = 0;
+    let onTimeCount = 0;
+    const completedTasks: CompletedTaskRow[] = [];
+
+    const userStats: Record<
+      string,
+      { completed: number; totalTime: number; count: number }
+    > = {};
+
+    users.forEach(user => {
+        userStats[user.id] = { completed: 0, totalTime: 0, count: 0 };
+    });
+
+    tasks.forEach((task) => {
+      if (task.status === "Completed" && task.startedAt && task.completedAt) {
+        totalCompleted++;
+        const startTime = new Date(task.startedAt).getTime();
+        const completionTime = new Date(task.completedAt).getTime();
+        const timeTaken = completionTime - startTime;
+        totalCompletionTime += timeTaken;
+
+        if (new Date(task.completedAt) <= new Date(task.dueDate)) {
+          onTimeCount++;
+        }
+        
+        const completedByUsers = task.assignedToIds.map(id => users.find(u => u.id === id)).filter(Boolean) as any[];
+        
+        completedByUsers.forEach(user => {
+             if (userStats[user.id]) {
+                userStats[user.id].completed++;
+                userStats[user.id].totalTime += timeTaken;
+                userStats[user.id].count++;
+            }
+        });
+
+        completedTasks.push({
+            ...task,
+            completedBy: completedByUsers.map(u => u.name).join(', '),
+            timeToComplete: timeTaken,
+        });
+      }
+    });
+
+    const kpis = {
+      totalCompleted,
+      avgCompletionTime:
+        totalCompleted > 0 ? totalCompletionTime / totalCompleted : 0,
+      onTimeRate: totalCompleted > 0 ? (onTimeCount / totalCompleted) * 100 : 0,
+      totalOverdue: tasks.filter(
+        (t) => t.status !== "Completed" && new Date(t.dueDate) < new Date()
+      ).length,
+    };
+
+    const chartData = users.map(user => ({
+        name: user.name,
+        'Tasks Completed': userStats[user.id]?.completed || 0,
+        'Avg Time (mins)': userStats[user.id]?.count > 0 ? (userStats[user.id].totalTime / userStats[user.id].count / 60000) : 0,
+    })).filter(u => user['Tasks Completed'] > 0);
+    
+    return { kpis, chartData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
+  }, [tasks, users]);
+
+  const formatAvgTime = (ms: number) => {
+    if (ms === 0) return "0m";
+    const minutes = Math.floor(ms / 60000);
+    const seconds = ((ms % 60000) / 1000).toFixed(0);
+    return `${minutes}m ${seconds}s`;
+  };
+  
+  const columns = useMemo(() => getColumns(), []);
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title="Work Performance Dashboard"
+        description="An overview of your team's task completion and efficiency."
+      />
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium">
+              Total Tasks Completed
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{performanceData.kpis.totalCompleted || 0}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium">
+              Avg. Completion Time
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {formatAvgTime(performanceData.kpis.avgCompletionTime || 0)}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium">
+              On-Time Completion Rate
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {(performanceData.kpis.onTimeRate || 0).toFixed(1)}%
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium">
+              Total Tasks Overdue
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-destructive">
+              {performanceData.kpis.totalOverdue || 0}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>Team Performance Overview</CardTitle>
+            <CardDescription>
+                Comparison of tasks completed and average time per user.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={350}>
+              <BarChart data={performanceData.chartData}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" />
+                <YAxis yAxisId="left" orientation="left" stroke="#8884d8" label={{ value: 'Tasks Completed', angle: -90, position: 'insideLeft' }} />
+                <YAxis yAxisId="right" orientation="right" stroke="#82ca9d" label={{ value: 'Avg Time (mins)', angle: -90, position: 'insideRight' }} />
+                <Tooltip
+                    contentStyle={{ backgroundColor: 'hsl(var(--background))', border: '1px solid hsl(var(--border))' }}
+                    formatter={(value, name) => name === 'Avg Time (mins)' ? `${Number(value).toFixed(2)} mins` : value}
+                />
+                <Legend />
+                <Bar yAxisId="left" dataKey="Tasks Completed" fill="hsl(var(--primary))" />
+                <Bar yAxisId="right" dataKey="Avg Time (mins)" fill="hsl(var(--accent))" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+        
+        <Card>
+            <CardHeader>
+                <CardTitle>Recent Activity</CardTitle>
+                <CardDescription>A log of the most recently completed tasks.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <DataTable columns={columns} data={performanceData.completedTasks}>
+                    <DataTableToolbar filterColumn="description" />
+                </DataTable>
+            </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
