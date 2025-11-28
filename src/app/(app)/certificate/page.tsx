@@ -91,7 +91,7 @@ const initialCertificateState: Partial<Certificate> = {
     poRef: "",
     inspectionDate: new Date().toISOString().split('T')[0],
     materialDescription: "",
-    serialBatchNo: [],
+    serialBatchNo: [''], // Start with one serial number input
     quantity: "",
     materialGrade: "",
     scopeOfWork: "",
@@ -208,7 +208,7 @@ export default function CertificatePage() {
         const combinedDescription = newSelectedItems.map(i => i.description).join(', ');
         const totalQuantity = newSelectedItems.reduce((acc, i) => acc + i.quantity, 0);
 
-        handleQuantityChange('quantity', totalQuantity);
+        handleDataChange('quantity', totalQuantity); // Use handleDataChange for simple state update
 
         setCertificateData(prev => ({
             ...prev,
@@ -229,11 +229,19 @@ export default function CertificatePage() {
         const newQuantity = typeof value === 'string' ? parseInt(value, 10) : value;
         
         if (isNaN(newQuantity) || newQuantity < 0) {
-            setCertificateData(prev => ({ ...prev, quantity: '', serialBatchNo: [] }));
+            setCertificateData(prev => ({ ...prev, quantity: '', serialBatchNo: [''] }));
             return;
         }
 
-        const newSerialNumbers = Array(newQuantity).fill('');
+        const currentSerialNumbers = certificateData.serialBatchNo || [];
+        const numInputs = Math.max(1, newQuantity); // Always show at least one input
+        const newSerialNumbers = Array(numInputs).fill('');
+
+        // Preserve existing values
+        for (let i = 0; i < Math.min(currentSerialNumbers.length, numInputs); i++) {
+            newSerialNumbers[i] = currentSerialNumbers[i];
+        }
+
         setCertificateData(prev => ({
             ...prev,
             quantity: newQuantity.toString(),
@@ -861,6 +869,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-
-    
