@@ -23,6 +23,7 @@ import {
   PieChart,
   Pie,
   Cell,
+  Treemap,
 } from "recharts";
 import { getColumns, type CompletedTaskRow } from "./columns";
 import { DataTable } from "@/components/data-table";
@@ -30,12 +31,43 @@ import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 
+const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff8042', '#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
+
+
+const CustomTreemapContent = (props: any) => {
+  const { root, depth, x, y, width, height, index, payload, rank, name } = props;
+
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        style={{
+          fill: COLORS[index % COLORS.length],
+          stroke: '#fff',
+          strokeWidth: 2 / (depth + 1e-10),
+          strokeOpacity: 1 / (depth + 1e-10),
+        }}
+      />
+        <foreignObject x={x + 4} y={y + 4} width={width - 8} height={height - 8} className="overflow-hidden">
+            <div className="text-white text-xs whitespace-pre-wrap">
+                <p className="font-bold">{name}</p>
+                <p>Count: {payload.value}</p>
+            </div>
+        </foreignObject>
+    </g>
+  );
+};
+
+
 export default function WorkPerformancePage() {
   const { tasks, users } = useSettings();
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
 
   const performanceData = useMemo(() => {
-    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [], pieData: [] };
+    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [], pieData: [], treemapData: [] };
 
     const filteredTasks = selectedUserId === 'all'
       ? tasks
@@ -46,6 +78,7 @@ export default function WorkPerformancePage() {
     let onTimeCount = 0;
     let lateCount = 0;
     const completedTasks: CompletedTaskRow[] = [];
+    const taskFrequency: Record<string, number> = {};
 
     const userStats: Record<
       string,
@@ -63,6 +96,8 @@ export default function WorkPerformancePage() {
         if (selectedUserId !== 'all' && !task.assignedToIds.includes(selectedUserId)) {
           return;
         }
+        
+        taskFrequency[task.description] = (taskFrequency[task.description] || 0) + 1;
 
         totalCompleted++;
         const startTime = new Date(task.startedAt).getTime();
@@ -121,7 +156,12 @@ export default function WorkPerformancePage() {
         { name: 'Late', value: lateCount, fill: 'hsl(var(--destructive))' },
     ];
     
-    return { kpis, chartData, pieData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
+    const treemapData = Object.entries(taskFrequency).map(([name, value]) => ({
+        name,
+        value,
+    }));
+
+    return { kpis, chartData, pieData, treemapData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
   }, [tasks, users, selectedUserId]);
 
   const formatAvgTime = (ms: number) => {
@@ -227,45 +267,66 @@ export default function WorkPerformancePage() {
             </ResponsiveContainer>
           </CardContent>
         </Card>
-         <Card>
-            <CardHeader>
-                <CardTitle>On-Time vs. Late</CardTitle>
-                <CardDescription>Proportion of completed tasks that were on-time.</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <ChartContainer config={{}} className="h-[350px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                            <Pie
-                                data={performanceData.pieData}
-                                dataKey="value"
-                                nameKey="name"
-                                cx="50%"
-                                cy="50%"
-                                outerRadius={120}
-                                innerRadius={80}
-                                labelLine={false}
-                            >
-                                {performanceData.pieData.map((entry, index) => (
-                                    <Cell key={`cell-${index}`} fill={entry.fill} />
-                                ))}
-                            </Pie>
-                             <Legend content={({ payload }) => (
-                                <div className="flex justify-center gap-4 mt-4">
-                                {payload?.map((entry, index) => (
-                                    <div key={`item-${index}`} className="flex items-center gap-2 text-sm">
-                                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
-                                    <span>{entry.value} ({entry.payload.value})</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <Card>
+                <CardHeader>
+                    <CardTitle>On-Time vs. Late</CardTitle>
+                    <CardDescription>Proportion of completed tasks that were on-time.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <ChartContainer config={{}} className="h-[350px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                                <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                                <Pie
+                                    data={performanceData.pieData}
+                                    dataKey="value"
+                                    nameKey="name"
+                                    cx="50%"
+                                    cy="50%"
+                                    outerRadius={120}
+                                    innerRadius={80}
+                                    labelLine={false}
+                                >
+                                    {performanceData.pieData.map((entry, index) => (
+                                        <Cell key={`cell-${index}`} fill={entry.fill} />
+                                    ))}
+                                </Pie>
+                                <Legend content={({ payload }) => (
+                                    <div className="flex justify-center gap-4 mt-4">
+                                    {payload?.map((entry, index) => (
+                                        <div key={`item-${index}`} className="flex items-center gap-2 text-sm">
+                                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+                                        <span>{entry.value} ({entry.payload.value})</span>
+                                        </div>
+                                    ))}
                                     </div>
-                                ))}
-                                </div>
-                            )} />
-                        </PieChart>
+                                )} />
+                            </PieChart>
+                        </ResponsiveContainer>
+                    </ChartContainer>
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle>Task Frequency</CardTitle>
+                    <CardDescription>Most frequently performed tasks.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <ResponsiveContainer width="100%" height={350}>
+                        <Treemap
+                            data={performanceData.treemapData}
+                            dataKey="value"
+                            stroke="#fff"
+                            fill="#8884d8"
+                            content={<CustomTreemapContent />}
+                        >
+                          <Tooltip formatter={(value, name) => [`${value} completions`, `Task: ${name}`]}/>
+                        </Treemap>
                     </ResponsiveContainer>
-                </ChartContainer>
-            </CardContent>
-        </Card>
+                </CardContent>
+            </Card>
+        </div>
       </div>
 
       <Card>
