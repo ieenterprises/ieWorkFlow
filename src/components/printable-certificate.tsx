@@ -9,7 +9,6 @@ import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
-import { Check } from "lucide-react";
 
 type PrintableCertificateProps = {
   data: Certificate;
@@ -46,7 +45,9 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                                 <TableCell className="border-r py-0.5 px-2">{feature.name}</TableCell>
                                 {inspectionStatusOptions.map(opt => (
                                     <TableCell key={opt.id} className="text-center py-0.5 px-2">
-                                        {(feature.status || []).includes(opt.name) && <Check className="h-3 w-3 mx-auto" />}
+                                        {(feature.status || []).includes(opt.name) && (
+                                            <span className="font-bold">✔</span>
+                                        )}
                                     </TableCell>
                                 ))}
                             </TableRow>
@@ -158,3 +159,4 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
+
