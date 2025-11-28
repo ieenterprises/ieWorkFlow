@@ -31,11 +31,10 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
     useEffect(() => {
         const updateTimer = () => {
             const now = new Date();
-            const due = parseISO(dueDate);
+            const due = new Date(dueDate); // Treat as local time
 
             if (status === 'Completed' || status === 'Rejected') {
-                const updated = parseISO(statusUpdatedAt || dueDate);
-                
+                const updated = new Date(statusUpdatedAt || dueDate);
                 if (updated > due) {
                     setTimeRemaining('Overdue');
                     return;

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo } from "react";
@@ -61,8 +62,8 @@ export default function TasksPage() {
     }
 
     const [hours, minutes] = dueTime.split(':').map(Number);
-    const finalDueDate = new Date(editingTask.dueDate);
-    finalDueDate.setUTCHours(hours, minutes, 0, 0);
+    const datePart = new Date(editingTask.dueDate);
+    const finalDueDate = new Date(datePart.getFullYear(), datePart.getMonth(), datePart.getDate(), hours, minutes);
 
     const taskData: Omit<Task, 'id' | 'businessId'> = {
         jobOrderId: editingTask.jobOrderId,
@@ -297,4 +298,3 @@ export default function TasksPage() {
     </div>
   );
 }
-

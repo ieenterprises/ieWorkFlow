@@ -438,24 +438,25 @@ export default function DashboardPage() {
     
         useEffect(() => {
             const updateTimer = () => {
-                const due = parseISO(task.dueDate); // Use parseISO to handle UTC string correctly
-    
+                const due = parseISO(task.dueDate);
                 if (task.status === 'Completed' || task.status === 'Rejected') {
-                    const updated = parseISO(task.statusUpdatedAt || task.dueDate);
-                    
-                    if (updated > due) {
-                        setTimeRemaining("Overdue");
-                        return;
+                    if (task.statusUpdatedAt) {
+                        const updated = parseISO(task.statusUpdatedAt);
+                        if (updated > due) {
+                            setTimeRemaining('Overdue');
+                            return;
+                        }
+                        const duration = intervalToDuration({ start: updated, end: due });
+                        const parts = [
+                            duration.days ? `${duration.days}d` : '',
+                            duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                            duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                            duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                        ];
+                        setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+                    } else {
+                       setTimeRemaining(task.status);
                     }
-    
-                    const duration = intervalToDuration({ start: updated, end: due });
-                     const parts = [
-                        duration.days ? `${duration.days}d` : '',
-                        duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
-                        duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
-                        duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
-                    ];
-                    setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
                     return;
                 }
     
@@ -480,6 +481,8 @@ export default function DashboardPage() {
             };
     
             updateTimer();
+            const timerId = setInterval(updateTimer, 1000);
+            return () => clearInterval(timerId);
         }, [now, task.dueDate, task.status, task.statusUpdatedAt]);
         
         const handleOpenTaskPreview = (task: any) => {
@@ -590,8 +593,8 @@ export default function DashboardPage() {
         }
 
         const [hours, minutes] = dueTime.split(':').map(Number);
-        const finalDueDate = new Date(editingTask.dueDate);
-        finalDueDate.setUTCHours(hours, minutes, 0, 0);
+        const datePart = new Date(editingTask.dueDate);
+        const finalDueDate = new Date(datePart.getFullYear(), datePart.getMonth(), datePart.getDate(), hours, minutes);
 
         const taskData: Partial<Task> = {
             description: editingTask.description,
@@ -1166,5 +1169,9 @@ export default function DashboardPage() {
     
 
     
+
+
+
+
 
 
