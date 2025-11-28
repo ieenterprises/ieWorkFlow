@@ -20,18 +20,22 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
 } from "recharts";
 import { getColumns, type CompletedTaskRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 
 export default function WorkPerformancePage() {
   const { tasks, users } = useSettings();
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
 
   const performanceData = useMemo(() => {
-    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [] };
+    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [], pieData: [] };
 
     const filteredTasks = selectedUserId === 'all'
       ? tasks
@@ -40,6 +44,7 @@ export default function WorkPerformancePage() {
     let totalCompleted = 0;
     let totalCompletionTime = 0;
     let onTimeCount = 0;
+    let lateCount = 0;
     const completedTasks: CompletedTaskRow[] = [];
 
     const userStats: Record<
@@ -67,6 +72,8 @@ export default function WorkPerformancePage() {
 
         if (new Date(task.completedAt) <= new Date(task.dueDate)) {
           onTimeCount++;
+        } else {
+          lateCount++;
         }
         
         const completedByUsers = task.assignedToIds.map(id => users.find(u => u.id === id)).filter(Boolean) as any[];
@@ -108,8 +115,13 @@ export default function WorkPerformancePage() {
         'Tasks Completed': userStats[user.id]?.completed || 0,
         'Avg Time (mins)': userStats[user.id]?.count > 0 ? (userStats[user.id].totalTime / userStats[user.id].count / 60000) : 0,
     })).filter(u => u['Tasks Completed'] > 0);
+
+    const pieData = [
+        { name: 'On-Time', value: onTimeCount, fill: 'hsl(var(--chart-1))' },
+        { name: 'Late', value: lateCount, fill: 'hsl(var(--destructive))' },
+    ];
     
-    return { kpis, chartData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
+    return { kpis, chartData, pieData, completedTasks: completedTasks.sort((a,b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()) };
   }, [tasks, users, selectedUserId]);
 
   const formatAvgTime = (ms: number) => {
@@ -189,8 +201,8 @@ export default function WorkPerformancePage() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-8">
-        <Card>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Team Performance Overview</CardTitle>
             <CardDescription>
@@ -215,19 +227,58 @@ export default function WorkPerformancePage() {
             </ResponsiveContainer>
           </CardContent>
         </Card>
-        
-        <Card>
+         <Card>
             <CardHeader>
-                <CardTitle>Recent Activity</CardTitle>
-                <CardDescription>A log of the most recently completed tasks.</CardDescription>
+                <CardTitle>On-Time vs. Late</CardTitle>
+                <CardDescription>Proportion of completed tasks that were on-time.</CardDescription>
             </CardHeader>
             <CardContent>
-                <DataTable columns={columns} data={performanceData.completedTasks}>
-                    <DataTableToolbar filterColumn="description" />
-                </DataTable>
+                <ChartContainer config={{}} className="h-[350px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                            <Pie
+                                data={performanceData.pieData}
+                                dataKey="value"
+                                nameKey="name"
+                                cx="50%"
+                                cy="50%"
+                                outerRadius={120}
+                                innerRadius={80}
+                                labelLine={false}
+                            >
+                                {performanceData.pieData.map((entry, index) => (
+                                    <Cell key={`cell-${index}`} fill={entry.fill} />
+                                ))}
+                            </Pie>
+                             <Legend content={({ payload }) => (
+                                <div className="flex justify-center gap-4 mt-4">
+                                {payload?.map((entry, index) => (
+                                    <div key={`item-${index}`} className="flex items-center gap-2 text-sm">
+                                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: entry.color }} />
+                                    <span>{entry.value} ({entry.payload.value})</span>
+                                    </div>
+                                ))}
+                                </div>
+                            )} />
+                        </PieChart>
+                    </ResponsiveContainer>
+                </ChartContainer>
             </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+            <CardTitle>Recent Activity</CardTitle>
+            <CardDescription>A log of the most recently completed tasks.</CardDescription>
+        </CardHeader>
+        <CardContent>
+            <DataTable columns={columns} data={performanceData.completedTasks}>
+                <DataTableToolbar filterColumn="description" />
+            </DataTable>
+        </CardContent>
+      </Card>
     </div>
   );
 }
