@@ -190,11 +190,20 @@ export default function CertificatePage() {
             const certPrefix = `${supplierInitial || ''}-${customerInitial || ''}-`;
             const serialPrefix = `${supplierInitial || ''}/${customerInitial || ''}/`;
             
-            setCertificateData(prev => ({
-                ...prev,
-                certificateNumber: certPrefix,
-                serialBatchNo: [(prev.serialBatchNo?.[0].startsWith(serialPrefix) ? prev.serialBatchNo[0] : serialPrefix)],
-            }));
+            setCertificateData(prev => {
+                const updatedSerialNumbers = (prev.serialBatchNo || ['']).map(serial => {
+                    // This regex finds existing prefixes like "ABC/XYZ/" and replaces them.
+                    const existingPrefixRegex = /^[\w-]+\/[\w-]+\//;
+                    const serialWithoutPrefix = serial.replace(existingPrefixRegex, '');
+                    return serialPrefix + serialWithoutPrefix;
+                });
+
+                return {
+                    ...prev,
+                    certificateNumber: certPrefix,
+                    serialBatchNo: updatedSerialNumbers,
+                };
+            });
         }
     }, [certificateData.supplierInitial, certificateData.customerInitial]);
 
