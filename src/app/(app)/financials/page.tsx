@@ -42,7 +42,7 @@ export default function FinancialsPage() {
 
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
-      .filter(req => (req.status === 'Approved' || req.status === 'Completed'))
+      .filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status))
       .map(req => {
         let jobAssociation = 'For Stock';
         if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
@@ -430,5 +430,3 @@ export default function FinancialsPage() {
     </div>
   )
 }
-
-    
