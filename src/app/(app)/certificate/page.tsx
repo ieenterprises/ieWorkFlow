@@ -192,8 +192,7 @@ export default function CertificatePage() {
             
             setCertificateData(prev => {
                 const updatedSerialNumbers = (prev.serialBatchNo || ['']).map(serial => {
-                    // This regex finds existing prefixes like "ABC/XYZ/" and replaces them.
-                    const existingPrefixRegex = /^[\w-]+\/[\w-]+\//;
+                    const existingPrefixRegex = /^[A-Z-]+\/[A-Z-]*\//;
                     const serialWithoutPrefix = serial.replace(existingPrefixRegex, '');
                     return serialPrefix + serialWithoutPrefix;
                 });
@@ -901,5 +900,7 @@ export default function CertificatePage() {
     );
 }
 
+
+    
 
     
