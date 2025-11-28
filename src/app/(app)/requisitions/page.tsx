@@ -57,7 +57,7 @@ import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 
 
@@ -255,7 +255,7 @@ export default function RequisitionsPage() {
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
-        toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
+       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
@@ -1141,6 +1141,38 @@ export default function RequisitionsPage() {
                           </TableBody>
                       </Table>
                   </div>
+                    {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
+                    <>
+                        <Separator />
+                        <div>
+                            <h4 className="font-semibold text-sm mb-2">Payment History</h4>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Date</TableHead>
+                                        <TableHead>Method</TableHead>
+                                        <TableHead className="text-right">Amount</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {requestToPreview.payments.map(p => (
+                                        <TableRow key={p.id}>
+                                            <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
+                                            <TableCell>{p.method}</TableCell>
+                                            <TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                                <TableFooter>
+                                    <TableRow>
+                                        <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
+                                        <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
+                                    </TableRow>
+                                </TableFooter>
+                            </Table>
+                        </div>
+                    </>
+                    )}
                    <Separator />
                    <div>
                       <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>

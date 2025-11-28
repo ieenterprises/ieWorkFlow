@@ -875,6 +875,7 @@ export default function DashboardPage() {
                             <div>
                                 <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                             </div>
+                             <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName || 'N/A'}</div>
                             <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
                             <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
                         </div>
@@ -900,6 +901,38 @@ export default function DashboardPage() {
                                 </TableBody>
                             </Table>
                         </div>
+                        {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
+                        <>
+                            <Separator />
+                            <div>
+                                <h4 className="font-semibold text-sm mb-2">Payment History</h4>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Date</TableHead>
+                                            <TableHead>Method</TableHead>
+                                            <TableHead className="text-right">Amount</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {requestToPreview.payments.map(p => (
+                                            <TableRow key={p.id}>
+                                                <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
+                                                <TableCell>{p.method}</TableCell>
+                                                <TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                    <TableFooter>
+                                        <TableRow>
+                                            <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
+                                            <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
+                                        </TableRow>
+                                    </TableFooter>
+                                </Table>
+                            </div>
+                        </>
+                        )}
                          <Separator />
                          <div>
                             <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
@@ -1169,6 +1202,7 @@ export default function DashboardPage() {
     
 
     
+
 
 
 
