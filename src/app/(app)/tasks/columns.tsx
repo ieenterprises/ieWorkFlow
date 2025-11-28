@@ -31,23 +31,27 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
     useEffect(() => {
         const updateTimer = () => {
             const now = new Date();
-            const due = new Date(dueDate); // Treat as local time
+            const due = parseISO(dueDate);
 
             if (status === 'Completed' || status === 'Rejected') {
-                const updated = new Date(statusUpdatedAt || dueDate);
-                if (updated > due) {
-                    setTimeRemaining('Overdue');
-                    return;
+                 if (statusUpdatedAt) {
+                    const updated = parseISO(statusUpdatedAt);
+                    if (updated > due) {
+                        setTimeRemaining('Overdue');
+                        return;
+                    }
+                    // Show time that was remaining at time of completion/rejection
+                    const duration = intervalToDuration({ start: updated, end: due });
+                    const parts = [
+                        duration.days ? `${duration.days}d` : '',
+                        duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                        duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                        duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                    ];
+                     setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+                } else {
+                    setTimeRemaining(status);
                 }
-
-                const duration = intervalToDuration({ start: updated, end: due });
-                const parts = [
-                    duration.days ? `${duration.days}d` : '',
-                    duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
-                    duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
-                    duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
-                ];
-                setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
                 return;
             }
 
