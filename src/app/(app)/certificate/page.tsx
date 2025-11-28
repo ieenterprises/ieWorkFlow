@@ -208,7 +208,7 @@ export default function CertificatePage() {
         const combinedDescription = newSelectedItems.map(i => i.description).join(', ');
         const totalQuantity = newSelectedItems.reduce((acc, i) => acc + i.quantity, 0);
 
-        handleDataChange('quantity', totalQuantity); // Use handleDataChange for simple state update
+        handleQuantityChange('quantity', totalQuantity);
 
         setCertificateData(prev => ({
             ...prev,
