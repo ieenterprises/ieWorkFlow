@@ -36,16 +36,17 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
 
             if (finalTime <= 0) {
                  setTimeRemaining('Overdue');
-            } else {
-                const duration = intervalToDuration({ start: 0, end: finalTime });
-                 const parts = [
-                    duration.days ? `${duration.days}d` : '',
-                    duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
-                    duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
-                    duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
-                ];
-                setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+                 return;
             }
+
+            const duration = intervalToDuration({ start: 0, end: finalTime });
+            const parts = [
+                duration.days ? `${duration.days}d` : '',
+                duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+            ];
+            setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
             return;
         }
 

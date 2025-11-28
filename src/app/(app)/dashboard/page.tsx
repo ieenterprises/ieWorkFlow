@@ -168,7 +168,7 @@ export default function DashboardPage() {
                     assignee: { name: approverName },
                 }
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
     
     const myReminders = useMemo(() => {
@@ -429,6 +429,27 @@ export default function DashboardPage() {
     
         useEffect(() => {
             const updateTimer = () => {
+                if (task.status === 'Completed' || task.status === 'Rejected') {
+                    const due = new Date(task.dueDate);
+                    const updated = new Date(task.statusUpdatedAt || due);
+                    const finalTime = due.getTime() - updated.getTime();
+                    
+                    if(finalTime < 0) {
+                        setTimeRemaining('Overdue');
+                        return;
+                    }
+
+                    const duration = intervalToDuration({ start: 0, end: finalTime });
+                    const parts = [
+                        duration.days ? `${duration.days}d` : '',
+                        duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                        duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                        duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                    ];
+                    setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+                    return;
+                }
+
                 const now = new Date();
                 const due = new Date(task.dueDate);
                 if (now > due) {
@@ -455,7 +476,7 @@ export default function DashboardPage() {
             const timerId = setInterval(updateTimer, 1000);
     
             return () => clearInterval(timerId);
-        }, [task.dueDate]);
+        }, [task.dueDate, task.status, task.statusUpdatedAt]);
         
         const handleOpenTaskPreview = (task: any) => {
             setTaskToPreview(task);
