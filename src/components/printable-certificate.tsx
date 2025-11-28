@@ -111,7 +111,7 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             <h3 className="text-center font-bold text-sm mb-1">DETAILS</h3>
             <div className="grid grid-cols-2">
                 <div><p><span className="font-bold">Description of material:</span> {data.materialDescription}</p></div>
-                <div><p><span className="font-bold">Serial/Batch No:</span> {data.serialBatchNo}</p></div>
+                <div><p><span className="font-bold">Serial/Batch No:</span> {Array.isArray(data.serialBatchNo) ? data.serialBatchNo.join(', ') : data.serialBatchNo}</p></div>
                 <div><p><span className="font-bold">MATERIAL GRADE:</span> {data.materialGrade}</p></div>
                 <div><p><span className="font-bold">Quantity:</span> {data.quantity}</p></div>
             </div>

@@ -91,7 +91,7 @@ const initialCertificateState: Partial<Certificate> = {
     poRef: "",
     inspectionDate: new Date().toISOString().split('T')[0],
     materialDescription: "",
-    serialBatchNo: "",
+    serialBatchNo: [],
     quantity: "",
     materialGrade: "",
     scopeOfWork: "",
@@ -133,11 +133,6 @@ export default function CertificatePage() {
     const [postRepairOptions, setPostRepairOptions] = useState<CertificateStatusOption[]>(initialPostRepairTreatments);
     const [generalConditionOptions, setGeneralConditionOptions] = useState<CertificateStatusOption[]>(initialGeneralConditions);
 
-    // State for initials
-    const [supplierInitial, setSupplierInitial] = useState('');
-    const [customerInitial, setCustomerInitial] = useState('');
-
-
     const [jobOrderPopover, setJobOrderPopover] = useState(false);
     const [itemPopover, setItemPopover] = useState(false);
     
@@ -167,17 +162,6 @@ export default function CertificatePage() {
         }
     }, [certificateData.useBusinessProfile, businessProfile, certificateData.customSupplierProfile?.name]);
     
-    // Effect for initials
-    useEffect(() => {
-        const certPrefix = [supplierInitial, customerInitial].filter(Boolean).join('-');
-        const serialPrefix = [supplierInitial, customerInitial].filter(Boolean).join('/');
-        
-        handleDataChange('certificateNumber', certPrefix ? `${certPrefix}-` : '');
-        handleDataChange('serialBatchNo', serialPrefix ? `${serialPrefix}/` : '');
-
-    }, [supplierInitial, customerInitial]);
-    
-
     // Create a local URL for previewing the logo instantly
     useEffect(() => {
         if (isoLogoFile) {
@@ -224,10 +208,11 @@ export default function CertificatePage() {
         const combinedDescription = newSelectedItems.map(i => i.description).join(', ');
         const totalQuantity = newSelectedItems.reduce((acc, i) => acc + i.quantity, 0);
 
+        handleQuantityChange('quantity', totalQuantity);
+
         setCertificateData(prev => ({
             ...prev,
             materialDescription: combinedDescription,
-            quantity: totalQuantity.toString(),
             scopeOfWork: `SUPPLY OF: ${combinedDescription}`,
             jobOrderId: selectedJobId,
             jobOrderItemId: newSelectedItemIds.join(','), // Store as comma-separated string
@@ -238,6 +223,30 @@ export default function CertificatePage() {
     
     const handleDataChange = (field: keyof Certificate, value: any) => {
         setCertificateData(prev => ({ ...prev, [field]: value }));
+    };
+
+    const handleQuantityChange = (field: keyof Certificate, value: string | number) => {
+        const newQuantity = typeof value === 'string' ? parseInt(value, 10) : value;
+        
+        if (isNaN(newQuantity) || newQuantity < 0) {
+            setCertificateData(prev => ({ ...prev, quantity: '', serialBatchNo: [] }));
+            return;
+        }
+
+        const newSerialNumbers = Array(newQuantity).fill('');
+        setCertificateData(prev => ({
+            ...prev,
+            quantity: newQuantity.toString(),
+            serialBatchNo: newSerialNumbers
+        }));
+    };
+
+    const handleSerialNumberChange = (index: number, value: string) => {
+        setCertificateData(prev => {
+            const newSerialNumbers = [...(prev.serialBatchNo || [])];
+            newSerialNumbers[index] = value;
+            return { ...prev, serialBatchNo: newSerialNumbers };
+        });
     };
 
     const handleCustomSupplierChange = (field: keyof CustomSupplierProfile, value: string) => {
@@ -579,14 +588,8 @@ export default function CertificatePage() {
                         </div>
                     )}
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 items-end">
-                        <div className="flex items-end gap-2">
-                            <div className="space-y-2 flex-1"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
-                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={customerInitial} onChange={(e) => setCustomerInitial(e.target.value)} maxLength={5} /></div>
-                        </div>
-                         <div className="flex items-end gap-2">
-                            <div className="space-y-2 flex-1"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
-                            <div className="space-y-2 w-24"><Label>Initial</Label><Input value={supplierInitial} onChange={(e) => setSupplierInitial(e.target.value)} maxLength={5} /></div>
-                        </div>
+                        <div className="space-y-2"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
                         <div className="space-y-2"><Label>PO Ref</Label><Input value={certificateData.poRef} onChange={(e) => handleDataChange('poRef', e.target.value)} /></div>
@@ -604,11 +607,36 @@ export default function CertificatePage() {
                     <h3 className="font-semibold text-lg">Details</h3>
                     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
                         <div className="space-y-2 lg:col-span-3"><Label>Description of material</Label><Input value={certificateData.materialDescription} onChange={(e) => handleDataChange('materialDescription', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Serial/Batch No</Label><Input value={certificateData.serialBatchNo} onChange={(e) => handleDataChange('serialBatchNo', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Quantity</Label><Input value={certificateData.quantity} onChange={(e) => handleDataChange('quantity', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Material Grade</Label><Input value={certificateData.materialGrade} onChange={(e) => handleDataChange('materialGrade', e.target.value)} /></div>
+                        
+                        <div className="lg:col-span-3 space-y-4">
+                            <div className="grid md:grid-cols-4 gap-6">
+                                <div className="space-y-2">
+                                    <Label>Quantity</Label>
+                                    <Input value={certificateData.quantity} onChange={(e) => handleQuantityChange('quantity', e.target.value)} type="number" min="0"/>
+                                </div>
+                                <div className="space-y-2 md:col-span-3">
+                                    <Label>Material Grade</Label>
+                                    <Input value={certificateData.materialGrade} onChange={(e) => handleDataChange('materialGrade', e.target.value)} />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label>Serial/Batch No(s)</Label>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
+                                {Array.isArray(certificateData.serialBatchNo) && certificateData.serialBatchNo.map((serial, index) => (
+                                    <Input 
+                                        key={index}
+                                        value={serial} 
+                                        onChange={(e) => handleSerialNumberChange(index, e.target.value)}
+                                        placeholder={`Serial/Batch No. ${index + 1}`}
+                                    />
+                                ))}
+                                </div>
+                            </div>
+                        </div>
                         <div className="space-y-2 lg:col-span-2"><Label>Scope of Work</Label><Input value={certificateData.scopeOfWork} onChange={(e) => handleDataChange('scopeOfWork', e.target.value)} /></div>
                     </div>
+
 
                     <Separator />
                      <div>

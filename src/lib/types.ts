@@ -99,7 +99,7 @@ export type Certificate = {
     poRef: string;
     inspectionDate: string;
     materialDescription: string;
-    serialBatchNo: string;
+    serialBatchNo: string[];
     quantity: string;
     materialGrade: string;
     scopeOfWork: string;
