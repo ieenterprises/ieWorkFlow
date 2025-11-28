@@ -128,6 +128,9 @@ export default function CertificatePage() {
 
     const [customSupplierLogoFile, setCustomSupplierLogoFile] = useState<File | null>(null);
     const [customSupplierLogoPreviewUrl, setCustomSupplierLogoPreviewUrl] = useState<string | null>(null);
+
+    const [certNumberSuffix, setCertNumberSuffix] = useState('');
+    const [serialNumberSuffixes, setSerialNumberSuffixes] = useState<string[]>(['']);
     
     // State for dynamic options
     const [inspectionStatusOptions, setInspectionStatusOptions] = useState<CertificateStatusOption[]>(initialStatusOptions);
@@ -192,35 +195,12 @@ export default function CertificatePage() {
         const certPrefix = `${supplierInitial || ''}${customerInitial ? '-' + customerInitial : ''}${supplierInitial || customerInitial ? '-' : ''}`;
         const serialPrefix = `${supplierInitial || ''}${customerInitial ? '/' + customerInitial : ''}${supplierInitial || customerInitial ? '/' : ''}`;
 
-        setCertificateData(prev => {
-            const currentCertNumber = prev.certificateNumber || '';
-            let certNumberWithoutPrefix = currentCertNumber;
-            const oldCertNumber = prev.certificateNumber || '';
-            const oldSerialNumbers = prev.serialBatchNo || [''];
-            let certSuffix = oldCertNumber;
-
-            // This logic attempts to find and remove the old prefix from the number
-            // It's imperfect but prevents some duplication issues. A cleaner way would be to store prefix and suffix separately.
-            const oldCertPrefix = `${prev.supplierInitial || ''}${prev.customerInitial ? '-' + prev.customerInitial : ''}${prev.supplierInitial || prev.customerInitial ? '-' : ''}`;
-            if(oldCertNumber.startsWith(oldCertPrefix)) {
-                 certSuffix = oldCertNumber.substring(oldCertPrefix.length);
-            }
-            
-            const updatedSerials = oldSerialNumbers.map(serial => {
-                const oldSerialPrefix = `${prev.supplierInitial || ''}${prev.customerInitial ? '/' + prev.customerInitial : ''}${prev.supplierInitial || prev.customerInitial ? '/' : ''}`;
-                if (serial.startsWith(oldSerialPrefix)) {
-                    return serialPrefix + serial.substring(oldSerialPrefix.length);
-                }
-                return serialPrefix + serial; // Fallback for when prefix doesn't match
-            });
-            
-            return {
-                ...prev,
-                certificateNumber: certPrefix + certSuffix,
-                serialBatchNo: updatedSerials,
-            };
-        });
-    }, [certificateData.supplierInitial, certificateData.customerInitial]);
+        setCertificateData(prev => ({
+            ...prev,
+            certificateNumber: certPrefix + certNumberSuffix,
+            serialBatchNo: serialNumberSuffixes.map(suffix => serialPrefix + suffix),
+        }));
+    }, [certificateData.supplierInitial, certificateData.customerInitial, certNumberSuffix, serialNumberSuffixes]);
 
 
     const handleJobSelect = (jobId: string) => {
@@ -270,31 +250,47 @@ export default function CertificatePage() {
         
         if (isNaN(newQuantity) || newQuantity < 0) {
             setCertificateData(prev => ({ ...prev, quantity: '', serialBatchNo: [''] }));
+            setSerialNumberSuffixes(['']);
             return;
         }
 
-        const currentSerialNumbers = certificateData.serialBatchNo || [];
-        const numInputs = Math.max(1, newQuantity); // Always show at least one input
+        const numInputs = Math.max(1, newQuantity);
+        const newSuffixes = Array(numInputs).fill('');
         const newSerialNumbers = Array(numInputs).fill('');
 
         // Preserve existing values
-        for (let i = 0; i < Math.min(currentSerialNumbers.length, numInputs); i++) {
-            newSerialNumbers[i] = currentSerialNumbers[i];
+        for (let i = 0; i < Math.min(serialNumberSuffixes.length, numInputs); i++) {
+            newSuffixes[i] = serialNumberSuffixes[i];
         }
+        
+        const { supplierInitial, customerInitial } = certificateData;
+        const serialPrefix = `${supplierInitial || ''}${customerInitial ? '/' + customerInitial : ''}${supplierInitial || customerInitial ? '/' : ''}`;
 
+        setSerialNumberSuffixes(newSuffixes);
         setCertificateData(prev => ({
             ...prev,
             quantity: newQuantity > 0 ? newQuantity.toString() : '',
-            serialBatchNo: newSerialNumbers
+            serialBatchNo: newSuffixes.map(s => serialPrefix + s)
         }));
     };
 
     const handleSerialNumberChange = (index: number, value: string) => {
-        setCertificateData(prev => {
-            const newSerialNumbers = [...(prev.serialBatchNo || [])];
-            newSerialNumbers[index] = value;
-            return { ...prev, serialBatchNo: newSerialNumbers };
-        });
+        const { supplierInitial, customerInitial } = certificateData;
+        const serialPrefix = `${supplierInitial || ''}${customerInitial ? '/' + customerInitial : ''}${supplierInitial || customerInitial ? '/' : ''}`;
+
+        const newSuffixes = [...serialNumberSuffixes];
+        // Store only the part of the value that comes after the prefix
+        newSuffixes[index] = value.startsWith(serialPrefix) ? value.substring(serialPrefix.length) : value;
+        setSerialNumberSuffixes(newSuffixes);
+    };
+
+    const handleCertificateNumberChange = (value: string) => {
+        const { supplierInitial, customerInitial } = certificateData;
+        const certPrefix = `${supplierInitial || ''}${customerInitial ? '-' + customerInitial : ''}${supplierInitial || customerInitial ? '-' : ''}`;
+
+        // Store only the part of the value that comes after the prefix
+        const newSuffix = value.startsWith(certPrefix) ? value.substring(certPrefix.length) : value;
+        setCertNumberSuffix(newSuffix);
     };
 
     const handleCustomSupplierChange = (field: keyof CustomSupplierProfile, value: string) => {
@@ -702,7 +698,7 @@ export default function CertificatePage() {
                         <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.supplierInitial} onChange={(e) => handleDataChange('supplierInitial', e.target.value.toUpperCase())} /></div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
                         
-                        <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleCertificateNumberChange(e.target.value)} /></div>
                         <div className="space-y-2"><Label>PO Ref</Label><Input value={certificateData.poRef} onChange={(e) => handleDataChange('poRef', e.target.value)} /></div>
                         <div className="space-y-2"><Label>Inspection/Exam. Date</Label><Input type="date" value={certificateData.inspectionDate} onChange={(e) => handleDataChange('inspectionDate', e.target.value)} /></div>
 
