@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React from "react";
@@ -159,5 +158,3 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   }
 );
 PrintableCertificate.displayName = "PrintableCertificate";
-
-

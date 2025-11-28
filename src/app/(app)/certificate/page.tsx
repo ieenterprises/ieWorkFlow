@@ -182,6 +182,21 @@ export default function CertificatePage() {
         }
         setCustomSupplierLogoPreviewUrl(null);
     }, [customSupplierLogoFile]);
+    
+    // Effect to auto-format certificate number and serial numbers
+    useEffect(() => {
+        const { supplierInitial, customerInitial } = certificateData;
+        if (supplierInitial || customerInitial) {
+            const certPrefix = `${supplierInitial || ''}-${customerInitial || ''}-`;
+            const serialPrefix = `${supplierInitial || ''}/${customerInitial || ''}/`;
+            
+            setCertificateData(prev => ({
+                ...prev,
+                certificateNumber: certPrefix,
+                serialBatchNo: [(prev.serialBatchNo?.[0].startsWith(serialPrefix) ? prev.serialBatchNo[0] : serialPrefix)],
+            }));
+        }
+    }, [certificateData.supplierInitial, certificateData.customerInitial]);
 
 
     const handleJobSelect = (jobId: string) => {
@@ -245,7 +260,7 @@ export default function CertificatePage() {
 
         setCertificateData(prev => ({
             ...prev,
-            quantity: newQuantity.toString(),
+            quantity: newQuantity > 0 ? newQuantity.toString() : '',
             serialBatchNo: newSerialNumbers
         }));
     };
