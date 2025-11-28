@@ -102,6 +102,7 @@ const initialCertificateState: Partial<Certificate> = {
     threadFeatureBTitle: "",
     threadFeaturesA: initialFeaturesA,
     threadFeaturesB: initialFeaturesB,
+    customSections: [],
     generalCondition: "Acceptable for service.",
     selectedGeneralConditions: [],
     remarks: "I certify that the item(s) described above has (have) been fully examined and found in conformance with the prescribed specification.",
@@ -150,6 +151,11 @@ export default function CertificatePage() {
     const [isOptionManagerOpen, setIsOptionManagerOpen] = useState(false);
     const [optionManagerType, setOptionManagerType] = useState<OptionManagerType>('inspectionStatus');
     const [editingOption, setEditingOption] = useState<CertificateStatusOption | null>(null);
+    
+    // Custom Sections state
+    const [isCustomSectionDialogOpen, setIsCustomSectionDialogOpen] = useState(false);
+    const [editingCustomSection, setEditingCustomSection] = useState<{ id: string; title: string; content: string; } | null>(null);
+
 
     const selectedJob = useMemo(() => jobOrders.find(jo => jo.id === selectedJobId), [jobOrders, selectedJobId]);
     const selectedItems = useMemo(() => selectedJob?.items.filter(item => selectedItemIds.includes(item.id)) || [], [selectedJob, selectedItemIds]);
@@ -192,13 +198,15 @@ export default function CertificatePage() {
         setCertificateData(prev => {
             const currentSerials = prev.serialBatchNo || [''];
             const updatedSerials = currentSerials.map(serial => {
-                const serialWithoutAnyOldPrefix = serial.split('/').pop() || '';
-                return serialPrefix + serialWithoutAnyOldPrefix;
+                const serialWithoutPrefix = serial.split('/').slice(2).join('/');
+                return serialPrefix + serialWithoutPrefix;
             });
-            
+
+            const certNumberWithoutPrefix = prev.certificateNumber?.split('-').slice(2).join('-') || '';
+
             return {
                 ...prev,
-                certificateNumber: certPrefix + (prev.certificateNumber?.split('-').pop() || ''),
+                certificateNumber: certPrefix + certNumberWithoutPrefix,
                 serialBatchNo: updatedSerials,
             };
         });
@@ -230,7 +238,7 @@ export default function CertificatePage() {
         const combinedDescription = newSelectedItems.map(i => i.description).join(', ');
         const totalQuantity = newSelectedItems.reduce((acc, i) => acc + i.quantity, 0);
 
-        handleQuantityChange('quantity', totalQuantity);
+        handleQuantityChange(totalQuantity);
 
         setCertificateData(prev => ({
             ...prev,
@@ -247,7 +255,7 @@ export default function CertificatePage() {
         setCertificateData(prev => ({ ...prev, [field]: value }));
     };
 
-    const handleQuantityChange = (field: keyof Certificate, value: string | number) => {
+    const handleQuantityChange = (value: string | number) => {
         const newQuantity = typeof value === 'string' ? parseInt(value, 10) : value;
         
         if (isNaN(newQuantity) || newQuantity < 0) {
@@ -342,6 +350,34 @@ export default function CertificatePage() {
             ...prev,
             [featureKey]: prev[featureKey]?.filter(f => f.id !== featureId)
         }));
+    };
+    
+    const handleOpenCustomSectionDialog = (section: { id: string; title: string; content: string; } | null) => {
+        if (section) {
+            setEditingCustomSection({ ...section });
+        } else {
+            setEditingCustomSection({ id: Date.now().toString(), title: '', content: '' });
+        }
+        setIsCustomSectionDialogOpen(true);
+    };
+
+    const handleSaveCustomSection = () => {
+        if (!editingCustomSection || !editingCustomSection.title) return;
+        const sections = certificateData.customSections || [];
+        const exists = sections.some(s => s.id === editingCustomSection.id);
+        
+        if (exists) {
+            handleDataChange('customSections', sections.map(s => s.id === editingCustomSection.id ? editingCustomSection : s));
+        } else {
+            handleDataChange('customSections', [...sections, editingCustomSection]);
+        }
+
+        setIsCustomSectionDialogOpen(false);
+        setEditingCustomSection(null);
+    };
+
+    const handleDeleteCustomSection = (sectionId: string) => {
+        handleDataChange('customSections', (certificateData.customSections || []).filter(s => s.id !== sectionId));
     };
 
     const handlePrepareAndGeneratePdf = async () => {
@@ -648,7 +684,7 @@ export default function CertificatePage() {
                             <div className="grid md:grid-cols-4 gap-6">
                                 <div className="space-y-2">
                                     <Label>Quantity</Label>
-                                    <Input value={certificateData.quantity} onChange={(e) => handleQuantityChange('quantity', e.target.value)} type="number" min="0"/>
+                                    <Input value={certificateData.quantity} onChange={(e) => handleQuantityChange(e.target.value)} type="number" min="0"/>
                                 </div>
                                 <div className="space-y-2 md:col-span-3">
                                     <Label>Material Grade</Label>
@@ -745,6 +781,38 @@ export default function CertificatePage() {
                             ))}
                         </div>
                     </div>
+                    
+                    <Separator />
+                    <div>
+                        <div className="flex items-center gap-4 mb-2">
+                            <h3 className="font-semibold text-lg">Custom Sections</h3>
+                            <Button variant="outline" size="sm" onClick={() => handleOpenCustomSectionDialog(null)}>
+                                <ListPlus className="mr-2 h-4 w-4" /> Manage Custom Sections
+                            </Button>
+                        </div>
+                        <div className="space-y-4">
+                            {(certificateData.customSections || []).map(section => (
+                                <div key={section.id} className="p-4 border rounded-lg space-y-2 relative">
+                                    <div className="absolute top-2 right-2 flex gap-1">
+                                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenCustomSectionDialog(section)}><Edit className="h-4 w-4" /></Button>
+                                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteCustomSection(section.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                    </div>
+                                    <Label className="font-semibold">{section.title}</Label>
+                                    <Textarea
+                                        value={section.content}
+                                        onChange={(e) => {
+                                            const newSections = (certificateData.customSections || []).map(s => 
+                                                s.id === section.id ? { ...s, content: e.target.value } : s
+                                            );
+                                            handleDataChange('customSections', newSections);
+                                        }}
+                                        placeholder="Enter custom content..."
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
 
                     <Separator />
                     <div className="grid md:grid-cols-2 gap-6">
@@ -837,6 +905,30 @@ export default function CertificatePage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            
+            <Dialog open={isCustomSectionDialogOpen} onOpenChange={setIsCustomSectionDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{editingCustomSection?.id.startsWith('temp_') ? 'Add Custom Section' : 'Edit Custom Section'}</DialogTitle>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="custom-section-title">Section Title</Label>
+                            <Input
+                                id="custom-section-title"
+                                value={editingCustomSection?.title || ''}
+                                onChange={(e) => setEditingCustomSection(prev => prev ? { ...prev, title: e.target.value } : null)}
+                                placeholder="Enter a title for this section"
+                            />
+                        </div>
+                        {/* The content will be edited on the main page form */}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsCustomSectionDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveCustomSection}>Save Section</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Manage Options Dialog */}
             <Dialog open={isOptionManagerOpen} onOpenChange={setIsOptionManagerOpen}>
@@ -897,8 +989,3 @@ export default function CertificatePage() {
         </div>
     );
 }
-
-
-    
-
-    

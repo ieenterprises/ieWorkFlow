@@ -88,6 +88,12 @@ export type CustomSupplierProfile = {
     slogan?: string;
 };
 
+export type CustomCertificateSection = {
+    id: string;
+    title: string;
+    content: string;
+};
+
 export type Certificate = {
     id: string;
     jobOrderId: string;
@@ -111,6 +117,7 @@ export type Certificate = {
     threadFeatureBTitle: string;
     threadFeaturesA: CertificateFeature[];
     threadFeaturesB: CertificateFeature[];
+    customSections?: CustomCertificateSection[];
     generalCondition: string;
     selectedGeneralConditions?: string[];
     remarks: string;

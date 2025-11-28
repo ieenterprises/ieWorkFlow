@@ -130,10 +130,15 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             </div>
         </div>
 
-        {/* Post-repair & General Condition */}
+        {/* Post-repair & Custom Sections & General Condition */}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
             <p><span className="font-bold">Post-repair Treatment:</span> {(data.postRepairTreatment || []).join(', ')}</p>
         </div>
+        {(data.customSections || []).map(section => (
+            <div key={section.id} className="border-x-2 border-b-2 border-black p-1 text-xs">
+                <p><span className="font-bold">{section.title}:</span> {section.content}</p>
+            </div>
+        ))}
         <div className="border-x-2 border-b-2 border-black p-1 text-xs">
             <p><span className="font-bold">General condition:</span> {combinedGeneralCondition}</p>
         </div>
