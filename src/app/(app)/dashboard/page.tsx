@@ -6,7 +6,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { format, formatDistanceToNowStrict, intervalToDuration } from 'date-fns';
+import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search } from 'lucide-react';
@@ -438,10 +438,10 @@ export default function DashboardPage() {
     
         useEffect(() => {
             const updateTimer = () => {
-                const due = new Date(task.dueDate);
+                const due = parseISO(task.dueDate); // Use parseISO to handle UTC string correctly
     
                 if (task.status === 'Completed' || task.status === 'Rejected') {
-                    const updated = new Date(task.statusUpdatedAt || due);
+                    const updated = parseISO(task.statusUpdatedAt || task.dueDate);
                     
                     if (updated > due) {
                         setTimeRemaining("Overdue");
@@ -449,7 +449,7 @@ export default function DashboardPage() {
                     }
     
                     const duration = intervalToDuration({ start: updated, end: due });
-                    const parts = [
+                     const parts = [
                         duration.days ? `${duration.days}d` : '',
                         duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
                         duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
@@ -480,7 +480,6 @@ export default function DashboardPage() {
             };
     
             updateTimer();
-            // The timer will now re-run whenever `now` (the dashboard clock) updates.
         }, [now, task.dueDate, task.status, task.statusUpdatedAt]);
         
         const handleOpenTaskPreview = (task: any) => {
@@ -1167,4 +1166,5 @@ export default function DashboardPage() {
     
 
     
+
 

@@ -3,7 +3,7 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { format, intervalToDuration } from "date-fns"
+import { format, intervalToDuration, parseISO } from "date-fns"
 import { MoreHorizontal, Edit, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,17 +31,16 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
     useEffect(() => {
         const updateTimer = () => {
             const now = new Date();
-            const due = new Date(dueDate);
+            const due = parseISO(dueDate);
 
             if (status === 'Completed' || status === 'Rejected') {
-                const updated = new Date(statusUpdatedAt || due); // Fallback to due date if not set
+                const updated = parseISO(statusUpdatedAt || dueDate);
                 
                 if (updated > due) {
                     setTimeRemaining('Overdue');
                     return;
                 }
 
-                // Calculate the "frozen" time remaining
                 const duration = intervalToDuration({ start: updated, end: due });
                 const parts = [
                     duration.days ? `${duration.days}d` : '',
@@ -58,7 +57,6 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
                 return;
             }
 
-            // Live countdown
             const duration = intervalToDuration({ start: now, end: due });
             const parts = [
                 duration.days ? `${duration.days}d` : '',
