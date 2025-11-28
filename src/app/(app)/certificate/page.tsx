@@ -186,24 +186,22 @@ export default function CertificatePage() {
     // Effect to auto-format certificate number and serial numbers
     useEffect(() => {
         const { supplierInitial, customerInitial } = certificateData;
-        if (supplierInitial || customerInitial) {
-            const certPrefix = `${supplierInitial || ''}-${customerInitial || ''}-`;
-            const serialPrefix = `${supplierInitial || ''}/${customerInitial || ''}/`;
-            
-            setCertificateData(prev => {
-                const updatedSerialNumbers = (prev.serialBatchNo || ['']).map(serial => {
-                    const existingPrefixRegex = /^[A-Z-]+\/[A-Z-]*\//;
-                    const serialWithoutPrefix = serial.replace(existingPrefixRegex, '');
-                    return serialPrefix + serialWithoutPrefix;
-                });
+        const certPrefix = `${supplierInitial || ''}${customerInitial ? '-' + customerInitial : ''}${supplierInitial || customerInitial ? '-' : ''}`;
+        const serialPrefix = `${supplierInitial || ''}${customerInitial ? '/' + customerInitial : ''}${supplierInitial || customerInitial ? '/' : ''}`;
 
-                return {
-                    ...prev,
-                    certificateNumber: certPrefix,
-                    serialBatchNo: updatedSerialNumbers,
-                };
+        setCertificateData(prev => {
+            const currentSerials = prev.serialBatchNo || [''];
+            const updatedSerials = currentSerials.map(serial => {
+                const serialWithoutAnyOldPrefix = serial.split('/').pop() || '';
+                return serialPrefix + serialWithoutAnyOldPrefix;
             });
-        }
+            
+            return {
+                ...prev,
+                certificateNumber: certPrefix + (prev.certificateNumber?.split('-').pop() || ''),
+                serialBatchNo: updatedSerials,
+            };
+        });
     }, [certificateData.supplierInitial, certificateData.customerInitial]);
 
 
@@ -621,11 +619,11 @@ export default function CertificatePage() {
                     )}
                     <div className="grid md:grid-cols-3 lg:grid-cols-4 gap-6 items-end">
                         <div className="space-y-2 md:col-span-2 lg:col-span-2"><Label>Customer</Label><Input value={certificateData.customer} onChange={(e) => handleDataChange('customer', e.target.value)} /></div>
-                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.customerInitial} onChange={(e) => handleDataChange('customerInitial', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.customerInitial} onChange={(e) => handleDataChange('customerInitial', e.target.value.toUpperCase())} /></div>
                         <div></div> {/* Empty div for spacing */}
 
                         <div className="space-y-2 md:col-span-2 lg:col-span-2"><Label>Supplier</Label><Input value={certificateData.supplier} onChange={(e) => handleDataChange('supplier', e.target.value)} readOnly={certificateData.useBusinessProfile} /></div>
-                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.supplierInitial} onChange={(e) => handleDataChange('supplierInitial', e.target.value)} /></div>
+                        <div className="space-y-2"><Label>Initial</Label><Input value={certificateData.supplierInitial} onChange={(e) => handleDataChange('supplierInitial', e.target.value.toUpperCase())} /></div>
                         <div className="space-y-2"><Label>Location</Label><Input value={certificateData.location} onChange={(e) => handleDataChange('location', e.target.value)} /></div>
                         
                         <div className="space-y-2"><Label>Certificate No.</Label><Input value={certificateData.certificateNumber} onChange={(e) => handleDataChange('certificateNumber', e.target.value)} /></div>
