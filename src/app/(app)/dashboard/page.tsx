@@ -432,14 +432,13 @@ export default function DashboardPage() {
                 if (task.status === 'Completed' || task.status === 'Rejected') {
                     const due = new Date(task.dueDate);
                     const updated = new Date(task.statusUpdatedAt || due);
-                    const finalTime = due.getTime() - updated.getTime();
                     
-                    if(finalTime < 0) {
+                    if (updated > due) {
                         setTimeRemaining('Overdue');
                         return;
                     }
 
-                    const duration = intervalToDuration({ start: 0, end: finalTime });
+                    const duration = intervalToDuration({ start: updated, end: due });
                     const parts = [
                         duration.days ? `${duration.days}d` : '',
                         duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
@@ -1133,4 +1132,6 @@ export default function DashboardPage() {
         </div>
     );
 }
+    
+
     

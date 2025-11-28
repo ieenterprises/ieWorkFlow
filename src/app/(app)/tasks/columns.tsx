@@ -29,34 +29,32 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
     const [timeRemaining, setTimeRemaining] = useState('');
 
     useEffect(() => {
-        if (status === 'Completed' || status === 'Rejected') {
-            const due = new Date(dueDate);
-            const statusUpdated = new Date(statusUpdatedAt || due); // Fallback to due date if not set
-            const finalTime = due.getTime() - statusUpdated.getTime();
+        const updateTimer = () => {
+            if (status === 'Completed' || status === 'Rejected') {
+                const due = new Date(dueDate);
+                const updated = new Date(statusUpdatedAt || due); // Fallback to due date if not set
+                
+                if (updated > due) {
+                    setTimeRemaining('Overdue');
+                    return;
+                }
 
-            if (finalTime <= 0) {
-                 setTimeRemaining('Overdue');
-                 return;
+                const duration = intervalToDuration({ start: updated, end: due });
+                const parts = [
+                    duration.days ? `${duration.days}d` : '',
+                    duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
+                    duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
+                    duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
+                ];
+                setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
+                return;
             }
 
-            const duration = intervalToDuration({ start: 0, end: finalTime });
-            const parts = [
-                duration.days ? `${duration.days}d` : '',
-                duration.hours ? `${String(duration.hours).padStart(2, '0')}` : '00',
-                duration.minutes ? `${String(duration.minutes).padStart(2, '0')}` : '00',
-                duration.seconds ? `${String(duration.seconds).padStart(2, '0')}` : '00',
-            ];
-            setTimeRemaining(duration.days ? `${parts[0]} ${parts[1]}:${parts[2]}:${parts[3]}` : `${parts[1]}:${parts[2]}:${parts[3]}`);
-            return;
-        }
-
-        const timerId = setInterval(() => {
             const now = new Date();
             const due = new Date(dueDate);
 
             if (now > due) {
                 setTimeRemaining('Overdue');
-                clearInterval(timerId);
                 return;
             }
 
@@ -73,7 +71,10 @@ const CountdownCell = ({ row }: { row: { original: TaskRow } }) => {
             } else {
                 setTimeRemaining(`${parts[1]}:${parts[2]}:${parts[3]}`);
             }
-        }, 1000);
+        };
+
+        updateTimer();
+        const timerId = setInterval(updateTimer, 1000);
 
         return () => clearInterval(timerId);
     }, [dueDate, status, statusUpdatedAt]);
@@ -216,3 +217,5 @@ export const getColumns = (
     },
   },
 ]
+
+    
