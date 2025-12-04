@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -38,6 +37,16 @@ type PlatformSettings = {
 }
 
 type SettingsContextType = {
+    // Zoom states and functions
+    zoomLevel: number;
+    modalZoomLevel: number;
+    zoomIn: () => void;
+    zoomOut: () => void;
+    resetZoom: () => void;
+    modalZoomIn: () => void;
+    modalZoomOut: () => void;
+    resetModalZoom: () => void;
+
     // Data states
     platformSettings: PlatformSettings;
     featureSettings: FeatureSettings;
@@ -188,6 +197,18 @@ const useLocalStorage = <T,>(key: string, defaultValue: T): [T, React.Dispatch<R
 };
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+    // Zoom state
+    const [zoomLevel, setZoomLevel] = useState(1);
+    const [modalZoomLevel, setModalZoomLevel] = useState(1);
+
+    const zoomIn = () => setZoomLevel(prev => Math.min(prev + 0.1, 2));
+    const zoomOut = () => setZoomLevel(prev => Math.max(prev - 0.1, 0.5));
+    const resetZoom = () => setZoomLevel(1);
+    
+    const modalZoomIn = () => setModalZoomLevel(prev => Math.min(prev + 0.1, 2));
+    const modalZoomOut = () => setModalZoomLevel(prev => Math.max(prev - 0.1, 0.5));
+    const resetModalZoom = () => setModalZoomLevel(1);
+
     // States for data fetched from Firestore
     const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({});
     const [featureSettings, setFeatureSettingsState] = useState<FeatureSettings>({});
@@ -855,6 +876,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
     const value: SettingsContextType = {
+        zoomLevel, modalZoomLevel, zoomIn, zoomOut, resetZoom, modalZoomIn, modalZoomOut, resetModalZoom,
         platformSettings, setPlatformSettings,
         featureSettings, setFeatureSettings,
         featurePrices,
@@ -925,3 +947,4 @@ export function useSettings() {
     
 
     
+

@@ -7,11 +7,11 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { PosProvider } from "@/hooks/use-pos";
 import { SettingsProvider, useSettings } from "@/hooks/use-settings";
-import { ShieldAlert } from "lucide-react";
+import { ShieldAlert, Plus, Minus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function AppLayoutContent({ children }: { children: React.ReactNode }) {
-  const { loggedInUser, businessProfile, loadingUser, logout } = useSettings();
+  const { loggedInUser, businessProfile, loadingUser, logout, zoomLevel, zoomIn, zoomOut, resetZoom } = useSettings();
   const router = useRouter();
   const pathname = usePathname();
   const [isClient, setIsClient] = useState(false);
@@ -56,7 +56,10 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6 md:hidden">
         </header>
-        <div className="relative p-4 sm:p-6 lg:p-8">
+        <div 
+          className="relative p-4 sm:p-6 lg:p-8" 
+          style={{ zoom: zoomLevel }}
+        >
             {showLockScreen && (
               <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                 <div className="text-center p-8 rounded-lg border bg-card text-card-foreground shadow-lg">
@@ -77,6 +80,12 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
               </div>
             )}
             {children}
+        </div>
+
+        <div className="fixed bottom-4 right-4 z-50 flex flex-col items-center gap-2">
+            <Button size="icon" className="h-8 w-8 rounded-full" onClick={zoomIn}><Plus/></Button>
+            <Button size="icon" className="h-8 w-8 rounded-full" onClick={resetZoom}><Search/></Button>
+            <Button size="icon" className="h-8 w-8 rounded-full" onClick={zoomOut}><Minus/></Button>
         </div>
       </SidebarInset>
     </SidebarProvider>
