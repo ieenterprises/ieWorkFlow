@@ -82,7 +82,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
             {children}
         </div>
 
-        <div className="fixed bottom-4 right-4 z-50 flex flex-col items-center gap-2">
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2">
             <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={zoomIn}><Plus/></Button>
             <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={resetZoom}><Search/></Button>
             <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={zoomOut}><Minus/></Button>
