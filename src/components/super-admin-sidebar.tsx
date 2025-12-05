@@ -1,3 +1,4 @@
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -73,7 +74,7 @@ export function SuperAdminSidebar() {
       <SidebarHeader>
         <div className="flex items-center gap-2">
           <IELogo className="w-8 h-8" />
-          <span className="text-xl font-bold font-headline">ieWorkFlow</span>
+          <span className="text-xl font-bold font-headline group-data-[collapsible=icon]:hidden">ieWorkFlow</span>
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -151,3 +152,5 @@ export function SuperAdminSidebar() {
     </Sidebar>
   );
 }
+
+    
