@@ -1,10 +1,9 @@
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
-import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
+import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note } from '@/lib/types';
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -12,6 +11,7 @@ import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { useToast } from './use-toast';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption } from '@/lib/types';
 
@@ -73,6 +73,8 @@ type SettingsContextType = {
     complaints: Complaint[];
     reminders: Reminder[];
     tasks: Task[];
+    todos: Todo[];
+    note: Note | null;
     sales: Sale[];
     reservations: Reservation[];
     debts: Debt[];
@@ -84,6 +86,7 @@ type SettingsContextType = {
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
+    setNote: React.Dispatch<React.SetStateAction<Note | null>>;
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
@@ -197,6 +200,7 @@ const useLocalStorage = <T,>(key: string, defaultValue: T): [T, React.Dispatch<R
 };
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+    const { toast } = useToast();
     // Zoom state
     const [zoomLevel, setZoomLevel] = useState(1);
     const [modalZoomLevel, setModalZoomLevel] = useState(1);
@@ -235,6 +239,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [complaints, setComplaintsState] = useState<Complaint[]>([]);
     const [reminders, setRemindersState] = useState<Reminder[]>([]);
     const [tasks, setTasksState] = useState<Task[]>([]);
+    const [todos, setTodosState] = useState<Todo[]>([]);
+    const [note, setNote] = useState<Note | null>(null);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
     const [debts, setDebtsState] = useState<Debt[]>([]);
@@ -419,15 +425,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         subscriptions.push(unsubscribe);
                     });
     
-                    // Fetch business profile
+                    // Business profile
                     const businessDocRef = doc(db, 'businesses', businessId);
                     const businessUnsub = onSnapshot(businessDocRef, (doc) => {
-                        if (doc.exists()) {
-                            setBusinessProfile({ id: doc.id, ...doc.data() } as Business);
-                        }
+                        if (doc.exists()) setBusinessProfile({ id: doc.id, ...doc.data() } as Business);
                     });
                     subscriptions.push(businessUnsub);
     
+                    // Settings
                     const settingsDocRef = doc(db, 'settings', businessId);
                     const settingsUnsub = onSnapshot(settingsDocRef, (doc) => {
                         if (doc.exists()) {
@@ -439,22 +444,42 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         }
                     });
                     subscriptions.push(settingsUnsub);
+                    
+                    // Todos & Note (user-specific)
+                    const todosQuery = query(collection(db, 'todos'), where("userId", "==", user.uid));
+                    const todosUnsub = onSnapshot(todosQuery, (snapshot) => {
+                        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Todo));
+                        data.sort((a,b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                        setTodosState(data);
+                    }, (error) => console.error("Error fetching todos:", error));
+                    subscriptions.push(todosUnsub);
+
+                    const noteQuery = query(collection(db, 'notes'), where("userId", "==", user.uid), limit(1));
+                    const noteUnsub = onSnapshot(noteQuery, (snapshot) => {
+                        if (!snapshot.empty) {
+                            const doc = snapshot.docs[0];
+                            setNote({ id: doc.id, ...doc.data() } as Note);
+                        } else {
+                            setNote(null);
+                        }
+                    }, (error) => console.error("Error fetching note:", error));
+                    subscriptions.push(noteUnsub);
                 }
             } else {
                 setLoggedInUser(null);
                 setLoadingUser(false);
-                // Clear all data on logout
                 const allSetters = [
                     setPlatformSettings, setFeatureSettingsState, setFeaturePricesState, setBusinessProfile,
                     setAllBusinesses, setSubscriptionRequests, setPosDevices, setPrintersState, setWorkshopStagesState,
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCategoriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
+                    setTodosState, setNote,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
-                allSetters.forEach(setter => (setter as any)([])); // Reset array states
-                setPlatformSettings({}); setBusinessProfile(null);
+                allSetters.forEach(setter => (setter as any)([]));
+                setPlatformSettings({}); setBusinessProfile(null); setNote(null);
             }
         });
     
@@ -468,7 +493,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const logout = async () => {
         if (loggedInUser && loggedInUser.businessId) {
             const batch = writeBatch(db);
-            // Revoke temporary access on logout
             if (loggedInUser.temp_access_given) {
                 batch.update(doc(db, 'users', loggedInUser.id), { temp_access_given: false });
             }
@@ -528,7 +552,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         // 1. Upload proof of payment
         const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
         const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
-        // The `uploadFile` function prefixes with businessId, so we just provide the sub-path
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
         const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
 
@@ -874,6 +897,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
         await batch.commit();
     };
+    
+    const addCertificateStatusOption = addDocFactory('certificate_status_options');
+    const updateCertificateStatusOption = updateDocFactory('certificate_status_options');
+    const deleteCertificateStatusOption = deleteDocFactory('certificate_status_options');
+
 
     const value: SettingsContextType = {
         zoomLevel, modalZoomLevel, zoomIn, zoomOut, resetZoom, modalZoomIn, modalZoomOut, resetModalZoom,
@@ -902,6 +930,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         complaints, addComplaint, updateComplaint, deleteComplaint,
         reminders, addReminder, updateReminder, deleteReminder,
         tasks, addTask, updateTask,
+        todos,
+        note, setNote,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
@@ -914,6 +944,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,
+        addCertificateStatusOption,
+        updateCertificateStatusOption,
+        deleteCertificateStatusOption,
         loggedInUser,
         loadingUser,
         logout,
@@ -943,8 +976,3 @@ export function useSettings() {
     }
     return context;
 }
-
-    
-
-    
-

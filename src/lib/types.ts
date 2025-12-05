@@ -2,6 +2,30 @@
 
 import type { AnyPermission } from "./permissions";
 
+export type Note = {
+  id: string;
+  userId: string;
+  businessId: string;
+  content: string;
+  updatedAt: string;
+};
+
+export type Subtask = {
+  id: string;
+  text: string;
+  completed: boolean;
+};
+
+export type Todo = {
+  id:string;
+  userId: string;
+  businessId: string;
+  title: string;
+  description?: string;
+  subtasks: Subtask[];
+  createdAt: string;
+};
+
 export type Business = {
     id: string;
     name: string;
