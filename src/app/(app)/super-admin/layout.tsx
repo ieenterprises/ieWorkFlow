@@ -1,10 +1,9 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SuperAdminSidebar } from "@/components/super-admin-sidebar";
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { useSettings } from "@/hooks/use-settings";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -49,6 +48,9 @@ function SuperAdminLayoutContent({ children }: { children: React.ReactNode }) {
     <SidebarProvider>
       <SuperAdminSidebar />
       <SidebarInset>
+        <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6">
+            <SidebarTrigger />
+        </header>
         <main className="relative p-4 sm:p-6 lg:p-8">
             {children}
         </main>

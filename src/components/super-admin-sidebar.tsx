@@ -1,5 +1,3 @@
-
-
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -23,7 +21,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { useSettings } from "@/hooks/use-settings";
-import { Tooltip, TooltipContent } from "./ui/tooltip";
+import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "./ui/tooltip";
 import { IELogo } from "./ie-logo";
 import {
   AlertDialog,
@@ -125,11 +123,13 @@ export function SuperAdminSidebar() {
                 <AlertDialog>
                     <Tooltip>
                         <TooltipContent>Log out</TooltipContent>
-                        <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 group-data-[collapsible=icon]:hidden">
-                                <LogOut className="h-4 w-4" />
-                            </Button>
-                        </AlertDialogTrigger>
+                        <TooltipTrigger asChild>
+                            <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 group-data-[collapsible=icon]:hidden">
+                                    <LogOut className="h-4 w-4" />
+                                </Button>
+                            </AlertDialogTrigger>
+                        </TooltipTrigger>
                       </Tooltip>
                       <AlertDialogContent>
                         <AlertDialogHeader>
