@@ -19,12 +19,12 @@ import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { ArrowLeft, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2, LogOut, RefreshCw } from "lucide-react";
 
 export default function SignInPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { loggedInUser } = useSettings();
+  const { loggedInUser, logout } = useSettings();
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -64,6 +64,11 @@ export default function SignInPage() {
         }
     }
   }, [loggedInUser, router]);
+  
+  const handleLogout = async () => {
+    await logout();
+    toast({ title: "Signed Out", description: "You have been successfully signed out." });
+  }
 
   return (
     <div className="relative">
@@ -74,6 +79,12 @@ export default function SignInPage() {
                     Back to Home
                 </Link>
             </Button>
+            {loggedInUser && (
+                 <Button variant="outline" size="sm" onClick={handleLogout}>
+                    <LogOut className="mr-2 h-4 w-4" />
+                    Sign Out
+                </Button>
+            )}
              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
                 <RefreshCw className="mr-2 h-4 w-4" />
                 Refresh
