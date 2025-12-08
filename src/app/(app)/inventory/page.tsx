@@ -182,7 +182,7 @@ const InventoryTable = ({
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No inventory items found.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">No items in this category.</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
@@ -296,6 +296,23 @@ export default function InventoryPage() {
       });
   }, [requests]);
 
+  const inStockItems = useMemo(() => inventory.filter(item => item.quantity > 0), [inventory]);
+  const outOfStockItems = useMemo(() => inventory.filter(item => item.quantity <= 0), [inventory]);
+
+  const filteredInStockItems = useMemo(() => {
+    return inStockItems.filter(item => 
+        (!activeTab || item.inventoryCategoryId === activeTab) &&
+        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [inStockItems, searchTerm, activeTab]);
+
+  const filteredOutOfStockItems = useMemo(() => {
+    return outOfStockItems.filter(item => 
+        (!activeTab || item.inventoryCategoryId === activeTab) &&
+        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    );
+  }, [outOfStockItems, searchTerm, activeTab]);
+
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
     setRequisitionToMove(req);
@@ -385,14 +402,6 @@ export default function InventoryPage() {
       }
   };
 
-  const filteredItems = useMemo(() => {
-    return inventory.filter(item => 
-        (!activeTab || item.inventoryCategoryId === activeTab) &&
-        (!searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  }, [inventory, searchTerm, activeTab]);
-
-  
   const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new') => {
     setDialogMode(mode);
 
@@ -826,8 +835,8 @@ export default function InventoryPage() {
         <CardHeader>
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
-              <CardTitle>Inventory Items</CardTitle>
-              <CardDescription>All items available in your company.</CardDescription>
+              <CardTitle>In Stock Items</CardTitle>
+              <CardDescription>All items available in your company with a quantity greater than zero.</CardDescription>
             </div>
             <div className="flex items-center gap-2">
                 {canBulkDelete && selectedItems.size > 0 && (
@@ -869,7 +878,7 @@ export default function InventoryPage() {
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
                             <InventoryTable 
-                                items={filteredItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                 currency={currency}
                                 selectedItems={selectedItems}
                                 onSelectionChange={handleSelectionChange} 
@@ -890,6 +899,35 @@ export default function InventoryPage() {
                     </Button>
                 </div>
             )}
+        </CardContent>
+      </Card>
+      
+      <Separator />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Out of Stock Items</CardTitle>
+          <CardDescription>Items with a quantity of zero. Add stock to move them back to your main inventory.</CardDescription>
+        </CardHeader>
+        <CardContent>
+           {inventoryCategories.length > 0 ? (
+                <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
+                     {inventoryCategories.map(cat => (
+                        <TabsContent key={`out-of-stock-${cat.id}`} value={cat.id}>
+                            <InventoryTable 
+                                items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                currency={currency}
+                                selectedItems={selectedItems}
+                                onSelectionChange={handleSelectionChange} 
+                                onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                onDelete={handleDeleteItem}
+                                onMove={handleOpenMoveDialog}
+                                onPreviewInvoice={handlePreviewInvoice}
+                            />
+                        </TabsContent>
+                     ))}
+                </Tabs>
+            ) : null}
         </CardContent>
       </Card>
       
