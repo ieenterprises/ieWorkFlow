@@ -27,7 +27,7 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
     
-    const [manualCash, setManualCash] = useState<number | null>(null);
+    const [cashBalance, setCashBalance] = useState(0);
     const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
     const [otherLiabilities, setOtherLiabilities] = useState(0);
     const [ownersCapital, setOwnersCapital] = useState(0);
@@ -161,9 +161,6 @@ export default function AccountingPage() {
         }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
-        const calculatedCash = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0) - allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const cashBalance = manualCash ?? calculatedCash;
-
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
         
@@ -189,20 +186,26 @@ export default function AccountingPage() {
         
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
+        // Cash flow statement calculation
+        const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashOut = requests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const openingCashBalance = cashBalance - (allTimeCashIn - allTimeCashOut);
+
         const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
-        const netCashFlow = cashFromOperations;
         
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
             accountsReceivable, inventoryValue, cashBalance, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, otherLiabilities, totalLiabilities, 
             ownersCapital, drawings, retainedEarnings, totalEquity,
-            totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
+            totalLiabilitiesAndEquity, 
+            cashFromOperations,
+            openingCashBalance
         };
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, manualCash]);
+    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, cashBalance]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -274,8 +277,8 @@ export default function AccountingPage() {
                                      <div className="space-y-4">
                                         <div className="grid grid-cols-2 gap-4">
                                              <div className="space-y-2">
-                                                <Label htmlFor="cash-bank">Cash and Bank (Manual)</Label>
-                                                <Input id="cash-bank" type="number" value={manualCash ?? ''} onChange={(e) => setManualCash(e.target.value === '' ? null : parseFloat(e.target.value))} placeholder="e.g., 50000" />
+                                                <Label htmlFor="cash-bank">Cash and Bank</Label>
+                                                <Input id="cash-bank" type="number" value={cashBalance} onChange={(e) => setCashBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
                                             </div>
                                             <div className="space-y-2">
                                                 <Label htmlFor="non-current-assets">Non-Current Assets (Manual)</Label>
@@ -530,14 +533,13 @@ export default function AccountingPage() {
                              <Table>
                                 <TableBody>
                                     <TableRow><TableCell className="font-semibold">Cash flow from operating activities</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-8">Net Profit for the period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell></TableRow>
-                                    <TableRow className="border-t"><TableCell className="font-semibold">Net cash provided by operating activities</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.cashFromOperations)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8">Net cash provided by operating activities</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.cashFromOperations)}</TableCell></TableRow>
                                     
                                     <TableRow><TableCell className="font-semibold pt-4">Cash flow from investing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
                                     <TableRow><TableCell className="font-semibold pt-4">Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
 
-                                    <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.netCashFlow)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance - financialSummary.netCashFlow)}</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.cashFromOperations)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.openingCashBalance)}</TableCell></TableRow>
                                     <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
                                 </TableBody>
                             </Table>
@@ -548,3 +550,4 @@ export default function AccountingPage() {
         </div>
     );
 }
+
