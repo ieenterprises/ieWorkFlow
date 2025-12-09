@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
 
 type ManualAdjustment = {
     id: string;
@@ -693,7 +694,7 @@ export default function AccountingPage() {
                                 <Input
                                     id="adj-description"
                                     value={editingAdjustment.description}
-                                    onChange={(e) => setEditingAdjustment(prev => ({...prev, description: e.target.value}))}
+                                    onChange={(e) => setEditingAdjustment(prev => ({...prev!, description: e.target.value}))}
                                     placeholder="e.g., Bank Loan, Vehicle"
                                 />
                             </div>
@@ -703,7 +704,7 @@ export default function AccountingPage() {
                                     id="adj-amount"
                                     type="number"
                                     value={editingAdjustment.amount}
-                                    onChange={(e) => setEditingAdjustment(prev => ({...prev, amount: parseFloat(e.target.value) || 0}))}
+                                    onChange={(e) => setEditingAdjustment(prev => ({...prev!, amount: parseFloat(e.target.value) || 0}))}
                                 />
                             </div>
                         </div>
@@ -717,5 +718,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
-    
