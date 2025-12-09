@@ -23,15 +23,18 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
 
-    const { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory } = useMemo(() => {
-        if (!date?.from) {
-            const zeroSummary = { totalRevenue: 0, costOfSales: 0, grossProfit: 0, operatingExpenses: 0, operatingProfit: 0, accountsReceivable: 0, inventoryValue: 0, cashBalance: 0, totalAssets: 0, accountsPayable: 0, totalLiabilities: 0, retainedEarnings: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, cashFromOperations: 0, netCashFlow: 0 };
-            return { financialSummary: zeroSummary, revenueData: [], costOfSalesByCategory: {}, operatingExpensesByCategory: {} };
-        }
-        
-        const fromDate = date.from;
-        const toDate = date.to ? date.to : date.from;
-        const endOfToDate = new Date(toDate.setHours(23, 59, 59, 999));
+    const { 
+        financialSummary, 
+        revenueData, 
+        costOfSalesByCategory, 
+        operatingExpensesByCategory,
+        accountsReceivableDetails,
+        inventoryDetails,
+        accountsPayableDetails
+    } = useMemo(() => {
+        const fromDate = date?.from || startOfYear(new Date());
+        const toDate = date?.to ? date.to : endOfYear(new Date());
+        const endOfToDate = new Date(new Date(toDate).setHours(23, 59, 59, 999));
 
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), { start: fromDate, end: endOfToDate }));
         const filteredRequests = requests.filter(req => 
@@ -98,13 +101,27 @@ export default function AccountingPage() {
         const allJobOrders = jobOrders; 
         const allRequests = requests;
 
-        const accountsReceivable = allJobOrders.reduce((acc, jo) => {
+        const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
             const totalPaid = (jo.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
-            return acc + (totalBilled - totalPaid);
-        }, 0);
+            return {
+                id: jo.id,
+                date: jo.date,
+                jobOrderNumber: jo.jobOrderNumber,
+                customerName: jo.customerName,
+                totalBilled,
+                totalPaid,
+                balanceDue: totalBilled - totalPaid,
+            }
+        }).filter(item => item.balanceDue > 0);
+        const accountsReceivable = accountsReceivableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
 
-        const inventoryValue = inventory.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+
+        const inventoryDetails = inventory.map(item => ({
+            ...item,
+            totalValue: item.price * item.quantity
+        }));
+        const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
         const totalPaymentsIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const totalPaymentsOut = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -112,10 +129,20 @@ export default function AccountingPage() {
 
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
         
-        const accountsPayable = allRequests.reduce((acc, req) => {
-            const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
-            return acc + (req.totalCost - totalPaid);
-        }, 0);
+        const accountsPayableDetails = allRequests.map(req => {
+             const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
+             return {
+                 id: req.id,
+                 date: req.date,
+                 vendorName: req.vendorName || 'N/A',
+                 description: req.description,
+                 totalCost: req.totalCost,
+                 totalPaid,
+                 balanceDue: req.totalCost - totalPaid,
+             }
+        }).filter(item => item.balanceDue > 0);
+        const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
+
 
         const totalLiabilities = accountsPayable;
         const retainedEarnings = operatingProfit; // For simplicity in this context
@@ -134,7 +161,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
     }, [jobOrders, requests, inventory, date]);
     
@@ -321,29 +348,68 @@ export default function AccountingPage() {
                             <CardDescription>As at {format(date?.to || new Date(), "MMMM dd, yyyy")}</CardDescription>
                         </CardHeader>
                         <CardContent>
-                            <Table>
-                                <TableBody>
-                                    <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={2}>ASSETS</TableCell></TableRow>
-                                    <TableRow><TableCell className="font-semibold pl-8">Current Assets</TableCell><TableCell></TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
-                                    <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
-                                    <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
-                                    
-                                    <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
-                                    <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
-                                    <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
-                                    
-                                    <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
-                                    <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
+                            <Tabs defaultValue="summary">
+                                <TabsList className="mb-4">
+                                    <TabsTrigger value="summary">Summary</TabsTrigger>
+                                    <TabsTrigger value="details">Details</TabsTrigger>
+                                </TabsList>
+                                <TabsContent value="summary">
+                                    <Table>
+                                        <TableBody>
+                                            <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={2}>ASSETS</TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8">Current Assets</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
+                                            
+                                            <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+                                            
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
 
-                                    <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
-
-                                </TableBody>
-                            </Table>
+                                            <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
+                                        </TableBody>
+                                    </Table>
+                                </TabsContent>
+                                <TabsContent value="details" className="space-y-6">
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Accounts Receivable Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Job Order #</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {accountsReceivableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.jobOrderNumber}</TableCell><TableCell className="text-right">{currencyFormatter(item.balanceDue)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Receivable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Inventory Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Item Name</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total Value</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {inventoryDetails.map(item => <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currencyFormatter(item.price)}</TableCell><TableCell className="text-right">{currencyFormatter(item.totalValue)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Inventory Value</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Accounts Payable Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {accountsPayableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.balanceDue)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Payable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                </TabsContent>
+                            </Tabs>
                         </CardContent>
                     </Card>
                 </TabsContent>
@@ -376,6 +442,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
-    
-    
