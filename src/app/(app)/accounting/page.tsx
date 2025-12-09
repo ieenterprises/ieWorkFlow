@@ -27,6 +27,7 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
     
+    const [manualCash, setManualCash] = useState<number | null>(null);
     const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
     const [otherLiabilities, setOtherLiabilities] = useState(0);
     const [ownersCapital, setOwnersCapital] = useState(0);
@@ -160,9 +161,8 @@ export default function AccountingPage() {
         }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
-        const totalPaymentsIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const totalPaymentsOut = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const cashBalance = totalPaymentsIn - totalPaymentsOut;
+        const calculatedCash = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0) - allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const cashBalance = manualCash ?? calculatedCash;
 
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
@@ -202,7 +202,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories]);
+    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, manualCash]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -273,20 +273,26 @@ export default function AccountingPage() {
                                 <AccordionContent className="pt-4">
                                      <div className="space-y-4">
                                         <div className="grid grid-cols-2 gap-4">
+                                             <div className="space-y-2">
+                                                <Label htmlFor="cash-bank">Cash and Bank (Manual)</Label>
+                                                <Input id="cash-bank" type="number" value={manualCash ?? ''} onChange={(e) => setManualCash(e.target.value === '' ? null : parseFloat(e.target.value))} placeholder="e.g., 50000" />
+                                            </div>
                                             <div className="space-y-2">
                                                 <Label htmlFor="non-current-assets">Non-Current Assets (Manual)</Label>
                                                 <Input id="non-current-assets" type="number" value={nonCurrentAssets} onChange={(e) => setNonCurrentAssets(parseFloat(e.target.value) || 0)} placeholder="e.g., Vehicles, Equipment" />
                                             </div>
+                                        </div>
+                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="other-liabilities">Other Liabilities</Label>
                                                 <Input id="other-liabilities" type="number" value={otherLiabilities} onChange={(e) => setOtherLiabilities(parseFloat(e.target.value) || 0)} placeholder="e.g., Loans, Taxes Payable"/>
                                             </div>
-                                        </div>
-                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="owners-capital">Owner's Capital</Label>
                                                 <Input id="owners-capital" type="number" value={ownersCapital} onChange={(e) => setOwnersCapital(parseFloat(e.target.value) || 0)} placeholder="e.g., Opening capital"/>
                                             </div>
+                                        </div>
+                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="drawings">Drawings</Label>
                                                 <Input id="drawings" type="number" value={drawings} onChange={(e) => setDrawings(parseFloat(e.target.value) || 0)} placeholder="e.g., Owner withdrawals"/>
