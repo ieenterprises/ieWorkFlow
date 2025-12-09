@@ -202,7 +202,7 @@ export default function FinancialsPage() {
     if (!editingAsset) return;
 
     try {
-        let updateData: Partial<Expenditure> = {
+        const updateData: Partial<Expenditure> = {
             depreciationMethod,
             usefulLife,
             salvageValue,
@@ -235,7 +235,8 @@ export default function FinancialsPage() {
                 const depreciableBase = editingAsset.totalCost - salvageValue;
                 if (usefulLife > 0) depreciationAmount = depreciableBase / usefulLife;
             } else if (depreciationMethod === 'Reducing Balance') {
-                depreciationAmount = bookValue * (depreciationRate / 100);
+                 const currentBookValue = editingAsset.totalCost - accumulatedDepreciation;
+                 depreciationAmount = currentBookValue * (depreciationRate / 100);
             } else if (depreciationMethod === "Sum of Years' Digits") {
                 const depreciableBase = editingAsset.totalCost - salvageValue;
                 if (usefulLife > 0) {
@@ -247,14 +248,17 @@ export default function FinancialsPage() {
                     }
                 }
             }
-
-            const newDepreciationEntry = {
+            
+            // Overwrite the last entry or add a new one for the current period
+            const updatedEntries = [...(editingAsset.depreciationEntries || [])];
+            // For simplicity, we are replacing the last entry if it exists, or adding a new one.
+            // A more complex system might lock previous years.
+            updatedEntries[updatedEntries.length > 0 ? updatedEntries.length -1 : 0] = {
                 date: new Date().toISOString(),
                 amount: depreciationAmount > 0 ? depreciationAmount : 0,
                 method: depreciationMethod,
             };
-            
-            const updatedEntries = [...(editingAsset.depreciationEntries || []), newDepreciationEntry];
+
             updateData.depreciationEntries = updatedEntries;
             
             await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
