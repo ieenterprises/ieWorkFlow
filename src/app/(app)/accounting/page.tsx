@@ -34,7 +34,10 @@ export default function AccountingPage() {
         const endOfToDate = new Date(toDate.setHours(23, 59, 59, 999));
 
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), { start: fromDate, end: endOfToDate }));
-        const filteredRequests = requests.filter(req => isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate }));
+        const filteredRequests = requests.filter(req => 
+            isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate }) &&
+            ['Approved', 'Completed', 'For Review'].includes(req.status)
+        );
 
         // --- Detailed Data for Tables ---
         const revenueData = filteredJobOrders.map(jo => ({
@@ -374,4 +377,5 @@ export default function AccountingPage() {
     );
 }
 
+    
     
