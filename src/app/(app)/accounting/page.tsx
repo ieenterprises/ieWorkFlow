@@ -381,7 +381,7 @@ export default function AccountingPage() {
         <div className="space-y-8">
             <PageHeader title="Financial Statements" description="Prepare financial statements based on your sales and purchase records." />
             
-            <div className="grid md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 gap-6">
                 <Card>
                     <CardHeader>
                         <CardTitle>Reporting Period</CardTitle>
@@ -394,7 +394,7 @@ export default function AccountingPage() {
                                 id="date"
                                 variant={"outline"}
                                 className={cn(
-                                    "w-full justify-start text-left font-normal",
+                                    "w-full max-w-sm justify-start text-left font-normal",
                                     !date && "text-muted-foreground"
                                 )}
                             >
