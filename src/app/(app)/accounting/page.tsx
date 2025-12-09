@@ -158,14 +158,16 @@ export default function AccountingPage() {
                     cost: req.totalCost,
                     netBookValue: req.totalCost - accumulatedDepreciation,
                     category: req.expenseCategoryName || 'Uncategorized Assets',
+                    description: req.description,
                 };
             });
             
         const nonCurrentAssetsByCategory = capexData.reduce((acc, asset) => {
-            if (!acc[asset.category]) {
-                acc[asset.category] = 0;
+            const key = `${asset.category} (${asset.description})`;
+            if (!acc[key]) {
+                acc[key] = 0;
             }
-            acc[asset.category] += asset.netBookValue;
+            acc[key] += asset.netBookValue;
             return acc;
         }, {} as Record<string, number>);
 
@@ -584,3 +586,4 @@ export default function AccountingPage() {
     );
 
     
+
