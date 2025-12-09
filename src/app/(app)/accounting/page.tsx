@@ -26,7 +26,7 @@ type ManualAdjustment = {
     amount: number;
 };
 
-type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings' | 'operating';
+type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings' | 'operating' | 'costOfSales';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -42,6 +42,7 @@ export default function AccountingPage() {
     const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
     const [manualDrawings, setManualDrawings] = useState<ManualAdjustment[]>([]);
     const [manualOperatingExpenses, setManualOperatingExpenses] = useState<ManualAdjustment[]>([]);
+    const [manualCostOfSales, setManualCostOfSales] = useState<ManualAdjustment[]>([]);
     
     // Dialog state
     const [isAdjustmentDialogOpen, setIsAdjustmentDialogOpen] = useState(false);
@@ -65,6 +66,7 @@ export default function AccountingPage() {
             capital: setManualCapital,
             drawings: setManualDrawings,
             operating: setManualOperatingExpenses,
+            costOfSales: setManualCostOfSales,
         };
 
         const setter = setters[editingCategory];
@@ -89,6 +91,7 @@ export default function AccountingPage() {
             capital: setManualCapital,
             drawings: setManualDrawings,
             operating: setManualOperatingExpenses,
+            costOfSales: setManualCostOfSales,
         };
         const setter = setters[category];
         setter(prev => prev.filter(i => i.id !== id));
@@ -100,6 +103,7 @@ export default function AccountingPage() {
     const totalManualCapital = useMemo(() => manualCapital.reduce((sum, item) => sum + item.amount, 0), [manualCapital]);
     const totalManualDrawings = useMemo(() => manualDrawings.reduce((sum, item) => sum + item.amount, 0), [manualDrawings]);
     const totalManualOperatingExpenses = useMemo(() => manualOperatingExpenses.reduce((sum, item) => sum + item.amount, 0), [manualOperatingExpenses]);
+    const totalManualCostOfSales = useMemo(() => manualCostOfSales.reduce((sum, item) => sum + item.amount, 0), [manualCostOfSales]);
 
 
     const { 
@@ -153,6 +157,14 @@ export default function AccountingPage() {
             acc[categoryKey].items.push(expense);
             return acc;
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
+        
+        manualCostOfSales.forEach(expense => {
+            const categoryKey = `${expense.description}`;
+            if (!costOfSalesByCategory[categoryKey]) {
+                costOfSalesByCategory[categoryKey] = { total: 0, items: [] };
+            }
+            costOfSalesByCategory[categoryKey].total += expense.amount;
+        });
 
         const operatingExpensesData = filteredRequests
             .filter(req => {
@@ -211,7 +223,7 @@ export default function AccountingPage() {
         });
             
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
-        const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
+        const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + totalManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
         const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalDepreciation + totalManualOperatingExpenses;
         const operatingProfit = grossProfit - operatingExpenses;
@@ -318,7 +330,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, manualOperatingExpenses, expenseCategories]);
+    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -438,6 +450,8 @@ export default function AccountingPage() {
                                     <span className="text-lg font-semibold">Profit or Loss Adjustments</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
+                                    {renderAdjustmentCategory("Manual Cost of Sales", 'costOfSales', manualCostOfSales, totalManualCostOfSales)}
+                                    <Separator />
                                     {renderAdjustmentCategory("Manual Operating Expenses", 'operating', manualOperatingExpenses, totalManualOperatingExpenses)}
                                 </AccordionContent>
                             </AccordionItem>
