@@ -236,6 +236,7 @@ export type Request = {
     isStockRequisition?: boolean;
     expenseCategoryId?: string;
     expenseCategoryName?: string;
+    expenditureType?: 'Expense' | 'CAPEX';
 }
 
 export type WorkshopStage = {
@@ -902,5 +903,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    
