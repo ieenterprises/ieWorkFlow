@@ -237,12 +237,13 @@ export default function FinancialsPage() {
             } else if (depreciationMethod === 'Reducing Balance') {
                 depreciationAmount = bookValue * (depreciationRate / 100);
             } else if (depreciationMethod === "Sum of Years' Digits") {
+                const depreciableBase = editingAsset.totalCost - salvageValue;
                 if (usefulLife > 0) {
                     const syd = (usefulLife * (usefulLife + 1)) / 2;
                     const currentYear = (editingAsset.depreciationEntries || []).length + 1;
                     if (currentYear <= usefulLife) {
                         const remainingLife = usefulLife - currentYear + 1;
-                        depreciationAmount = (remainingLife / syd) * (editingAsset.totalCost - salvageValue);
+                        depreciationAmount = (remainingLife / syd) * depreciableBase;
                     }
                 }
             }
