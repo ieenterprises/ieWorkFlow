@@ -98,6 +98,14 @@ export default function AccountingPage() {
                 category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
 
+        const periodDepreciation = approvedRequests
+            .filter(req => {
+                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+                return category?.type === 'Non-Current Asset (for Balance Sheet)';
+            })
+            .flatMap(req => req.depreciationEntries || [])
+            .filter(entry => isWithinInterval(new Date(entry.date), { start: fromDate, end: endOfToDate }))
+            .reduce((acc, entry) => acc + entry.amount, 0);
 
         const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
             const category = expense.category;
@@ -108,11 +116,18 @@ export default function AccountingPage() {
             acc[category].items.push(expense);
             return acc;
         }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
+        
+        if (periodDepreciation > 0) {
+            if (!operatingExpensesByCategory['Depreciation']) {
+                operatingExpensesByCategory['Depreciation'] = { total: 0, items: [] };
+            }
+            operatingExpensesByCategory['Depreciation'].total += periodDepreciation;
+        }
             
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0);
+        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
 
         // Balance Sheet Calculations (using all-time data for balances)
@@ -129,21 +144,25 @@ export default function AccountingPage() {
                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
                 return category?.type === 'Non-Current Asset (for Balance Sheet)';
             })
-            .map(req => ({
-                amount: req.totalCost,
-                category: req.expenseCategoryName || 'Uncategorized Assets',
-            }));
-
+            .map(req => {
+                const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+                return {
+                    cost: req.totalCost,
+                    netBookValue: req.totalCost - accumulatedDepreciation,
+                    category: req.expenseCategoryName || 'Uncategorized Assets',
+                };
+            });
+            
         const nonCurrentAssetsByCategory = capexData.reduce((acc, asset) => {
             if (!acc[asset.category]) {
                 acc[asset.category] = 0;
             }
-            acc[asset.category] += asset.amount;
+            acc[asset.category] += asset.netBookValue;
             return acc;
         }, {} as Record<string, number>);
 
-        const capexValue = capexData.reduce((acc, req) => acc + req.amount, 0);
-        const totalNonCurrentAssets = nonCurrentAssets + capexValue;
+        const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
+        const totalNonCurrentAssets = nonCurrentAssets + capexNBV;
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
