@@ -119,8 +119,8 @@ export default function AccountingPage() {
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
         
-        const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const allTimeCashOut = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).filter(p => p.method === 'Cash').reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashOut = allRequests.flatMap(req => req.payments || []).filter(p => p.method === 'Cash').reduce((acc, p) => acc + p.amount, 0);
         const cashAtHand = allTimeCashIn - allTimeCashOut;
         const cashAndBank = cashAtHand + bankBalance;
 
