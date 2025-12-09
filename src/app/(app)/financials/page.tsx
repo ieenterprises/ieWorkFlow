@@ -49,7 +49,7 @@ export default function FinancialsPage() {
   const [activeExpenditureTab, setActiveExpenditureTab] = useState("unclassified");
   
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<Partial<ExpenseCategory>>({name: '', type: 'Operating Expense'});
+  const [editingCategory, setEditingCategory] = useState<Partial<ExpenseCategory>>({name: '', type: 'Operating Expense (for Income Statement)'});
 
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
 
@@ -138,7 +138,7 @@ export default function FinancialsPage() {
       if (editingCategory.id) {
         await updateExpenseCategory(editingCategory.id, { name: editingCategory.name, type: editingCategory.type });
       } else {
-        await addExpenseCategory({ name: editingCategory.name, type: editingCategory.type || 'Operating Expense' });
+        await addExpenseCategory({ name: editingCategory.name, type: editingCategory.type || 'Operating Expense (for Income Statement)' });
       }
       toast({ title: "Category Saved" });
       setIsCategoryDialogOpen(false);
@@ -346,25 +346,31 @@ export default function FinancialsPage() {
                             <TabsList className="w-full flex-col h-auto items-stretch">
                                 <TabsTrigger value="unclassified" className="justify-start">Unclassified</TabsTrigger>
                                 {expenseCategories.map(cat => (
-                                    <TabsTrigger key={cat.id} value={cat.id} className="justify-between">
-                                        <span>{cat.name}</span>
-                                        <DropdownMenu>
-                                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-6 w-6"><ChevronDown className="h-4 w-4"/></Button></DropdownMenuTrigger>
-                                            <DropdownMenuContent>
-                                                <DropdownMenuItem onSelect={() => {setEditingCategory(cat); setIsCategoryDialogOpen(true);}}><Edit className="mr-2 h-4 w-4"/>Edit</DropdownMenuItem>
-                                                <AlertDialog>
-                                                    <AlertDialogTrigger asChild><DropdownMenuItem onSelect={e=>e.preventDefault()} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem></AlertDialogTrigger>
-                                                    <AlertDialogContent>
-                                                        <AlertDialogHeader><AlertDialogTitle>Confirm Deletion</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete the "{cat.name}" category?</AlertDialogDescription></AlertDialogHeader>
-                                                        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteCategory(cat.id)}>Delete</AlertDialogAction></AlertDialogFooter>
-                                                    </AlertDialogContent>
-                                                </AlertDialog>
-                                            </DropdownMenuContent>
-                                        </DropdownMenu>
-                                    </TabsTrigger>
+                                    <div key={cat.id} className="relative group">
+                                        <TabsTrigger value={cat.id} className="w-full justify-start pr-8">
+                                            {cat.name}
+                                        </TabsTrigger>
+                                        <div className="absolute right-1 top-1/2 -translate-y-1/2">
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button variant="ghost" size="icon" className="h-6 w-6"><ChevronDown className="h-4 w-4"/></Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent>
+                                                    <DropdownMenuItem onSelect={() => {setEditingCategory(cat); setIsCategoryDialogOpen(true);}}><Edit className="mr-2 h-4 w-4"/>Edit</DropdownMenuItem>
+                                                    <AlertDialog>
+                                                        <AlertDialogTrigger asChild><DropdownMenuItem onSelect={e=>e.preventDefault()} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem></AlertDialogTrigger>
+                                                        <AlertDialogContent>
+                                                            <AlertDialogHeader><AlertDialogTitle>Confirm Deletion</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete the "{cat.name}" category?</AlertDialogDescription></AlertDialogHeader>
+                                                            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteCategory(cat.id)}>Delete</AlertDialogAction></AlertDialogFooter>
+                                                        </AlertDialogContent>
+                                                    </AlertDialog>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
+                                        </div>
+                                    </div>
                                 ))}
                             </TabsList>
-                             <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => {setEditingCategory({name: '', type: 'Operating Expense'}); setIsCategoryDialogOpen(true);}}>
+                             <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => {setEditingCategory({name: '', type: 'Operating Expense (for Income Statement)'}); setIsCategoryDialogOpen(true);}}>
                                 <PlusCircle className="mr-2 h-4 w-4" /> New Category
                             </Button>
                         </div>
@@ -392,7 +398,7 @@ export default function FinancialsPage() {
                                                         <DropdownMenuContent>
                                                             {expenseCategories.map(cat => (
                                                                 <DropdownMenuItem key={cat.id} onSelect={() => handleMoveToExpenditureCategory(cat.id)}>
-                                                                    {cat.name} ({cat.type})
+                                                                    {cat.name}
                                                                 </DropdownMenuItem>
                                                             ))}
                                                         </DropdownMenuContent>
@@ -442,8 +448,8 @@ export default function FinancialsPage() {
                 <Label htmlFor="category-name">Category Name</Label>
                 <Input
                   id="category-name"
-                  value={editingCategory.name}
-                  onChange={(e) => setEditingCategory(prev => ({...prev, name: e.target.value}))}
+                  value={editingCategory?.name}
+                  onChange={(e) => setEditingCategory(prev => ({...prev!, name: e.target.value}))}
                   placeholder="e.g., Fuel & Diesel, Vehicles"
                 />
               </div>
@@ -451,7 +457,7 @@ export default function FinancialsPage() {
                 <Label htmlFor="category-type">Category Type</Label>
                  <select
                     id="category-type"
-                    value={editingCategory.type}
+                    value={editingCategory?.type}
                     onChange={(e) => setEditingCategory(prev => ({...prev, type: e.target.value as any}))}
                     className="w-full h-10 border border-input bg-background rounded-md px-3 py-2 text-sm"
                 >
