@@ -219,6 +219,13 @@ export type RequestItem = {
 export type DepreciationEntry = {
     date: string;
     amount: number;
+    method: 'Straight-Line' | 'Reducing Balance' | 'Sum of Years\' Digits';
+};
+
+export type CapitalAllowanceEntry = {
+    date: string;
+    initialAllowance: number;
+    annualAllowance: number;
 };
 
 export type Request = {
@@ -244,10 +251,12 @@ export type Request = {
     expenseCategoryName?: string;
     expenditureType?: 'Expense' | 'CAPEX';
     // Depreciation fields
-    depreciationMethod?: 'Straight-Line' | 'Reducing Balance';
+    depreciationMethod?: 'Straight-Line' | 'Reducing Balance' | 'Sum of Years\' Digits' | 'Capital Allowance';
     usefulLife?: number;
     salvageValue?: number;
+    depreciationRate?: number; // For Reducing Balance
     depreciationEntries?: DepreciationEntry[];
+    capitalAllowanceEntries?: CapitalAllowanceEntry[]; // For tax purposes
 }
 
 export type WorkshopStage = {
@@ -915,4 +924,3 @@ export type Enums<
   ? Database["public"]["Enums"][EnumName]
   : never
 
-    

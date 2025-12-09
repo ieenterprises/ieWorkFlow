@@ -55,10 +55,13 @@ export default function FinancialsPage() {
 
   const [isDepreciationDialogOpen, setIsDepreciationDialogOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Expenditure | null>(null);
-  const [depreciationMethod, setDepreciationMethod] = useState<'Straight-Line' | 'Reducing Balance'>('Straight-Line');
+  const [depreciationMethod, setDepreciationMethod] = useState<'Straight-Line' | 'Reducing Balance' | 'Sum of Years\' Digits' | 'Capital Allowance'>('Straight-Line');
   const [usefulLife, setUsefulLife] = useState(5);
   const [salvageValue, setSalvageValue] = useState(0);
   const [depreciationRate, setDepreciationRate] = useState(25);
+  const [initialAllowanceRate, setInitialAllowanceRate] = useState(20);
+  const [annualAllowanceRate, setAnnualAllowanceRate] = useState(10);
+
 
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
@@ -190,42 +193,75 @@ export default function FinancialsPage() {
     setUsefulLife(asset.usefulLife || 5);
     setSalvageValue(asset.salvageValue || 0);
     setDepreciationRate(asset.depreciationRate || 25);
+    setInitialAllowanceRate(20); // Default, can be customized
+    setAnnualAllowanceRate(10); // Default, can be customized
     setIsDepreciationDialogOpen(true);
   };
   
   const handleSaveDepreciation = async () => {
     if (!editingAsset) return;
 
-    let depreciationAmount = 0;
-    const accumulatedDepreciation = (editingAsset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
-
-    if (depreciationMethod === 'Straight-Line') {
-        const depreciableBase = editingAsset.totalCost - salvageValue;
-        if (usefulLife > 0) {
-            depreciationAmount = depreciableBase / usefulLife;
-        }
-    } else if (depreciationMethod === 'Reducing Balance') {
-        const bookValue = editingAsset.totalCost - accumulatedDepreciation;
-        depreciationAmount = bookValue * (depreciationRate / 100);
-    }
-    
-    const newDepreciationEntry = {
-        date: new Date().toISOString(),
-        amount: depreciationAmount > 0 ? depreciationAmount : 0,
-    };
-    
-    const updatedEntries = [...(editingAsset.depreciationEntries || []), newDepreciationEntry];
-    
     try {
-        await updateDoc(doc(db, 'requests', editingAsset.id), {
+        let updateData: Partial<Expenditure> = {
             depreciationMethod,
             usefulLife,
             salvageValue,
             depreciationRate,
-            depreciationEntries: updatedEntries,
-        });
-        toast({ title: 'Depreciation Calculated', description: 'The asset depreciation has been updated.' });
+        };
+
+        if (depreciationMethod === 'Capital Allowance') {
+            const cost = editingAsset.totalCost;
+            const initialAllowance = cost * (initialAllowanceRate / 100);
+            const annualAllowance = cost * (annualAllowanceRate / 100);
+            
+            const newAllowanceEntry = {
+                date: new Date().toISOString(),
+                initialAllowance,
+                annualAllowance
+            };
+
+            const updatedAllowances = [...(editingAsset.capitalAllowanceEntries || []), newAllowanceEntry];
+            updateData.capitalAllowanceEntries = updatedAllowances;
+
+            await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
+            toast({ title: 'Capital Allowance Recorded', description: 'This does not affect book value.' });
+
+        } else {
+            let depreciationAmount = 0;
+            const accumulatedDepreciation = (editingAsset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+            const bookValue = editingAsset.totalCost - accumulatedDepreciation;
+
+            if (depreciationMethod === 'Straight-Line') {
+                const depreciableBase = editingAsset.totalCost - salvageValue;
+                if (usefulLife > 0) depreciationAmount = depreciableBase / usefulLife;
+            } else if (depreciationMethod === 'Reducing Balance') {
+                depreciationAmount = bookValue * (depreciationRate / 100);
+            } else if (depreciationMethod === "Sum of Years' Digits") {
+                if (usefulLife > 0) {
+                    const syd = (usefulLife * (usefulLife + 1)) / 2;
+                    const currentYear = (editingAsset.depreciationEntries || []).length + 1;
+                    if (currentYear <= usefulLife) {
+                        const remainingLife = usefulLife - currentYear + 1;
+                        depreciationAmount = (remainingLife / syd) * (editingAsset.totalCost - salvageValue);
+                    }
+                }
+            }
+
+            const newDepreciationEntry = {
+                date: new Date().toISOString(),
+                amount: depreciationAmount > 0 ? depreciationAmount : 0,
+                method: depreciationMethod,
+            };
+            
+            const updatedEntries = [...(editingAsset.depreciationEntries || []), newDepreciationEntry];
+            updateData.depreciationEntries = updatedEntries;
+            
+            await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
+            toast({ title: 'Depreciation Calculated', description: 'The asset depreciation and book value have been updated.' });
+        }
+
         setIsDepreciationDialogOpen(false);
+
     } catch (error: any) {
         toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
     }
@@ -400,27 +436,27 @@ export default function FinancialsPage() {
                             <TabsList className="w-full flex-col h-auto items-stretch">
                                 <TabsTrigger value="unclassified" className="justify-start">Unclassified</TabsTrigger>
                                 {expenseCategories.map(cat => (
-                                    <div key={cat.id} className="relative group">
-                                        <TabsTrigger value={cat.id} className="w-full justify-start pr-8">
-                                            {cat.name}
+                                    <div key={cat.id} className="relative group flex items-center">
+                                        <TabsTrigger value={cat.id} className="w-full justify-start pr-8 flex-1 text-left h-auto py-2">
+                                            <span className="truncate">{cat.name}</span>
                                         </TabsTrigger>
-                                        <div className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="icon" className="h-6 w-6"><ChevronDown className="h-4 w-4"/></Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent>
-                                                    <DropdownMenuItem onSelect={() => {setEditingCategory(cat); setIsCategoryDialogOpen(true);}}><Edit className="mr-2 h-4 w-4"/>Edit</DropdownMenuItem>
-                                                    <AlertDialog>
-                                                        <AlertDialogTrigger asChild><DropdownMenuItem onSelect={e=>e.preventDefault()} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem></AlertDialogTrigger>
-                                                        <AlertDialogContent>
-                                                            <AlertDialogHeader><AlertDialogTitle>Confirm Deletion</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete the "{cat.name}" category?</AlertDialogDescription></AlertDialogHeader>
-                                                            <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteCategory(cat.id)}>Delete</AlertDialogAction></AlertDialogFooter>
-                                                        </AlertDialogContent>
-                                                    </AlertDialog>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </div>
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <Button variant="ghost" size="icon" className="h-6 w-6 absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                    <ChevronDown className="h-4 w-4"/>
+                                                </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent>
+                                                <DropdownMenuItem onSelect={() => {setEditingCategory(cat); setIsCategoryDialogOpen(true);}}><Edit className="mr-2 h-4 w-4"/>Edit</DropdownMenuItem>
+                                                <AlertDialog>
+                                                    <AlertDialogTrigger asChild><DropdownMenuItem onSelect={e=>e.preventDefault()} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem></AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader><AlertDialogTitle>Confirm Deletion</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete the "{cat.name}" category?</AlertDialogDescription></AlertDialogHeader>
+                                                        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteCategory(cat.id)}>Delete</AlertDialogAction></AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
                                     </div>
                                 ))}
                             </TabsList>
@@ -560,10 +596,12 @@ export default function FinancialsPage() {
                         >
                             <option value="Straight-Line">Straight-Line</option>
                             <option value="Reducing Balance">Reducing Balance</option>
+                            <option value="Sum of Years' Digits">Sum of Years' Digits</option>
+                            <option value="Capital Allowance">Capital Allowance (for Tax)</option>
                         </select>
                     </div>
 
-                    {depreciationMethod === 'Straight-Line' && (
+                    {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits") && (
                         <>
                             <div className="space-y-2">
                                 <Label htmlFor="useful-life">Useful Life (Years)</Label>
@@ -599,6 +637,30 @@ export default function FinancialsPage() {
                             />
                         </div>
                     )}
+                    {depreciationMethod === 'Capital Allowance' && (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="initial-allowance-rate">Initial Allowance Rate (%)</Label>
+                                <Input
+                                    id="initial-allowance-rate"
+                                    type="number"
+                                    step="0.01"
+                                    value={initialAllowanceRate}
+                                    onChange={(e) => setInitialAllowanceRate(Number(e.target.value))}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="annual-allowance-rate">Annual Allowance Rate (%)</Label>
+                                <Input
+                                    id="annual-allowance-rate"
+                                    type="number"
+                                    step="0.01"
+                                    value={annualAllowanceRate}
+                                    onChange={(e) => setAnnualAllowanceRate(Number(e.target.value))}
+                                />
+                            </div>
+                        </>
+                    )}
                 </div>
                  <DialogFooter>
                     <Button variant="outline" onClick={() => setIsDepreciationDialogOpen(false)}>Cancel</Button>
@@ -610,5 +672,3 @@ export default function FinancialsPage() {
     </div>
   )
 }
-
-    
