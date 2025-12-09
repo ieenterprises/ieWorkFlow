@@ -37,6 +37,7 @@ export default function AccountingPage() {
         revenueData, 
         costOfSalesByCategory, 
         operatingExpensesByCategory,
+        nonCurrentAssetsByCategory,
         accountsReceivableDetails,
         inventoryDetails,
         accountsPayableDetails
@@ -116,13 +117,25 @@ export default function AccountingPage() {
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
         
-        const capexValue = allRequests
+        const capexData = allRequests
             .filter(req => {
                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
                 return category?.type === 'Non-Current Asset (for Balance Sheet)';
             })
-            .reduce((acc, req) => acc + req.totalCost, 0);
+            .map(req => ({
+                amount: req.totalCost,
+                category: req.expenseCategoryName || 'Uncategorized Assets',
+            }));
 
+        const nonCurrentAssetsByCategory = capexData.reduce((acc, asset) => {
+            if (!acc[asset.category]) {
+                acc[asset.category] = 0;
+            }
+            acc[asset.category] += asset.amount;
+            return acc;
+        }, {} as Record<string, number>);
+
+        const capexValue = capexData.reduce((acc, req) => acc + req.amount, 0);
         const totalNonCurrentAssets = nonCurrentAssets + capexValue;
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
@@ -187,7 +200,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
     }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories]);
     
@@ -430,7 +443,22 @@ export default function AccountingPage() {
                                             <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)}</TableCell></TableRow>
-                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
+                                            
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Assets</TableCell><TableCell></TableCell></TableRow>
+                                            {Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => (
+                                                <TableRow key={category}>
+                                                    <TableCell className="pl-12">{category}</TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(total)}</TableCell>
+                                                </TableRow>
+                                            ))}
+                                            {nonCurrentAssets > 0 && (
+                                                <TableRow>
+                                                    <TableCell className="pl-12">Manually Added Assets</TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(nonCurrentAssets)}</TableCell>
+                                                </TableRow>
+                                            )}
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
+
                                             <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
                                             
                                             <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
