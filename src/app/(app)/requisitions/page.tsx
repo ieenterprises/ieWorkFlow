@@ -39,10 +39,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -78,6 +78,8 @@ const EMPTY_REQUISITION: Partial<Request> = {
   requestDocuments: [],
   description: "",
   isStockRequisition: false,
+  expenseCategoryId: "",
+  expenseCategoryName: "",
 };
 
 const EMPTY_REQUISITION_ITEM: RequestItem = {
@@ -127,36 +129,40 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
-
-  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
-  const [itemTotalPrice, setItemTotalPrice] = useState(0);
-  const [isManualItem, setIsManualItem] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   
-  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
-
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+
+  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
+  const [isManualItem, setIsManualItem] = useState(true);
+  const [itemTotalPrice, setItemTotalPrice] = useState(0);
+
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
+  
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [jobOrderPopover, setJobOrderPopover] = useState(false);
+  const [inventoryPopover, setInventoryPopover] = useState(false);
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
   const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   
-  const [popoverOpen, setPopoverOpen] = useState(false);
-  const [jobOrderPopover, setJobOrderPopover] = useState(false);
-  const [inventoryPopover, setInventoryPopover] = useState(false);
-  
   const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
   const [newVendorName, setNewVendorName] = useState('');
   const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
+
+  const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Partial<ExpenseCategory> | null>(null);
 
   const { toast } = useToast();
   const router = useRouter();
@@ -241,6 +247,8 @@ export default function RequisitionsPage() {
         description: editingRequisition.description || "",
         isStockRequisition: editingRequisition.isStockRequisition || false,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
+        expenseCategoryId: editingRequisition.expenseCategoryId,
+        expenseCategoryName: editingRequisition.expenseCategoryName,
         businessId: loggedInUser.businessId,
     };
 
@@ -306,7 +314,7 @@ export default function RequisitionsPage() {
     setIsItemDialogOpen(true);
   };
   
-  const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+   const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newPrice = parseFloat(e.target.value) || 0;
     if (editingItem) {
         setEditingItem(prev => ({...prev!, price: newPrice}));
@@ -397,8 +405,8 @@ export default function RequisitionsPage() {
   };
   
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
-    if (!editingRequisition) return;
-    setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+      if (!editingRequisition) return;
+      setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
   };
 
   const handleOpenPrintDialog = (requisition: Request) => {
@@ -634,6 +642,36 @@ export default function RequisitionsPage() {
       toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
     }
   };
+  
+    const handleOpenCategoryDialog = (category: Partial<ExpenseCategory> | null) => {
+        setEditingCategory(category || { name: "" });
+        setIsCategoryDialogOpen(true);
+    };
+
+    const handleSaveCategory = async () => {
+        if (!editingCategory?.name) return;
+        try {
+            if (editingCategory.id) {
+                await updateExpenseCategory(editingCategory.id, { name: editingCategory.name });
+                toast({ title: "Category Updated" });
+            } else {
+                await addExpenseCategory({ name: editingCategory.name });
+                toast({ title: "Category Added" });
+            }
+            setIsCategoryDialogOpen(false);
+        } catch (error: any) {
+            toast({ title: "Error saving category", description: error.message, variant: "destructive" });
+        }
+    };
+    
+    const handleDeleteCategory = async (categoryId: string) => {
+        const success = await deleteExpenseCategory(categoryId);
+        if (success) {
+            toast({ title: "Category Deleted", variant: 'destructive' });
+        } else {
+            toast({ title: "Cannot Delete Category", description: "This category is in use by one or more requisitions.", variant: 'destructive'});
+        }
+    };
 
 
   return (
@@ -645,7 +683,10 @@ export default function RequisitionsPage() {
           filterColumn="description"
           onDelete={handleBulkDelete}
         >
-            <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+            <div className="flex items-center gap-2">
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+                <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline"><Settings className="mr-2 h-4 w-4" /> Manage Categories</Button>
+            </div>
         </DataTableToolbar>
       </DataTable>
 
@@ -733,6 +774,25 @@ export default function RequisitionsPage() {
                                 </Command>
                             </PopoverContent>
                         </Popover>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="category">Category</Label>
+                        <Select 
+                            value={editingRequisition.expenseCategoryId} 
+                            onValueChange={(value) => {
+                                const category = expenseCategories.find(c => c.id === value);
+                                setEditingRequisition(prev => ({ ...prev, expenseCategoryId: value, expenseCategoryName: category?.name || '' }));
+                            }}
+                        >
+                            <SelectTrigger id="category">
+                                <SelectValue placeholder="Select a category..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {expenseCategories.map(cat => (
+                                    <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
@@ -1141,7 +1201,7 @@ export default function RequisitionsPage() {
                           </TableBody>
                       </Table>
                   </div>
-                    {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
+                    {(requestToPreview.payments || []).length > 0 && (
                     <>
                         <Separator />
                         <div>
@@ -1244,6 +1304,55 @@ export default function RequisitionsPage() {
             </form>
             </DialogContent>
         </Dialog>
+         {/* Manage Categories Dialog */}
+        <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Manage Expense Categories</DialogTitle>
+                    <DialogDescription>Add, rename, or delete your expense categories.</DialogDescription>
+                </DialogHeader>
+                <div className="py-4 space-y-4">
+                    <div className="flex items-center gap-2">
+                        <Input 
+                            placeholder={editingCategory?.id ? "Enter new name..." : "New category name..."} 
+                            value={editingCategory?.name || ""}
+                            onChange={(e) => setEditingCategory(prev => ({ ...prev, name: e.target.value }))}
+                        />
+                        <Button onClick={handleSaveCategory}>{editingCategory?.id ? "Update" : "Add"}</Button>
+                        {editingCategory?.id && <Button variant="ghost" onClick={() => setEditingCategory({ name: "" })}>Cancel Edit</Button>}
+                    </div>
+                    <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                        {expenseCategories.map(cat => (
+                            <div key={cat.id} className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                <span className="font-medium">{cat.name}</span>
+                                <div className="flex gap-2">
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenCategoryDialog(cat)}><Edit className="h-4 w-4" /></Button>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button variant="ghost" size="icon" className="h-7 w-7"><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                                                <AlertDialogDescription>
+                                                    This will delete the "{cat.name}" category. This action cannot be undone and will only work if no requisitions are currently using this category.
+                                                </AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                <AlertDialogAction className="bg-destructive hover:bg-destructive/90" onClick={() => handleDeleteCategory(cat.id)}>Confirm Delete</AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </DialogContent>
+        </Dialog>
     </div>
   );
 }
+
+    

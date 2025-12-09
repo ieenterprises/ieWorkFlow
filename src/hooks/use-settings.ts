@@ -1,9 +1,10 @@
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory } from '@/lib/types';
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -65,6 +66,7 @@ type SettingsContextType = {
     products: Product[];
     inventory: InventoryItem[];
     inventoryCategories: InventoryCategory[];
+    expenseCategories: ExpenseCategory[];
     requests: Request[];
     categories: Category[];
     customers: Customer[];
@@ -113,6 +115,9 @@ type SettingsContextType = {
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
+    addExpenseCategory: (category: Omit<ExpenseCategory, 'id' | 'businessId'>) => Promise<void>;
+    updateExpenseCategory: (id: string, category: Partial<ExpenseCategory>) => Promise<void>;
+    deleteExpenseCategory: (id: string) => Promise<boolean>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
@@ -231,6 +236,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [products, setProductsState] = useState<Product[]>([]);
     const [inventory, setInventoryState] = useState<InventoryItem[]>([]);
     const [inventoryCategories, setInventoryCategoriesState] = useState<InventoryCategory[]>([]);
+    const [expenseCategories, setExpenseCategoriesState] = useState<ExpenseCategory[]>([]);
     const [requests, setRequestsState] = useState<Request[]>([]);
     const [categories, setCategoriesState] = useState<Category[]>([]);
     const [customers, setCustomersState] = useState<Customer[]>([]);
@@ -393,6 +399,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         products: setProductsState,
                         inventory: setInventoryState,
                         inventory_categories: setInventoryCategoriesState,
+                        expense_categories: setExpenseCategoriesState,
                         requests: setRequestsState,
                         customers: setCustomersState,
                         suppliers: setSuppliersState,
@@ -472,7 +479,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setPlatformSettings, setFeatureSettingsState, setFeaturePricesState, setBusinessProfile,
                     setAllBusinesses, setSubscriptionRequests, setPosDevices, setPrintersState, setWorkshopStagesState,
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
-                    setProductsState, setInventoryState, setInventoryCategoriesState, setRequestsState, setCategoriesState,
+                    setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setCategoriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
                     setTodosState, setNote,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
@@ -661,6 +668,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             return false;
         }
         await deleteDoc(doc(db, 'inventory_categories', id));
+        return true;
+    };
+    const addExpenseCategory = addDocFactory('expense_categories');
+    const updateExpenseCategory = updateDocFactory('expense_categories');
+    const deleteExpenseCategory = async (id: string): Promise<boolean> => {
+        if (requests.some(req => req.expenseCategoryId === id)) {
+            return false;
+        }
+        await deleteDoc(doc(db, 'expense_categories', id));
         return true;
     };
 
@@ -922,6 +938,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         products, setProducts,
         inventory, setInventory,
         inventoryCategories, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory,
+        expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
         requests, setRequests,
         categories, setCategories,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
@@ -976,3 +993,5 @@ export function useSettings() {
     }
     return context;
 }
+
+    

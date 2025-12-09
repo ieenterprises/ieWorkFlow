@@ -187,6 +187,12 @@ export type InventoryCategory = {
     businessId: string;
 };
 
+export type ExpenseCategory = {
+    id: string;
+    name: string;
+    businessId: string;
+};
+
 export type InventoryItem = {
     id: string;
     name: string;
@@ -228,6 +234,8 @@ export type Request = {
     description?: string;
     isMovedToInventory?: boolean;
     isStockRequisition?: boolean;
+    expenseCategoryId?: string;
+    expenseCategoryName?: string;
 }
 
 export type WorkshopStage = {
@@ -894,3 +902,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
