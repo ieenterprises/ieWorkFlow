@@ -562,23 +562,25 @@ export default function AccountingPage() {
                                 <TabsContent value="summary">
                                     <Table>
                                         <TableBody>
-                                            <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={2}>ASSETS</TableCell></TableRow>
-                                            <TableRow><TableCell className="font-semibold pl-8">Current Assets</TableCell><TableCell></TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
+                                            <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={3}>ASSETS</TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8">Current Assets</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
                                             {manualCash.map((item) => (
                                                 <TableRow key={item.id} className="text-muted-foreground">
                                                     <TableCell className="pl-16 italic">{item.description}</TableCell>
                                                     <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                            <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)}</TableCell></TableRow>
                                             
-                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Assets</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Assets</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             {Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => (
                                                 <TableRow key={category}>
                                                     <TableCell className="pl-12">{category}</TableCell>
+                                                    <TableCell></TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(total)}</TableCell>
                                                 </TableRow>
                                             ))}
@@ -586,40 +588,44 @@ export default function AccountingPage() {
                                                 <TableRow key={item.id}>
                                                     <TableCell className="pl-12">{item.description}</TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Assets</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
                                             
-                                            <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
-                                            <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
+                                            <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={3}>LIABILITIES AND EQUITY</TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
                                             {manualLiabilities.map((item) => (
                                                 <TableRow key={item.id}>
                                                     <TableCell className="pl-12">{item.description}</TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
                                             
-                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                              {manualCapital.map((item) => (
                                                 <TableRow key={item.id}>
                                                     <TableCell className="pl-12">{item.description}</TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                            <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
                                             {manualDrawings.map((item) => (
                                                 <TableRow key={item.id}>
                                                     <TableCell className="pl-12">{item.description} (Drawings)</TableCell>
                                                     <TableCell className="text-right">({currencyFormatter(item.amount)})</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
