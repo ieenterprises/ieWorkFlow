@@ -26,7 +26,7 @@ type ManualAdjustment = {
     amount: number;
 };
 
-type AdjustmentCategory = 'assets' | 'liabilities' | 'capital' | 'drawings';
+type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -36,7 +36,7 @@ export default function AccountingPage() {
     });
     
     // State for manual adjustments
-    const [bankBalance, setBankBalance] = useState(0);
+    const [manualCash, setManualCash] = useState<ManualAdjustment[]>([]);
     const [manualAssets, setManualAssets] = useState<ManualAdjustment[]>([]);
     const [manualLiabilities, setManualLiabilities] = useState<ManualAdjustment[]>([]);
     const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
@@ -58,6 +58,7 @@ export default function AccountingPage() {
         if (!editingAdjustment || !editingCategory) return;
         
         const setters = {
+            cash: setManualCash,
             assets: setManualAssets,
             liabilities: setManualLiabilities,
             capital: setManualCapital,
@@ -80,6 +81,7 @@ export default function AccountingPage() {
 
     const handleDeleteAdjustment = (category: AdjustmentCategory, id: string) => {
          const setters = {
+            cash: setManualCash,
             assets: setManualAssets,
             liabilities: setManualLiabilities,
             capital: setManualCapital,
@@ -89,6 +91,7 @@ export default function AccountingPage() {
         setter(prev => prev.filter(i => i.id !== id));
     };
 
+    const totalManualCash = useMemo(() => manualCash.reduce((sum, item) => sum + item.amount, 0), [manualCash]);
     const totalManualAssets = useMemo(() => manualAssets.reduce((sum, item) => sum + item.amount, 0), [manualAssets]);
     const totalManualLiabilities = useMemo(() => manualLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLiabilities]);
     const totalManualCapital = useMemo(() => manualCapital.reduce((sum, item) => sum + item.amount, 0), [manualCapital]);
@@ -207,7 +210,7 @@ export default function AccountingPage() {
         const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).filter(p => p.method === 'Cash').reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOut = allRequests.flatMap(req => req.payments || []).filter(p => p.method === 'Cash').reduce((acc, p) => acc + p.amount, 0);
         const cashAtHand = allTimeCashIn - allTimeCashOut;
-        const cashAndBank = cashAtHand + bankBalance;
+        const cashAndBank = cashAtHand + totalManualCash;
 
         const capexData = allRequests
             .filter(req => {
@@ -302,7 +305,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, manualAssets, manualLiabilities, manualCapital, manualDrawings, expenseCategories, bankBalance]);
+    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, expenseCategories]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -347,7 +350,7 @@ export default function AccountingPage() {
                 <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
             </div>
         );
-    }
+    };
 
     return (
         <div className="space-y-8">
@@ -406,10 +409,7 @@ export default function AccountingPage() {
                                     <span className="text-lg font-semibold">Balance Sheet Adjustments</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
-                                     <div className="space-y-2">
-                                        <Label htmlFor="cash-bank">Cash or Funds in Bank</Label>
-                                        <Input id="cash-bank" type="number" value={bankBalance} onChange={(e) => setBankBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
-                                    </div>
+                                    {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
                                     <Separator />
                                     {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, totalManualAssets)}
                                     <Separator />
@@ -720,5 +720,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
-    
