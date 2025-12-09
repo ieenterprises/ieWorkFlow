@@ -23,10 +23,10 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
 
-    const { financialSummary, revenueData, costOfSalesData, operatingExpensesByCategory } = useMemo(() => {
+    const { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory } = useMemo(() => {
         if (!date?.from) {
             const zeroSummary = { totalRevenue: 0, costOfSales: 0, grossProfit: 0, operatingExpenses: 0, operatingProfit: 0, accountsReceivable: 0, inventoryValue: 0, cashBalance: 0, totalAssets: 0, accountsPayable: 0, totalLiabilities: 0, retainedEarnings: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, cashFromOperations: 0, netCashFlow: 0 };
-            return { financialSummary: zeroSummary, revenueData: [], costOfSalesData: [], operatingExpensesByCategory: {} };
+            return { financialSummary: zeroSummary, revenueData: [], costOfSalesByCategory: {}, operatingExpensesByCategory: {} };
         }
         
         const fromDate = date.from;
@@ -50,9 +50,20 @@ export default function AccountingPage() {
                 date: req.date,
                 description: req.description,
                 vendorName: req.vendorName || 'N/A',
-                amount: req.totalCost
+                amount: req.totalCost,
+                category: req.expenseCategoryName || 'Uncategorized'
             }));
-        
+
+        const costOfSalesByCategory = costOfSalesData.reduce((acc, expense) => {
+            const category = expense.category;
+            if (!acc[category]) {
+                acc[category] = { total: 0, items: [] };
+            }
+            acc[category].total += expense.amount;
+            acc[category].items.push(expense);
+            return acc;
+        }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
+
         const operatingExpensesData = filteredRequests
             .filter(req => req.jobOrderId === 'GENERAL_EXPENSE')
             .map(req => ({
@@ -120,7 +131,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
 
-        return { financialSummary, revenueData, costOfSalesData, operatingExpensesByCategory };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory };
 
     }, [jobOrders, requests, inventory, date]);
     
@@ -206,10 +217,17 @@ export default function AccountingPage() {
                                                 <TableCell className="text-right">{currencyFormatter(financialSummary.totalRevenue)}</TableCell>
                                             </TableRow>
                                             <TableRow>
-                                                <TableCell className="pl-8">Cost of Sales</TableCell>
-                                                <TableCell className="text-right">({currencyFormatter(financialSummary.costOfSales)})</TableCell>
+                                                <TableCell className="font-semibold pt-4">Cost of Sales</TableCell>
+                                                <TableCell></TableCell>
                                                 <TableCell></TableCell>
                                             </TableRow>
+                                            {Object.entries(costOfSalesByCategory).map(([category, { total }]) => (
+                                                <TableRow key={category}>
+                                                    <TableCell className="pl-8">{category}</TableCell>
+                                                    <TableCell className="text-right">({currencyFormatter(total)})</TableCell>
+                                                    <TableCell></TableCell>
+                                                </TableRow>
+                                            ))}
                                             <TableRow className="font-bold border-t">
                                                 <TableCell>Gross Profit</TableCell>
                                                 <TableCell></TableCell>
@@ -253,13 +271,21 @@ export default function AccountingPage() {
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Cost of Sales Details</h3>
-                                        <Table>
-                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
-                                            <TableBody>
-                                                {costOfSalesData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
-                                            </TableBody>
-                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Cost of Sales</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.costOfSales)}</TableCell></TableRow></TableFooter>
-                                        </Table>
+                                        {Object.entries(costOfSalesByCategory).map(([category, { items, total }]) => (
+                                            <div key={category} className="mb-6">
+                                                <h4 className="text-md font-semibold mb-2">{category}</h4>
+                                                <Table>
+                                                    <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                                    <TableBody>
+                                                        {items.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
+                                                    </TableBody>
+                                                    <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total for {category}</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter>
+                                                </Table>
+                                            </div>
+                                        ))}
+                                         <div className="font-bold text-right pt-4 border-t-2">
+                                            Total Cost of Sales: {currencyFormatter(financialSummary.costOfSales)}
+                                        </div>
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Operating Expenses Details</h3>
@@ -347,7 +373,5 @@ export default function AccountingPage() {
         </div>
     );
 }
-    
 
     
-
