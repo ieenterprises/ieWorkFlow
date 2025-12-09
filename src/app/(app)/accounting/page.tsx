@@ -60,13 +60,13 @@ export default function AccountingPage() {
         }));
 
         const costOfSalesData = filteredRequests
-            .filter(req => req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE' && req.expenditureType !== 'CAPEX')
+            .filter(req => (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE') && req.expenditureType !== 'CAPEX')
             .map(req => ({
                 date: req.date,
                 description: req.description,
                 vendorName: req.vendorName || 'N/A',
                 amount: req.totalCost,
-                category: req.expenseCategoryName || 'Uncategorized'
+                category: req.expenseCategoryName || 'Uncategorized Direct Costs'
             }));
 
         const costOfSalesByCategory = costOfSalesData.reduce((acc, expense) => {
@@ -80,13 +80,13 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
 
         const operatingExpensesData = filteredRequests
-            .filter(req => ((req.jobOrderId === 'GENERAL_EXPENSE' || !req.jobOrderId) && req.expenditureType !== 'CAPEX') || (req.expenditureType === 'Expense'))
+            .filter(req => req.expenditureType !== 'CAPEX' && !(req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE'))
             .map(req => ({
                 date: req.date,
                 description: req.description,
                 vendorName: req.vendorName || 'N/A',
                 amount: req.totalCost,
-                category: req.expenseCategoryName || 'Uncategorized'
+                category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
 
 
