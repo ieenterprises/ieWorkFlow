@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -22,40 +23,55 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
 
-    const financialSummary = useMemo(() => {
+    const { financialSummary, revenueData, costOfSalesData, operatingExpensesData } = useMemo(() => {
         if (!date?.from) {
-            // Return zeroed-out summary if no date range is selected
-            return { totalRevenue: 0, costOfSales: 0, grossProfit: 0, operatingExpenses: 0, operatingProfit: 0, accountsReceivable: 0, inventoryValue: 0, cashBalance: 0, totalAssets: 0, accountsPayable: 0, totalLiabilities: 0, retainedEarnings: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, cashFromOperations: 0, netCashFlow: 0 };
+            const zeroSummary = { totalRevenue: 0, costOfSales: 0, grossProfit: 0, operatingExpenses: 0, operatingProfit: 0, accountsReceivable: 0, inventoryValue: 0, cashBalance: 0, totalAssets: 0, accountsPayable: 0, totalLiabilities: 0, retainedEarnings: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, cashFromOperations: 0, netCashFlow: 0 };
+            return { financialSummary: zeroSummary, revenueData: [], costOfSalesData: [], operatingExpensesData: [] };
         }
         
         const fromDate = date.from;
         const toDate = date.to ? date.to : date.from;
-        // Ensure the 'to' date includes the entire day
         const endOfToDate = new Date(toDate.setHours(23, 59, 59, 999));
 
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), { start: fromDate, end: endOfToDate }));
         const filteredRequests = requests.filter(req => isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate }));
 
-        // --- Income Statement Data ---
-        const totalRevenue = filteredJobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0)), 0);
-        
-        const costOfSales = filteredRequests
+        // --- Detailed Data for Tables ---
+        const revenueData = filteredJobOrders.map(jo => ({
+            date: jo.date,
+            description: jo.description,
+            customerName: jo.customerName,
+            amount: jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0)
+        }));
+
+        const costOfSalesData = filteredRequests
             .filter(req => req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE')
-            .reduce((acc, req) => acc + req.totalCost, 0);
+            .map(req => ({
+                date: req.date,
+                description: req.description,
+                vendorName: req.vendorName || 'N/A',
+                amount: req.totalCost
+            }));
 
-        const grossProfit = totalRevenue - costOfSales;
-
-        const operatingExpenses = filteredRequests
+        const operatingExpensesData = filteredRequests
             .filter(req => req.jobOrderId === 'GENERAL_EXPENSE')
-            .reduce((acc, req) => acc + req.totalCost, 0);
-        
+            .map(req => ({
+                date: req.date,
+                description: req.description,
+                vendorName: req.vendorName || 'N/A',
+                amount: req.totalCost
+            }));
+            
+        // --- Income Statement Summary ---
+        const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
+        const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
+        const grossProfit = totalRevenue - costOfSales;
+        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0);
         const operatingProfit = grossProfit - operatingExpenses;
 
         // --- Balance Sheet Data ---
-        // These calculations should ideally consider all records up to the end date, not just within the range
-        // For simplicity in this implementation, we will calculate based on all historical data available.
-        const allJobOrders = jobOrders; // Use all job orders for balance sheet items
-        const allRequests = requests;   // Use all requests for balance sheet items
+        const allJobOrders = jobOrders; 
+        const allRequests = requests;
 
         const accountsReceivable = allJobOrders.reduce((acc, jo) => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -71,31 +87,30 @@ export default function AccountingPage() {
 
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
         
-        // Liabilities
         const accountsPayable = allRequests.reduce((acc, req) => {
             const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
             return acc + (req.totalCost - totalPaid);
         }, 0);
 
         const totalLiabilities = accountsPayable;
-
-        // Equity
-        const retainedEarnings = operatingProfit; // Simplified for this context: it's the profit from the selected period
+        const retainedEarnings = operatingProfit;
         const totalEquity = retainedEarnings;
-        
-        const totalAssets = currentAssets; // Assuming no non-current assets for now
+        const totalAssets = currentAssets;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
-        // --- Cash Flow Data (for the selected period) ---
+        // --- Cash Flow Data ---
         const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const netCashFlow = cashFromOperations;
-
-        return {
+        
+        const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
             accountsReceivable, inventoryValue, cashBalance, totalAssets,
             accountsPayable, totalLiabilities, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
+
+        return { financialSummary, revenueData, costOfSalesData, operatingExpensesData };
+
     }, [jobOrders, requests, inventory, date]);
     
     const currencyFormatter = (amount: number) => {
@@ -166,45 +181,85 @@ export default function AccountingPage() {
                             <CardDescription>For the period {displayDate}</CardDescription>
                         </CardHeader>
                         <CardContent>
-                             <Table>
-                                <TableBody>
-                                    <TableRow>
-                                        <TableCell className="font-semibold">Revenue</TableCell>
-                                        <TableCell></TableCell>
-                                        <TableCell className="text-right">{currencyFormatter(financialSummary.totalRevenue)}</TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                        <TableCell className="pl-8">Cost of Sales</TableCell>
-                                        <TableCell className="text-right">({currencyFormatter(financialSummary.costOfSales)})</TableCell>
-                                        <TableCell></TableCell>
-                                    </TableRow>
-                                    <TableRow className="font-bold border-t">
-                                        <TableCell>Gross Profit</TableCell>
-                                        <TableCell></TableCell>
-                                        <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.grossProfit)}</TableCell>
-                                    </TableRow>
-                                     <TableRow>
-                                        <TableCell className="font-semibold pt-4">Operating Expenses</TableCell>
-                                        <TableCell></TableCell>
-                                        <TableCell></TableCell>
-                                    </TableRow>
-                                     <TableRow>
-                                        <TableCell className="pl-8">General & Administrative</TableCell>
-                                        <TableCell className="text-right">({currencyFormatter(financialSummary.operatingExpenses)})</TableCell>
-                                        <TableCell></TableCell>
-                                    </TableRow>
-                                     <TableRow className="font-bold border-t">
-                                        <TableCell>Operating Profit</TableCell>
-                                        <TableCell></TableCell>
-                                        <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
-                                    </TableRow>
-                                     <TableRow className="font-bold">
-                                        <TableCell>Net Profit</TableCell>
-                                        <TableCell></TableCell>
-                                        <TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
-                                    </TableRow>
-                                </TableBody>
-                            </Table>
+                            <Tabs defaultValue="summary">
+                                <TabsList className="mb-4">
+                                    <TabsTrigger value="summary">Summary</TabsTrigger>
+                                    <TabsTrigger value="details">Details</TabsTrigger>
+                                </TabsList>
+                                <TabsContent value="summary">
+                                     <Table>
+                                        <TableBody>
+                                            <TableRow>
+                                                <TableCell className="font-semibold">Revenue</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell className="text-right">{currencyFormatter(financialSummary.totalRevenue)}</TableCell>
+                                            </TableRow>
+                                            <TableRow>
+                                                <TableCell className="pl-8">Cost of Sales</TableCell>
+                                                <TableCell className="text-right">({currencyFormatter(financialSummary.costOfSales)})</TableCell>
+                                                <TableCell></TableCell>
+                                            </TableRow>
+                                            <TableRow className="font-bold border-t">
+                                                <TableCell>Gross Profit</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.grossProfit)}</TableCell>
+                                            </TableRow>
+                                             <TableRow>
+                                                <TableCell className="font-semibold pt-4">Operating Expenses</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell></TableCell>
+                                            </TableRow>
+                                             <TableRow>
+                                                <TableCell className="pl-8">General & Administrative</TableCell>
+                                                <TableCell className="text-right">({currencyFormatter(financialSummary.operatingExpenses)})</TableCell>
+                                                <TableCell></TableCell>
+                                            </TableRow>
+                                             <TableRow className="font-bold border-t">
+                                                <TableCell>Operating Profit</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                            </TableRow>
+                                             <TableRow className="font-bold">
+                                                <TableCell>Net Profit</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                            </TableRow>
+                                        </TableBody>
+                                    </Table>
+                                </TabsContent>
+                                <TabsContent value="details" className="space-y-6">
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Revenue Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {revenueData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Revenue</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.totalRevenue)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Cost of Sales Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {costOfSalesData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Cost of Sales</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.costOfSales)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                    <div>
+                                        <h3 className="text-lg font-semibold mb-2">Operating Expenses Details</h3>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {operatingExpensesData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
+                                            </TableBody>
+                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Operating Expenses</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.operatingExpenses)}</TableCell></TableRow></TableFooter>
+                                        </Table>
+                                    </div>
+                                </TabsContent>
+                            </Tabs>
                         </CardContent>
                     </Card>
                 </TabsContent>
@@ -271,4 +326,6 @@ export default function AccountingPage() {
         </div>
     );
 }
+    
+
     
