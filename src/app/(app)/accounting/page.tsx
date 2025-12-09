@@ -17,10 +17,11 @@ import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { ExpenseCategory } from "@/lib/types";
 
 
 export default function AccountingPage() {
-    const { jobOrders, requests, inventory, currency } = useSettings();
+    const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
     const [date, setDate] = useState<DateRange | undefined>({
         from: startOfYear(new Date()),
         to: endOfYear(new Date()),
@@ -60,7 +61,10 @@ export default function AccountingPage() {
         }));
 
         const costOfSalesData = filteredRequests
-            .filter(req => (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE') && req.expenditureType !== 'CAPEX')
+            .filter(req => {
+                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+                return category?.type === 'Cost of Sales (for Income Statement)' || (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE' && (!category || category.type !== 'Non-Current Asset (for Balance Sheet)'));
+            })
             .map(req => ({
                 date: req.date,
                 description: req.description,
@@ -80,7 +84,10 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
 
         const operatingExpensesData = filteredRequests
-            .filter(req => req.expenditureType !== 'CAPEX' && !(req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE'))
+            .filter(req => {
+                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+                 return category?.type === 'Operating Expense (for Income Statement)' || (!req.jobOrderId && !category);
+            })
             .map(req => ({
                 date: req.date,
                 description: req.description,
@@ -108,10 +115,14 @@ export default function AccountingPage() {
 
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
-
+        
         const capexValue = allRequests
-            .filter(req => req.expenditureType === 'CAPEX')
+            .filter(req => {
+                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+                return category?.type === 'Non-Current Asset (for Balance Sheet)';
+            })
             .reduce((acc, req) => acc + req.totalCost, 0);
+
         const totalNonCurrentAssets = nonCurrentAssets + capexValue;
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
@@ -178,7 +189,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings]);
+    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories]);
     
     const currencyFormatter = (amount: number) => {
         try {

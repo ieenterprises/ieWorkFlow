@@ -191,6 +191,7 @@ export type ExpenseCategory = {
     id: string;
     name: string;
     businessId: string;
+    type: 'Cost of Sales (for Income Statement)' | 'Operating Expense (for Income Statement)' | 'Non-Current Asset (for Balance Sheet)';
 };
 
 export type InventoryItem = {

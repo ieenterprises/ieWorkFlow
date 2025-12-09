@@ -29,6 +29,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { ExpenseCategory } from "@/lib/types";
 
 export default function FinancialsPage() {
   const { 
@@ -48,7 +49,7 @@ export default function FinancialsPage() {
   const [activeExpenditureTab, setActiveExpenditureTab] = useState("unclassified");
   
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<{id?: string, name: string, type: 'Operating Expense' | 'Capital Expenditure'}>({name: '', type: 'Operating Expense'});
+  const [editingCategory, setEditingCategory] = useState<Partial<ExpenseCategory>>({name: '', type: 'Operating Expense'});
 
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
 
@@ -137,7 +138,7 @@ export default function FinancialsPage() {
       if (editingCategory.id) {
         await updateExpenseCategory(editingCategory.id, { name: editingCategory.name, type: editingCategory.type });
       } else {
-        await addExpenseCategory({ name: editingCategory.name, type: editingCategory.type });
+        await addExpenseCategory({ name: editingCategory.name, type: editingCategory.type || 'Operating Expense' });
       }
       toast({ title: "Category Saved" });
       setIsCategoryDialogOpen(false);
@@ -172,7 +173,7 @@ export default function FinancialsPage() {
         batch.update(docRef, { 
             expenseCategoryId: categoryId, 
             expenseCategoryName: category.name,
-            expenditureType: category.type === 'Capital Expenditure' ? 'CAPEX' : 'Expense'
+            expenditureType: category.type === 'Non-Current Asset (for Balance Sheet)' ? 'CAPEX' : 'Expense'
         });
     });
     
@@ -407,7 +408,7 @@ export default function FinancialsPage() {
                                      <Card>
                                         <CardHeader>
                                             <CardTitle>{cat.name}</CardTitle>
-                                            <CardDescription>This is a <span className="font-semibold">{cat.type}</span> category. Items here will appear on the {cat.type === 'Operating Expense' ? 'Income Statement' : 'Balance Sheet'}.</CardDescription>
+                                            <CardDescription>This is a <span className="font-semibold">{cat.type}</span> category. Items here will appear on the {cat.type === 'Non-Current Asset (for Balance Sheet)' ? 'Balance Sheet' : 'Income Statement'}.</CardDescription>
                                         </CardHeader>
                                         <CardContent>
                                             <DataTable columns={expenditureColumns} data={expenditureData.filter(e => e.expenseCategoryId === cat.id)}>
@@ -454,8 +455,9 @@ export default function FinancialsPage() {
                     onChange={(e) => setEditingCategory(prev => ({...prev, type: e.target.value as any}))}
                     className="w-full h-10 border border-input bg-background rounded-md px-3 py-2 text-sm"
                 >
-                    <option value="Operating Expense">Operating Expense (for Income Statement)</option>
-                    <option value="Capital Expenditure">Capital Expenditure (for Balance Sheet)</option>
+                    <option value="Cost of Sales (for Income Statement)">Cost of Sales (for Income Statement)</option>
+                    <option value="Operating Expense (for Income Statement)">Operating Expense (for Income Statement)</option>
+                    <option value="Non-Current Asset (for Balance Sheet)">Non-Current Asset (for Balance Sheet)</option>
                 </select>
               </div>
             </div>
