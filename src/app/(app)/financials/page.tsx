@@ -58,6 +58,7 @@ export default function FinancialsPage() {
   const [depreciationMethod, setDepreciationMethod] = useState<'Straight-Line' | 'Reducing Balance'>('Straight-Line');
   const [usefulLife, setUsefulLife] = useState(5);
   const [salvageValue, setSalvageValue] = useState(0);
+  const [depreciationRate, setDepreciationRate] = useState(25);
 
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
@@ -188,6 +189,7 @@ export default function FinancialsPage() {
     setDepreciationMethod(asset.depreciationMethod || 'Straight-Line');
     setUsefulLife(asset.usefulLife || 5);
     setSalvageValue(asset.salvageValue || 0);
+    setDepreciationRate(asset.depreciationRate || 25);
     setIsDepreciationDialogOpen(true);
   };
   
@@ -195,27 +197,34 @@ export default function FinancialsPage() {
     if (!editingAsset) return;
 
     let depreciationAmount = 0;
+    const accumulatedDepreciation = (editingAsset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+
     if (depreciationMethod === 'Straight-Line') {
         const depreciableBase = editingAsset.totalCost - salvageValue;
-        depreciationAmount = depreciableBase / usefulLife;
+        if (usefulLife > 0) {
+            depreciationAmount = depreciableBase / usefulLife;
+        }
+    } else if (depreciationMethod === 'Reducing Balance') {
+        const bookValue = editingAsset.totalCost - accumulatedDepreciation;
+        depreciationAmount = bookValue * (depreciationRate / 100);
     }
-    // Note: Other methods would be calculated here.
     
-    // For simplicity, we are recording just one depreciation entry per year.
-    // A real system would be more complex.
     const newDepreciationEntry = {
         date: new Date().toISOString(),
-        amount: depreciationAmount,
+        amount: depreciationAmount > 0 ? depreciationAmount : 0,
     };
+    
+    const updatedEntries = [...(editingAsset.depreciationEntries || []), newDepreciationEntry];
     
     try {
         await updateDoc(doc(db, 'requests', editingAsset.id), {
             depreciationMethod,
             usefulLife,
             salvageValue,
-            depreciationEntries: [newDepreciationEntry], // Overwrites for simplicity
+            depreciationRate,
+            depreciationEntries: updatedEntries,
         });
-        toast({ title: 'Depreciation Updated', description: 'The asset depreciation has been calculated and saved.' });
+        toast({ title: 'Depreciation Calculated', description: 'The asset depreciation has been updated.' });
         setIsDepreciationDialogOpen(false);
     } catch (error: any) {
         toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
@@ -395,7 +404,7 @@ export default function FinancialsPage() {
                                         <TabsTrigger value={cat.id} className="w-full justify-start pr-8">
                                             {cat.name}
                                         </TabsTrigger>
-                                        <div className="absolute right-1 top-1/2 -translate-y-1/2">
+                                        <div className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button variant="ghost" size="icon" className="h-6 w-6"><ChevronDown className="h-4 w-4"/></Button>
@@ -550,28 +559,46 @@ export default function FinancialsPage() {
                             className="w-full h-10 border border-input bg-background rounded-md px-3 py-2 text-sm"
                         >
                             <option value="Straight-Line">Straight-Line</option>
-                            {/* <option value="Reducing Balance">Reducing Balance</option> */}
+                            <option value="Reducing Balance">Reducing Balance</option>
                         </select>
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="useful-life">Useful Life (Years)</Label>
-                        <Input
-                            id="useful-life"
-                            type="number"
-                            value={usefulLife}
-                            onChange={(e) => setUsefulLife(Number(e.target.value))}
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="salvage-value">Salvage Value</Label>
-                        <Input
-                            id="salvage-value"
-                            type="number"
-                            step="0.01"
-                            value={salvageValue}
-                            onChange={(e) => setSalvageValue(Number(e.target.value))}
-                        />
-                    </div>
+
+                    {depreciationMethod === 'Straight-Line' && (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="useful-life">Useful Life (Years)</Label>
+                                <Input
+                                    id="useful-life"
+                                    type="number"
+                                    value={usefulLife}
+                                    onChange={(e) => setUsefulLife(Number(e.target.value))}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="salvage-value">Salvage Value</Label>
+                                <Input
+                                    id="salvage-value"
+                                    type="number"
+                                    step="0.01"
+                                    value={salvageValue}
+                                    onChange={(e) => setSalvageValue(Number(e.target.value))}
+                                />
+                            </div>
+                        </>
+                    )}
+
+                    {depreciationMethod === 'Reducing Balance' && (
+                        <div className="space-y-2">
+                            <Label htmlFor="depreciation-rate">Depreciation Rate (%)</Label>
+                            <Input
+                                id="depreciation-rate"
+                                type="number"
+                                step="0.01"
+                                value={depreciationRate}
+                                onChange={(e) => setDepreciationRate(Number(e.target.value))}
+                            />
+                        </div>
+                    )}
                 </div>
                  <DialogFooter>
                     <Button variant="outline" onClick={() => setIsDepreciationDialogOpen(false)}>Cancel</Button>
