@@ -26,7 +26,21 @@ type ManualAdjustment = {
     amount: number;
 };
 
-type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings' | 'operating' | 'costOfSales';
+type AdjustmentCategory = 
+    | 'cash' 
+    | 'assets' 
+    | 'capital' 
+    | 'drawings' 
+    | 'operating' 
+    | 'costOfSales'
+    // Current Liabilities
+    | 'accruedExpenses'
+    | 'taxPayable'
+    | 'shortTermLoans'
+    // Non-Current Liabilities
+    | 'longTermLoans'
+    | 'leaseLiabilities'
+    | 'deferredTaxes';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -38,12 +52,20 @@ export default function AccountingPage() {
     // State for manual adjustments
     const [manualCash, setManualCash] = useState<ManualAdjustment[]>([]);
     const [manualAssets, setManualAssets] = useState<ManualAdjustment[]>([]);
-    const [manualLiabilities, setManualLiabilities] = useState<ManualAdjustment[]>([]);
     const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
     const [manualDrawings, setManualDrawings] = useState<ManualAdjustment[]>([]);
     const [manualOperatingExpenses, setManualOperatingExpenses] = useState<ManualAdjustment[]>([]);
     const [manualCostOfSales, setManualCostOfSales] = useState<ManualAdjustment[]>([]);
     
+    // New Liability States
+    const [manualAccruedExpenses, setManualAccruedExpenses] = useState<ManualAdjustment[]>([]);
+    const [manualTaxPayable, setManualTaxPayable] = useState<ManualAdjustment[]>([]);
+    const [manualShortTermLoans, setManualShortTermLoans] = useState<ManualAdjustment[]>([]);
+    const [manualLongTermLoans, setManualLongTermLoans] = useState<ManualAdjustment[]>([]);
+    const [manualLeaseLiabilities, setManualLeaseLiabilities] = useState<ManualAdjustment[]>([]);
+    const [manualDeferredTaxes, setManualDeferredTaxes] = useState<ManualAdjustment[]>([]);
+
+
     // Dialog state
     const [isAdjustmentDialogOpen, setIsAdjustmentDialogOpen] = useState(false);
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
@@ -59,14 +81,19 @@ export default function AccountingPage() {
     const handleSaveAdjustment = () => {
         if (!editingAdjustment || !editingCategory) return;
         
-        const setters = {
+        const setters: Record<AdjustmentCategory, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
             cash: setManualCash,
             assets: setManualAssets,
-            liabilities: setManualLiabilities,
             capital: setManualCapital,
             drawings: setManualDrawings,
             operating: setManualOperatingExpenses,
             costOfSales: setManualCostOfSales,
+            accruedExpenses: setManualAccruedExpenses,
+            taxPayable: setManualTaxPayable,
+            shortTermLoans: setManualShortTermLoans,
+            longTermLoans: setManualLongTermLoans,
+            leaseLiabilities: setManualLeaseLiabilities,
+            deferredTaxes: setManualDeferredTaxes,
         };
 
         const setter = setters[editingCategory];
@@ -84,14 +111,19 @@ export default function AccountingPage() {
     };
 
     const handleDeleteAdjustment = (category: AdjustmentCategory, id: string) => {
-         const setters = {
+         const setters: Record<AdjustmentCategory, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
             cash: setManualCash,
             assets: setManualAssets,
-            liabilities: setManualLiabilities,
             capital: setManualCapital,
             drawings: setManualDrawings,
             operating: setManualOperatingExpenses,
             costOfSales: setManualCostOfSales,
+            accruedExpenses: setManualAccruedExpenses,
+            taxPayable: setManualTaxPayable,
+            shortTermLoans: setManualShortTermLoans,
+            longTermLoans: setManualLongTermLoans,
+            leaseLiabilities: setManualLeaseLiabilities,
+            deferredTaxes: setManualDeferredTaxes,
         };
         const setter = setters[category];
         setter(prev => prev.filter(i => i.id !== id));
@@ -99,11 +131,17 @@ export default function AccountingPage() {
 
     const totalManualCash = useMemo(() => manualCash.reduce((sum, item) => sum + item.amount, 0), [manualCash]);
     const totalManualAssets = useMemo(() => manualAssets.reduce((sum, item) => sum + item.amount, 0), [manualAssets]);
-    const totalManualLiabilities = useMemo(() => manualLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLiabilities]);
     const totalManualCapital = useMemo(() => manualCapital.reduce((sum, item) => sum + item.amount, 0), [manualCapital]);
     const totalManualDrawings = useMemo(() => manualDrawings.reduce((sum, item) => sum + item.amount, 0), [manualDrawings]);
     const totalManualOperatingExpenses = useMemo(() => manualOperatingExpenses.reduce((sum, item) => sum + item.amount, 0), [manualOperatingExpenses]);
     const totalManualCostOfSales = useMemo(() => manualCostOfSales.reduce((sum, item) => sum + item.amount, 0), [manualCostOfSales]);
+    
+    const totalManualAccruedExpenses = useMemo(() => manualAccruedExpenses.reduce((sum, item) => sum + item.amount, 0), [manualAccruedExpenses]);
+    const totalManualTaxPayable = useMemo(() => manualTaxPayable.reduce((sum, item) => sum + item.amount, 0), [manualTaxPayable]);
+    const totalManualShortTermLoans = useMemo(() => manualShortTermLoans.reduce((sum, item) => sum + item.amount, 0), [manualShortTermLoans]);
+    const totalManualLongTermLoans = useMemo(() => manualLongTermLoans.reduce((sum, item) => sum + item.amount, 0), [manualLongTermLoans]);
+    const totalManualLeaseLiabilities = useMemo(() => manualLeaseLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLeaseLiabilities]);
+    const totalManualDeferredTaxes = useMemo(() => manualDeferredTaxes.reduce((sum, item) => sum + item.amount, 0), [manualDeferredTaxes]);
 
 
     const { 
@@ -302,9 +340,13 @@ export default function AccountingPage() {
              }
         }).filter(item => item.balanceDue > 0);
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
-        const currentLiabilities = accountsPayable;
+        
+        const manualCurrentLiabilities = totalManualAccruedExpenses + totalManualTaxPayable + totalManualShortTermLoans;
+        const currentLiabilities = accountsPayable + manualCurrentLiabilities;
+        const manualNonCurrentLiabilities = totalManualLongTermLoans + totalManualLeaseLiabilities + totalManualDeferredTaxes;
+        const nonCurrentLiabilities = manualNonCurrentLiabilities;
 
-        const totalLiabilities = currentLiabilities + totalManualLiabilities;
+        const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
         
         const retainedEarnings = operatingProfit;
         const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
@@ -321,7 +363,10 @@ export default function AccountingPage() {
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
             accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
-            accountsPayable, otherLiabilities: totalManualLiabilities, totalLiabilities, 
+            accountsPayable, 
+            totalCurrentLiabilities: currentLiabilities,
+            totalNonCurrentLiabilities: nonCurrentLiabilities,
+            totalLiabilities, 
             ownersCapital: totalManualCapital, drawings: totalManualDrawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
             cashFromOperations,
@@ -330,7 +375,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories]);
+    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -438,8 +483,17 @@ export default function AccountingPage() {
                                     <Separator />
                                     {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, totalManualAssets)}
                                     <Separator />
-                                    {renderAdjustmentCategory("Other Liabilities", 'liabilities', manualLiabilities, totalManualLiabilities)}
+                                    <p className="font-bold text-md pt-2">Current Liabilities</p>
+                                    {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
+                                    {renderAdjustmentCategory("VAT/WHT/PAYE Payable", 'taxPayable', manualTaxPayable, totalManualTaxPayable)}
+                                    {renderAdjustmentCategory("Short-term Loans", 'shortTermLoans', manualShortTermLoans, totalManualShortTermLoans)}
                                     <Separator />
+                                    <p className="font-bold text-md pt-2">Non-Current Liabilities</p>
+                                    {renderAdjustmentCategory("Long-term Loans", 'longTermLoans', manualLongTermLoans, totalManualLongTermLoans)}
+                                    {renderAdjustmentCategory("Lease Liabilities", 'leaseLiabilities', manualLeaseLiabilities, totalManualLeaseLiabilities)}
+                                    {renderAdjustmentCategory("Deferred Taxes", 'deferredTaxes', manualDeferredTaxes, totalManualDeferredTaxes)}
+                                    <Separator />
+                                    <p className="font-bold text-md pt-2">Equity</p>
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital)}
                                     <Separator />
                                     {renderAdjustmentCategory("Drawings", 'drawings', manualDrawings, totalManualDrawings)}
@@ -631,17 +685,24 @@ export default function AccountingPage() {
                                             <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
                                             
                                             <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={3}>LIABILITIES AND EQUITY</TableCell></TableRow>
-                                            <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
-                                            {manualLiabilities.map((item) => (
-                                                <TableRow key={item.id} className="text-muted-foreground">
-                                                    <TableCell className="pl-12 italic">{item.description}</TableCell>
-                                                    <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
-                                                    <TableCell></TableCell>
-                                                </TableRow>
-                                            ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
                                             
+                                            {/* Current Liabilities */}
+                                            <TableRow><TableCell className="font-semibold pl-8">Current Liabilities</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
+                                            {manualAccruedExpenses.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            {manualTaxPayable.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            {manualShortTermLoans.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalCurrentLiabilities)}</TableCell></TableRow>
+
+                                            {/* Non-Current Liabilities */}
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Liabilities</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
+                                            {manualLongTermLoans.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            {manualLeaseLiabilities.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            {manualDeferredTaxes.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalNonCurrentLiabilities)}</TableCell></TableRow>
+
+                                            <TableRow className="font-bold border-t"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                              {manualCapital.map((item) => (
                                                 <TableRow key={item.id} className="text-muted-foreground">
