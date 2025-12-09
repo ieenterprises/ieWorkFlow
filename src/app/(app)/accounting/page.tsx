@@ -27,7 +27,7 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
     
-    const [cashBalance, setCashBalance] = useState(0);
+    const [bankBalance, setBankBalance] = useState(0);
     const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
     const [otherLiabilities, setOtherLiabilities] = useState(0);
     const [ownersCapital, setOwnersCapital] = useState(0);
@@ -115,9 +115,15 @@ export default function AccountingPage() {
         const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0);
         const operatingProfit = grossProfit - operatingExpenses;
 
+        // Balance Sheet Calculations (using all-time data for balances)
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
         
+        const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashOut = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const cashAtHand = allTimeCashIn - allTimeCashOut;
+        const cashAndBank = cashAtHand + bankBalance;
+
         const capexData = allRequests
             .filter(req => {
                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
@@ -161,7 +167,7 @@ export default function AccountingPage() {
         }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
-        const currentAssets = cashBalance + accountsReceivable + inventoryValue;
+        const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
         
         const accountsPayableDetails = allRequests.map(req => {
@@ -187,25 +193,25 @@ export default function AccountingPage() {
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
         // Cash flow statement calculation
-        const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const allTimeCashOut = requests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const openingCashBalance = cashBalance - (allTimeCashIn - allTimeCashOut);
+        const periodCashIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
+        const periodCashOut = filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
+        const cashFromOperations = periodCashIn - periodCashOut;
 
-        const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
+        const openingCashAndBank = cashAndBank - cashFromOperations;
         
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
-            accountsReceivable, inventoryValue, cashBalance, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
+            accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, otherLiabilities, totalLiabilities, 
             ownersCapital, drawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
             cashFromOperations,
-            openingCashBalance
+            openingCashBalance: openingCashAndBank
         };
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, cashBalance]);
+    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, bankBalance]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -277,8 +283,8 @@ export default function AccountingPage() {
                                      <div className="space-y-4">
                                         <div className="grid grid-cols-2 gap-4">
                                              <div className="space-y-2">
-                                                <Label htmlFor="cash-bank">Cash and Bank</Label>
-                                                <Input id="cash-bank" type="number" value={cashBalance} onChange={(e) => setCashBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
+                                                <Label htmlFor="cash-bank">Cash or Funds in Bank</Label>
+                                                <Input id="cash-bank" type="number" value={bankBalance} onChange={(e) => setBankBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
                                             </div>
                                             <div className="space-y-2">
                                                 <Label htmlFor="non-current-assets">Non-Current Assets (Manual)</Label>
