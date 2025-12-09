@@ -319,33 +319,35 @@ export default function AccountingPage() {
         category: AdjustmentCategory,
         items: ManualAdjustment[],
         total: number
-    ) => (
-        <div>
-            <div className="flex justify-between items-center mb-2">
-                <h4 className="font-semibold">{title}</h4>
-                <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
-                    <PlusCircle className="mr-2 h-4 w-4" /> Add
-                </Button>
-            </div>
-            <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                {items.length > 0 ? (
-                    items.map(item => (
-                        <div key={item.id} className="flex items-center justify-between text-sm p-1">
-                            <span className="flex-1 truncate pr-2">{item.description}</span>
-                            <span className="font-mono w-24 text-right">{currencyFormatter(item.amount)}</span>
-                            <div className="flex">
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenAdjustmentDialog(category, item)}><Edit className="h-4 w-4" /></Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteAdjustment(category, item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+    ) => {
+        return (
+            <div>
+                <div className="flex justify-between items-center mb-2">
+                    <h4 className="font-semibold">{title}</h4>
+                    <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
+                        <PlusCircle className="mr-2 h-4 w-4" /> Add
+                    </Button>
+                </div>
+                <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                    {items.length > 0 ? (
+                        items.map(item => (
+                            <div key={item.id} className="flex items-center justify-between text-sm p-1">
+                                <span className="flex-1 truncate pr-2">{item.description}</span>
+                                <span className="font-mono w-24 text-right">{currencyFormatter(item.amount)}</span>
+                                <div className="flex">
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenAdjustmentDialog(category, item)}><Edit className="h-4 w-4" /></Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteAdjustment(category, item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                </div>
                             </div>
-                        </div>
-                    ))
-                ) : (
-                    <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
-                )}
+                        ))
+                    ) : (
+                        <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
+                    )}
+                </div>
+                <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
             </div>
-            <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
-        </div>
-    );
+        );
+    }
 
     return (
         <div className="space-y-8">
@@ -718,3 +720,5 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
