@@ -6,6 +6,11 @@ import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
 import { Checkbox } from "@/components/ui/checkbox"
+import { Button } from "@/components/ui/button"
+import { MoreHorizontal } from "lucide-react"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import type { Expenditure as ExpenditureType } from '@/lib/types';
+
 
 export type Income = {
     id: string;
@@ -16,19 +21,9 @@ export type Income = {
     amount: number;
 }
 
-export type Expenditure = {
-    id: string;
-    date: string;
-    description: string;
-    requesterName: string;
-    totalCost: number;
+export type Expenditure = ExpenditureType & {
     jobOrderNumber?: string;
-    paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
-    vendorName?: string;
-    payments?: { amount: number }[];
-    expenditureType?: 'Expense' | 'CAPEX';
-    expenseCategoryId?: string;
-    expenseCategoryName?: string;
+    requesterName?: string;
 }
 
 export type ExpectedIncome = {
@@ -188,7 +183,7 @@ export const getExpenditureColumns = (
   },
 ]
 
-export const getFixedAssetsColumns = (currency: string): ColumnDef<Expenditure>[] => [
+export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
     {
         accessorKey: "date",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Date" />,
@@ -213,20 +208,48 @@ export const getFixedAssetsColumns = (currency: string): ColumnDef<Expenditure>[
             return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
         },
     },
-    // Future columns
     {
         id: 'depreciation',
         header: 'Depreciation',
-        cell: () => <div className="text-right">{currencyFormatter(0, currency)}</div>,
+        accessorFn: (row) => (row.depreciationEntries?.[0]?.amount || 0),
+        cell: ({ row }) => {
+            const depreciation = row.original.depreciationEntries?.[0]?.amount || 0;
+            return <div className="text-right">{currencyFormatter(depreciation, currency)}</div>
+        },
     },
     {
         id: 'netBookValue',
         header: 'Net Book Value',
-        cell: ({ row }) => {
-             const amount = parseFloat(row.getValue("totalCost"))
-            return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        accessorFn: (row) => {
+            const cost = row.totalCost;
+            const depreciation = row.depreciationEntries?.[0]?.amount || 0;
+            return cost - depreciation;
         },
-    }
+        cell: ({ row }) => {
+            const cost = row.original.totalCost;
+            const depreciation = row.original.depreciationEntries?.[0]?.amount || 0;
+            const netBookValue = cost - depreciation;
+            return <div className="text-right font-medium">{currencyFormatter(netBookValue, currency)}</div>
+        },
+    },
+    {
+        id: "actions",
+        cell: ({ row }) => (
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" className="h-8 w-8 p-0">
+                        <span className="sr-only">Open menu</span>
+                        <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => onUpdateDepreciation(row.original)}>
+                        Update Depreciation
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        ),
+    },
 ];
 
 export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIncome>[] => [
@@ -384,3 +407,5 @@ export const getAccountsPayableColumns = (currency: string): ColumnDef<Expenditu
     },
   },
 ];
+
+    

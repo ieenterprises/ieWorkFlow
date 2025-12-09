@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react"
-import { writeBatch, doc } from "firebase/firestore";
+import { writeBatch, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -53,6 +53,12 @@ export default function FinancialsPage() {
 
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
 
+  const [isDepreciationDialogOpen, setIsDepreciationDialogOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<Expenditure | null>(null);
+  const [depreciationMethod, setDepreciationMethod] = useState<'Straight-Line' | 'Reducing Balance'>('Straight-Line');
+  const [usefulLife, setUsefulLife] = useState(5);
+  const [salvageValue, setSalvageValue] = useState(0);
+
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
       .filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status))
@@ -64,18 +70,9 @@ export default function FinancialsPage() {
             jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
         }
         return {
-          id: req.id,
-          date: req.date,
-          description: req.description || "No description",
-          requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
+          ...req,
           jobOrderNumber: jobAssociation,
-          totalCost: req.totalCost,
-          vendorName: req.vendorName || "N/A",
-          paymentStatus: req.paymentStatus,
-          payments: req.payments || [],
-          expenditureType: req.expenditureType || 'Expense',
-          expenseCategoryId: req.expenseCategoryId,
-          expenseCategoryName: req.expenseCategoryName,
+          requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         } as Expenditure
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -185,11 +182,50 @@ export default function FinancialsPage() {
         toast({ title: "Error moving items", description: error.message, variant: "destructive" });
     }
   }
+  
+  const handleOpenDepreciationDialog = (asset: Expenditure) => {
+    setEditingAsset(asset);
+    setDepreciationMethod(asset.depreciationMethod || 'Straight-Line');
+    setUsefulLife(asset.usefulLife || 5);
+    setSalvageValue(asset.salvageValue || 0);
+    setIsDepreciationDialogOpen(true);
+  };
+  
+  const handleSaveDepreciation = async () => {
+    if (!editingAsset) return;
+
+    let depreciationAmount = 0;
+    if (depreciationMethod === 'Straight-Line') {
+        const depreciableBase = editingAsset.totalCost - salvageValue;
+        depreciationAmount = depreciableBase / usefulLife;
+    }
+    // Note: Other methods would be calculated here.
+    
+    // For simplicity, we are recording just one depreciation entry per year.
+    // A real system would be more complex.
+    const newDepreciationEntry = {
+        date: new Date().toISOString(),
+        amount: depreciationAmount,
+    };
+    
+    try {
+        await updateDoc(doc(db, 'requests', editingAsset.id), {
+            depreciationMethod,
+            usefulLife,
+            salvageValue,
+            depreciationEntries: [newDepreciationEntry], // Overwrites for simplicity
+        });
+        toast({ title: 'Depreciation Updated', description: 'The asset depreciation has been calculated and saved.' });
+        setIsDepreciationDialogOpen(false);
+    } catch (error: any) {
+        toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
+    }
+  };
 
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
   const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds, currency]);
-  const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency), [currency]);
+  const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency, handleOpenDepreciationDialog), [currency]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -495,6 +531,57 @@ export default function FinancialsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <Dialog open={isDepreciationDialogOpen} onOpenChange={setIsDepreciationDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+                 <DialogHeader>
+                    <DialogTitle>Calculate Depreciation</DialogTitle>
+                    <DialogDescription>
+                        For asset: <span className="font-semibold">{editingAsset?.description}</span>
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="depreciation-method">Depreciation Method</Label>
+                        <select
+                            id="depreciation-method"
+                            value={depreciationMethod}
+                            onChange={(e) => setDepreciationMethod(e.target.value as any)}
+                            className="w-full h-10 border border-input bg-background rounded-md px-3 py-2 text-sm"
+                        >
+                            <option value="Straight-Line">Straight-Line</option>
+                            {/* <option value="Reducing Balance">Reducing Balance</option> */}
+                        </select>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="useful-life">Useful Life (Years)</Label>
+                        <Input
+                            id="useful-life"
+                            type="number"
+                            value={usefulLife}
+                            onChange={(e) => setUsefulLife(Number(e.target.value))}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="salvage-value">Salvage Value</Label>
+                        <Input
+                            id="salvage-value"
+                            type="number"
+                            step="0.01"
+                            value={salvageValue}
+                            onChange={(e) => setSalvageValue(Number(e.target.value))}
+                        />
+                    </div>
+                </div>
+                 <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsDepreciationDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleSaveDepreciation}>Save Depreciation</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+
     </div>
   )
 }
+
+    

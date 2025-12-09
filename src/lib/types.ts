@@ -216,6 +216,11 @@ export type RequestItem = {
     inspectedQuantity?: number;
 }
 
+export type DepreciationEntry = {
+    date: string;
+    amount: number;
+};
+
 export type Request = {
     id: string;
     jobOrderId?: string;
@@ -238,6 +243,11 @@ export type Request = {
     expenseCategoryId?: string;
     expenseCategoryName?: string;
     expenditureType?: 'Expense' | 'CAPEX';
+    // Depreciation fields
+    depreciationMethod?: 'Straight-Line' | 'Reducing Balance';
+    usefulLife?: number;
+    salvageValue?: number;
+    depreciationEntries?: DepreciationEntry[];
 }
 
 export type WorkshopStage = {
@@ -904,3 +914,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
