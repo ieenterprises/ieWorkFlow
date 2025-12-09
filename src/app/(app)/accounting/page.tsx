@@ -23,10 +23,10 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
 
-    const { financialSummary, revenueData, costOfSalesData, operatingExpensesData } = useMemo(() => {
+    const { financialSummary, revenueData, costOfSalesData, operatingExpensesByCategory } = useMemo(() => {
         if (!date?.from) {
             const zeroSummary = { totalRevenue: 0, costOfSales: 0, grossProfit: 0, operatingExpenses: 0, operatingProfit: 0, accountsReceivable: 0, inventoryValue: 0, cashBalance: 0, totalAssets: 0, accountsPayable: 0, totalLiabilities: 0, retainedEarnings: 0, totalEquity: 0, totalLiabilitiesAndEquity: 0, cashFromOperations: 0, netCashFlow: 0 };
-            return { financialSummary: zeroSummary, revenueData: [], costOfSalesData: [], operatingExpensesData: [] };
+            return { financialSummary: zeroSummary, revenueData: [], costOfSalesData: [], operatingExpensesByCategory: {} };
         }
         
         const fromDate = date.from;
@@ -52,15 +52,26 @@ export default function AccountingPage() {
                 vendorName: req.vendorName || 'N/A',
                 amount: req.totalCost
             }));
-
+        
         const operatingExpensesData = filteredRequests
             .filter(req => req.jobOrderId === 'GENERAL_EXPENSE')
             .map(req => ({
                 date: req.date,
                 description: req.description,
                 vendorName: req.vendorName || 'N/A',
-                amount: req.totalCost
+                amount: req.totalCost,
+                category: req.expenseCategoryName || 'Uncategorized'
             }));
+
+        const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
+            const category = expense.category;
+            if (!acc[category]) {
+                acc[category] = { total: 0, items: [] };
+            }
+            acc[category].total += expense.amount;
+            acc[category].items.push(expense);
+            return acc;
+        }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
             
         // --- Income Statement Summary ---
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
@@ -69,7 +80,7 @@ export default function AccountingPage() {
         const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0);
         const operatingProfit = grossProfit - operatingExpenses;
 
-        // --- Balance Sheet Data ---
+        // --- Balance Sheet Data (uses all-time data) ---
         const allJobOrders = jobOrders; 
         const allRequests = requests;
 
@@ -93,12 +104,12 @@ export default function AccountingPage() {
         }, 0);
 
         const totalLiabilities = accountsPayable;
-        const retainedEarnings = operatingProfit;
+        const retainedEarnings = operatingProfit; // For simplicity in this context
         const totalEquity = retainedEarnings;
         const totalAssets = currentAssets;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
-        // --- Cash Flow Data ---
+        // --- Cash Flow Data (uses period data) ---
         const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const netCashFlow = cashFromOperations;
         
@@ -109,7 +120,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
 
-        return { financialSummary, revenueData, costOfSalesData, operatingExpensesData };
+        return { financialSummary, revenueData, costOfSalesData, operatingExpensesByCategory };
 
     }, [jobOrders, requests, inventory, date]);
     
@@ -209,11 +220,13 @@ export default function AccountingPage() {
                                                 <TableCell></TableCell>
                                                 <TableCell></TableCell>
                                             </TableRow>
-                                             <TableRow>
-                                                <TableCell className="pl-8">General & Administrative</TableCell>
-                                                <TableCell className="text-right">({currencyFormatter(financialSummary.operatingExpenses)})</TableCell>
-                                                <TableCell></TableCell>
-                                            </TableRow>
+                                            {Object.entries(operatingExpensesByCategory).map(([category, { total }]) => (
+                                                <TableRow key={category}>
+                                                    <TableCell className="pl-8">{category}</TableCell>
+                                                    <TableCell className="text-right">({currencyFormatter(total)})</TableCell>
+                                                    <TableCell></TableCell>
+                                                </TableRow>
+                                            ))}
                                              <TableRow className="font-bold border-t">
                                                 <TableCell>Operating Profit</TableCell>
                                                 <TableCell></TableCell>
@@ -250,13 +263,21 @@ export default function AccountingPage() {
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Operating Expenses Details</h3>
-                                        <Table>
-                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
-                                            <TableBody>
-                                                {operatingExpensesData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
-                                            </TableBody>
-                                            <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Operating Expenses</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.operatingExpenses)}</TableCell></TableRow></TableFooter>
-                                        </Table>
+                                        {Object.entries(operatingExpensesByCategory).map(([category, { items, total }]) => (
+                                            <div key={category} className="mb-6">
+                                                <h4 className="text-md font-semibold mb-2">{category}</h4>
+                                                <Table>
+                                                    <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                                    <TableBody>
+                                                        {items.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}
+                                                    </TableBody>
+                                                    <TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total for {category}</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter>
+                                                </Table>
+                                            </div>
+                                        ))}
+                                        <div className="font-bold text-right pt-4 border-t-2">
+                                            Total Operating Expenses: {currencyFormatter(financialSummary.operatingExpenses)}
+                                        </div>
                                     </div>
                                 </TabsContent>
                             </Tabs>
@@ -329,3 +350,4 @@ export default function AccountingPage() {
     
 
     
+
