@@ -15,6 +15,9 @@ import { Calendar as CalendarIcon } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency } = useSettings();
@@ -22,6 +25,12 @@ export default function AccountingPage() {
         from: startOfYear(new Date()),
         to: endOfYear(new Date()),
     });
+    
+    // State for manual balance sheet adjustments
+    const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
+    const [otherLiabilities, setOtherLiabilities] = useState(0);
+    const [ownersCapital, setOwnersCapital] = useState(0);
+    const [drawings, setDrawings] = useState(0);
 
     const { 
         financialSummary, 
@@ -128,6 +137,7 @@ export default function AccountingPage() {
         const cashBalance = totalPaymentsIn - totalPaymentsOut;
 
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
+        const totalAssets = currentAssets + nonCurrentAssets;
         
         const accountsPayableDetails = allRequests.map(req => {
              const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
@@ -142,12 +152,13 @@ export default function AccountingPage() {
              }
         }).filter(item => item.balanceDue > 0);
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
+        const currentLiabilities = accountsPayable;
 
-
-        const totalLiabilities = accountsPayable;
-        const retainedEarnings = operatingProfit; // For simplicity in this context
-        const totalEquity = retainedEarnings;
-        const totalAssets = currentAssets;
+        const totalLiabilities = currentLiabilities + otherLiabilities;
+        
+        const retainedEarnings = operatingProfit;
+        const totalEquity = ownersCapital + retainedEarnings - drawings;
+        
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
         // --- Cash Flow Data (uses period data) ---
@@ -156,14 +167,15 @@ export default function AccountingPage() {
         
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
-            accountsReceivable, inventoryValue, cashBalance, totalAssets,
-            accountsPayable, totalLiabilities, retainedEarnings, totalEquity,
+            accountsReceivable, inventoryValue, cashBalance, nonCurrentAssets, totalAssets,
+            accountsPayable, otherLiabilities, totalLiabilities, 
+            ownersCapital, drawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
         };
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date]);
+    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -179,44 +191,86 @@ export default function AccountingPage() {
         <div className="space-y-8">
             <PageHeader title="Financial Statements" description="Prepare financial statements based on your sales and purchase records." />
             
-            <div className="flex items-center gap-4">
-                <Label>Select Period:</Label>
-                <Popover>
-                    <PopoverTrigger asChild>
-                    <Button
-                        id="date"
-                        variant={"outline"}
-                        className={cn(
-                            "w-[300px] justify-start text-left font-normal",
-                            !date && "text-muted-foreground"
-                        )}
-                    >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {date?.from ? (
-                            date.to ? (
-                                <>
-                                {format(date.from, "LLL dd, y")} -{" "}
-                                {format(date.to, "LLL dd, y")}
-                                </>
-                            ) : (
-                                format(date.from, "LLL dd, y")
-                            )
-                            ) : (
-                            <span>Pick a date</span>
-                            )}
-                    </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                        initialFocus
-                        mode="range"
-                        defaultMonth={date?.from}
-                        selected={date}
-                        onSelect={setDate}
-                        numberOfMonths={2}
-                    />
-                    </PopoverContent>
-                </Popover>
+            <div className="grid md:grid-cols-2 gap-6">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Reporting Period</CardTitle>
+                        <CardDescription>Select the period for your financial statements.</CardDescription>
+                    </CardHeader>
+                     <CardContent>
+                        <Popover>
+                            <PopoverTrigger asChild>
+                            <Button
+                                id="date"
+                                variant={"outline"}
+                                className={cn(
+                                    "w-full justify-start text-left font-normal",
+                                    !date && "text-muted-foreground"
+                                )}
+                            >
+                                <CalendarIcon className="mr-2 h-4 w-4" />
+                                {date?.from ? (
+                                    date.to ? (
+                                        <>
+                                        {format(date.from, "LLL dd, y")} -{" "}
+                                        {format(date.to, "LLL dd, y")}
+                                        </>
+                                    ) : (
+                                        format(date.from, "LLL dd, y")
+                                    )
+                                    ) : (
+                                    <span>Pick a date</span>
+                                    )}
+                            </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                            <Calendar
+                                initialFocus
+                                mode="range"
+                                defaultMonth={date?.from}
+                                selected={date}
+                                onSelect={setDate}
+                                numberOfMonths={2}
+                            />
+                            </PopoverContent>
+                        </Popover>
+                    </CardContent>
+                </Card>
+                 <Card>
+                    <CardHeader>
+                        <Accordion type="single" collapsible>
+                            <AccordionItem value="item-1">
+                                <AccordionTrigger>
+                                    <span className="text-lg font-semibold">Balance Sheet Adjustments</span>
+                                </AccordionTrigger>
+                                <AccordionContent className="pt-4">
+                                     <div className="space-y-4">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <Label htmlFor="non-current-assets">Non-Current Assets</Label>
+                                                <Input id="non-current-assets" type="number" value={nonCurrentAssets} onChange={(e) => setNonCurrentAssets(parseFloat(e.target.value) || 0)} placeholder="e.g., Vehicles, Equipment" />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="other-liabilities">Other Liabilities</Label>
+                                                <Input id="other-liabilities" type="number" value={otherLiabilities} onChange={(e) => setOtherLiabilities(parseFloat(e.target.value) || 0)} placeholder="e.g., Loans, Taxes Payable"/>
+                                            </div>
+                                        </div>
+                                         <div className="grid grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <Label htmlFor="owners-capital">Owner's Capital</Label>
+                                                <Input id="owners-capital" type="number" value={ownersCapital} onChange={(e) => setOwnersCapital(parseFloat(e.target.value) || 0)} placeholder="e.g., Opening capital"/>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="drawings">Drawings</Label>
+                                                <Input id="drawings" type="number" value={drawings} onChange={(e) => setDrawings(parseFloat(e.target.value) || 0)} placeholder="e.g., Owner withdrawals"/>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </AccordionContent>
+                            </AccordionItem>
+                        </Accordion>
+                    </CardHeader>
+                </Card>
             </div>
 
             <Tabs defaultValue="income-statement">
@@ -361,19 +415,23 @@ export default function AccountingPage() {
                                             <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
-                                            <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="font-semibold pl-8 pt-4">Non-Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
                                             
                                             <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
                                             <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Other Liabilities</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.otherLiabilities)}</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
                                             
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
+                                             <TableRow><TableCell className="pl-12">Drawings</TableCell><TableCell className="text-right">({currencyFormatter(financialSummary.drawings)})</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
