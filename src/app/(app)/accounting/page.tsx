@@ -65,7 +65,7 @@ export default function AccountingPage() {
         const costOfSalesData = filteredRequests
             .filter(req => {
                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                return category?.type === 'Cost of Sales (for Income Statement)' || (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE' && (!category || category.type !== 'Non-Current Asset (for Balance Sheet)'));
+                return category?.type === 'Cost of Sales (for Income Statement)';
             })
             .map(req => ({
                 date: req.date,
@@ -88,7 +88,7 @@ export default function AccountingPage() {
         const operatingExpensesData = filteredRequests
             .filter(req => {
                  const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                 return category?.type === 'Operating Expense (for Income Statement)' || (!req.jobOrderId && !category);
+                 return category?.type === 'Operating Expense (for Income Statement)';
             })
             .map(req => ({
                 date: req.date,
@@ -556,4 +556,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-

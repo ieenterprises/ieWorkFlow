@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
 import { DataTableToolbar } from "@/components/data-table-toolbar"
-import { getIncomeColumns, getExpenditureColumns, getExpectedIncomeColumns, getAccountsPayableColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
+import { getIncomeColumns, getExpenditureColumns, getExpectedIncomeColumns, getAccountsPayableColumns, getFixedAssetsColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
 import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -189,6 +189,7 @@ export default function FinancialsPage() {
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
   const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds, currency]);
+  const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency), [currency]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -216,6 +217,13 @@ export default function FinancialsPage() {
   const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
   
   const unclassifiedExpenditures = useMemo(() => expenditureData.filter(e => !e.expenseCategoryId), [expenditureData]);
+  
+  const fixedAssetsData = useMemo(() => {
+    return expenditureData.filter(e => {
+        const category = expenseCategories.find(c => c.id === e.expenseCategoryId);
+        return category?.type === 'Non-Current Asset (for Balance Sheet)';
+    });
+  }, [expenditureData, expenseCategories]);
 
 
   return (
@@ -223,9 +231,10 @@ export default function FinancialsPage() {
       <PageHeader title="Financials" description="An overview of your company's income and expenditures." />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4 grid w-full grid-cols-2">
+        <TabsList className="mb-4 grid w-full grid-cols-3">
             <TabsTrigger value="overview">Financial Overview</TabsTrigger>
             <TabsTrigger value="classification">Expenditure Classification</TabsTrigger>
+            <TabsTrigger value="fixed-assets">Fixed Assets</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5 mb-8">
@@ -432,6 +441,19 @@ export default function FinancialsPage() {
                 </Tabs>
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="fixed-assets">
+            <Card>
+                <CardHeader>
+                    <CardTitle>Fixed Assets</CardTitle>
+                    <CardDescription>A register of all capital expenditures classified as Non-Current Assets.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <DataTable columns={fixedAssetsColumns} data={fixedAssetsData}>
+                        <DataTableToolbar filterColumn="description" />
+                    </DataTable>
+                </CardContent>
+            </Card>
         </TabsContent>
       </Tabs>
 

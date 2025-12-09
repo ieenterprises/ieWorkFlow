@@ -188,6 +188,47 @@ export const getExpenditureColumns = (
   },
 ]
 
+export const getFixedAssetsColumns = (currency: string): ColumnDef<Expenditure>[] => [
+    {
+        accessorKey: "date",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Date" />,
+        cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+        filterFn: (row, id, value) => {
+          const rowDate = new Date(row.getValue(id));
+          const [startDate, endDate] = value as [Date, Date];
+          const toDate = endDate ? new Date(endDate) : new Date(startDate);
+          toDate.setHours(23, 59, 59, 999);
+          return isWithinInterval(rowDate, { start: startDate, end: toDate });
+        },
+    },
+    {
+        accessorKey: "description",
+        header: "Asset Description",
+    },
+    {
+        accessorKey: "totalCost",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Cost" />,
+        cell: ({ row }) => {
+            const amount = parseFloat(row.getValue("totalCost"))
+            return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        },
+    },
+    // Future columns
+    {
+        id: 'depreciation',
+        header: 'Depreciation',
+        cell: () => <div className="text-right">{currencyFormatter(0, currency)}</div>,
+    },
+    {
+        id: 'netBookValue',
+        header: 'Net Book Value',
+        cell: ({ row }) => {
+             const amount = parseFloat(row.getValue("totalCost"))
+            return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        },
+    }
+];
+
 export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIncome>[] => [
     {
     id: "select",
