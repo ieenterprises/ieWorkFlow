@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react"
-import { writeBatch, doc, updateDoc } from "firebase/firestore";
+import { writeBatch, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,11 +13,22 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export default function FinancialsPage() {
   const { 
@@ -28,6 +39,7 @@ export default function FinancialsPage() {
     loggedInUser, 
     expenseCategories, 
     addExpenseCategory, 
+    updateExpenseCategory,
     deleteExpenseCategory 
   } = useSettings();
   const { toast } = useToast();
@@ -36,7 +48,8 @@ export default function FinancialsPage() {
   const [activeExpenditureTab, setActiveExpenditureTab] = useState("unclassified");
   
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
+  const [editingCategory, setEditingCategory] = useState<{id?: string, name: string, type: 'Operating Expense' | 'Capital Expenditure'}>({name: '', type: 'Operating Expense'});
+
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
 
   const expenditureData = useMemo<Expenditure[]>(() => {
@@ -119,16 +132,30 @@ export default function FinancialsPage() {
   };
 
   const handleSaveCategory = async () => {
-    if (!newCategoryName) return;
+    if (!editingCategory?.name) return;
     try {
-      await addExpenseCategory({ name: newCategoryName });
-      toast({ title: "Category Created", description: `Category "${newCategoryName}" has been added.` });
-      setNewCategoryName("");
+      if (editingCategory.id) {
+        await updateExpenseCategory(editingCategory.id, { name: editingCategory.name, type: editingCategory.type });
+      } else {
+        await addExpenseCategory({ name: editingCategory.name, type: editingCategory.type });
+      }
+      toast({ title: "Category Saved" });
       setIsCategoryDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error creating category", description: error.message, variant: "destructive" });
     }
   };
+  
+  const handleDeleteCategory = async (categoryId: string) => {
+    const success = await deleteExpenseCategory(categoryId);
+    if (success) {
+        toast({ title: "Category Deleted", variant: 'destructive' });
+        setActiveExpenditureTab("unclassified");
+    } else {
+        toast({ title: "Cannot Delete Category", description: "This category has expenditures assigned to it.", variant: 'destructive'});
+    }
+  };
+
 
   const handleMoveToExpenditureCategory = async (categoryId: string) => {
     if (selectedRowIds.length === 0) {
@@ -142,7 +169,11 @@ export default function FinancialsPage() {
     const batch = writeBatch(db);
     selectedRowIds.forEach(id => {
         const docRef = doc(db, 'requests', id);
-        batch.update(docRef, { expenseCategoryId: categoryId, expenseCategoryName: category.name });
+        batch.update(docRef, { 
+            expenseCategoryId: categoryId, 
+            expenseCategoryName: category.name,
+            expenditureType: category.type === 'Capital Expenditure' ? 'CAPEX' : 'Expense'
+        });
     });
     
     try {
@@ -304,29 +335,44 @@ export default function FinancialsPage() {
             <CardHeader>
                 <CardTitle>Expenditure Classification</CardTitle>
                 <CardDescription>
-                    Review all approved requisitions. Unclassified items are treated as Operating Expenses. Move items to a Capital Expenditure category to have them reflected on the Balance Sheet instead of the Income Statement.
+                    Organize your purchases into categories to ensure they are correctly reflected on your financial statements. Unclassified items are treated as Operating Expenses by default.
                 </CardDescription>
             </CardHeader>
             <CardContent>
                 <Tabs value={activeExpenditureTab} onValueChange={setActiveExpenditureTab} orientation="vertical">
                     <div className="flex items-start gap-6">
-                        <div className="w-48 flex-shrink-0">
+                        <div className="w-56 flex-shrink-0">
                             <TabsList className="w-full flex-col h-auto items-stretch">
                                 <TabsTrigger value="unclassified" className="justify-start">Unclassified</TabsTrigger>
                                 {expenseCategories.map(cat => (
-                                    <TabsTrigger key={cat.id} value={cat.id} className="justify-start">{cat.name}</TabsTrigger>
+                                    <TabsTrigger key={cat.id} value={cat.id} className="justify-between">
+                                        <span>{cat.name}</span>
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-6 w-6"><ChevronDown className="h-4 w-4"/></Button></DropdownMenuTrigger>
+                                            <DropdownMenuContent>
+                                                <DropdownMenuItem onSelect={() => {setEditingCategory(cat); setIsCategoryDialogOpen(true);}}><Edit className="mr-2 h-4 w-4"/>Edit</DropdownMenuItem>
+                                                <AlertDialog>
+                                                    <AlertDialogTrigger asChild><DropdownMenuItem onSelect={e=>e.preventDefault()} className="text-destructive"><Trash2 className="mr-2 h-4 w-4"/>Delete</DropdownMenuItem></AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader><AlertDialogTitle>Confirm Deletion</AlertDialogTitle><AlertDialogDescription>Are you sure you want to delete the "{cat.name}" category?</AlertDialogDescription></AlertDialogHeader>
+                                                        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDeleteCategory(cat.id)}>Delete</AlertDialogAction></AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    </TabsTrigger>
                                 ))}
                             </TabsList>
-                             <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setIsCategoryDialogOpen(true)}>
+                             <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => {setEditingCategory({name: '', type: 'Operating Expense'}); setIsCategoryDialogOpen(true);}}>
                                 <PlusCircle className="mr-2 h-4 w-4" /> New Category
                             </Button>
                         </div>
                         <div className="flex-1">
-                             <TabsContent value="unclassified">
+                             <TabsContent value="unclassified" className="mt-0">
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle>Unclassified Expenditures (Operating Expenses)</CardTitle>
-                                        <CardDescription>These items will appear on your Income Statement.</CardDescription>
+                                        <CardTitle>Unclassified Expenditures</CardTitle>
+                                        <CardDescription>These items will appear on your Income Statement by default.</CardDescription>
                                     </CardHeader>
                                     <CardContent>
                                         <DataTable columns={expenditureColumns} data={unclassifiedExpenditures}>
@@ -345,7 +391,7 @@ export default function FinancialsPage() {
                                                         <DropdownMenuContent>
                                                             {expenseCategories.map(cat => (
                                                                 <DropdownMenuItem key={cat.id} onSelect={() => handleMoveToExpenditureCategory(cat.id)}>
-                                                                    {cat.name}
+                                                                    {cat.name} ({cat.type})
                                                                 </DropdownMenuItem>
                                                             ))}
                                                         </DropdownMenuContent>
@@ -357,11 +403,11 @@ export default function FinancialsPage() {
                                 </Card>
                             </TabsContent>
                             {expenseCategories.map(cat => (
-                                <TabsContent key={cat.id} value={cat.id}>
+                                <TabsContent key={cat.id} value={cat.id} className="mt-0">
                                      <Card>
                                         <CardHeader>
-                                            <CardTitle>{cat.name} (Capital Expenditures)</CardTitle>
-                                            <CardDescription>These items will appear as assets on your Balance Sheet.</CardDescription>
+                                            <CardTitle>{cat.name}</CardTitle>
+                                            <CardDescription>This is a <span className="font-semibold">{cat.type}</span> category. Items here will appear on the {cat.type === 'Operating Expense' ? 'Income Statement' : 'Balance Sheet'}.</CardDescription>
                                         </CardHeader>
                                         <CardContent>
                                             <DataTable columns={expenditureColumns} data={expenditureData.filter(e => e.expenseCategoryId === cat.id)}>
@@ -385,9 +431,9 @@ export default function FinancialsPage() {
        <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Create New CAPEX Category</DialogTitle>
+              <DialogTitle>{editingCategory?.id ? 'Edit Category' : 'Create New Category'}</DialogTitle>
               <DialogDescription>
-                Create a new category for your capital expenditures (e.g., Vehicles, Machinery).
+                Categorize your expenditures to appear on the correct financial statement.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
@@ -395,10 +441,22 @@ export default function FinancialsPage() {
                 <Label htmlFor="category-name">Category Name</Label>
                 <Input
                   id="category-name"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  placeholder="e.g., Office Equipment"
+                  value={editingCategory.name}
+                  onChange={(e) => setEditingCategory(prev => ({...prev, name: e.target.value}))}
+                  placeholder="e.g., Fuel & Diesel, Vehicles"
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="category-type">Category Type</Label>
+                 <select
+                    id="category-type"
+                    value={editingCategory.type}
+                    onChange={(e) => setEditingCategory(prev => ({...prev, type: e.target.value as any}))}
+                    className="w-full h-10 border border-input bg-background rounded-md px-3 py-2 text-sm"
+                >
+                    <option value="Operating Expense">Operating Expense (for Income Statement)</option>
+                    <option value="Capital Expenditure">Capital Expenditure (for Balance Sheet)</option>
+                </select>
               </div>
             </div>
             <DialogFooter>

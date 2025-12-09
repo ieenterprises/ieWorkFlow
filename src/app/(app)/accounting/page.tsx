@@ -26,7 +26,6 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
     
-    // State for manual balance sheet adjustments
     const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
     const [otherLiabilities, setOtherLiabilities] = useState(0);
     const [ownersCapital, setOwnersCapital] = useState(0);
@@ -52,8 +51,7 @@ export default function AccountingPage() {
         const filteredRequests = approvedRequests.filter(req => 
             isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate })
         );
-
-        // --- Detailed Data for Tables ---
+        
         const revenueData = filteredJobOrders.map(jo => ({
             date: jo.date,
             description: jo.description,
@@ -82,7 +80,7 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
 
         const operatingExpensesData = filteredRequests
-            .filter(req => (req.jobOrderId === 'GENERAL_EXPENSE' || !req.jobOrderId) && req.expenditureType !== 'CAPEX')
+            .filter(req => ((req.jobOrderId === 'GENERAL_EXPENSE' || !req.jobOrderId) && req.expenditureType !== 'CAPEX') || (req.expenditureType === 'Expense'))
             .map(req => ({
                 date: req.date,
                 description: req.description,
@@ -90,6 +88,7 @@ export default function AccountingPage() {
                 amount: req.totalCost,
                 category: req.expenseCategoryName || 'Uncategorized'
             }));
+
 
         const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
             const category = expense.category;
@@ -101,14 +100,12 @@ export default function AccountingPage() {
             return acc;
         }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
             
-        // --- Income Statement Summary ---
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
         const grossProfit = totalRevenue - costOfSales;
         const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0);
         const operatingProfit = grossProfit - operatingExpenses;
 
-        // --- Balance Sheet Data (uses all-time data) ---
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
 
@@ -168,7 +165,6 @@ export default function AccountingPage() {
         
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
-        // --- Cash Flow Data (uses period data) ---
         const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
         const netCashFlow = cashFromOperations;
         
