@@ -98,15 +98,6 @@ export default function AccountingPage() {
                 category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
 
-        const periodDepreciation = approvedRequests
-            .filter(req => {
-                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                return category?.type === 'Non-Current Asset (for Balance Sheet)';
-            })
-            .flatMap(req => req.depreciationEntries || [])
-            .filter(entry => isWithinInterval(new Date(entry.date), { start: fromDate, end: endOfToDate }))
-            .reduce((acc, entry) => acc + entry.amount, 0);
-
         const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
             const category = expense.category;
             if (!acc[category]) {
@@ -117,17 +108,34 @@ export default function AccountingPage() {
             return acc;
         }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
         
-        if (periodDepreciation > 0) {
-            if (!operatingExpensesByCategory['Depreciation']) {
-                operatingExpensesByCategory['Depreciation'] = { total: 0, items: [] };
+        const depreciationData = approvedRequests
+            .filter(req => {
+                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+                return category?.type === 'Non-Current Asset (for Balance Sheet)';
+            })
+            .flatMap(req => 
+                (req.depreciationEntries || [])
+                    .filter(entry => isWithinInterval(new Date(entry.date), { start: fromDate, end: endOfToDate }))
+                    .map(entry => ({
+                        description: req.description,
+                        amount: entry.amount
+                    }))
+            );
+        
+        let totalDepreciation = 0;
+        depreciationData.forEach(dep => {
+            const categoryName = `Depreciation (${dep.description})`;
+            if (!operatingExpensesByCategory[categoryName]) {
+                operatingExpensesByCategory[categoryName] = { total: 0, items: [] };
             }
-            operatingExpensesByCategory['Depreciation'].total += periodDepreciation;
-        }
+            operatingExpensesByCategory[categoryName].total += dep.amount;
+            totalDepreciation += dep.amount;
+        });
             
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodDepreciation;
+        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
 
         // Balance Sheet Calculations (using all-time data for balances)
@@ -574,4 +582,5 @@ export default function AccountingPage() {
             </Tabs>
         </div>
     );
-}
+
+    
