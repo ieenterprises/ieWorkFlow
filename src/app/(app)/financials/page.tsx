@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, Trash2 } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, Trash2, MoreHorizontal } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -614,16 +614,18 @@ export default function FinancialsPage() {
                                     onChange={(e) => setUsefulLife(Number(e.target.value))}
                                 />
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="salvage-value">Salvage Value</Label>
-                                <Input
-                                    id="salvage-value"
-                                    type="number"
-                                    step="0.01"
-                                    value={salvageValue}
-                                    onChange={(e) => setSalvageValue(Number(e.target.value))}
-                                />
-                            </div>
+                           {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits") && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="salvage-value">Salvage Value</Label>
+                                    <Input
+                                        id="salvage-value"
+                                        type="number"
+                                        step="0.01"
+                                        value={salvageValue}
+                                        onChange={(e) => setSalvageValue(Number(e.target.value))}
+                                    />
+                                </div>
+                            )}
                         </>
                     )}
 
@@ -674,4 +676,3 @@ export default function FinancialsPage() {
     </div>
   )
 }
-
