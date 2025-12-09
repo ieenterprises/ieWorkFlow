@@ -1,11 +1,7 @@
 
-
 "use client";
 
 import { useMemo, useState } from "react"
-import {
-  useReactTable,
-} from "@tanstack/react-table"
 import { writeBatch, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
@@ -17,25 +13,30 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { PlusCircle } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function FinancialsPage() {
-  const { jobOrders, requests, users, currency, loggedInUser } = useSettings()
+  const { 
+    jobOrders, 
+    requests, 
+    users, 
+    currency, 
+    loggedInUser, 
+    expenseCategories, 
+    addExpenseCategory, 
+    deleteExpenseCategory 
+  } = useSettings();
   const { toast } = useToast();
 
   const [activeTab, setActiveTab] = useState("overview");
-
-  const cashReceiptsData = useMemo<Income[]>(() => {
-    return jobOrders.flatMap(jo => 
-      (jo.payments || []).map(p => ({
-        id: `${jo.id}-${p.id}`,
-        date: p.date,
-        jobOrderNumber: jo.jobOrderNumber,
-        customerName: jo.customerName,
-        method: p.method,
-        amount: p.amount,
-      }))
-    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [jobOrders])
+  const [activeExpenditureTab, setActiveExpenditureTab] = useState("unclassified");
+  
+  const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
 
   const expenditureData = useMemo<Expenditure[]>(() => {
     return requests
@@ -62,6 +63,19 @@ export default function FinancialsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
+
+  const cashReceiptsData = useMemo<Income[]>(() => {
+    return jobOrders.flatMap(jo => 
+      (jo.payments || []).map(p => ({
+        id: `${jo.id}-${p.id}`,
+        date: p.date,
+        jobOrderNumber: jo.jobOrderNumber,
+        customerName: jo.customerName,
+        method: p.method,
+        amount: p.amount,
+      }))
+    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  }, [jobOrders])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
     return jobOrders
@@ -101,17 +115,45 @@ export default function FinancialsPage() {
     }
   };
 
-  const handleUpdateExpenditureType = async (id: string, type: 'Expense' | 'CAPEX') => {
+  const handleSaveCategory = async () => {
+    if (!newCategoryName) return;
     try {
-        await updateDoc(doc(db, "requests", id), { expenditureType: type });
-        toast({ title: "Expenditure Classified", description: `Requisition has been marked as ${type}.` });
+      await addExpenseCategory({ name: newCategoryName });
+      toast({ title: "Category Created", description: `Category "${newCategoryName}" has been added.` });
+      setNewCategoryName("");
+      setIsCategoryDialogOpen(false);
     } catch (error: any) {
-        toast({ title: "Classification Error", description: error.message, variant: "destructive" });
+      toast({ title: "Error creating category", description: error.message, variant: "destructive" });
     }
   };
 
+  const handleMoveToExpenditureCategory = async (categoryId: string) => {
+    if (selectedRowIds.length === 0) {
+      toast({ title: "No items selected", description: "Please select expenditures to move.", variant: "destructive" });
+      return;
+    }
+    
+    const category = expenseCategories.find(c => c.id === categoryId);
+    if (!category) return;
+    
+    const batch = writeBatch(db);
+    selectedRowIds.forEach(id => {
+        const docRef = doc(db, 'requests', id);
+        batch.update(docRef, { expenditureType: 'CAPEX', expenseCategoryId: categoryId, expenseCategoryName: category.name });
+    });
+    
+    try {
+        await batch.commit();
+        toast({ title: "Expenditures Moved", description: `${selectedRowIds.length} item(s) moved to ${category.name}.` });
+        setSelectedRowIds([]);
+    } catch(error: any) {
+        toast({ title: "Error moving items", description: error.message, variant: "destructive" });
+    }
+  }
+
+
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
-  const expenditureColumns = useMemo(() => getExpenditureColumns(currency), [currency]);
+  const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -137,6 +179,9 @@ export default function FinancialsPage() {
   }, [accountsPayableData]);
 
   const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
+  
+  const unclassifiedExpenditures = useMemo(() => expenditureData.filter(e => e.expenditureType === 'Expense'), [expenditureData]);
+
 
   return (
     <div className="space-y-8">
@@ -252,27 +297,107 @@ export default function FinancialsPage() {
             </div>
         </TabsContent>
         <TabsContent value="classification">
-            <Card>
-                <CardHeader>
-                    <CardTitle>Expenditure Classification</CardTitle>
-                    <CardDescription>
-                        Review all approved requisitions and classify them as an operational expense (for the Income Statement) or a capital expenditure (for the Balance Sheet).
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <DataTable columns={expenditureColumns} data={expenditureData}>
-                         <DataTableToolbar>
-                             <div className="flex items-center gap-2">
-                                {expenditureData.length > 0 && (
-                                    <span className="text-sm text-muted-foreground">Select a row to classify.</span>
-                                )}
-                            </div>
-                         </DataTableToolbar>
-                    </DataTable>
-                </CardContent>
-            </Card>
+          <Card>
+            <CardHeader>
+                <CardTitle>Expenditure Classification</CardTitle>
+                <CardDescription>
+                    Review all approved requisitions. Unclassified items are treated as Operating Expenses. Move items to a Capital Expenditure category to have them reflected on the Balance Sheet instead of the Income Statement.
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                <Tabs value={activeExpenditureTab} onValueChange={setActiveExpenditureTab} orientation="vertical">
+                    <div className="flex items-start gap-6">
+                        <div className="w-48 flex-shrink-0">
+                            <TabsList className="w-full flex-col h-auto items-stretch">
+                                <TabsTrigger value="unclassified" className="justify-start">Unclassified</TabsTrigger>
+                                {expenseCategories.map(cat => (
+                                    <TabsTrigger key={cat.id} value={cat.id} className="justify-start">{cat.name}</TabsTrigger>
+                                ))}
+                            </TabsList>
+                             <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setIsCategoryDialogOpen(true)}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> New Category
+                            </Button>
+                        </div>
+                        <div className="flex-1">
+                             <TabsContent value="unclassified">
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle>Unclassified Expenditures (Operating Expenses)</CardTitle>
+                                        <CardDescription>These items will appear on your Income Statement.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <DataTable columns={expenditureColumns} data={unclassifiedExpenditures}>
+                                            <DataTableToolbar 
+                                                onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined}
+                                                filterColumn="description"
+                                            >
+                                                <div className="flex items-center gap-2">
+                                                    {selectedRowIds.length > 0 && expenseCategories.length > 0 && (
+                                                        <div className="flex gap-2">
+                                                            {expenseCategories.map(cat => (
+                                                                <Button key={cat.id} size="sm" variant="outline" onClick={() => handleMoveToExpenditureCategory(cat.id)}>
+                                                                    Move to {cat.name}
+                                                                </Button>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </DataTableToolbar>
+                                        </DataTable>
+                                    </CardContent>
+                                </Card>
+                            </TabsContent>
+                            {expenseCategories.map(cat => (
+                                <TabsContent key={cat.id} value={cat.id}>
+                                     <Card>
+                                        <CardHeader>
+                                            <CardTitle>{cat.name} (Capital Expenditures)</CardTitle>
+                                            <CardDescription>These items will appear as assets on your Balance Sheet.</CardDescription>
+                                        </CardHeader>
+                                        <CardContent>
+                                            <DataTable columns={expenditureColumns} data={expenditureData.filter(e => e.expenseCategoryId === cat.id)}>
+                                                 <DataTableToolbar 
+                                                    onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined}
+                                                    filterColumn="description"
+                                                />
+                                            </DataTable>
+                                        </CardContent>
+                                    </Card>
+                                </TabsContent>
+                            ))}
+                        </div>
+                    </div>
+                </Tabs>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
+
+       <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Create New CAPEX Category</DialogTitle>
+              <DialogDescription>
+                Create a new category for your capital expenditures (e.g., Vehicles, Machinery).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="category-name">Category Name</Label>
+                <Input
+                  id="category-name"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="e.g., Office Equipment"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsCategoryDialogOpen(false)}>Cancel</Button>
+              <Button onClick={handleSaveCategory}>Save Category</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
     </div>
   )
 }

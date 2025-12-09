@@ -46,9 +46,11 @@ export default function AccountingPage() {
         const endOfToDate = new Date(new Date(toDate).setHours(23, 59, 59, 999));
 
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), { start: fromDate, end: endOfToDate }));
-        const filteredRequests = requests.filter(req => 
-            isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate }) &&
-            ['Approved', 'Completed', 'For Review'].includes(req.status)
+        
+        const approvedRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
+        
+        const filteredRequests = approvedRequests.filter(req => 
+            isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate })
         );
 
         // --- Detailed Data for Tables ---
@@ -60,7 +62,7 @@ export default function AccountingPage() {
         }));
 
         const costOfSalesData = filteredRequests
-            .filter(req => req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE')
+            .filter(req => req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE' && req.expenditureType !== 'CAPEX')
             .map(req => ({
                 date: req.date,
                 description: req.description,
@@ -80,7 +82,7 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
 
         const operatingExpensesData = filteredRequests
-            .filter(req => req.jobOrderId === 'GENERAL_EXPENSE')
+            .filter(req => (req.jobOrderId === 'GENERAL_EXPENSE' || !req.jobOrderId) && req.expenditureType !== 'CAPEX')
             .map(req => ({
                 date: req.date,
                 description: req.description,
@@ -110,6 +112,11 @@ export default function AccountingPage() {
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
 
+        const capexValue = allRequests
+            .filter(req => req.expenditureType === 'CAPEX')
+            .reduce((acc, req) => acc + req.totalCost, 0);
+        const totalNonCurrentAssets = nonCurrentAssets + capexValue;
+
         const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
             const totalPaid = (jo.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
@@ -137,7 +144,7 @@ export default function AccountingPage() {
         const cashBalance = totalPaymentsIn - totalPaymentsOut;
 
         const currentAssets = cashBalance + accountsReceivable + inventoryValue;
-        const totalAssets = currentAssets + nonCurrentAssets;
+        const totalAssets = currentAssets + totalNonCurrentAssets;
         
         const accountsPayableDetails = allRequests.map(req => {
              const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
@@ -167,7 +174,7 @@ export default function AccountingPage() {
         
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
-            accountsReceivable, inventoryValue, cashBalance, nonCurrentAssets, totalAssets,
+            accountsReceivable, inventoryValue, cashBalance, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, otherLiabilities, totalLiabilities, 
             ownersCapital, drawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, cashFromOperations, netCashFlow,
@@ -247,7 +254,7 @@ export default function AccountingPage() {
                                      <div className="space-y-4">
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
-                                                <Label htmlFor="non-current-assets">Non-Current Assets</Label>
+                                                <Label htmlFor="non-current-assets">Non-Current Assets (Manual)</Label>
                                                 <Input id="non-current-assets" type="number" value={nonCurrentAssets} onChange={(e) => setNonCurrentAssets(parseFloat(e.target.value) || 0)} placeholder="e.g., Vehicles, Equipment" />
                                             </div>
                                             <div className="space-y-2">

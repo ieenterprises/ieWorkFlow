@@ -26,6 +26,9 @@ export type Expenditure = {
     paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
     vendorName?: string;
     payments?: { amount: number }[];
+    expenditureType?: 'Expense' | 'CAPEX';
+    expenseCategoryId?: string;
+    expenseCategoryName?: string;
 }
 
 export type ExpectedIncome = {
@@ -110,7 +113,10 @@ export const getIncomeColumns = (currency: string): ColumnDef<Income>[] => [
   },
 ]
 
-export const getExpenditureColumns = (currency: string): ColumnDef<Expenditure>[] => [
+export const getExpenditureColumns = (
+    currency: string, 
+    onSelectionChange: (selectedIds: string[]) => void
+): ColumnDef<Expenditure>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -119,14 +125,25 @@ export const getExpenditureColumns = (currency: string): ColumnDef<Expenditure>[
           table.getIsAllPageRowsSelected() ||
           (table.getIsSomePageRowsSelected() && "indeterminate")
         }
-        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+        onCheckedChange={(value) => {
+            table.toggleAllPageRowsSelected(!!value)
+            onSelectionChange(table.getIsAllPageRowsSelected() ? table.getRowModel().rows.map(r => r.original.id) : []);
+        }}
         aria-label="Select all"
       />
     ),
-    cell: ({ row }) => (
+    cell: ({ row, table }) => (
       <Checkbox
         checked={row.getIsSelected()}
-        onCheckedChange={(value) => row.toggleSelected(!!value)}
+        onCheckedChange={(value) => {
+            row.toggleSelected(!!value);
+            const selected = table.getSelectedRowModel().rows.map(r => r.original.id);
+            if (value) {
+                onSelectionChange([...selected, row.original.id]);
+            } else {
+                onSelectionChange(selected.filter(id => id !== row.original.id));
+            }
+        }}
         aria-label="Select row"
       />
     ),
