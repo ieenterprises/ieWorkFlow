@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, Trash2, MoreHorizontal } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +30,7 @@ import {
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { ExpenseCategory } from "@/lib/types";
+import { Trash2 } from "lucide-react";
 
 export default function FinancialsPage() {
   const { 
@@ -228,8 +229,7 @@ export default function FinancialsPage() {
 
         } else {
             let depreciationAmount = 0;
-            const accumulatedDepreciation = (editingAsset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
-            const bookValue = editingAsset.totalCost - accumulatedDepreciation;
+            const accumulatedDepreciation = (editingAsset.depreciationEntries || []).slice(0, -1).reduce((acc, entry) => acc + entry.amount, 0);
 
             if (depreciationMethod === 'Straight-Line') {
                 const depreciableBase = editingAsset.totalCost - salvageValue;
@@ -241,7 +241,7 @@ export default function FinancialsPage() {
                 const depreciableBase = editingAsset.totalCost - salvageValue;
                 if (usefulLife > 0) {
                     const syd = (usefulLife * (usefulLife + 1)) / 2;
-                    const currentYear = (editingAsset.depreciationEntries || []).length + 1;
+                    const currentYear = (editingAsset.depreciationEntries || []).length;
                     if (currentYear <= usefulLife) {
                         const remainingLife = usefulLife - currentYear + 1;
                         depreciationAmount = (remainingLife / syd) * depreciableBase;
@@ -251,9 +251,7 @@ export default function FinancialsPage() {
             
             // Overwrite the last entry or add a new one for the current period
             const updatedEntries = [...(editingAsset.depreciationEntries || [])];
-            // For simplicity, we are replacing the last entry if it exists, or adding a new one.
-            // A more complex system might lock previous years.
-            updatedEntries[updatedEntries.length > 0 ? updatedEntries.length -1 : 0] = {
+            updatedEntries[Math.max(0, updatedEntries.length -1)] = {
                 date: new Date().toISOString(),
                 amount: depreciationAmount > 0 ? depreciationAmount : 0,
                 method: depreciationMethod,
