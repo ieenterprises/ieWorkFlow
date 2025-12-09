@@ -26,7 +26,7 @@ type ManualAdjustment = {
     amount: number;
 };
 
-type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings';
+type AdjustmentCategory = 'cash' | 'assets' | 'liabilities' | 'capital' | 'drawings' | 'operating';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -41,6 +41,7 @@ export default function AccountingPage() {
     const [manualLiabilities, setManualLiabilities] = useState<ManualAdjustment[]>([]);
     const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
     const [manualDrawings, setManualDrawings] = useState<ManualAdjustment[]>([]);
+    const [manualOperatingExpenses, setManualOperatingExpenses] = useState<ManualAdjustment[]>([]);
     
     // Dialog state
     const [isAdjustmentDialogOpen, setIsAdjustmentDialogOpen] = useState(false);
@@ -63,6 +64,7 @@ export default function AccountingPage() {
             liabilities: setManualLiabilities,
             capital: setManualCapital,
             drawings: setManualDrawings,
+            operating: setManualOperatingExpenses,
         };
 
         const setter = setters[editingCategory];
@@ -86,6 +88,7 @@ export default function AccountingPage() {
             liabilities: setManualLiabilities,
             capital: setManualCapital,
             drawings: setManualDrawings,
+            operating: setManualOperatingExpenses,
         };
         const setter = setters[category];
         setter(prev => prev.filter(i => i.id !== id));
@@ -96,6 +99,7 @@ export default function AccountingPage() {
     const totalManualLiabilities = useMemo(() => manualLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLiabilities]);
     const totalManualCapital = useMemo(() => manualCapital.reduce((sum, item) => sum + item.amount, 0), [manualCapital]);
     const totalManualDrawings = useMemo(() => manualDrawings.reduce((sum, item) => sum + item.amount, 0), [manualDrawings]);
+    const totalManualOperatingExpenses = useMemo(() => manualOperatingExpenses.reduce((sum, item) => sum + item.amount, 0), [manualOperatingExpenses]);
 
 
     const { 
@@ -196,11 +200,20 @@ export default function AccountingPage() {
             operatingExpensesByCategory[categoryName].total += dep.amount;
             totalDepreciation += dep.amount;
         });
+
+        // Add manual operating expenses to the category list
+        manualOperatingExpenses.forEach(expense => {
+            const categoryKey = `${expense.description}`;
+            if (!operatingExpensesByCategory[categoryKey]) {
+                operatingExpensesByCategory[categoryKey] = { total: 0, items: [] };
+            }
+            operatingExpensesByCategory[categoryKey].total += expense.amount;
+        });
             
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0);
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalDepreciation;
+        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalDepreciation + totalManualOperatingExpenses;
         const operatingProfit = grossProfit - operatingExpenses;
 
         // Balance Sheet Calculations (using all-time data for balances)
@@ -305,7 +318,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, expenseCategories]);
+    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualLiabilities, manualCapital, manualDrawings, manualOperatingExpenses, expenseCategories]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -403,7 +416,7 @@ export default function AccountingPage() {
                 </Card>
                  <Card>
                     <CardHeader>
-                        <Accordion type="single" collapsible>
+                        <Accordion type="single" collapsible className="w-full">
                             <AccordionItem value="item-1">
                                 <AccordionTrigger>
                                     <span className="text-lg font-semibold">Balance Sheet Adjustments</span>
@@ -418,6 +431,14 @@ export default function AccountingPage() {
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital)}
                                     <Separator />
                                     {renderAdjustmentCategory("Drawings", 'drawings', manualDrawings, totalManualDrawings)}
+                                </AccordionContent>
+                            </AccordionItem>
+                             <AccordionItem value="item-2">
+                                <AccordionTrigger>
+                                    <span className="text-lg font-semibold">Profit or Loss Adjustments</span>
+                                </AccordionTrigger>
+                                <AccordionContent className="pt-4 space-y-4">
+                                    {renderAdjustmentCategory("Manual Operating Expenses", 'operating', manualOperatingExpenses, totalManualOperatingExpenses)}
                                 </AccordionContent>
                             </AccordionItem>
                         </Accordion>
@@ -698,7 +719,7 @@ export default function AccountingPage() {
                             {editingAdjustment?.id.startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
                         </DialogTitle>
                          <DialogDescription>
-                            Manually add or edit an item for your balance sheet.
+                            Manually add or edit an item for your financial statements.
                         </DialogDescription>
                     </DialogHeader>
                     {editingAdjustment && (
@@ -709,7 +730,7 @@ export default function AccountingPage() {
                                     id="adj-description"
                                     value={editingAdjustment.description}
                                     onChange={(e) => setEditingAdjustment(prev => ({...prev!, description: e.target.value}))}
-                                    placeholder="e.g., Bank Loan, Vehicle"
+                                    placeholder="e.g., Bank Loan, Vehicle, Salary"
                                 />
                             </div>
                             <div className="space-y-2">
@@ -732,3 +753,5 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
