@@ -99,7 +99,7 @@ export default function AccountingPage() {
 
         // --- Balance Sheet Data (uses all-time data) ---
         const allJobOrders = jobOrders; 
-        const allRequests = requests;
+        const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -151,7 +151,7 @@ export default function AccountingPage() {
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
         // --- Cash Flow Data (uses period data) ---
-        const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const cashFromOperations = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0) - filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
         const netCashFlow = cashFromOperations;
         
         const financialSummary = {
