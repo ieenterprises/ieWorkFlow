@@ -74,16 +74,17 @@ export default function FinancialsPage() {
 
     const cost = editingAsset.totalCost;
     const schedule = [];
-    let currentNBV = cost;
     
     if (depreciationMethod === 'Straight-Line') {
         const depreciableBase = cost - salvageValue;
         const annualDepreciation = usefulLife > 0 ? depreciableBase / usefulLife : 0;
+        let currentNBV = cost;
         for (let i = 1; i <= usefulLife; i++) {
             currentNBV -= annualDepreciation;
             schedule.push({ year: i, depreciation: annualDepreciation, nbv: currentNBV });
         }
     } else if (depreciationMethod === 'Reducing Balance') {
+        let currentNBV = cost;
         for (let i = 1; i <= usefulLife; i++) {
             const annualDepreciation = currentNBV * (depreciationRate / 100);
             currentNBV -= annualDepreciation;
@@ -92,6 +93,7 @@ export default function FinancialsPage() {
     } else if (depreciationMethod === "Sum of Years' Digits") {
         const depreciableBase = cost - salvageValue;
         const syd = (usefulLife * (usefulLife + 1)) / 2;
+        let currentNBV = cost;
         if (syd > 0) {
             for (let i = 1; i <= usefulLife; i++) {
                 const remainingLife = usefulLife - i + 1;
@@ -245,38 +247,17 @@ export default function FinancialsPage() {
     setIsDepreciationDialogOpen(true);
   };
   
-   const handleSaveDepreciation = async () => {
-    if (!editingAsset) return;
+  const handleSaveDepreciation = async () => {
+    if (!editingAsset || !depreciationSchedule.length) return;
 
     try {
-        const cost = editingAsset.totalCost;
-        let depreciationAmount = 0;
-        const currentEntries = editingAsset.depreciationEntries || [];
+        const firstYearDepreciation = depreciationSchedule[0]?.depreciation || 0;
         
-        // This is to calculate NBV for reducing balance method
-        const accumulatedDepreciation = currentEntries.reduce((acc, entry) => acc + entry.amount, 0);
-
-        if (depreciationMethod === 'Straight-Line') {
-            const depreciableBase = cost - salvageValue;
-            if (usefulLife > 0) depreciationAmount = depreciableBase / usefulLife;
-        } else if (depreciationMethod === 'Reducing Balance') {
-             const currentBookValue = cost - accumulatedDepreciation;
-             depreciationAmount = currentBookValue * (depreciationRate / 100);
-        } else if (depreciationMethod === "Sum of Years' Digits") {
-            const depreciableBase = cost - salvageValue;
-            if (usefulLife > 0) {
-                const syd = (usefulLife * (usefulLife + 1)) / 2;
-                const currentYear = currentEntries.length + 1; // Next year to depreciate
-                if (currentYear <= usefulLife) {
-                    const remainingLife = usefulLife - currentYear + 1;
-                    depreciationAmount = (remainingLife / syd) * depreciableBase;
-                }
-            }
-        }
-        
+        // This logic assumes we are only applying one period of depreciation at a time.
+        // It replaces the first (and only) entry.
         const newEntry = {
             date: new Date().toISOString(),
-            amount: depreciationAmount > 0 ? depreciationAmount : 0,
+            amount: firstYearDepreciation,
             method: depreciationMethod,
         };
 
@@ -285,25 +266,12 @@ export default function FinancialsPage() {
             usefulLife,
             salvageValue,
             depreciationRate,
-            depreciationEntries: [...currentEntries, newEntry]
+            depreciationEntries: [newEntry] // Overwrite with the first year's calculation
         };
 
-        if (depreciationMethod === 'Capital Allowance') {
-            const initialAllowance = cost * (initialAllowanceRate / 100);
-            const annualAllowance = cost * (annualAllowanceRate / 100);
-            const newAllowanceEntry = { date: new Date().toISOString(), initialAllowance, annualAllowance };
-            updateData.capitalAllowanceEntries = [...(editingAsset.capitalAllowanceEntries || []), newAllowanceEntry];
-            delete updateData.depreciationEntries; // Don't save a depreciation entry for tax allowance
-        }
-
         await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
-
-        if(depreciationMethod === 'Capital Allowance') {
-            toast({ title: 'Capital Allowance Recorded', description: 'This does not affect book value.' });
-        } else {
-            toast({ title: 'Depreciation Calculated', description: 'The asset depreciation and book value have been updated.' });
-        }
-
+        
+        toast({ title: 'Depreciation Calculated', description: 'The asset book value has been updated.' });
         setIsDepreciationDialogOpen(false);
 
     } catch (error: any) {
@@ -678,7 +646,7 @@ export default function FinancialsPage() {
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="annual-allowance-rate">Annual Allowance Rate (%)</Label>
-                                <Input id="annual-allowance-rate" type="number" step="0.01" value={annualAllowanceRate} onChange={(e) => setAnnualAllowanceRate(Number(e.target.value))}/>
+                                <Input id="annual-allowance-rate" type="number" step="0.01" value={annualAllowanceRate(Number(e.target.value))}/>
                             </div>
                         </>
                     )}
