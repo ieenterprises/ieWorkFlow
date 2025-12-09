@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 import { writeBatch, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +30,9 @@ import {
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { ExpenseCategory } from "@/lib/types";
-import { Trash2 } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
 
 export default function FinancialsPage() {
   const { 
@@ -62,6 +64,50 @@ export default function FinancialsPage() {
   const [depreciationRate, setDepreciationRate] = useState(25);
   const [initialAllowanceRate, setInitialAllowanceRate] = useState(20);
   const [annualAllowanceRate, setAnnualAllowanceRate] = useState(10);
+  const [depreciationSchedule, setDepreciationSchedule] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!editingAsset) {
+        setDepreciationSchedule([]);
+        return;
+    }
+
+    const cost = editingAsset.totalCost;
+    const schedule = [];
+    let currentNBV = cost;
+    
+    if (depreciationMethod === 'Straight-Line') {
+        const depreciableBase = cost - salvageValue;
+        const annualDepreciation = usefulLife > 0 ? depreciableBase / usefulLife : 0;
+        for (let i = 1; i <= usefulLife; i++) {
+            currentNBV -= annualDepreciation;
+            schedule.push({ year: i, depreciation: annualDepreciation, nbv: currentNBV });
+        }
+    } else if (depreciationMethod === 'Reducing Balance') {
+        for (let i = 1; i <= usefulLife; i++) {
+            const annualDepreciation = currentNBV * (depreciationRate / 100);
+            currentNBV -= annualDepreciation;
+            schedule.push({ year: i, depreciation: annualDepreciation, nbv: currentNBV });
+        }
+    } else if (depreciationMethod === "Sum of Years' Digits") {
+        const depreciableBase = cost - salvageValue;
+        const syd = (usefulLife * (usefulLife + 1)) / 2;
+        if (syd > 0) {
+            for (let i = 1; i <= usefulLife; i++) {
+                const remainingLife = usefulLife - i + 1;
+                const annualDepreciation = (remainingLife / syd) * depreciableBase;
+                currentNBV -= annualDepreciation;
+                schedule.push({ year: i, depreciation: annualDepreciation, nbv: currentNBV });
+            }
+        }
+    } else {
+        setDepreciationSchedule([]);
+    }
+
+    setDepreciationSchedule(schedule);
+
+  }, [editingAsset, depreciationMethod, usefulLife, salvageValue, depreciationRate]);
+
 
 
   const expenditureData = useMemo<Expenditure[]>(() => {
@@ -194,72 +240,67 @@ export default function FinancialsPage() {
     setUsefulLife(asset.usefulLife || 5);
     setSalvageValue(asset.salvageValue || 0);
     setDepreciationRate(asset.depreciationRate || 25);
-    setInitialAllowanceRate(20); // Default, can be customized
-    setAnnualAllowanceRate(10); // Default, can be customized
+    setInitialAllowanceRate(20); 
+    setAnnualAllowanceRate(10); 
     setIsDepreciationDialogOpen(true);
   };
   
-  const handleSaveDepreciation = async () => {
+   const handleSaveDepreciation = async () => {
     if (!editingAsset) return;
 
     try {
+        const cost = editingAsset.totalCost;
+        let depreciationAmount = 0;
+        const currentEntries = editingAsset.depreciationEntries || [];
+        
+        // This is to calculate NBV for reducing balance method
+        const accumulatedDepreciation = currentEntries.reduce((acc, entry) => acc + entry.amount, 0);
+
+        if (depreciationMethod === 'Straight-Line') {
+            const depreciableBase = cost - salvageValue;
+            if (usefulLife > 0) depreciationAmount = depreciableBase / usefulLife;
+        } else if (depreciationMethod === 'Reducing Balance') {
+             const currentBookValue = cost - accumulatedDepreciation;
+             depreciationAmount = currentBookValue * (depreciationRate / 100);
+        } else if (depreciationMethod === "Sum of Years' Digits") {
+            const depreciableBase = cost - salvageValue;
+            if (usefulLife > 0) {
+                const syd = (usefulLife * (usefulLife + 1)) / 2;
+                const currentYear = currentEntries.length + 1; // Next year to depreciate
+                if (currentYear <= usefulLife) {
+                    const remainingLife = usefulLife - currentYear + 1;
+                    depreciationAmount = (remainingLife / syd) * depreciableBase;
+                }
+            }
+        }
+        
+        const newEntry = {
+            date: new Date().toISOString(),
+            amount: depreciationAmount > 0 ? depreciationAmount : 0,
+            method: depreciationMethod,
+        };
+
         const updateData: Partial<Expenditure> = {
             depreciationMethod,
             usefulLife,
             salvageValue,
             depreciationRate,
+            depreciationEntries: [...currentEntries, newEntry]
         };
 
         if (depreciationMethod === 'Capital Allowance') {
-            const cost = editingAsset.totalCost;
             const initialAllowance = cost * (initialAllowanceRate / 100);
             const annualAllowance = cost * (annualAllowanceRate / 100);
-            
-            const newAllowanceEntry = {
-                date: new Date().toISOString(),
-                initialAllowance,
-                annualAllowance
-            };
+            const newAllowanceEntry = { date: new Date().toISOString(), initialAllowance, annualAllowance };
+            updateData.capitalAllowanceEntries = [...(editingAsset.capitalAllowanceEntries || []), newAllowanceEntry];
+            delete updateData.depreciationEntries; // Don't save a depreciation entry for tax allowance
+        }
 
-            const updatedAllowances = [...(editingAsset.capitalAllowanceEntries || []), newAllowanceEntry];
-            updateData.capitalAllowanceEntries = updatedAllowances;
+        await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
 
-            await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
+        if(depreciationMethod === 'Capital Allowance') {
             toast({ title: 'Capital Allowance Recorded', description: 'This does not affect book value.' });
-
         } else {
-            let depreciationAmount = 0;
-            const accumulatedDepreciation = (editingAsset.depreciationEntries || []).slice(0, -1).reduce((acc, entry) => acc + entry.amount, 0);
-
-            if (depreciationMethod === 'Straight-Line') {
-                const depreciableBase = editingAsset.totalCost - salvageValue;
-                if (usefulLife > 0) depreciationAmount = depreciableBase / usefulLife;
-            } else if (depreciationMethod === 'Reducing Balance') {
-                 const currentBookValue = editingAsset.totalCost - accumulatedDepreciation;
-                 depreciationAmount = currentBookValue * (depreciationRate / 100);
-            } else if (depreciationMethod === "Sum of Years' Digits") {
-                const depreciableBase = editingAsset.totalCost - salvageValue;
-                if (usefulLife > 0) {
-                    const syd = (usefulLife * (usefulLife + 1)) / 2;
-                    const currentYear = (editingAsset.depreciationEntries || []).length;
-                    if (currentYear <= usefulLife) {
-                        const remainingLife = usefulLife - currentYear + 1;
-                        depreciationAmount = (remainingLife / syd) * depreciableBase;
-                    }
-                }
-            }
-            
-            // Overwrite the last entry or add a new one for the current period
-            const updatedEntries = [...(editingAsset.depreciationEntries || [])];
-            updatedEntries[Math.max(0, updatedEntries.length -1)] = {
-                date: new Date().toISOString(),
-                amount: depreciationAmount > 0 ? depreciationAmount : 0,
-                method: depreciationMethod,
-            };
-
-            updateData.depreciationEntries = updatedEntries;
-            
-            await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
             toast({ title: 'Depreciation Calculated', description: 'The asset depreciation and book value have been updated.' });
         }
 
@@ -269,6 +310,7 @@ export default function FinancialsPage() {
         toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
     }
   };
+
 
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
@@ -583,14 +625,15 @@ export default function FinancialsPage() {
         </Dialog>
 
         <Dialog open={isDepreciationDialogOpen} onOpenChange={setIsDepreciationDialogOpen}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="sm:max-w-4xl">
                  <DialogHeader>
                     <DialogTitle>Calculate Depreciation</DialogTitle>
                     <DialogDescription>
                         For asset: <span className="font-semibold">{editingAsset?.description}</span>
                     </DialogDescription>
                 </DialogHeader>
-                <div className="grid gap-4 py-4">
+                <div className="grid md:grid-cols-2 gap-6 py-4">
+                  <div className="space-y-4">
                     <div className="space-y-2">
                         <Label htmlFor="depreciation-method">Depreciation Method</Label>
                         <select
@@ -607,67 +650,64 @@ export default function FinancialsPage() {
                     </div>
 
                     {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits" || depreciationMethod === 'Reducing Balance') && (
-                        <>
-                            <div className="space-y-2">
-                                <Label htmlFor="useful-life">Useful Life (Years)</Label>
-                                <Input
-                                    id="useful-life"
-                                    type="number"
-                                    value={usefulLife}
-                                    onChange={(e) => setUsefulLife(Number(e.target.value))}
-                                />
-                            </div>
-                           {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits") && (
-                                <div className="space-y-2">
-                                    <Label htmlFor="salvage-value">Salvage Value</Label>
-                                    <Input
-                                        id="salvage-value"
-                                        type="number"
-                                        step="0.01"
-                                        value={salvageValue}
-                                        onChange={(e) => setSalvageValue(Number(e.target.value))}
-                                    />
-                                </div>
-                            )}
-                        </>
+                        <div className="space-y-2">
+                            <Label htmlFor="useful-life">Useful Life (Years)</Label>
+                            <Input id="useful-life" type="number" value={usefulLife} onChange={(e) => setUsefulLife(Number(e.target.value))}/>
+                        </div>
+                    )}
+                    
+                    {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits") && (
+                        <div className="space-y-2">
+                            <Label htmlFor="salvage-value">Salvage Value</Label>
+                            <Input id="salvage-value" type="number" step="0.01" value={salvageValue} onChange={(e) => setSalvageValue(Number(e.target.value))}/>
+                        </div>
                     )}
 
                     {depreciationMethod === 'Reducing Balance' && (
                         <div className="space-y-2">
                             <Label htmlFor="depreciation-rate">Depreciation Rate (%)</Label>
-                            <Input
-                                id="depreciation-rate"
-                                type="number"
-                                step="0.01"
-                                value={depreciationRate}
-                                onChange={(e) => setDepreciationRate(Number(e.target.value))}
-                            />
+                            <Input id="depreciation-rate" type="number" step="0.01" value={depreciationRate} onChange={(e) => setDepreciationRate(Number(e.target.value))}/>
                         </div>
                     )}
+                    
                     {depreciationMethod === 'Capital Allowance' && (
                         <>
                             <div className="space-y-2">
                                 <Label htmlFor="initial-allowance-rate">Initial Allowance Rate (%)</Label>
-                                <Input
-                                    id="initial-allowance-rate"
-                                    type="number"
-                                    step="0.01"
-                                    value={initialAllowanceRate}
-                                    onChange={(e) => setInitialAllowanceRate(Number(e.target.value))}
-                                />
+                                <Input id="initial-allowance-rate" type="number" step="0.01" value={initialAllowanceRate} onChange={(e) => setInitialAllowanceRate(Number(e.target.value))}/>
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="annual-allowance-rate">Annual Allowance Rate (%)</Label>
-                                <Input
-                                    id="annual-allowance-rate"
-                                    type="number"
-                                    step="0.01"
-                                    value={annualAllowanceRate}
-                                    onChange={(e) => setAnnualAllowanceRate(Number(e.target.value))}
-                                />
+                                <Input id="annual-allowance-rate" type="number" step="0.01" value={annualAllowanceRate} onChange={(e) => setAnnualAllowanceRate(Number(e.target.value))}/>
                             </div>
                         </>
                     )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Depreciation Schedule</Label>
+                    <ScrollArea className="h-60">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Year</TableHead>
+                                    <TableHead className="text-right">Depreciation</TableHead>
+                                    <TableHead className="text-right">Net Book Value</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {depreciationSchedule.length > 0 ? depreciationSchedule.map(row => (
+                                    <TableRow key={row.year}>
+                                        <TableCell>{row.year}</TableCell>
+                                        <TableCell className="text-right">{currency}{row.depreciation.toFixed(2)}</TableCell>
+                                        <TableCell className="text-right">{currency}{row.nbv.toFixed(2)}</TableCell>
+                                    </TableRow>
+                                )) : (
+                                    <TableRow><TableCell colSpan={3} className="text-center">Select a method to view schedule.</TableCell></TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </ScrollArea>
+                  </div>
                 </div>
                  <DialogFooter>
                     <Button variant="outline" onClick={() => setIsDepreciationDialogOpen(false)}>Cancel</Button>
