@@ -13,10 +13,11 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle } from "lucide-react";
+import { PlusCircle, ChevronDown } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export default function FinancialsPage() {
   const { 
@@ -59,6 +60,8 @@ export default function FinancialsPage() {
           paymentStatus: req.paymentStatus,
           payments: req.payments || [],
           expenditureType: req.expenditureType || 'Expense',
+          expenseCategoryId: req.expenseCategoryId,
+          expenseCategoryName: req.expenseCategoryName,
         } as Expenditure
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -139,7 +142,7 @@ export default function FinancialsPage() {
     const batch = writeBatch(db);
     selectedRowIds.forEach(id => {
         const docRef = doc(db, 'requests', id);
-        batch.update(docRef, { expenditureType: 'CAPEX', expenseCategoryId: categoryId, expenseCategoryName: category.name });
+        batch.update(docRef, { expenseCategoryId: categoryId, expenseCategoryName: category.name });
     });
     
     try {
@@ -153,7 +156,7 @@ export default function FinancialsPage() {
 
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
-  const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds]);
+  const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds, currency]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -180,7 +183,7 @@ export default function FinancialsPage() {
 
   const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
   
-  const unclassifiedExpenditures = useMemo(() => expenditureData.filter(e => e.expenditureType === 'Expense'), [expenditureData]);
+  const unclassifiedExpenditures = useMemo(() => expenditureData.filter(e => !e.expenseCategoryId), [expenditureData]);
 
 
   return (
@@ -331,17 +334,23 @@ export default function FinancialsPage() {
                                                 onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined}
                                                 filterColumn="description"
                                             >
-                                                <div className="flex items-center gap-2">
-                                                    {selectedRowIds.length > 0 && expenseCategories.length > 0 && (
-                                                        <div className="flex gap-2">
+                                                {selectedRowIds.length > 0 && expenseCategories.length > 0 && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger asChild>
+                                                            <Button variant="outline" size="sm">
+                                                                Move to Category
+                                                                <ChevronDown className="ml-2 h-4 w-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent>
                                                             {expenseCategories.map(cat => (
-                                                                <Button key={cat.id} size="sm" variant="outline" onClick={() => handleMoveToExpenditureCategory(cat.id)}>
-                                                                    Move to {cat.name}
-                                                                </Button>
+                                                                <DropdownMenuItem key={cat.id} onSelect={() => handleMoveToExpenditureCategory(cat.id)}>
+                                                                    {cat.name}
+                                                                </DropdownMenuItem>
                                                             ))}
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
                                             </DataTableToolbar>
                                         </DataTable>
                                     </CardContent>

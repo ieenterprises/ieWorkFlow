@@ -126,8 +126,9 @@ export const getExpenditureColumns = (
           (table.getIsSomePageRowsSelected() && "indeterminate")
         }
         onCheckedChange={(value) => {
-            table.toggleAllPageRowsSelected(!!value)
-            onSelectionChange(table.getIsAllPageRowsSelected() ? table.getRowModel().rows.map(r => r.original.id) : []);
+            const isChecked = !!value;
+            table.toggleAllPageRowsSelected(isChecked);
+            onSelectionChange(isChecked ? table.getRowModel().rows.map(r => r.original.id) : []);
         }}
         aria-label="Select all"
       />
@@ -137,12 +138,15 @@ export const getExpenditureColumns = (
         checked={row.getIsSelected()}
         onCheckedChange={(value) => {
             row.toggleSelected(!!value);
-            const selected = table.getSelectedRowModel().rows.map(r => r.original.id);
+            const selectedIds = table.getSelectedRowModel().rows.map(r => r.original.id);
+             // After toggling, we need to re-evaluate the selected rows
+            const currentSelected = new Set(selectedIds);
             if (value) {
-                onSelectionChange([...selected, row.original.id]);
+                currentSelected.add(row.original.id);
             } else {
-                onSelectionChange(selected.filter(id => id !== row.original.id));
+                currentSelected.delete(row.original.id);
             }
+            onSelectionChange(Array.from(currentSelected));
         }}
         aria-label="Select row"
       />
