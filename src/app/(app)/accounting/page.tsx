@@ -11,14 +11,21 @@ import { format, startOfYear, endOfYear, isWithinInterval } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { ExpenseCategory } from "@/lib/types";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
+type ManualAdjustment = {
+    id: string;
+    description: string;
+    amount: number;
+};
+
+type AdjustmentCategory = 'assets' | 'liabilities' | 'capital' | 'drawings';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -27,11 +34,65 @@ export default function AccountingPage() {
         to: endOfYear(new Date()),
     });
     
+    // State for manual adjustments
     const [bankBalance, setBankBalance] = useState(0);
-    const [nonCurrentAssets, setNonCurrentAssets] = useState(0);
-    const [otherLiabilities, setOtherLiabilities] = useState(0);
-    const [ownersCapital, setOwnersCapital] = useState(0);
-    const [drawings, setDrawings] = useState(0);
+    const [manualAssets, setManualAssets] = useState<ManualAdjustment[]>([]);
+    const [manualLiabilities, setManualLiabilities] = useState<ManualAdjustment[]>([]);
+    const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
+    const [manualDrawings, setManualDrawings] = useState<ManualAdjustment[]>([]);
+    
+    // Dialog state
+    const [isAdjustmentDialogOpen, setIsAdjustmentDialogOpen] = useState(false);
+    const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
+    const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
+
+
+    const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
+        setEditingCategory(category);
+        setEditingAdjustment(item ? { ...item } : { id: `manual_${Date.now()}`, description: '', amount: 0 });
+        setIsAdjustmentDialogOpen(true);
+    };
+
+    const handleSaveAdjustment = () => {
+        if (!editingAdjustment || !editingCategory) return;
+        
+        const setters = {
+            assets: setManualAssets,
+            liabilities: setManualLiabilities,
+            capital: setManualCapital,
+            drawings: setManualDrawings,
+        };
+
+        const setter = setters[editingCategory];
+        setter(prev => {
+            const existingIndex = prev.findIndex(i => i.id === editingAdjustment.id);
+            if (existingIndex > -1) {
+                const updated = [...prev];
+                updated[existingIndex] = editingAdjustment as ManualAdjustment;
+                return updated;
+            }
+            return [...prev, editingAdjustment as ManualAdjustment];
+        });
+        
+        setIsAdjustmentDialogOpen(false);
+    };
+
+    const handleDeleteAdjustment = (category: AdjustmentCategory, id: string) => {
+         const setters = {
+            assets: setManualAssets,
+            liabilities: setManualLiabilities,
+            capital: setManualCapital,
+            drawings: setManualDrawings,
+        };
+        const setter = setters[category];
+        setter(prev => prev.filter(i => i.id !== id));
+    };
+
+    const totalManualAssets = useMemo(() => manualAssets.reduce((sum, item) => sum + item.amount, 0), [manualAssets]);
+    const totalManualLiabilities = useMemo(() => manualLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLiabilities]);
+    const totalManualCapital = useMemo(() => manualCapital.reduce((sum, item) => sum + item.amount, 0), [manualCapital]);
+    const totalManualDrawings = useMemo(() => manualDrawings.reduce((sum, item) => sum + item.amount, 0), [manualDrawings]);
+
 
     const { 
         financialSummary, 
@@ -172,7 +233,7 @@ export default function AccountingPage() {
         }, {} as Record<string, number>);
 
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = nonCurrentAssets + capexNBV;
+        const totalNonCurrentAssets = totalManualAssets + capexNBV;
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -214,10 +275,10 @@ export default function AccountingPage() {
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
         const currentLiabilities = accountsPayable;
 
-        const totalLiabilities = currentLiabilities + otherLiabilities;
+        const totalLiabilities = currentLiabilities + totalManualLiabilities;
         
         const retainedEarnings = operatingProfit;
-        const totalEquity = ownersCapital + retainedEarnings - drawings;
+        const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
         
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
@@ -231,8 +292,8 @@ export default function AccountingPage() {
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
             accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
-            accountsPayable, otherLiabilities, totalLiabilities, 
-            ownersCapital, drawings, retainedEarnings, totalEquity,
+            accountsPayable, otherLiabilities: totalManualLiabilities, totalLiabilities, 
+            ownersCapital: totalManualCapital, drawings: totalManualDrawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
             cashFromOperations,
             openingCashBalance: openingCashAndBank
@@ -240,7 +301,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
 
-    }, [jobOrders, requests, inventory, date, nonCurrentAssets, otherLiabilities, ownersCapital, drawings, expenseCategories, bankBalance]);
+    }, [jobOrders, requests, inventory, date, manualAssets, manualLiabilities, manualCapital, manualDrawings, expenseCategories, bankBalance]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -251,6 +312,39 @@ export default function AccountingPage() {
     };
 
     const displayDate = date?.to ? `${format(date.from!, "LLL dd, y")} - ${format(date.to, "LLL dd, y")}` : date?.from ? format(date.from, "LLL dd, y") : format(new Date(), "MMMM dd, yyyy");
+    
+    const renderAdjustmentCategory = (
+        title: string,
+        category: AdjustmentCategory,
+        items: ManualAdjustment[],
+        total: number
+    ) => (
+        <div>
+            <div className="flex justify-between items-center mb-2">
+                <h4 className="font-semibold">{title}</h4>
+                <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
+                    <PlusCircle className="mr-2 h-4 w-4" /> Add
+                </Button>
+            </div>
+            <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                {items.length > 0 ? (
+                    items.map(item => (
+                        <div key={item.id} className="flex items-center justify-between text-sm p-1">
+                            <span className="flex-1 truncate pr-2">{item.description}</span>
+                            <span className="font-mono w-24 text-right">{currencyFormatter(item.amount)}</span>
+                            <div className="flex">
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenAdjustmentDialog(category, item)}><Edit className="h-4 w-4" /></Button>
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteAdjustment(category, item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                            </div>
+                        </div>
+                    ))
+                ) : (
+                    <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
+                )}
+            </div>
+            <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
+        </div>
+    );
 
     return (
         <div className="space-y-8">
@@ -308,35 +402,19 @@ export default function AccountingPage() {
                                 <AccordionTrigger>
                                     <span className="text-lg font-semibold">Balance Sheet Adjustments</span>
                                 </AccordionTrigger>
-                                <AccordionContent className="pt-4">
-                                     <div className="space-y-4">
-                                        <div className="grid grid-cols-2 gap-4">
-                                             <div className="space-y-2">
-                                                <Label htmlFor="cash-bank">Cash or Funds in Bank</Label>
-                                                <Input id="cash-bank" type="number" value={bankBalance} onChange={(e) => setBankBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
-                                            </div>
-                                            <div className="space-y-2">
-                                                <Label htmlFor="non-current-assets">Non-Current Assets (Manual)</Label>
-                                                <Input id="non-current-assets" type="number" value={nonCurrentAssets} onChange={(e) => setNonCurrentAssets(parseFloat(e.target.value) || 0)} placeholder="e.g., Vehicles, Equipment" />
-                                            </div>
-                                        </div>
-                                         <div className="grid grid-cols-2 gap-4">
-                                            <div className="space-y-2">
-                                                <Label htmlFor="other-liabilities">Other Liabilities</Label>
-                                                <Input id="other-liabilities" type="number" value={otherLiabilities} onChange={(e) => setOtherLiabilities(parseFloat(e.target.value) || 0)} placeholder="e.g., Loans, Taxes Payable"/>
-                                            </div>
-                                            <div className="space-y-2">
-                                                <Label htmlFor="owners-capital">Owner's Capital</Label>
-                                                <Input id="owners-capital" type="number" value={ownersCapital} onChange={(e) => setOwnersCapital(parseFloat(e.target.value) || 0)} placeholder="e.g., Opening capital"/>
-                                            </div>
-                                        </div>
-                                         <div className="grid grid-cols-2 gap-4">
-                                            <div className="space-y-2">
-                                                <Label htmlFor="drawings">Drawings</Label>
-                                                <Input id="drawings" type="number" value={drawings} onChange={(e) => setDrawings(parseFloat(e.target.value) || 0)} placeholder="e.g., Owner withdrawals"/>
-                                            </div>
-                                        </div>
+                                <AccordionContent className="pt-4 space-y-4">
+                                     <div className="space-y-2">
+                                        <Label htmlFor="cash-bank">Cash or Funds in Bank</Label>
+                                        <Input id="cash-bank" type="number" value={bankBalance} onChange={(e) => setBankBalance(parseFloat(e.target.value) || 0)} placeholder="e.g., 50000" />
                                     </div>
+                                    <Separator />
+                                    {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, totalManualAssets)}
+                                    <Separator />
+                                    {renderAdjustmentCategory("Other Liabilities", 'liabilities', manualLiabilities, totalManualLiabilities)}
+                                    <Separator />
+                                    {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital)}
+                                    <Separator />
+                                    {renderAdjustmentCategory("Drawings", 'drawings', manualDrawings, totalManualDrawings)}
                                 </AccordionContent>
                             </AccordionItem>
                         </Accordion>
@@ -495,12 +573,12 @@ export default function AccountingPage() {
                                                     <TableCell className="text-right">{currencyFormatter(total)}</TableCell>
                                                 </TableRow>
                                             ))}
-                                            {nonCurrentAssets > 0 && (
-                                                <TableRow>
-                                                    <TableCell className="pl-12">Manually Added Assets</TableCell>
-                                                    <TableCell className="text-right">{currencyFormatter(nonCurrentAssets)}</TableCell>
+                                            {manualAssets.map((item) => (
+                                                <TableRow key={item.id}>
+                                                    <TableCell className="pl-12">{item.description}</TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
                                                 </TableRow>
-                                            )}
+                                            ))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Assets</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
 
                                             <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
@@ -508,13 +586,28 @@ export default function AccountingPage() {
                                             <TableRow className="bg-muted/50 font-bold mt-4"><TableCell colSpan={2}>LIABILITIES AND EQUITY</TableCell></TableRow>
                                             <TableRow><TableCell className="font-semibold pl-8">Liabilities</TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Accounts Payable</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Other Liabilities</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.otherLiabilities)}</TableCell></TableRow>
+                                            {manualLiabilities.map((item) => (
+                                                <TableRow key={item.id}>
+                                                    <TableCell className="pl-12">{item.description}</TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
+                                                </TableRow>
+                                            ))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Liabilities</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
                                             
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
+                                             {manualCapital.map((item) => (
+                                                <TableRow key={item.id}>
+                                                    <TableCell className="pl-12">{item.description}</TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell>
+                                                </TableRow>
+                                            ))}
                                             <TableRow><TableCell className="pl-12">Retained Earnings (Profit for Period)</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
-                                             <TableRow><TableCell className="pl-12">Drawings</TableCell><TableCell className="text-right">({currencyFormatter(financialSummary.drawings)})</TableCell></TableRow>
+                                            {manualDrawings.map((item) => (
+                                                <TableRow key={item.id}>
+                                                    <TableCell className="pl-12">{item.description} (Drawings)</TableCell>
+                                                    <TableCell className="text-right">({currencyFormatter(item.amount)})</TableCell>
+                                                </TableRow>
+                                            ))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
 
                                             <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
@@ -582,8 +675,47 @@ export default function AccountingPage() {
                     </Card>
                 </TabsContent>
             </Tabs>
+            
+            <Dialog open={isAdjustmentDialogOpen} onOpenChange={setIsAdjustmentDialogOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {editingAdjustment?.id.startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
+                        </DialogTitle>
+                         <DialogDescription>
+                            Manually add or edit an item for your balance sheet.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {editingAdjustment && (
+                        <div className="py-4 space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="adj-description">Description</Label>
+                                <Input
+                                    id="adj-description"
+                                    value={editingAdjustment.description}
+                                    onChange={(e) => setEditingAdjustment(prev => ({...prev, description: e.target.value}))}
+                                    placeholder="e.g., Bank Loan, Vehicle"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="adj-amount">Amount</Label>
+                                <Input
+                                    id="adj-amount"
+                                    type="number"
+                                    value={editingAdjustment.amount}
+                                    onChange={(e) => setEditingAdjustment(prev => ({...prev, amount: parseFloat(e.target.value) || 0}))}
+                                />
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsAdjustmentDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveAdjustment}>Save Entry</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
+}
 
     
-
