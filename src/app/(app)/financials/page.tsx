@@ -437,13 +437,14 @@ export default function FinancialsPage() {
                                 <TabsTrigger value="unclassified" className="justify-start">Unclassified</TabsTrigger>
                                 {expenseCategories.map(cat => (
                                     <div key={cat.id} className="relative group flex items-center">
-                                        <TabsTrigger value={cat.id} className="w-full justify-start pr-8 flex-1 text-left h-auto py-2">
-                                            <span className="truncate">{cat.name}</span>
-                                        </TabsTrigger>
+                                      <TabsTrigger value={cat.id} className="w-full justify-start pr-8 flex-1 text-left h-auto py-2">
+                                          <span className="truncate">{cat.name}</span>
+                                      </TabsTrigger>
+                                      <div className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="h-6 w-6 absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                    <ChevronDown className="h-4 w-4"/>
+                                                <Button variant="ghost" size="icon" className="h-6 w-6">
+                                                    <MoreHorizontal className="h-4 w-4"/>
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent>
@@ -457,6 +458,7 @@ export default function FinancialsPage() {
                                                 </AlertDialog>
                                             </DropdownMenuContent>
                                         </DropdownMenu>
+                                      </div>
                                     </div>
                                 ))}
                             </TabsList>
@@ -601,7 +603,7 @@ export default function FinancialsPage() {
                         </select>
                     </div>
 
-                    {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits") && (
+                    {(depreciationMethod === 'Straight-Line' || depreciationMethod === "Sum of Years' Digits" || depreciationMethod === 'Reducing Balance') && (
                         <>
                             <div className="space-y-2">
                                 <Label htmlFor="useful-life">Useful Life (Years)</Label>
@@ -673,4 +675,3 @@ export default function FinancialsPage() {
   )
 }
 
-    
