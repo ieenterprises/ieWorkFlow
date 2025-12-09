@@ -76,12 +76,12 @@ export default function AccountingPage() {
             }));
 
         const costOfSalesByCategory = costOfSalesData.reduce((acc, expense) => {
-            const category = expense.category;
-            if (!acc[category]) {
-                acc[category] = { total: 0, items: [] };
+            const categoryKey = `${expense.category} (${expense.description})`;
+            if (!acc[categoryKey]) {
+                acc[categoryKey] = { total: 0, items: [] };
             }
-            acc[category].total += expense.amount;
-            acc[category].items.push(expense);
+            acc[categoryKey].total += expense.amount;
+            acc[categoryKey].items.push(expense);
             return acc;
         }, {} as Record<string, { total: number, items: typeof costOfSalesData }>);
 
@@ -99,12 +99,12 @@ export default function AccountingPage() {
             }));
 
         const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
-            const category = expense.category;
-            if (!acc[category]) {
-                acc[category] = { total: 0, items: [] };
+            const categoryKey = `${expense.category} (${expense.description})`;
+            if (!acc[categoryKey]) {
+                acc[categoryKey] = { total: 0, items: [] };
             }
-            acc[category].total += expense.amount;
-            acc[category].items.push(expense);
+            acc[categoryKey].total += expense.amount;
+            acc[categoryKey].items.push(expense);
             return acc;
         }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
         
