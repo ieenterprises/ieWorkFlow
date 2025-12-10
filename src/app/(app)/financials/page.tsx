@@ -29,11 +29,13 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { ExpenseCategory, Payment, SaleDetails } from "@/lib/types";
+import { ExpenseCategory, Payment, SaleDetails, PaymentStatus } from "@/lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -80,7 +82,7 @@ export default function FinancialsPage() {
   
   const [isSaleDialogOpen, setIsSaleDialogOpen] = useState(false);
   const [assetToSell, setAssetToSell] = useState<Expenditure | null>(null);
-  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: []});
+  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], description: '', paymentStatus: 'Unpaid' });
 
 
   useEffect(() => {
@@ -179,7 +181,7 @@ export default function FinancialsPage() {
           balanceDue: totalBilled - amountPaid,
         }
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
   }, [jobOrders]);
 
   const accountsPayableData = useMemo<Expenditure[]>(() => {
@@ -296,16 +298,37 @@ export default function FinancialsPage() {
   
   const handleOpenSaleDialog = (asset: Expenditure) => {
     setAssetToSell(asset);
-    setSaleDetails({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: []});
+    setSaleDetails({
+        buyerName: '',
+        saleDate: new Date().toISOString().split('T')[0],
+        description: `Sale of ${asset.description}`,
+        payments: [],
+        paymentStatus: 'Unpaid',
+        // The sale price will be the book value by default, can be edited
+        salePrice: asset.totalCost - (asset.depreciationEntries?.[0]?.amount || 0),
+    });
     setIsSaleDialogOpen(true);
   };
 
   const handleConfirmSale = async () => {
     if (!assetToSell) return;
 
+    // Recalculate payment status
+    const totalPaid = (saleDetails.payments || []).reduce((acc, p) => acc + p.amount, 0);
+    const salePrice = saleDetails.salePrice || 0;
+    let finalPaymentStatus: PaymentStatus = 'Unpaid';
+
+    if (salePrice > 0 && totalPaid >= salePrice) {
+        finalPaymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        finalPaymentStatus = 'Partially Paid';
+    }
+    
+    const finalSaleDetails = { ...saleDetails, paymentStatus: finalPaymentStatus };
+
     try {
       await updateDoc(doc(db, 'requests', assetToSell.id), {
-        saleDetails: saleDetails
+        saleDetails: finalSaleDetails
       });
       toast({ title: 'Asset Sold', description: `${assetToSell.description} has been marked as sold.` });
       setIsSaleDialogOpen(false);
@@ -319,14 +342,14 @@ export default function FinancialsPage() {
     const newPayment = { ...EMPTY_PAYMENT, id: uid() };
     setSaleDetails(prev => ({
         ...prev,
-        payments: [...(prev.payments || []), newPayment],
+        payments: [...(prev?.payments || []), newPayment],
     }));
   };
 
   const handleSalePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
     setSaleDetails(prev => ({
         ...prev,
-        payments: (prev.payments || []).map(p =>
+        payments: (prev?.payments || []).map(p =>
             p.id === paymentId ? { ...p, [field]: value } : p
         ),
     }));
@@ -335,7 +358,7 @@ export default function FinancialsPage() {
   const handleRemoveSalePayment = (paymentId: string) => {
     setSaleDetails(prev => ({
         ...prev,
-        payments: (prev.payments || []).filter(p => p.id !== paymentId),
+        payments: (prev?.payments || []).filter(p => p.id !== paymentId),
     }));
   };
 
@@ -794,68 +817,101 @@ export default function FinancialsPage() {
         </Dialog>
         
         <Dialog open={isSaleDialogOpen} onOpenChange={setIsSaleDialogOpen}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="max-w-4xl">
                 <DialogHeader>
                     <DialogTitle>Record Asset Sale</DialogTitle>
                     <DialogDescription>Record the sale of "{assetToSell?.description}".</DialogDescription>
                 </DialogHeader>
-                <div className="py-4 space-y-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="buyer-name">Buyer's Name</Label>
-                        <Input
-                            id="buyer-name"
-                            value={saleDetails.buyerName}
-                            onChange={(e) => setSaleDetails(prev => ({...prev, buyerName: e.target.value}))}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="sale-price">Sale Price</Label>
-                            <Input
-                                id="sale-price"
-                                type="number"
-                                step="0.01"
-                                value={saleDetails.salePrice}
-                                onChange={(e) => setSaleDetails(prev => ({...prev, salePrice: Number(e.target.value)}))}
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="sale-date">Sale Date</Label>
-                            <Input
-                                id="sale-date"
-                                type="date"
-                                value={saleDetails.saleDate}
-                                onChange={(e) => setSaleDetails(prev => ({...prev, saleDate: e.target.value}))}
-                            />
-                        </div>
-                    </div>
-                    <Separator />
-                    <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment Received</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddSalePayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(saleDetails.payments || []).map(p => (
-                                <div key={p.id} className="flex items-center gap-2">
-                                    <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handleSalePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handleSalePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                    <select value={p.method} onChange={(e) => handleSalePaymentChange(p.id, 'method', e.target.value)} className="h-8 border border-input bg-background rounded-md px-2 text-sm">
-                                        {paymentTypes.map(pt => <option key={pt.id} value={pt.name}>{pt.name}</option>)}
-                                    </select>
-                                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemoveSalePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                {assetToSell && (
+                    <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
+                        <div className="space-y-4">
+                             <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="buyer-name" className="text-right">Customer</Label>
+                                <Input id="buyer-name" value={saleDetails.buyerName} onChange={(e) => setSaleDetails(prev => ({...prev, buyerName: e.target.value}))} className="col-span-3"/>
+                            </div>
+                             <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                <Label htmlFor="sale-description" className="text-right pt-2">Description</Label>
+                                <Textarea id="sale-description" value={saleDetails.description} onChange={(e) => setSaleDetails(prev => ({...prev, description: e.target.value}))} className="col-span-3" />
+                            </div>
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="sale-date" className="text-right">Sale Date</Label>
+                                <Input id="sale-date" type="date" value={saleDetails.saleDate ? format(new Date(saleDetails.saleDate), 'yyyy-MM-dd') : ''} onChange={(e) => setSaleDetails(prev => ({...prev, saleDate: e.target.value}))} className="col-span-3" />
+                            </div>
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="payment-status" className="text-right">Payment Status</Label>
+                                <Select
+                                    value={saleDetails.paymentStatus}
+                                    onValueChange={(value: PaymentStatus) =>
+                                        setSaleDetails((prev) => ({ ...prev, paymentStatus: value }))
+                                    }
+                                >
+                                    <SelectTrigger id="payment-status" className="col-span-3">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                        <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                        <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <Separator />
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Payment History</Label>
+                                    <Button size="sm" variant="outline" type="button" onClick={handleAddSalePayment}>
+                                        <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                                    </Button>
                                 </div>
-                            ))}
-                            {(!saleDetails.payments || saleDetails.payments.length === 0) && <p className="text-xs text-center text-muted-foreground p-2">No payments recorded for this sale.</p>}
+                                <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                    {(saleDetails.payments || []).length > 0 ? (
+                                        (saleDetails.payments || []).map(p => (
+                                            <div key={p.id} className="flex items-center gap-2">
+                                                <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handleSalePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handleSalePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                <Select value={p.method} onValueChange={(value) => handleSalePaymentChange(p.id, 'method', value)}>
+                                                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                                    <SelectContent>
+                                                        {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                                    </SelectContent>
+                                                </Select>
+                                                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemoveSalePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                            </div>
+                                        ))
+                                    ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Item Being Sold</Label>
+                            <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                                <div className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                    <div>
+                                        <p className="font-medium">{assetToSell.description}</p>
+                                        <p className="text-xs text-muted-foreground">Qty: 1</p>
+                                    </div>
+                                    <Input
+                                        type="number"
+                                        step="0.01"
+                                        className="h-8 w-32 text-right"
+                                        value={saleDetails.salePrice}
+                                        onChange={(e) => setSaleDetails(prev => ({...prev, salePrice: Number(e.target.value)}))}
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex justify-end font-bold text-lg pr-2">
+                                Total: {currency}{saleDetails.salePrice?.toFixed(2) || '0.00'}
+                            </div>
                         </div>
                     </div>
-                </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsSaleDialogOpen(false)}>Cancel</Button>
-                    <Button onClick={handleConfirmSale}>Confirm Sale</Button>
-                </DialogFooter>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsSaleDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmSale}>Confirm Sale</Button>
+                    </DialogFooter>
+                    </>
+                )}
             </DialogContent>
         </Dialog>
 

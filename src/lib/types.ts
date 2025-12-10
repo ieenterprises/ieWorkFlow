@@ -232,7 +232,9 @@ export type SaleDetails = {
     salePrice: number;
     saleDate: string;
     buyerName?: string;
-    payments: Payment[];
+    payments?: Payment[];
+    description?: string;
+    paymentStatus?: PaymentStatus;
 };
 
 export type Request = {
@@ -931,6 +933,4 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-
 
