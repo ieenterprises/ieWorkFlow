@@ -183,7 +183,7 @@ export const getExpenditureColumns = (
   },
 ]
 
-export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
+export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void, onSellAsset: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
     {
         accessorKey: "date",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Date" />,
@@ -245,6 +245,9 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
                 <DropdownMenuContent align="end">
                     <DropdownMenuItem onClick={() => onUpdateDepreciation(row.original)}>
                         Update Depreciation
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onSellAsset(row.original)}>
+                        Sell Asset
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>

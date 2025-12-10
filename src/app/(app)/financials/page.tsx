@@ -32,6 +32,7 @@ import {
 import { ExpenseCategory } from "@/lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { format } from "date-fns";
 
 
 export default function FinancialsPage() {
@@ -65,6 +66,12 @@ export default function FinancialsPage() {
   const [initialAllowanceRate, setInitialAllowanceRate] = useState(20);
   const [annualAllowanceRate, setAnnualAllowanceRate] = useState(10);
   const [depreciationSchedule, setDepreciationSchedule] = useState<any[]>([]);
+  
+  const [isSaleDialogOpen, setIsSaleDialogOpen] = useState(false);
+  const [assetToSell, setAssetToSell] = useState<Expenditure | null>(null);
+  const [salePrice, setSalePrice] = useState(0);
+  const [saleDate, setSaleDate] = useState(new Date().toISOString().split('T')[0]);
+
 
   useEffect(() => {
     if (!editingAsset) {
@@ -253,8 +260,6 @@ export default function FinancialsPage() {
     try {
         const firstYearDepreciation = depreciationSchedule[0]?.depreciation || 0;
         
-        // This logic assumes we are only applying one period of depreciation at a time.
-        // It replaces the first (and only) entry.
         const newEntry = {
             date: new Date().toISOString(),
             amount: firstYearDepreciation,
@@ -266,10 +271,10 @@ export default function FinancialsPage() {
             usefulLife,
             salvageValue,
             depreciationRate,
-            depreciationEntries: [newEntry] // Overwrite with the first year's calculation
+            depreciationEntries: [newEntry] 
         };
 
-        await updateDoc(doc(db, 'requests', editingAsset.id), updateData);
+        await updateDoc(doc(db, 'requests', editingAsset.id), updateData as any);
         
         toast({ title: 'Depreciation Calculated', description: 'The asset book value has been updated.' });
         setIsDepreciationDialogOpen(false);
@@ -278,12 +283,38 @@ export default function FinancialsPage() {
         toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
     }
   };
+  
+  const handleOpenSaleDialog = (asset: Expenditure) => {
+    setAssetToSell(asset);
+    setSalePrice(0);
+    setSaleDate(new Date().toISOString().split('T')[0]);
+    setIsSaleDialogOpen(true);
+  };
 
+  const handleConfirmSale = async () => {
+    if (!assetToSell) return;
+
+    const saleDetails = {
+      salePrice: salePrice,
+      saleDate: saleDate,
+    };
+
+    try {
+      await updateDoc(doc(db, 'requests', assetToSell.id), {
+        saleDetails: saleDetails
+      });
+      toast({ title: 'Asset Sold', description: `${assetToSell.description} has been marked as sold.` });
+      setIsSaleDialogOpen(false);
+      setAssetToSell(null);
+    } catch (error: any) {
+      toast({ title: 'Error Selling Asset', description: error.message, variant: 'destructive' });
+    }
+  };
 
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
   const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds, currency]);
-  const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency, handleOpenDepreciationDialog), [currency]);
+  const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency, handleOpenDepreciationDialog, handleOpenSaleDialog), [currency]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -315,9 +346,13 @@ export default function FinancialsPage() {
   const fixedAssetsData = useMemo(() => {
     return expenditureData.filter(e => {
         const category = expenseCategories.find(c => c.id === e.expenseCategoryId);
-        return category?.type === 'Non-Current Asset (for Balance Sheet)';
+        return category?.type === 'Non-Current Asset (for Balance Sheet)' && !e.saleDetails;
     });
   }, [expenditureData, expenseCategories]);
+  
+  const soldAssetsData = useMemo(() => {
+    return expenditureData.filter(e => e.saleDetails);
+  }, [expenditureData]);
 
 
   return (
@@ -325,10 +360,11 @@ export default function FinancialsPage() {
       <PageHeader title="Financials" description="An overview of your company's income and expenditures." />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4 grid w-full grid-cols-3">
+        <TabsList className="mb-4 grid w-full grid-cols-4">
             <TabsTrigger value="overview">Financial Overview</TabsTrigger>
             <TabsTrigger value="classification">Expenditure Classification</TabsTrigger>
             <TabsTrigger value="fixed-assets">Fixed Assets</TabsTrigger>
+            <TabsTrigger value="sold-assets">Sold Assets</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5 mb-8">
@@ -551,6 +587,51 @@ export default function FinancialsPage() {
                 </CardContent>
             </Card>
         </TabsContent>
+         <TabsContent value="sold-assets">
+            <Card>
+                <CardHeader>
+                    <CardTitle>Sold Assets</CardTitle>
+                    <CardDescription>A register of all previously owned assets that have been sold.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>Asset Description</TableHead>
+                                <TableHead>Purchase Date</TableHead>
+                                <TableHead>Sale Date</TableHead>
+                                <TableHead className="text-right">Original Cost</TableHead>
+                                <TableHead className="text-right">Sale Price</TableHead>
+                                <TableHead className="text-right">Gain / (Loss)</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {soldAssetsData.length > 0 ? (
+                                soldAssetsData.map(asset => {
+                                    const gainLoss = (asset.saleDetails?.salePrice || 0) - asset.totalCost;
+                                    return (
+                                        <TableRow key={asset.id}>
+                                            <TableCell>{asset.description}</TableCell>
+                                            <TableCell>{format(new Date(asset.date), 'PPP')}</TableCell>
+                                            <TableCell>{asset.saleDetails ? format(new Date(asset.saleDetails.saleDate), 'PPP') : 'N/A'}</TableCell>
+                                            <TableCell className="text-right">{currency}{asset.totalCost.toFixed(2)}</TableCell>
+                                            <TableCell className="text-right">{currency}{(asset.saleDetails?.salePrice || 0).toFixed(2)}</TableCell>
+                                            <TableCell className={`text-right font-semibold ${gainLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                {gainLoss >= 0 ? `${currency}${gainLoss.toFixed(2)}` : `(${currency}${Math.abs(gainLoss).toFixed(2)})`}
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                })
+                            ) : (
+                                <TableRow>
+                                    <TableCell colSpan={6} className="h-24 text-center">No assets have been sold.</TableCell>
+                                </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                </CardContent>
+            </Card>
+        </TabsContent>
       </Tabs>
 
        <Dialog open={isCategoryDialogOpen} onOpenChange={setIsCategoryDialogOpen}>
@@ -646,7 +727,7 @@ export default function FinancialsPage() {
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="annual-allowance-rate">Annual Allowance Rate (%)</Label>
-                                <Input id="annual-allowance-rate" type="number" step="0.01" value={annualAllowanceRate(Number(e.target.value))}/>
+                                <Input id="annual-allowance-rate" type="number" step="0.01" value={annualAllowanceRate} onChange={(e) => setAnnualAllowanceRate(Number(e.target.value))}/>
                             </div>
                         </>
                     )}
@@ -680,6 +761,40 @@ export default function FinancialsPage() {
                  <DialogFooter>
                     <Button variant="outline" onClick={() => setIsDepreciationDialogOpen(false)}>Cancel</Button>
                     <Button onClick={handleSaveDepreciation}>Save Depreciation</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+        
+        <Dialog open={isSaleDialogOpen} onOpenChange={setIsSaleDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Record Asset Sale</DialogTitle>
+                    <DialogDescription>Record the sale of "{assetToSell?.description}".</DialogDescription>
+                </DialogHeader>
+                <div className="py-4 space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="sale-price">Sale Price</Label>
+                        <Input
+                            id="sale-price"
+                            type="number"
+                            step="0.01"
+                            value={salePrice}
+                            onChange={(e) => setSalePrice(Number(e.target.value))}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="sale-date">Sale Date</Label>
+                        <Input
+                            id="sale-date"
+                            type="date"
+                            value={saleDate}
+                            onChange={(e) => setSaleDate(e.target.value)}
+                        />
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsSaleDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleConfirmSale}>Confirm Sale</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
