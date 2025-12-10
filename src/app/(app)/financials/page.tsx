@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState, useEffect, useRef } from "react"
 import { writeBatch, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PageHeader } from "@/components/page-header"
@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check, UploadCloud, Paperclip } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check, UploadCloud, Paperclip, FileDown, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +29,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { ExpenseCategory, Payment, SaleDetails, PaymentStatus, Customer, DocumentReference } from "@/lib/types";
+import { ExpenseCategory, Payment, SaleDetails, PaymentStatus, Customer, DocumentReference, JobOrder } from "@/lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
@@ -41,6 +41,9 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { cn } from "@/lib/utils";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { useRouter, usePathname } from "next/navigation";
+import { PrintableDocument } from "@/components/printable-document";
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -99,6 +102,11 @@ export default function FinancialsPage() {
   const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  
+  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+  const [documentToPrint, setDocumentToPrint] = useState<{ data: JobOrder; type: 'Invoice' } | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
 
   useEffect(() => {
@@ -163,7 +171,7 @@ export default function FinancialsPage() {
           requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         } as Expenditure
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
   }, [requests, users, jobOrders])
 
   const cashReceiptsData = useMemo<Income[]>(() => {
@@ -176,7 +184,7 @@ export default function FinancialsPage() {
         method: p.method,
         amount: p.amount,
       }))
-    ).sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
+    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [jobOrders])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
@@ -445,15 +453,51 @@ export default function FinancialsPage() {
         finalCost: asset.saleDetails.salePrice || 0,
     };
     
-    sessionStorage.setItem('printableData', JSON.stringify({
+    setDocumentToPrint({
         data: mockJobOrder,
         type: 'Invoice',
-    }));
-    
-    const pdfUrl = `/pdf-viewer?source=financials-asset-sale&id=${asset.id}`;
-    sessionStorage.setItem('pdfUrl', pdfUrl);
-    sessionStorage.setItem('returnPath', pathname);
-    router.push(pdfUrl);
+    });
+    setIsPrintDialogOpen(true);
+  };
+  
+  const handleGeneratePdf = async () => {
+    if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
+
+    setIsGeneratingPdf(true);
+    try {
+        const content = printRef.current;
+        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+        const imgData = canvas.toDataURL('image/png');
+        
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = canvas.width;
+        const imgHeight = canvas.height;
+        const ratio = imgWidth / imgHeight;
+        const newImgWidth = pdfWidth;
+        const newImgHeight = newImgWidth / ratio;
+        
+        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const pdfBlob = pdf.output('blob');
+
+        const fileName = `invoice-assetsale-${documentToPrint.data.jobOrderNumber}.pdf`;
+        const filePath = `generated_documents/${fileName}`;
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+        
+        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+        
+        sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
+        router.push('/pdf-viewer');
+  
+    } catch (error: any) {
+        console.error("PDF Generation/Upload Error: ", error);
+        toast({ title: "Error Processing PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
+    } finally {
+        setIsGeneratingPdf(false);
+        setIsPrintDialogOpen(false);
+    }
   };
 
 
@@ -1072,6 +1116,28 @@ export default function FinancialsPage() {
                 onUploadComplete={handleUploadComplete}
             />
         )}
+
+        <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+                <DialogHeader>
+                    <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
+                </DialogHeader>
+                <div className="flex-1 min-h-0">
+                    <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                        <div className="flex justify-center">
+                            {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.data} type={documentToPrint.type} items={documentToPrint.data.items} />}
+                        </div>
+                    </ScrollArea>
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                        {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                        {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
 
     </div>
   )
