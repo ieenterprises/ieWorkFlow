@@ -8,12 +8,12 @@ import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useSettings } from "@/hooks/use-settings"
 import { DataTableToolbar } from "@/components/data-table-toolbar"
-import { getIncomeColumns, getExpenditureColumns, getExpectedIncomeColumns, getAccountsPayableColumns, getFixedAssetsColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
+import { getIncomeColumns, getExpenditureColumns, getExpectedIncomeColumns, getAccountsPayableColumns, getFixedAssetsColumns, getSoldAssetsColumns, type Income, type Expenditure, type ExpectedIncome } from "./columns"
 import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check, UploadCloud, Paperclip } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +29,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { ExpenseCategory, Payment, SaleDetails, PaymentStatus, Customer } from "@/lib/types";
+import { ExpenseCategory, Payment, SaleDetails, PaymentStatus, Customer, DocumentReference } from "@/lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
@@ -39,6 +39,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { useRouter, usePathname } from "next/navigation";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -67,6 +69,8 @@ export default function FinancialsPage() {
     addCustomer,
   } = useSettings();
   const { toast } = useToast();
+  const router = useRouter();
+  const pathname = usePathname();
 
   const [activeTab, setActiveTab] = useState("overview");
   const [activeExpenditureTab, setActiveExpenditureTab] = useState("unclassified");
@@ -88,11 +92,13 @@ export default function FinancialsPage() {
   
   const [isSaleDialogOpen, setIsSaleDialogOpen] = useState(false);
   const [assetToSell, setAssetToSell] = useState<Expenditure | null>(null);
-  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], description: '', paymentStatus: 'Unpaid' });
+  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], description: '', paymentStatus: 'Unpaid', saleDocuments: [] });
 
   const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
   const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
+  
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
 
 
   useEffect(() => {
@@ -170,7 +176,7 @@ export default function FinancialsPage() {
         method: p.method,
         amount: p.amount,
       }))
-    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    ).sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
   }, [jobOrders])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
@@ -315,6 +321,7 @@ export default function FinancialsPage() {
         payments: [],
         paymentStatus: 'Unpaid',
         salePrice: asset.totalCost - (asset.depreciationEntries?.[0]?.amount || 0),
+        saleDocuments: [],
     });
     setIsSaleDialogOpen(true);
   };
@@ -412,10 +419,48 @@ export default function FinancialsPage() {
     }));
   };
 
+  const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
+      setSaleDetails(prev => ({
+          ...prev,
+          saleDocuments: [...(prev?.saleDocuments || []), ...uploadedPaths]
+      }));
+      toast({ title: "Document Uploaded", description: `Attached ${uploadedPaths.length} file(s) to the asset sale.` });
+  };
+  
+  const handleGenerateSaleInvoice = (asset: Expenditure) => {
+    if (!asset.saleDetails) return;
+
+    const mockJobOrder: any = {
+        id: asset.id,
+        jobOrderNumber: `ASSET-SALE-${asset.id.substring(0, 5)}`,
+        customerName: asset.saleDetails.buyerName,
+        date: asset.saleDetails.saleDate,
+        items: [{
+            id: 'asset-item-1',
+            description: asset.saleDetails.description || `Sale of ${asset.description}`,
+            quantity: 1,
+            price: asset.saleDetails.salePrice || 0,
+        }],
+        payments: asset.saleDetails.payments || [],
+        finalCost: asset.saleDetails.salePrice || 0,
+    };
+    
+    sessionStorage.setItem('printableData', JSON.stringify({
+        data: mockJobOrder,
+        type: 'Invoice',
+    }));
+    
+    const pdfUrl = `/pdf-viewer?source=financials-asset-sale&id=${asset.id}`;
+    sessionStorage.setItem('pdfUrl', pdfUrl);
+    sessionStorage.setItem('returnPath', pathname);
+    router.push(pdfUrl);
+  };
+
 
   const incomeColumns = useMemo(() => getIncomeColumns(currency), [currency]);
   const expenditureColumns = useMemo(() => getExpenditureColumns(currency, setSelectedRowIds), [setSelectedRowIds, currency]);
   const fixedAssetsColumns = useMemo(() => getFixedAssetsColumns(currency, handleOpenDepreciationDialog, handleOpenSaleDialog), [currency]);
+  const soldAssetsColumns = useMemo(() => getSoldAssetsColumns(currency, handleGenerateSaleInvoice), [currency, handleGenerateSaleInvoice]);
   const expectedIncomeColumns = useMemo(() => getExpectedIncomeColumns(currency), [currency]);
   const accountsPayableColumns = useMemo(() => getAccountsPayableColumns(currency), [currency]);
 
@@ -695,41 +740,9 @@ export default function FinancialsPage() {
                     <CardDescription>A register of all previously owned assets that have been sold.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Asset Description</TableHead>
-                                <TableHead>Purchase Date</TableHead>
-                                <TableHead>Sale Date</TableHead>
-                                <TableHead className="text-right">Original Cost</TableHead>
-                                <TableHead className="text-right">Sale Price</TableHead>
-                                <TableHead className="text-right">Gain / (Loss)</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {soldAssetsData.length > 0 ? (
-                                soldAssetsData.map(asset => {
-                                    const gainLoss = (asset.saleDetails?.salePrice || 0) - asset.totalCost;
-                                    return (
-                                        <TableRow key={asset.id}>
-                                            <TableCell>{asset.description}</TableCell>
-                                            <TableCell>{format(new Date(asset.date), 'PPP')}</TableCell>
-                                            <TableCell>{asset.saleDetails ? format(new Date(asset.saleDetails.saleDate), 'PPP') : 'N/A'}</TableCell>
-                                            <TableCell className="text-right">{currency}{asset.totalCost.toFixed(2)}</TableCell>
-                                            <TableCell className="text-right">{currency}{(asset.saleDetails?.salePrice || 0).toFixed(2)}</TableCell>
-                                            <TableCell className={`text-right font-semibold ${gainLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                                {gainLoss >= 0 ? `${currency}${gainLoss.toFixed(2)}` : `(${currency}${Math.abs(gainLoss).toFixed(2)})`}
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                })
-                            ) : (
-                                <TableRow>
-                                    <TableCell colSpan={6} className="h-24 text-center">No assets have been sold.</TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
+                    <DataTable columns={soldAssetsColumns} data={soldAssetsData}>
+                      <DataTableToolbar filterColumn="description" />
+                    </DataTable>
                 </CardContent>
             </Card>
         </TabsContent>
@@ -969,6 +982,25 @@ export default function FinancialsPage() {
                                     ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                                 </div>
                             </div>
+                            <Separator/>
+                             <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Sale Documents</Label>
+                                    <Button size="sm" variant="outline" type="button" onClick={() => setIsUploadDialogOpen(true)}>
+                                        <UploadCloud className="mr-2 h-4 w-4"/> Upload
+                                    </Button>
+                                </div>
+                                <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                                     {(saleDetails.saleDocuments || []).length > 0 ? (
+                                         (saleDetails.saleDocuments || []).map(doc => (
+                                             <div key={doc.path} className="flex items-center gap-2 text-sm p-1">
+                                                 <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                 <span className="truncate flex-1">{doc.path.split('/').pop()}</span>
+                                             </div>
+                                         ))
+                                     ) : <p className="text-xs text-center text-muted-foreground p-2">No documents uploaded.</p>}
+                                </div>
+                            </div>
                         </div>
                         <div className="space-y-2">
                             <Label>Item Being Sold</Label>
@@ -1030,6 +1062,16 @@ export default function FinancialsPage() {
             </form>
           </DialogContent>
         </Dialog>
+        
+        {assetToSell && (
+            <DocumentUploadDialog 
+                isOpen={isUploadDialogOpen}
+                onOpenChange={setIsUploadDialogOpen}
+                assetSale={{ assetId: assetToSell.id, buyerName: saleDetails.buyerName || 'Unknown' }}
+                subfolder="receipts"
+                onUploadComplete={handleUploadComplete}
+            />
+        )}
 
     </div>
   )
