@@ -235,6 +235,7 @@ export type SaleDetails = {
     payments?: Payment[];
     description?: string;
     paymentStatus?: PaymentStatus;
+    saleDocuments?: DocumentReference[];
 };
 
 export type Request = {
@@ -933,4 +934,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
 

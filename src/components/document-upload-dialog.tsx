@@ -13,13 +13,17 @@ import { JobOrder, Request, DocumentReference, FileItem } from "@/lib/types";
 import { uploadFile, createFolder, listItems } from "@/lib/firebase-storage";
 import { Loader2, FolderPlus } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea } from "./ui/scroll-area";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   jobOrder?: JobOrder | null;
   requisition?: Request | null;
+  assetSale?: {
+    assetId: string;
+    buyerName: string;
+  } | null;
   subfolder?: string;
   onUploadComplete: (uploadedPaths: DocumentReference[]) => void;
 };
@@ -29,6 +33,7 @@ export function DocumentUploadDialog({
   onOpenChange,
   jobOrder,
   requisition,
+  assetSale,
   subfolder,
   onUploadComplete,
 }: DocumentUploadDialogProps) {
@@ -53,13 +58,15 @@ export function DocumentUploadDialog({
           path = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
       } else if (requisition) {
           path = `requests/${requisition.id}`;
+      } else if (assetSale) {
+          path = `asset_sales/${assetSale.assetId}_${assetSale.buyerName.replace(/\s+/g, '_')}`;
       }
       
       if (subfolder) {
           return `${path}/${subfolder}`;
       }
       return path;
-  }, [jobOrder, requisition, subfolder]);
+  }, [jobOrder, requisition, assetSale, subfolder]);
   
   
   const fetchFolders = useCallback(async () => {

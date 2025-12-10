@@ -7,7 +7,7 @@ import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
 import { Checkbox } from "@/components/ui/checkbox"
 import { Button } from "@/components/ui/button"
-import { MoreHorizontal } from "lucide-react"
+import { MoreHorizontal, FileText } from "lucide-react"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import type { Expenditure as ExpenditureType } from '@/lib/types';
 
@@ -253,6 +253,57 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
             </DropdownMenu>
         ),
     },
+];
+
+export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
+    {
+        accessorKey: "description",
+        header: "Asset Description",
+    },
+    {
+        id: 'saleDate',
+        header: "Sale Date",
+        accessorFn: row => row.saleDetails?.saleDate,
+        cell: ({ row }) => row.original.saleDetails ? format(new Date(row.original.saleDetails.saleDate), 'PPP') : 'N/A'
+    },
+    {
+        id: 'buyerName',
+        header: "Buyer",
+        accessorFn: row => row.saleDetails?.buyerName,
+    },
+    {
+        id: 'originalCost',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Original Cost" />,
+        accessorFn: row => row.totalCost,
+        cell: ({ row }) => currencyFormatter(row.original.totalCost, currency)
+    },
+    {
+        id: 'salePrice',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Sale Price" />,
+        accessorFn: row => row.saleDetails?.salePrice || 0,
+        cell: ({ row }) => currencyFormatter(row.original.saleDetails?.salePrice || 0, currency)
+    },
+    {
+        id: 'gainLoss',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Gain/(Loss)" />,
+        accessorFn: row => (row.saleDetails?.salePrice || 0) - row.totalCost,
+        cell: ({ row }) => {
+            const gainLoss = (row.original.saleDetails?.salePrice || 0) - row.original.totalCost;
+            return (
+                <div className={gainLoss >= 0 ? 'text-green-600' : 'text-red-600'}>
+                    {currencyFormatter(gainLoss, currency)}
+                </div>
+            )
+        }
+    },
+    {
+        id: 'actions',
+        cell: ({ row }) => (
+            <Button variant="outline" size="sm" onClick={() => onGenerateInvoice(row.original)}>
+                <FileText className="mr-2 h-4 w-4" /> Generate Invoice
+            </Button>
+        )
+    }
 ];
 
 export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIncome>[] => [
