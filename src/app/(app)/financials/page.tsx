@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,13 +29,17 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { ExpenseCategory, Payment, SaleDetails, PaymentStatus } from "@/lib/types";
+import { ExpenseCategory, Payment, SaleDetails, PaymentStatus, Customer } from "@/lib/types";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { format } from "date-fns";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { cn } from "@/lib/utils";
+
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -59,6 +63,8 @@ export default function FinancialsPage() {
     updateExpenseCategory,
     deleteExpenseCategory,
     paymentTypes,
+    customers,
+    addCustomer,
   } = useSettings();
   const { toast } = useToast();
 
@@ -83,6 +89,10 @@ export default function FinancialsPage() {
   const [isSaleDialogOpen, setIsSaleDialogOpen] = useState(false);
   const [assetToSell, setAssetToSell] = useState<Expenditure | null>(null);
   const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], description: '', paymentStatus: 'Unpaid' });
+
+  const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
 
 
   useEffect(() => {
@@ -304,16 +314,56 @@ export default function FinancialsPage() {
         description: `Sale of ${asset.description}`,
         payments: [],
         paymentStatus: 'Unpaid',
-        // The sale price will be the book value by default, can be edited
         salePrice: asset.totalCost - (asset.depreciationEntries?.[0]?.amount || 0),
     });
     setIsSaleDialogOpen(true);
   };
+  
+  const handleSelectCustomer = (customerId: string) => {
+    const customer = customers.find(c => c.id === customerId);
+    if (customer) {
+        setSaleDetails(prev => ({ ...prev, buyerName: customer.name }));
+    }
+    setCustomerPopoverOpen(false);
+  };
+
+  const handleCreateNewCustomer = (name: string) => {
+    setNewCustomerName(name);
+    setIsNewCustomerDialogOpen(true);
+  };
+
+  const handleSaveNewCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const name = formData.get("name") as string;
+    const email = formData.get("email") as string;
+    const phone = formData.get("phone") as string;
+
+    if (!name) {
+      toast({ title: "Name is required", variant: "destructive" });
+      return;
+    }
+    try {
+      await addCustomer({ name, email, phone });
+      toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
+      const newCustomer = customers.find(c => c.name === name);
+      if (newCustomer) {
+          handleSelectCustomer(newCustomer.id);
+      }
+      setIsNewCustomerDialogOpen(false);
+      setCustomerPopoverOpen(false);
+    } catch (error: any) {
+      toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
+    }
+  };
+
 
   const handleConfirmSale = async () => {
-    if (!assetToSell) return;
+    if (!assetToSell || !saleDetails.buyerName) {
+      toast({ title: "Buyer Name Required", description: "Please select or create a customer.", variant: "destructive" });
+      return;
+    }
 
-    // Recalculate payment status
     const totalPaid = (saleDetails.payments || []).reduce((acc, p) => acc + p.amount, 0);
     const salePrice = saleDetails.salePrice || 0;
     let finalPaymentStatus: PaymentStatus = 'Unpaid';
@@ -826,9 +876,45 @@ export default function FinancialsPage() {
                     <>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                         <div className="space-y-4">
-                             <div className="grid grid-cols-4 items-center gap-4">
+                            <div className="grid grid-cols-4 items-center gap-4">
                                 <Label htmlFor="buyer-name" className="text-right">Customer</Label>
-                                <Input id="buyer-name" value={saleDetails.buyerName} onChange={(e) => setSaleDetails(prev => ({...prev, buyerName: e.target.value}))} className="col-span-3"/>
+                                <div className="col-span-3">
+                                    <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button variant="outline" role="combobox" className="w-full justify-between">
+                                                <span className="truncate">{saleDetails.buyerName || "Select or create customer..."}</span>
+                                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                            <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                                <CommandInput 
+                                                    placeholder="Search or type to create..." 
+                                                    onValueChange={(search) => setNewCustomerName(search)}
+                                                />
+                                                <CommandList>
+                                                    <CommandEmpty>
+                                                        <Button variant="ghost" className="w-full" onClick={() => handleCreateNewCustomer(newCustomerName)}>
+                                                            Create "{newCustomerName}"
+                                                        </Button>
+                                                    </CommandEmpty>
+                                                    <CommandGroup>
+                                                        {customers.map(c => (
+                                                            <CommandItem
+                                                                key={c.id}
+                                                                value={c.name}
+                                                                onSelect={() => handleSelectCustomer(c.id)}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", saleDetails.buyerName === c.name ? "opacity-100" : "opacity-0")}/>
+                                                                {c.name}
+                                                            </CommandItem>
+                                                        ))}
+                                                    </CommandGroup>
+                                                </CommandList>
+                                            </Command>
+                                        </PopoverContent>
+                                    </Popover>
+                                </div>
                             </div>
                              <div className="grid grid-cols-4 items-start gap-4 pt-2">
                                 <Label htmlFor="sale-description" className="text-right pt-2">Description</Label>
@@ -913,6 +999,36 @@ export default function FinancialsPage() {
                     </>
                 )}
             </DialogContent>
+        </Dialog>
+        
+        {/* Add New Customer Dialog */}
+        <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
+          <DialogContent>
+            <form onSubmit={handleSaveNewCustomer}>
+              <DialogHeader>
+                <DialogTitle>Create New Customer</DialogTitle>
+                <DialogDescription>Add a new customer to your client base.</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                    <Label htmlFor="new-customer-name">Name</Label>
+                    <Input id="new-customer-name" name="name" defaultValue={newCustomerName} required />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-customer-email">Email</Label>
+                    <Input id="new-customer-email" name="email" type="email" />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-customer-phone">Phone</Label>
+                    <Input id="new-customer-phone" name="phone" />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>Cancel</Button>
+                <Button type="submit">Save Customer</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
         </Dialog>
 
     </div>
