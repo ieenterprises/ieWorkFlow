@@ -228,6 +228,13 @@ export type CapitalAllowanceEntry = {
     annualAllowance: number;
 };
 
+export type SaleDetails = {
+    salePrice: number;
+    saleDate: string;
+    buyerName?: string;
+    payments: Payment[];
+};
+
 export type Request = {
     id: string;
     jobOrderId?: string;
@@ -257,11 +264,7 @@ export type Request = {
     depreciationRate?: number; // For Reducing Balance
     depreciationEntries?: DepreciationEntry[];
     capitalAllowanceEntries?: CapitalAllowanceEntry[]; // For tax purposes
-    saleDetails?: {
-        salePrice: number;
-        saleDate: string;
-        buyerName?: string;
-    };
+    saleDetails?: SaleDetails;
 }
 
 export type WorkshopStage = {
@@ -928,5 +931,6 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
 
 
