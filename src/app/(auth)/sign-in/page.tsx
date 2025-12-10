@@ -79,12 +79,6 @@ export default function SignInPage() {
                     Back to Home
                 </Link>
             </Button>
-            {loggedInUser && (
-                 <Button variant="outline" size="sm" onClick={handleLogout}>
-                    <LogOut className="mr-2 h-4 w-4" />
-                    Sign Out
-                </Button>
-            )}
              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
                 <RefreshCw className="mr-2 h-4 w-4" />
                 Refresh
