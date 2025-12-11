@@ -317,17 +317,17 @@ export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset
     {
         id: 'gainLoss',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Gain/(Loss)" />,
-        accessorFn: row => {
-             const cost = row.totalCost;
-            const depreciation = (row.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
-            const nbv = cost - depreciation;
-            return (row.saleDetails?.salePrice || 0) - nbv;
+        accessorFn: (row) => {
+            if (!row.saleDetails) return 0;
+            const cost = row.totalCost;
+            // The depreciationEntries should reflect the total accumulated depreciation up to the point of sale.
+            // Assuming the first entry holds the relevant total accumulated value for this simplified context.
+            const accumulatedDepreciation = (row.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+            const netBookValue = cost - accumulatedDepreciation;
+            return row.saleDetails.salePrice - netBookValue;
         },
         cell: ({ row }) => {
-            const cost = row.original.totalCost;
-            const depreciation = (row.original.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
-            const nbv = cost - depreciation;
-            const gainLoss = (row.original.saleDetails?.salePrice || 0) - nbv;
+            const gainLoss = row.getValue("gainLoss") as number;
             return (
                 <div className={gainLoss >= 0 ? 'text-green-600' : 'text-red-600'}>
                     {currencyFormatter(gainLoss, currency)}
