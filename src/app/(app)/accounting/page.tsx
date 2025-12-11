@@ -230,9 +230,12 @@ export default function AccountingPage() {
         
         const depreciationData = allRequests
             .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
-            .flatMap(req => (req.depreciationEntries || []).filter(entry => isWithinInterval(new Date(entry.date), periodInterval)))
+            .flatMap(req => (req.depreciationEntries || []).filter(entry => 
+                isWithinInterval(new Date(entry.date), periodInterval) &&
+                (!req.saleDetails || new Date(entry.date) <= new Date(req.saleDetails.saleDate)) // Exclude depreciation after sale
+            ))
             .map(entry => ({ description: `Depreciation`, amount: entry.amount, date: entry.date, vendorName: 'N/A' }));
-        
+
         const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
         if (depreciationData.length > 0) {
             depreciationByCategory['Depreciation'] = { total: 0, items: depreciationData };
@@ -344,11 +347,13 @@ export default function AccountingPage() {
         const netCashFromOperations = totalCashInFromOps - totalCashOutFromOps;
 
         // Cash Flow from Investing Activities
-        const purchaseOfPPE = filteredRequests
-            .filter(req => 
-                expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' &&
-                !req.saleDetails // Exclude if sold
-            )
+        const purchaseOfPPE = allRequests
+            .filter(req => {
+                const isCapex = expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
+                const wasPurchasedInPeriod = isWithinInterval(new Date(req.date), periodInterval);
+                const wasSoldInPeriod = req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval);
+                return isCapex && wasPurchasedInPeriod && !wasSoldInPeriod;
+            })
             .reduce((sum, req) => sum + req.totalCost, 0);
             
         const proceedsFromSaleOfAssets = allRequests
