@@ -217,8 +217,8 @@ export default function AccountingPage() {
                 amount: req.totalCost,
                 category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
-
-        const operatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
+        
+        const cashOperatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
             if (!acc[categoryKey]) {
                 acc[categoryKey] = { total: 0, items: [] };
@@ -228,13 +228,12 @@ export default function AccountingPage() {
             return acc;
         }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
         
-        // Add manual operating expenses to the category list
         manualOperatingExpenses.forEach(expense => {
             const categoryKey = `${expense.description}`;
-            if (!operatingExpensesByCategory[categoryKey]) {
-                operatingExpensesByCategory[categoryKey] = { total: 0, items: [] };
+            if (!cashOperatingExpensesByCategory[categoryKey]) {
+                cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] };
             }
-            operatingExpensesByCategory[categoryKey].total += expense.amount;
+            cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
         const depreciationData = approvedRequests
@@ -262,14 +261,15 @@ export default function AccountingPage() {
             depreciationByCategory[categoryKey].total += dep.amount;
             depreciationByCategory[categoryKey].items.push(dep);
         });
-
-        const allOperatingExpenses = { ...operatingExpensesByCategory, ...depreciationByCategory };
+        
+        // For Income Statement: Combine cash expenses and non-cash depreciation
+        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
 
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + totalManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalDepreciation + totalManualOperatingExpenses;
+        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalManualOperatingExpenses + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
 
         // Balance Sheet Calculations (using all-time data for balances)
@@ -387,19 +387,16 @@ export default function AccountingPage() {
                 const category = expenseCategories.find(c => c.id === request?.expenseCategoryId);
                 return category?.type === 'Operating Expense (for Income Statement)';
             });
-
-        const cashOutflowsCostOfSales = cashOutflowsCostOfSalesData.reduce((sum, p) => sum + p.amount, 0);
-        const cashOutflowsOperating = cashOutflowsOperatingData.reduce((sum, p) => sum + p.amount, 0);
-            
-        const totalCashIn = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
-        const totalCashOut = cashOutflowsCostOfSales + cashOutflowsOperating + totalManualOperatingExpenses + totalManualCostOfSales; // Assuming manual entries are cash
-        const netCashFromOperations = totalCashIn - totalCashOut;
         
-        // Combine cash outflows for detailed view, ensuring no depreciation
+        // For detailed cash flow view, we combine all cash outflows by category
         const cashOutflowsForDisplay = {
-             ...costOfSalesByCategory,
-            ...operatingExpensesByCategory
+            ...costOfSalesByCategory,
+            ...cashOperatingExpensesByCategory,
         };
+
+        const totalCashIn = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
+        const totalCashOut = Object.values(cashOutflowsForDisplay).reduce((acc, { total }) => acc + total, 0);
+        const netCashFromOperations = totalCashIn - totalCashOut;
 
         const cashFlowData = {
             inflows: cashInflowsByCategory,
@@ -422,7 +419,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, 
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory: allOperatingExpenses, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
     }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes]);
     
@@ -822,7 +819,7 @@ export default function AccountingPage() {
                                 <TableBody>
                                     <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash and bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
                                         <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
