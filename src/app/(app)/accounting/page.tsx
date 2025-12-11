@@ -65,6 +65,7 @@ export default function AccountingPage() {
     const [manualOperatingExpenses, setManualOperatingExpenses] = useState<ManualAdjustment[]>([]);
     const [manualCostOfSales, setManualCostOfSales] = useState<ManualAdjustment[]>([]);
     
+    // New Liability States
     const [manualAccruedExpenses, setManualAccruedExpenses] = useState<ManualAdjustment[]>([]);
     const [manualTaxPayable, setManualTaxPayable] = useState<ManualAdjustment[]>([]);
     const [manualShortTermLoans, setManualShortTermLoans] = useState<ManualAdjustment[]>([]);
@@ -72,6 +73,7 @@ export default function AccountingPage() {
     const [manualLeaseLiabilities, setManualLeaseLiabilities] = useState<ManualAdjustment[]>([]);
     const [manualDeferredTaxes, setManualDeferredTaxes] = useState<ManualAdjustment[]>([]);
     
+    // New Investing States
     const [manualIntangibleAssets, setManualIntangibleAssets] = useState<ManualAdjustment[]>([]);
     const [manualInvestmentIncome, setManualInvestmentIncome] = useState<ManualAdjustment[]>([]);
 
@@ -290,7 +292,7 @@ export default function AccountingPage() {
             .filter(req => req.saleDetails)
             .reduce((sum, req) => sum + (req.saleDetails?.salePrice || 0), 0);
 
-        const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeManualCashOut = manualOperatingExpenses.reduce((s,i)=>s+i.amount,0) + manualCostOfSales.reduce((s,i)=>s+i.amount,0) + manualDrawings.reduce((s,i)=>s+i.amount,0);
         const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0) + totalManualInvestmentIncome;
@@ -589,6 +591,8 @@ export default function AccountingPage() {
                                     {renderAdjustmentCategory("Manual Cost of Sales", 'costOfSales', manualCostOfSales, totalManualCostOfSales)}
                                     <Separator />
                                     {renderAdjustmentCategory("Manual Operating Expenses", 'operating', manualOperatingExpenses, totalManualOperatingExpenses)}
+                                    <Separator/>
+                                    {renderAdjustmentCategory("Investment Income/Interest", 'investmentIncome', manualInvestmentIncome, totalManualInvestmentIncome)}
                                 </AccordionContent>
                             </AccordionItem>
                             <AccordionItem value="item-3">
@@ -603,10 +607,6 @@ export default function AccountingPage() {
                                      <p className="font-bold text-md pt-2">Investing Activities</p>
                                     {renderAdjustmentCategory("Manual Investing Inflows", 'investingInflow', manualInvestingInflows, totalManualInvestingInflows)}
                                     {renderAdjustmentCategory("Manual Investing Outflows", 'investingOutflow', manualInvestingOutflows, totalManualInvestingOutflows)}
-                                    <Separator />
-                                     <p className="font-bold text-md pt-2">Financing Activities</p>
-                                    {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital)}
-                                    {renderAdjustmentCategory("Drawings", 'drawings', manualDrawings, totalManualDrawings)}
                                 </AccordionContent>
                             </AccordionItem>
                         </Accordion>
@@ -965,4 +965,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
