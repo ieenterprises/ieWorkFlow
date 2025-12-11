@@ -237,7 +237,6 @@ export default function AccountingPage() {
             operatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
-        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
         const depreciationData = approvedRequests
             .filter(req => {
                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
@@ -247,22 +246,25 @@ export default function AccountingPage() {
                 (req.depreciationEntries || [])
                     .filter(entry => isWithinInterval(new Date(entry.date), { start: fromDate, end: endOfToDate }))
                     .map(entry => ({
-                        description: req.description,
-                        amount: entry.amount
+                        description: `Depreciation on ${req.description}`,
+                        amount: entry.amount,
+                        vendorName: 'N/A', // Placeholder for details table
+                        date: entry.date,
                     }))
             );
         
-        let totalDepreciation = 0;
+        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
         depreciationData.forEach(dep => {
-            const categoryName = `Depreciation (${dep.description})`;
-             if (!depreciationByCategory[categoryName]) {
-                depreciationByCategory[categoryName] = { total: 0, items: [] };
+            const categoryKey = dep.description;
+             if (!depreciationByCategory[categoryKey]) {
+                depreciationByCategory[categoryKey] = { total: 0, items: [] };
             }
-            depreciationByCategory[categoryName].total += dep.amount;
-            totalDepreciation += dep.amount;
+            depreciationByCategory[categoryKey].total += dep.amount;
+            depreciationByCategory[categoryKey].items.push(dep);
         });
 
         const allOperatingExpenses = { ...operatingExpensesByCategory, ...depreciationByCategory };
+        const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
 
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + totalManualCostOfSales;
@@ -820,7 +822,7 @@ export default function AccountingPage() {
                                 <TableBody>
                                     <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
                                         <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
@@ -828,9 +830,9 @@ export default function AccountingPage() {
 
                                     <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.outflows).map(([category, { total }]) => (
-                                        <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
+                                        <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">{currencyFormatter(total)}</TableCell></TableRow>
                                     ))}
-                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash &amp; Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOutflows)})</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash &amp; Bank Outflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOutflows)}</TableCell></TableRow>
 
                                     <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                     
@@ -888,5 +890,5 @@ export default function AccountingPage() {
         </div>
     );
 }
-
+    
     
