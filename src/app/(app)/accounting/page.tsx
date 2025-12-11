@@ -233,10 +233,22 @@ export default function AccountingPage() {
             .flatMap(req => (req.depreciationEntries || []).filter(entry => isWithinInterval(new Date(entry.date), periodInterval)))
             .map(entry => ({ description: `Depreciation`, amount: entry.amount, date: entry.date, vendorName: 'N/A' }));
         
-        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {
-            'Depreciation': { total: 0, items: depreciationData }
-        };
-        depreciationData.forEach(dep => { depreciationByCategory['Depreciation'].total += dep.amount; });
+        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
+        if (depreciationData.length > 0) {
+            depreciationByCategory['Depreciation'] = { total: 0, items: depreciationData };
+            depreciationData.forEach(dep => { depreciationByCategory['Depreciation'].total += dep.amount; });
+        }
+        
+        // --- Gain/Loss on Asset Disposal ---
+        const gainLossOnDisposal = approvedRequests
+            .filter(req => req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval))
+            .reduce((sum, req) => {
+                const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+                const nbv = req.totalCost - accumulatedDepreciation;
+                const gainLoss = (req.saleDetails?.salePrice || 0) - nbv;
+                return sum + gainLoss;
+            }, 0);
+
 
         const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
@@ -246,6 +258,7 @@ export default function AccountingPage() {
         const grossProfit = totalRevenue - costOfSales;
         const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalManualOperatingExpenses + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
+        const netProfit = operatingProfit + gainLossOnDisposal;
         
         // --- BALANCE SHEET ---
         const allJobOrders = jobOrders; 
@@ -260,7 +273,7 @@ export default function AccountingPage() {
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
-            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' && !req.saleDetails)
             .map(req => {
                 const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
                 return {
@@ -310,7 +323,7 @@ export default function AccountingPage() {
         const nonCurrentLiabilities = manualNonCurrentLiabilities;
 
         const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
-        const retainedEarnings = operatingProfit;
+        const retainedEarnings = netProfit;
         const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
         
@@ -334,7 +347,10 @@ export default function AccountingPage() {
 
         // Cash Flow from Investing Activities
         const purchaseOfPPE = filteredRequests
-            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
+            .filter(req => 
+                expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' &&
+                (!req.saleDetails || !isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval))
+            )
             .reduce((sum, req) => sum + req.totalCost, 0);
             
         const proceedsFromSaleOfAssets = allRequests
@@ -372,7 +388,7 @@ export default function AccountingPage() {
         };
 
         const financialSummary = {
-            totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
+            totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit, netProfit, gainLossOnDisposal,
             accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, 
             totalCurrentLiabilities: currentLiabilities,
@@ -587,10 +603,17 @@ export default function AccountingPage() {
                                                 <TableCell></TableCell>
                                                 <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
                                             </TableRow>
+                                            {financialSummary.gainLossOnDisposal !== 0 && (
+                                                <TableRow>
+                                                    <TableCell className="pl-8">{financialSummary.gainLossOnDisposal > 0 ? 'Gain' : 'Loss'} on Asset Disposal</TableCell>
+                                                    <TableCell></TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(financialSummary.gainLossOnDisposal)}</TableCell>
+                                                </TableRow>
+                                            )}
                                              <TableRow className="font-bold">
                                                 <TableCell>Net Profit</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                                <TableCell className="text-right">{currencyFormatter(financialSummary.netProfit)}</TableCell>
                                             </TableRow>
                                         </TableBody>
                                     </Table>
@@ -792,13 +815,13 @@ export default function AccountingPage() {
                                 <TableBody>
                                     <TableRow className="font-semibold"><TableCell colSpan={2}>1. Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash and bank Inflows from Customers:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => (
                                         <TableRow key={method}><TableCell className="pl-12">{method} receipts from customers</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
                                     <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow>
 
-                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows for Operations:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => (
                                         <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">{currencyFormatter(total)}</TableCell></TableRow>
                                     ))}
@@ -874,3 +897,6 @@ export default function AccountingPage() {
     
 
 
+
+
+    
