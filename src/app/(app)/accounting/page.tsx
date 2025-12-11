@@ -809,17 +809,17 @@ export default function AccountingPage() {
                                 <TableBody>
                                     <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash Inflows from Customers:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows from Customers:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
                                         <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
-                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalInflows)}</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash & Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalInflows)}</TableCell></TableRow>
 
-                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash Outflows for Operations:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows for Operations:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.outflows).map(([category, { total }]) => (
                                         <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
                                     ))}
-                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOutflows)})</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash & Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOutflows)})</TableCell></TableRow>
 
                                     <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                     
@@ -827,8 +827,8 @@ export default function AccountingPage() {
                                     <TableRow><TableCell className="font-semibold">Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
 
                                     <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
-                                    <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
+                                    <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash and Bank at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
                                 </TableBody>
                             </Table>
                         </CardContent>
@@ -883,3 +883,4 @@ export default function AccountingPage() {
     
 
     
+
