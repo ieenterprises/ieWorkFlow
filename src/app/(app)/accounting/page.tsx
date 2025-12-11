@@ -152,7 +152,8 @@ export default function AccountingPage() {
         nonCurrentAssetsByCategory,
         accountsReceivableDetails,
         inventoryDetails,
-        accountsPayableDetails
+        accountsPayableDetails,
+        cashFlowData,
     } = useMemo(() => {
         const fromDate = date?.from || startOfYear(new Date());
         const toDate = date?.to ? date.to : endOfYear(new Date());
@@ -352,14 +353,51 @@ export default function AccountingPage() {
         const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
         
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
+        
+        // --- Cash Flow Statement Calculation (Direct Method) ---
+        const periodPaymentsIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate }));
+        const cashInflowsByCategory = periodPaymentsIn.reduce((acc, p) => {
+            if (!acc[p.method]) {
+                acc[p.method] = 0;
+            }
+            acc[p.method] += p.amount;
+            return acc;
+        }, {} as Record<string, number>);
 
-        // Cash flow statement calculation
-        const periodCashIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
-        const periodCashOut = filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate })).reduce((acc, p) => acc + p.amount, 0);
-        const cashFromOperations = periodCashIn - periodCashOut;
+        const periodPaymentsOut = filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate }));
+        
+        const cashOutflowsCostOfSales = periodPaymentsOut
+            .filter(p => {
+                const request = requests.find(r => r.id === p.requestId);
+                const category = expenseCategories.find(c => c.id === request?.expenseCategoryId);
+                return category?.type === 'Cost of Sales (for Income Statement)';
+            }).reduce((sum, p) => sum + p.amount, 0);
+            
+        const cashOutflowsOperating = periodPaymentsOut
+            .filter(p => {
+                const request = requests.find(r => r.id === p.requestId);
+                const category = expenseCategories.find(c => c.id === request?.expenseCategoryId);
+                return category?.type === 'Operating Expense (for Income Statement)';
+            }).reduce((sum, p) => sum + p.amount, 0);
 
+        const totalCashIn = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
+        const totalCashOut = cashOutflowsCostOfSales + cashOutflowsOperating + totalManualOperatingExpenses + totalManualCostOfSales; // Assuming manual entries are cash
+        const cashFromOperations = totalCashIn - totalCashOut;
         const openingCashAndBank = cashAndBank - cashFromOperations;
         
+         const cashFlowData = {
+            inflows: cashInflowsByCategory,
+            outflows: {
+                ...costOfSalesByCategory,
+                ...operatingExpensesByCategory,
+            },
+            totalInflows: totalCashIn,
+            totalOutflows: totalCashOut,
+            netFromOperations: cashFromOperations,
+            openingBalance: openingCashAndBank,
+            closingBalance: cashAndBank,
+        };
+
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit,
             accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
@@ -369,11 +407,9 @@ export default function AccountingPage() {
             totalLiabilities, 
             ownersCapital: totalManualCapital, drawings: totalManualDrawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
-            cashFromOperations,
-            openingCashBalance: openingCashAndBank
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
     }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes]);
     
@@ -674,7 +710,7 @@ export default function AccountingPage() {
                                                 </TableRow>
                                             ))}
                                             {manualAssets.map((item) => (
-                                                <TableRow key={item.id} className="text-muted-foreground">
+                                                <TableRow key={item.id}>
                                                     <TableCell className="pl-12 italic">{item.description}</TableCell>
                                                     <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
                                                     <TableCell></TableCell>
@@ -765,21 +801,34 @@ export default function AccountingPage() {
                 <TabsContent value="cash-flow">
                      <Card>
                         <CardHeader>
-                            <CardTitle>Cash Flow Statement</CardTitle>
+                            <CardTitle>Cash Flow Statement (Direct Method)</CardTitle>
                             <CardDescription>For the period {displayDate}</CardDescription>
                         </CardHeader>
                         <CardContent>
                              <Table>
                                 <TableBody>
-                                    <TableRow><TableCell className="font-semibold">Cash flow from operating activities</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                    <TableRow><TableCell className="pl-8">Net cash provided by operating activities</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.cashFromOperations)}</TableCell></TableRow>
+                                    <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="font-semibold pt-4">Cash flow from investing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="font-semibold pt-4">Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash Inflows from Customers:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
+                                        <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
+                                    ))}
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalInflows)}</TableCell></TableRow>
 
-                                    <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(financialSummary.cashFromOperations)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.openingCashBalance)}</TableCell></TableRow>
-                                    <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
+                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash Outflows for Operations:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.outflows).map(([category, { total }]) => (
+                                        <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
+                                    ))}
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOutflows)})</TableCell></TableRow>
+
+                                    <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                    
+                                    <TableRow className="pt-4"><TableCell className="font-semibold">Cash flow from investing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="font-semibold">Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
+
+                                    <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
+                                    <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
                                 </TableBody>
                             </Table>
                         </CardContent>
@@ -828,6 +877,8 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
 
     
 
