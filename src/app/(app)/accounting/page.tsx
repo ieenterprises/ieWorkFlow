@@ -285,7 +285,7 @@ export default function AccountingPage() {
         const grossProfit = totalRevenue - costOfSales;
         const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalManualOperatingExpenses + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
-        const netProfit = operatingProfit + gainLossOnDisposal;
+        const netProfit = operatingProfit + gainLossOnDisposal + totalManualInvestmentIncome;
         
         // --- BALANCE SHEET (All Time) ---
         const allTimeProceedsFromSale = allRequests
@@ -294,6 +294,7 @@ export default function AccountingPage() {
 
         const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        
         const allTimeManualCashOut = manualOperatingExpenses.reduce((s,i)=>s+i.amount,0) + manualCostOfSales.reduce((s,i)=>s+i.amount,0) + manualDrawings.reduce((s,i)=>s+i.amount,0);
         const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0) + totalManualInvestmentIncome;
 
@@ -301,7 +302,7 @@ export default function AccountingPage() {
             .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
             .reduce((sum, req) => sum + req.totalCost, 0);
         
-        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets);
+        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets + totalManualOperatingOutflows + totalManualInvestingOutflows);
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
@@ -370,7 +371,7 @@ export default function AccountingPage() {
             return sum + ((req.saleDetails?.salePrice || 0) - nbv);
         }, 0);
         
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + totalManualInvestmentIncome;
         // --- End All-time Retained Earnings ---
         
         const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
@@ -392,8 +393,9 @@ export default function AccountingPage() {
         });
 
         const totalCashOutFromOps = 
-            cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) +
-            costOfSalesData.reduce((acc, item) => acc + item.amount, 0) +
+            filteredRequests
+                .filter(req => (expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)' || expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)'))
+                .reduce((acc, item) => acc + item.totalCost, 0) +
             totalManualCostOfSales + 
             totalManualOperatingExpenses +
             totalManualOperatingOutflows;
@@ -411,7 +413,6 @@ export default function AccountingPage() {
             .filter(req => {
                 const isCapex = expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
                 const wasPurchasedInPeriod = isWithinInterval(new Date(req.date), periodInterval);
-                // Exclude if it was also sold in the same period
                 const wasSoldInPeriod = req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval);
                 return isCapex && wasPurchasedInPeriod && !wasSoldInPeriod;
             })
@@ -429,8 +430,7 @@ export default function AccountingPage() {
             },
             inflows: {
                 'Proceeds from Sale of Assets': proceedsFromSaleOfAssets,
-                'Investment Income/Interest Received': totalManualInvestmentIncome,
-                 ...manualInvestingInflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
+                ...manualInvestingInflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
             }
         };
 
@@ -695,6 +695,13 @@ export default function AccountingPage() {
                                                     <TableCell className="pl-8">{financialSummary.gainLossOnDisposal > 0 ? 'Gain' : 'Loss'} on Asset Disposal</TableCell>
                                                     <TableCell></TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(financialSummary.gainLossOnDisposal)}</TableCell>
+                                                </TableRow>
+                                            )}
+                                            {totalManualInvestmentIncome !== 0 && (
+                                                <TableRow>
+                                                    <TableCell className="pl-8">Investment Income/Interest</TableCell>
+                                                    <TableCell></TableCell>
+                                                    <TableCell className="text-right">{currencyFormatter(totalManualInvestmentIncome)}</TableCell>
                                                 </TableRow>
                                             )}
                                              <TableRow className="font-bold">
