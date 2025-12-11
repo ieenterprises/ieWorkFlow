@@ -175,8 +175,8 @@ export default function AccountingPage() {
         const periodInterval = { start: fromDate, end: endOfToDate };
 
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), periodInterval));
-        const approvedRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
-        const filteredRequests = approvedRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
+        const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
+        const filteredRequests = allRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
         // --- INCOME STATEMENT ---
         const revenueData = filteredJobOrders.map(jo => ({
@@ -228,7 +228,7 @@ export default function AccountingPage() {
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
-        const depreciationData = approvedRequests
+        const depreciationData = allRequests
             .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
             .flatMap(req => (req.depreciationEntries || []).filter(entry => isWithinInterval(new Date(entry.date), periodInterval)))
             .map(entry => ({ description: `Depreciation`, amount: entry.amount, date: entry.date, vendorName: 'N/A' }));
@@ -239,8 +239,7 @@ export default function AccountingPage() {
             depreciationData.forEach(dep => { depreciationByCategory['Depreciation'].total += dep.amount; });
         }
         
-        // --- Gain/Loss on Asset Disposal ---
-        const gainLossOnDisposal = approvedRequests
+        const gainLossOnDisposal = allRequests
             .filter(req => req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval))
             .reduce((sum, req) => {
                 const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
@@ -262,7 +261,6 @@ export default function AccountingPage() {
         
         // --- BALANCE SHEET ---
         const allJobOrders = jobOrders; 
-        const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
         
         const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -349,7 +347,7 @@ export default function AccountingPage() {
         const purchaseOfPPE = filteredRequests
             .filter(req => 
                 expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' &&
-                (!req.saleDetails || !isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval))
+                !req.saleDetails // Exclude if sold
             )
             .reduce((sum, req) => sum + req.totalCost, 0);
             
@@ -823,7 +821,7 @@ export default function AccountingPage() {
 
                                     <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => (
-                                        <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">{currencyFormatter(total)}</TableCell></TableRow>
+                                        <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
                                     ))}
                                     <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOperatingOutflows)}</TableCell></TableRow>
 
@@ -898,5 +896,7 @@ export default function AccountingPage() {
 
 
 
+
+    
 
     
