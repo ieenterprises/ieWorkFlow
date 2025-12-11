@@ -40,7 +40,10 @@ type AdjustmentCategory =
     // Non-Current Liabilities
     | 'longTermLoans'
     | 'leaseLiabilities'
-    | 'deferredTaxes';
+    | 'deferredTaxes'
+    // Investing Activities
+    | 'intangibleAssets'
+    | 'investmentIncome';
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -64,6 +67,10 @@ export default function AccountingPage() {
     const [manualLongTermLoans, setManualLongTermLoans] = useState<ManualAdjustment[]>([]);
     const [manualLeaseLiabilities, setManualLeaseLiabilities] = useState<ManualAdjustment[]>([]);
     const [manualDeferredTaxes, setManualDeferredTaxes] = useState<ManualAdjustment[]>([]);
+
+    // New Investing States
+    const [manualIntangibleAssets, setManualIntangibleAssets] = useState<ManualAdjustment[]>([]);
+    const [manualInvestmentIncome, setManualInvestmentIncome] = useState<ManualAdjustment[]>([]);
 
 
     // Dialog state
@@ -94,6 +101,8 @@ export default function AccountingPage() {
             longTermLoans: setManualLongTermLoans,
             leaseLiabilities: setManualLeaseLiabilities,
             deferredTaxes: setManualDeferredTaxes,
+            intangibleAssets: setManualIntangibleAssets,
+            investmentIncome: setManualInvestmentIncome,
         };
 
         const setter = setters[editingCategory];
@@ -124,6 +133,8 @@ export default function AccountingPage() {
             longTermLoans: setManualLongTermLoans,
             leaseLiabilities: setManualLeaseLiabilities,
             deferredTaxes: setManualDeferredTaxes,
+            intangibleAssets: setManualIntangibleAssets,
+            investmentIncome: setManualInvestmentIncome,
         };
         const setter = setters[category];
         setter(prev => prev.filter(i => i.id !== id));
@@ -142,6 +153,8 @@ export default function AccountingPage() {
     const totalManualLongTermLoans = useMemo(() => manualLongTermLoans.reduce((sum, item) => sum + item.amount, 0), [manualLongTermLoans]);
     const totalManualLeaseLiabilities = useMemo(() => manualLeaseLiabilities.reduce((sum, item) => sum + item.amount, 0), [manualLeaseLiabilities]);
     const totalManualDeferredTaxes = useMemo(() => manualDeferredTaxes.reduce((sum, item) => sum + item.amount, 0), [manualDeferredTaxes]);
+    const totalManualIntangibleAssets = useMemo(() => manualIntangibleAssets.reduce((sum, item) => sum + item.amount, 0), [manualIntangibleAssets]);
+    const totalManualInvestmentIncome = useMemo(() => manualInvestmentIncome.reduce((sum, item) => sum + item.amount, 0), [manualInvestmentIncome]);
 
 
     const { 
@@ -158,15 +171,14 @@ export default function AccountingPage() {
         const fromDate = date?.from || startOfYear(new Date());
         const toDate = date?.to ? date.to : endOfYear(new Date());
         const endOfToDate = new Date(new Date(toDate).setHours(23, 59, 59, 999));
+        
+        const periodInterval = { start: fromDate, end: endOfToDate };
 
-        const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), { start: fromDate, end: endOfToDate }));
-        
+        const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), periodInterval));
         const approvedRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
+        const filteredRequests = approvedRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
-        const filteredRequests = approvedRequests.filter(req => 
-            isWithinInterval(new Date(req.date), { start: fromDate, end: endOfToDate })
-        );
-        
+        // --- INCOME STATEMENT ---
         const revenueData = filteredJobOrders.map(jo => ({
             date: jo.date,
             description: jo.description,
@@ -175,23 +187,15 @@ export default function AccountingPage() {
         }));
 
         const costOfSalesData = filteredRequests
-            .filter(req => {
-                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                return category?.type === 'Cost of Sales (for Income Statement)';
-            })
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)')
             .map(req => ({
-                date: req.date,
-                description: req.description,
-                vendorName: req.vendorName || 'N/A',
-                amount: req.totalCost,
-                category: req.expenseCategoryName || 'Uncategorized Direct Costs'
+                date: req.date, description: req.description, vendorName: req.vendorName || 'N/A',
+                amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Direct Costs'
             }));
 
         const costOfSalesByCategory = costOfSalesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
-            if (!acc[categoryKey]) {
-                acc[categoryKey] = { total: 0, items: [] };
-            }
+            if (!acc[categoryKey]) { acc[categoryKey] = { total: 0, items: [] }; }
             acc[categoryKey].total += expense.amount;
             acc[categoryKey].items.push(expense);
             return acc;
@@ -199,138 +203,93 @@ export default function AccountingPage() {
         
         manualCostOfSales.forEach(expense => {
             const categoryKey = `${expense.description}`;
-            if (!costOfSalesByCategory[categoryKey]) {
-                costOfSalesByCategory[categoryKey] = { total: 0, items: [] };
-            }
+            if (!costOfSalesByCategory[categoryKey]) { costOfSalesByCategory[categoryKey] = { total: 0, items: [] }; }
             costOfSalesByCategory[categoryKey].total += expense.amount;
         });
 
-        const operatingExpensesData = filteredRequests
-            .filter(req => {
-                 const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                 return category?.type === 'Operating Expense (for Income Statement)';
-            })
+        const cashOperatingExpensesData = filteredRequests
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)')
             .map(req => ({
-                date: req.date,
-                description: req.description,
-                vendorName: req.vendorName || 'N/A',
-                amount: req.totalCost,
-                category: req.expenseCategoryName || 'Uncategorized Operating'
+                date: req.date, description: req.description, vendorName: req.vendorName || 'N/A',
+                amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
         
-        const cashOperatingExpensesByCategory = operatingExpensesData.reduce((acc, expense) => {
+        const cashOperatingExpensesByCategory = cashOperatingExpensesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
-            if (!acc[categoryKey]) {
-                acc[categoryKey] = { total: 0, items: [] };
-            }
+            if (!acc[categoryKey]) { acc[categoryKey] = { total: 0, items: [] }; }
             acc[categoryKey].total += expense.amount;
             acc[categoryKey].items.push(expense);
             return acc;
-        }, {} as Record<string, { total: number, items: typeof operatingExpensesData }>);
+        }, {} as Record<string, { total: number, items: typeof cashOperatingExpensesData }>);
         
         manualOperatingExpenses.forEach(expense => {
             const categoryKey = `${expense.description}`;
-            if (!cashOperatingExpensesByCategory[categoryKey]) {
-                cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] };
-            }
+            if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
         const depreciationData = approvedRequests
-            .filter(req => {
-                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                return category?.type === 'Non-Current Asset (for Balance Sheet)';
-            })
-            .flatMap(req => 
-                (req.depreciationEntries || [])
-                    .filter(entry => isWithinInterval(new Date(entry.date), { start: fromDate, end: endOfToDate }))
-                    .map(entry => ({
-                        description: `Depreciation on ${req.description}`,
-                        amount: entry.amount,
-                        vendorName: 'N/A', // Placeholder for details table
-                        date: entry.date,
-                    }))
-            );
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
+            .flatMap(req => (req.depreciationEntries || []).filter(entry => isWithinInterval(new Date(entry.date), periodInterval)))
+            .map(entry => ({ description: `Depreciation`, amount: entry.amount, date: entry.date, vendorName: 'N/A' }));
         
-        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
-        depreciationData.forEach(dep => {
-            const categoryKey = dep.description;
-             if (!depreciationByCategory[categoryKey]) {
-                depreciationByCategory[categoryKey] = { total: 0, items: [] };
-            }
-            depreciationByCategory[categoryKey].total += dep.amount;
-            depreciationByCategory[categoryKey].items.push(dep);
-        });
-        
-        // For Income Statement: Combine cash expenses and non-cash depreciation
+        const depreciationByCategory: Record<string, { total: number; items: any[] }> = {
+            'Depreciation': { total: 0, items: depreciationData }
+        };
+        depreciationData.forEach(dep => { depreciationByCategory['Depreciation'].total += dep.amount; });
+
         const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
 
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + totalManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = operatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalManualOperatingExpenses + totalDepreciation;
+        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + totalManualOperatingExpenses + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
-
-        // Balance Sheet Calculations (using all-time data for balances)
+        
+        // --- BALANCE SHEET ---
         const allJobOrders = jobOrders; 
         const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status));
         
         const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeManualCashOut = manualOperatingExpenses.reduce((s,i)=>s+i.amount,0) + manualCostOfSales.reduce((s,i)=>s+i.amount,0) + manualDrawings.reduce((s,i)=>s+i.amount,0);
-        const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0);
+        const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0) + totalManualInvestmentIncome;
 
-        const cashBalance = (allTimeCashIn + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut);
+        const cashBalance = (allTimeCashIn + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets);
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
-            .filter(req => {
-                const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
-                return category?.type === 'Non-Current Asset (for Balance Sheet)';
-            })
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
             .map(req => {
                 const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
                 return {
-                    cost: req.totalCost,
-                    netBookValue: req.totalCost - accumulatedDepreciation,
-                    category: req.expenseCategoryName || 'Uncategorized Assets',
-                    description: req.description,
+                    cost: req.totalCost, netBookValue: req.totalCost - accumulatedDepreciation,
+                    category: req.expenseCategoryName || 'Uncategorized Assets', description: req.description,
                 };
             });
             
         const nonCurrentAssetsByCategory = capexData.reduce((acc, asset) => {
             const key = `${asset.category} (${asset.description})`;
-            if (!acc[key]) {
-                acc[key] = 0;
-            }
+            if (!acc[key]) { acc[key] = 0; }
             acc[key] += asset.netBookValue;
             return acc;
         }, {} as Record<string, number>);
 
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = totalManualAssets + capexNBV;
+        const totalNonCurrentAssets = totalManualAssets + capexNBV + totalManualIntangibleAssets;
 
         const accountsReceivableDetails = allJobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
             const totalPaid = (jo.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
             return {
-                id: jo.id,
-                date: jo.date,
-                jobOrderNumber: jo.jobOrderNumber,
-                customerName: jo.customerName,
-                totalBilled,
-                totalPaid,
-                balanceDue: totalBilled - totalPaid,
+                id: jo.id, date: jo.date, jobOrderNumber: jo.jobOrderNumber, customerName: jo.customerName,
+                totalBilled, totalPaid, balanceDue: totalBilled - totalPaid,
             }
         }).filter(item => item.balanceDue > 0);
         const accountsReceivable = accountsReceivableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
 
-
-        const inventoryDetails = inventory.map(item => ({
-            ...item,
-            totalValue: item.price * item.quantity
-        }));
+        const inventoryDetails = inventory.map(item => ({ ...item, totalValue: item.price * item.quantity }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
         const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
@@ -339,13 +298,8 @@ export default function AccountingPage() {
         const accountsPayableDetails = allRequests.map(req => {
              const totalPaid = (req.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
              return {
-                 id: req.id,
-                 date: req.date,
-                 vendorName: req.vendorName || 'N/A',
-                 description: req.description,
-                 totalCost: req.totalCost,
-                 totalPaid,
-                 balanceDue: req.totalCost - totalPaid,
+                 id: req.id, date: req.date, vendorName: req.vendorName || 'N/A', description: req.description,
+                 totalCost: req.totalCost, totalPaid, balanceDue: req.totalCost - totalPaid,
              }
         }).filter(item => item.balanceDue > 0);
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
@@ -356,55 +310,64 @@ export default function AccountingPage() {
         const nonCurrentLiabilities = manualNonCurrentLiabilities;
 
         const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
-        
         const retainedEarnings = operatingProfit;
         const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
-        
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
         
-        // --- Cash Flow Statement Calculation (Direct Method) ---
-        const periodPaymentsIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate }));
+        // --- CASH FLOW STATEMENT ---
+        const periodPaymentsIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), periodInterval));
         const cashInflowsByCategory = periodPaymentsIn.reduce((acc, p) => {
-            if (!acc[p.method]) {
-                acc[p.method] = 0;
-            }
+            if (!acc[p.method]) { acc[p.method] = 0; }
             acc[p.method] += p.amount;
             return acc;
         }, {} as Record<string, number>);
 
-        const periodPaymentsOut = filteredRequests.flatMap(req => req.payments || []).filter(p => isWithinInterval(new Date(p.date), { start: fromDate, end: endOfToDate }));
-        
-        const cashOutflowsCostOfSalesData = periodPaymentsOut
-            .filter(p => {
-                const request = requests.find(r => r.id === p.requestId);
-                const category = expenseCategories.find(c => c.id === request?.expenseCategoryId);
-                return category?.type === 'Cost of Sales (for Income Statement)';
-            });
+        const totalCashInFromOps = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
+
+        const totalCashOutFromOps = 
+            cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) +
+            costOfSalesData.reduce((acc, item) => acc + item.amount, 0) +
+            totalManualCostOfSales + 
+            totalManualOperatingExpenses;
+
+        const netCashFromOperations = totalCashInFromOps - totalCashOutFromOps;
+
+        // Cash Flow from Investing Activities
+        const purchaseOfPPE = filteredRequests
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
+            .reduce((sum, req) => sum + req.totalCost, 0);
             
-        const cashOutflowsOperatingData = periodPaymentsOut
-            .filter(p => {
-                const request = requests.find(r => r.id === p.requestId);
-                const category = expenseCategories.find(c => c.id === request?.expenseCategoryId);
-                return category?.type === 'Operating Expense (for Income Statement)';
-            });
+        const proceedsFromSaleOfAssets = allRequests
+            .filter(req => req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval))
+            .reduce((sum, req) => sum + (req.saleDetails?.salePrice || 0), 0);
         
-        // For detailed cash flow view, we combine all cash outflows by category
-        const cashOutflowsForDisplay = {
-            ...costOfSalesByCategory,
-            ...cashOperatingExpensesByCategory,
+        const cashFlowInvesting = {
+            outflows: {
+                'Purchase of Property, Plant & Equipment': purchaseOfPPE,
+                'Purchase of Intangible Assets': totalManualIntangibleAssets,
+            },
+            inflows: {
+                'Proceeds from Sale of Assets': proceedsFromSaleOfAssets,
+                'Investment Income/Interest Received': totalManualInvestmentIncome,
+            }
         };
 
-        const totalCashIn = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
-        const totalCashOut = Object.values(cashOutflowsForDisplay).reduce((acc, { total }) => acc + total, 0);
-        const netCashFromOperations = totalCashIn - totalCashOut;
+        const totalInvestingInflows = Object.values(cashFlowInvesting.inflows).reduce((s, a) => s + a, 0);
+        const totalInvestingOutflows = Object.values(cashFlowInvesting.outflows).reduce((s, a) => s + a, 0);
+        const netCashFromInvesting = totalInvestingInflows - totalInvestingOutflows;
+        
+        const netIncreaseInCash = netCashFromOperations + netCashFromInvesting;
 
         const cashFlowData = {
-            inflows: cashInflowsByCategory,
-            outflows: cashOutflowsForDisplay,
-            totalInflows: totalCashIn,
-            totalOutflows: totalCashOut,
-            netFromOperations: netCashFromOperations,
-            openingBalance: cashAndBank - netCashFromOperations,
+            operatingInflows: cashInflowsByCategory,
+            operatingOutflows: { ...costOfSalesByCategory, ...cashOperatingExpensesByCategory },
+            totalOperatingInflows: totalCashInFromOps,
+            totalOperatingOutflows: totalCashOutFromOps,
+            netFromOperations,
+            investing: cashFlowInvesting,
+            netFromInvesting,
+            netIncreaseInCash,
+            openingBalance: cashAndBank - netIncreaseInCash,
             closingBalance: cashAndBank,
         };
 
@@ -421,7 +384,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
-    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes]);
+    }, [jobOrders, requests, inventory, date, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, expenseCategories, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualIntangibleAssets, manualInvestmentIncome]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -525,9 +488,10 @@ export default function AccountingPage() {
                                     <span className="text-lg font-semibold">Balance Sheet Adjustments</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
+                                    <p className="font-bold text-md pt-2">Assets</p>
                                     {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
-                                    <Separator />
                                     {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, totalManualAssets)}
+                                    {renderAdjustmentCategory("Manual Intangible Assets", 'intangibleAssets', manualIntangibleAssets, totalManualIntangibleAssets)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Current Liabilities</p>
                                     {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
@@ -541,8 +505,10 @@ export default function AccountingPage() {
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Equity</p>
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital)}
-                                    <Separator />
                                     {renderAdjustmentCategory("Drawings", 'drawings', manualDrawings, totalManualDrawings)}
+                                    <Separator />
+                                    <p className="font-bold text-md pt-2">Investing Activities</p>
+                                    {renderAdjustmentCategory("Investment Income", 'investmentIncome', manualInvestmentIncome, totalManualInvestmentIncome)}
                                 </AccordionContent>
                             </AccordionItem>
                              <AccordionItem value="item-2">
@@ -726,6 +692,13 @@ export default function AccountingPage() {
                                                     <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
+                                             {manualIntangibleAssets.map((item) => (
+                                                <TableRow key={item.id}>
+                                                    <TableCell className="pl-12 italic">{item.description}</TableCell>
+                                                    <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
+                                                    <TableCell></TableCell>
+                                                </TableRow>
+                                            ))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Assets</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.nonCurrentAssets)}</TableCell></TableRow>
 
                                             <TableRow className="font-bold"><TableCell>Total Assets</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalAssets)}</TableCell></TableRow>
@@ -817,26 +790,36 @@ export default function AccountingPage() {
                         <CardContent>
                              <Table>
                                 <TableBody>
-                                    <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
+                                    <TableRow className="font-semibold"><TableCell colSpan={2}>1. Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                    {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
-                                        <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and bank Inflows</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => (
+                                        <TableRow key={method}><TableCell className="pl-12">{method} receipts from customers</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
-                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash &amp; Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalInflows)}</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow>
 
-                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                    {Object.entries(cashFlowData.outflows).map(([category, { total }]) => (
+                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => (
                                         <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">{currencyFormatter(total)}</TableCell></TableRow>
                                     ))}
-                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash &amp; Bank Outflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOutflows)}</TableCell></TableRow>
+                                    <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOperatingOutflows)}</TableCell></TableRow>
 
-                                    <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                    <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                     
-                                    <TableRow className="pt-4"><TableCell className="font-semibold">Cash flow from investing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
-                                    <TableRow><TableCell className="font-semibold">Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
+                                    <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>2. Cash Flow from Investing Activities</TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => (
+                                        <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
+                                    ))}
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash Outflows:</TableCell><TableCell></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => (
+                                        <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount)})</TableCell></TableRow>
+                                    ))}
+                                    <TableRow className="border-t font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
+                                    
+                                    <TableRow><TableCell className="font-semibold pt-4">3. Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
 
-                                    <TableRow className="border-t"><TableCell className="font-semibold">Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                    <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                     <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
                                     <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash and Bank at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
                                 </TableBody>
@@ -889,3 +872,4 @@ export default function AccountingPage() {
 }
     
     
+
