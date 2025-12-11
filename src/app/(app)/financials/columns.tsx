@@ -257,14 +257,45 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
 
 export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
     {
+    id: "select",
+    header: ({ table }) => (
+      <Checkbox
+        checked={
+          table.getIsAllPageRowsSelected() ||
+          (table.getIsSomePageRowsSelected() && "indeterminate")
+        }
+        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+        aria-label="Select all"
+      />
+    ),
+    cell: ({ row }) => (
+      <Checkbox
+        checked={row.getIsSelected()}
+        onCheckedChange={(value) => row.toggleSelected(!!value)}
+        aria-label="Select row"
+      />
+    ),
+    enableSorting: false,
+    enableHiding: false,
+  },
+    {
         accessorKey: "description",
         header: "Asset Description",
     },
     {
         id: 'saleDate',
-        header: "Sale Date",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Sale Date" />,
         accessorFn: row => row.saleDetails?.saleDate,
-        cell: ({ row }) => row.original.saleDetails ? format(new Date(row.original.saleDetails.saleDate), 'PPP') : 'N/A'
+        cell: ({ row }) => row.original.saleDetails ? format(new Date(row.original.saleDetails.saleDate), 'PPP') : 'N/A',
+        filterFn: (row, id, value) => {
+          const rowDateStr = row.getValue(id) as string | undefined;
+          if (!rowDateStr) return false;
+          const rowDate = new Date(rowDateStr);
+          const [startDate, endDate] = value as [Date, Date];
+          const toDate = endDate ? new Date(endDate) : new Date(startDate);
+          toDate.setHours(23, 59, 59, 999);
+          return isWithinInterval(rowDate, { start: startDate, end: toDate });
+        },
     },
     {
         id: 'buyerName',
@@ -286,9 +317,17 @@ export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset
     {
         id: 'gainLoss',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Gain/(Loss)" />,
-        accessorFn: row => (row.saleDetails?.salePrice || 0) - row.totalCost,
+        accessorFn: row => {
+             const cost = row.totalCost;
+            const depreciation = (row.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+            const nbv = cost - depreciation;
+            return (row.saleDetails?.salePrice || 0) - nbv;
+        },
         cell: ({ row }) => {
-            const gainLoss = (row.original.saleDetails?.salePrice || 0) - row.original.totalCost;
+            const cost = row.original.totalCost;
+            const depreciation = (row.original.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+            const nbv = cost - depreciation;
+            const gainLoss = (row.original.saleDetails?.salePrice || 0) - nbv;
             return (
                 <div className={gainLoss >= 0 ? 'text-green-600' : 'text-red-600'}>
                     {currencyFormatter(gainLoss, currency)}
@@ -461,5 +500,3 @@ export const getAccountsPayableColumns = (currency: string): ColumnDef<Expenditu
     },
   },
 ];
-
-    

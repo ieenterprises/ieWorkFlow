@@ -82,6 +82,8 @@ export default function FinancialsPage() {
   const [editingCategory, setEditingCategory] = useState<Partial<ExpenseCategory>>({name: '', type: 'Operating Expense (for Income Statement)'});
 
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
+  const [selectedSoldAssetIds, setSelectedSoldAssetIds] = useState(new Set<string>());
+
 
   const [isDepreciationDialogOpen, setIsDepreciationDialogOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<Expenditure | null>(null);
@@ -184,7 +186,7 @@ export default function FinancialsPage() {
         method: p.method,
         amount: p.amount,
       }))
-    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    ).sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
   }, [jobOrders])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
@@ -224,6 +226,21 @@ export default function FinancialsPage() {
       toast({ title: "Error deleting expenditures", description: error.message, variant: "destructive" });
     }
   };
+  
+    const handleBulkDeleteSoldAssets = async (selectedIds: string[]) => {
+        const batch = writeBatch(db);
+        selectedIds.forEach(id => {
+            batch.update(doc(db, 'requests', id), { saleDetails: null });
+        });
+        try {
+            await batch.commit();
+            toast({ title: `${selectedIds.length} asset sale record(s) deleted`, variant: 'destructive' });
+            setSelectedSoldAssetIds(new Set());
+        } catch (error: any) {
+            toast({ title: 'Error deleting asset sale records', description: error.message, variant: 'destructive' });
+        }
+    };
+
 
   const handleSaveCategory = async () => {
     if (!editingCategory?.name) return;
@@ -322,13 +339,16 @@ export default function FinancialsPage() {
   
   const handleOpenSaleDialog = (asset: Expenditure) => {
     setAssetToSell(asset);
+    const accumulatedDepreciation = (asset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+    const netBookValue = asset.totalCost - accumulatedDepreciation;
+    
     setSaleDetails({
         buyerName: '',
         saleDate: new Date().toISOString().split('T')[0],
         description: `Sale of ${asset.description}`,
         payments: [],
         paymentStatus: 'Unpaid',
-        salePrice: asset.totalCost - (asset.depreciationEntries?.[0]?.amount || 0),
+        salePrice: netBookValue, // Default sale price to NBV
         saleDocuments: [],
     });
     setIsSaleDialogOpen(true);
@@ -785,7 +805,10 @@ export default function FinancialsPage() {
                 </CardHeader>
                 <CardContent>
                     <DataTable columns={soldAssetsColumns} data={soldAssetsData}>
-                      <DataTableToolbar filterColumn="description" />
+                        <DataTableToolbar 
+                            filterColumn="description" 
+                            onDelete={canBulkDelete ? handleBulkDeleteSoldAssets : undefined}
+                        />
                     </DataTable>
                 </CardContent>
             </Card>
