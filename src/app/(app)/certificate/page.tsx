@@ -380,7 +380,6 @@ export default function CertificatePage() {
         let finalCertificateData = { ...certificateData };
 
         try {
-            // Upload ISO logo if present
             if (isoLogoFile) {
                 const logoPath = `certificate_logos/iso_${Date.now()}_${isoLogoFile.name}`;
                 await uploadFile(loggedInUser.businessId, 'certificate_logos', isoLogoFile, () => {});
@@ -388,10 +387,9 @@ export default function CertificatePage() {
                 finalCertificateData.isoLogoUrl = logoUrl;
             }
 
-            // Upload custom supplier logo if present
             if (customSupplierLogoFile && !certificateData.useBusinessProfile) {
                 const logoPath = `certificate_logos/custom_${Date.now()}_${customSupplierLogoFile.name}`;
-                await uploadFile(loggedInUser.businessId, 'certificate_logos', customSupplierLogoFile, () => {});
+                await uploadFile(loggedInUser.businessId, `certificate_logos`, customSupplierLogoFile, () => {});
                 const logoUrl = await getPublicUrl(loggedInUser.businessId, `certificate_logos/${customSupplierLogoFile.name}`);
                 finalCertificateData.customSupplierProfile = {
                     ...(finalCertificateData.customSupplierProfile || { name: '', slogan: '' }),
