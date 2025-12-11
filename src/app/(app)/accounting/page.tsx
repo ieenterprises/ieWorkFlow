@@ -286,18 +286,27 @@ export default function AccountingPage() {
         const netProfit = operatingProfit + gainLossOnDisposal;
         
         // --- BALANCE SHEET ---
-        const allJobOrders = jobOrders; 
-        
+        const allTimeProceedsFromSale = allRequests
+            .filter(req => req.saleDetails)
+            .reduce((sum, req) => sum + (req.saleDetails?.salePrice || 0), 0);
+
         const allTimeCashIn = allJobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeManualCashOut = manualOperatingExpenses.reduce((s,i)=>s+i.amount,0) + manualCostOfSales.reduce((s,i)=>s+i.amount,0) + manualDrawings.reduce((s,i)=>s+i.amount,0);
         const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0) + totalManualInvestmentIncome;
 
-        const cashBalance = (allTimeCashIn + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets);
+        const allTimeCapex = allRequests
+            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
+            .reduce((sum, req) => sum + req.totalCost, 0);
+        
+        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets + allTimeCapex);
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
-            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' && !req.saleDetails)
+            .filter(req => {
+                const isCapex = expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
+                return isCapex && !req.saleDetails;
+            })
             .map(req => {
                 const accumulatedDepreciation = (req.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
                 return {
@@ -316,7 +325,7 @@ export default function AccountingPage() {
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
         const totalNonCurrentAssets = totalManualAssets + capexNBV + totalManualIntangibleAssets;
 
-        const accountsReceivableDetails = allJobOrders.map(jo => {
+        const accountsReceivableDetails = jobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
             const totalPaid = (jo.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
             return {
@@ -386,7 +395,6 @@ export default function AccountingPage() {
             .filter(req => {
                 const isCapex = expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
                 const wasPurchasedInPeriod = isWithinInterval(new Date(req.date), periodInterval);
-                // Exclude assets that were also sold in the same period
                 const wasSoldInPeriod = req.saleDetails && isWithinInterval(new Date(req.saleDetails.saleDate), periodInterval);
                 return isCapex && wasPurchasedInPeriod && !wasSoldInPeriod;
             })
