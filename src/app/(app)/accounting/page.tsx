@@ -809,13 +809,13 @@ export default function AccountingPage() {
                                 <TableBody>
                                     <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows from Customers:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.inflows).map(([method, amount]) => (
                                         <TableRow key={method}><TableCell className="pl-12">{method}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
                                     ))}
                                     <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash & Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalInflows)}</TableCell></TableRow>
 
-                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows for Operations:</TableCell><TableCell className="text-right"></TableCell></TableRow>
+                                    <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                     {Object.entries(cashFlowData.outflows).map(([category, { total }]) => (
                                         <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
                                     ))}
@@ -883,4 +883,5 @@ export default function AccountingPage() {
     
 
     
+
 
