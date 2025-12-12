@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { Request as GeneralJournalLedgerEntry, User } from "@/lib/types"
+import { GeneralJournalLedgerEntry, User } from "@/lib/types"
 
 export type GeneralJournalLedgerRow = GeneralJournalLedgerEntry & {
   jobOrderNumber?: string;
@@ -90,7 +90,7 @@ export const getColumns = ({
   },
   {
     accessorKey: "totalCost",
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
     cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
   },
   {
@@ -146,3 +146,5 @@ export const getColumns = ({
     },
   },
 ]
+
+    

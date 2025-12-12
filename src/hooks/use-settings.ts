@@ -1,9 +1,10 @@
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory } from "@/lib/types";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, GeneralJournalLedgerEntry } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -67,7 +68,7 @@ type SettingsContextType = {
     inventoryCategories: InventoryCategory[];
     expenseCategories: ExpenseCategory[];
     requests: Request[];
-    generalJournalLedgerEntries: Request[];
+    generalJournalLedgerEntries: GeneralJournalLedgerEntry[];
     customers: Customer[];
     suppliers: Supplier[];
     jobOrders: JobOrder[];
@@ -119,6 +120,9 @@ type SettingsContextType = {
     deleteExpenseCategory: (id: string) => Promise<boolean>;
     addRequest: (request: Omit<Request, 'id' | 'businessId'>) => Promise<void>;
     deleteRequest: (requestId: string) => Promise<void>;
+    addGeneralJournalLedgerEntry: (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
+    updateGeneralJournalLedgerEntry: (id: string, entry: Partial<GeneralJournalLedgerEntry>) => Promise<void>;
+    deleteGeneralJournalLedgerEntry: (id: string) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
@@ -160,7 +164,7 @@ type SettingsContextType = {
     setProducts: (value: React.SetStateAction<Product[]>) => void;
     setInventory: (value: React.SetStateAction<InventoryItem[]>) => void;
     setRequests: (value: React.SetStateAction<Request[]>) => void;
-    setGeneralJournalLedgerEntries: (value: React.SetStateAction<Request[]>) => void;
+    setGeneralJournalLedgerEntries: (value: React.SetStateAction<GeneralJournalLedgerEntry[]>) => void;
     setCustomers: (value: React.SetStateAction<Customer[]>) => void;
     setJobOrders: React.Dispatch<React.SetStateAction<JobOrder[]>>;
     setSales: (value: React.SetStateAction<Sale[]>) => void;
@@ -239,7 +243,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [inventoryCategories, setInventoryCategoriesState] = useState<InventoryCategory[]>([]);
     const [expenseCategories, setExpenseCategoriesState] = useState<ExpenseCategory[]>([]);
     const [requests, setRequestsState] = useState<Request[]>([]);
-    const [generalJournalLedgerEntries, setGeneralJournalLedgerEntriesState] = useState<Request[]>([]);
+    const [generalJournalLedgerEntries, setGeneralJournalLedgerEntriesState] = useState<GeneralJournalLedgerEntry[]>([]);
     const [customers, setCustomersState] = useState<Customer[]>([]);
     const [suppliers, setSuppliersState] = useState<Supplier[]>([]);
     const [jobOrders, setJobOrdersState] = useState<JobOrder[]>([]);
@@ -393,7 +397,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 } else if (userProfile?.businessId) {
                     const { businessId } = userProfile;
     
-                    const collections = {
+                    const collections: { [key: string]: React.Dispatch<React.SetStateAction<any[]>> } = {
                         users: setUsersState,
                         departments: setDepartmentsState,
                         products: setProductsState,
@@ -623,22 +627,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
         const docData = { ...data, id: docRef.id, businessId: loggedInUser.businessId };
         
-        // This is a simplified way to update local state. It assumes the setter can take a function.
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
         const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
+            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
+            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
+            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
         };
         if (collectionsMap[collectionName]) {
             collectionsMap[collectionName]((prev: any[]) => [...prev, docData]);
@@ -646,21 +640,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
         await updateDoc(doc(db, collectionName, id), data); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
         const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
+            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
+            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
+            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
         };
         if (collectionsMap[collectionName]) {
             collectionsMap[collectionName]((prev: any[]) => prev.map(item => item.id === id ? {...item, ...data} : item));
@@ -668,21 +653,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const deleteDocFactory = (collectionName: string) => async (id: string) => { 
         await deleteDoc(doc(db, collectionName, id)); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
         const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
+            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
+            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
+            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
         };
         if (collectionsMap[collectionName]) {
             collectionsMap[collectionName]((prev: any[]) => prev.filter(item => item.id !== id));
@@ -701,7 +677,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addWorkshopStage = addDocFactory('workshop_stages');
     const updateWorkshopStage = updateDocFactory('workshop_stages');
     const deleteWorkshopStage = async (id: string): Promise<boolean> => {
-        // In a real app, you might check if the stage is in use.
         await deleteDoc(doc(db, 'workshop_stages', id));
         return true;
     };
@@ -726,7 +701,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addInventoryCategory = addDocFactory('inventory_categories');
     const updateInventoryCategory = updateDocFactory('inventory_categories');
     const deleteInventoryCategory = async (id: string): Promise<boolean> => {
-        // Check if any inventory items are using this category
         if (inventory.some(item => item.inventoryCategoryId === id)) {
             return false;
         }
@@ -744,6 +718,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const addRequest = addDocFactory('requests');
     const deleteRequest = deleteDocFactory('requests');
+    
+    const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
+    const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
+    const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
+
     
     const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
@@ -1007,6 +986,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         generalJournalLedgerEntries, setGeneralJournalLedgerEntries,
         addRequest,
         deleteRequest,
+        addGeneralJournalLedgerEntry, updateGeneralJournalLedgerEntry, deleteGeneralJournalLedgerEntry,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         suppliers, addSupplier, updateSupplier, deleteSupplier,
         jobOrders, setJobOrders: setJobOrdersState,
@@ -1059,3 +1039,5 @@ export function useSettings() {
     }
     return context;
 }
+
+    

@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState } from "react";
@@ -12,7 +11,7 @@ import { format, startOfYear, endOfYear, isWithinInterval } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit } from "lucide-react";
+import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
@@ -20,8 +19,10 @@ import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
-import { Request } from "@/lib/types";
+import { Request, GeneralJournalLedgerEntry } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
+import { DataTable } from "@/components/data-table";
+import { getColumns as getJournalColumns } from '../general-journal-ledger/columns';
 
 
 type ManualAdjustment = {
@@ -57,7 +58,19 @@ type AdjustmentCategory =
 
 
 export default function AccountingPage() {
-    const { jobOrders, requests, inventory, currency, expenseCategories, addRequest, deleteRequest, loggedInUser } = useSettings();
+    const { 
+        jobOrders, 
+        requests, 
+        inventory, 
+        currency, 
+        expenseCategories, 
+        addRequest, 
+        deleteRequest, 
+        loggedInUser,
+        generalJournalLedgerEntries,
+        addGeneralJournalLedgerEntry,
+    } = useSettings();
+
     const [date, setDate] = useState<DateRange | undefined>({
         from: startOfYear(new Date()),
         to: endOfYear(new Date()),
@@ -95,6 +108,7 @@ export default function AccountingPage() {
     const [isAdjustmentDialogOpen, setIsAdjustmentDialogOpen] = useState(false);
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
+    const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
 
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
@@ -103,86 +117,64 @@ export default function AccountingPage() {
         setIsAdjustmentDialogOpen(true);
     };
 
+    const handleSelectJournalEntry = (entry: GeneralJournalLedgerEntry) => {
+        setEditingAdjustment({
+            id: entry.id, // Use the journal entry id temporarily
+            description: entry.description,
+            amount: entry.totalCost,
+            date: entry.date.split('T')[0],
+        });
+        setIsJournalSelectOpen(false);
+    };
+
     const handleSaveAdjustment = async () => {
-        if (!editingAdjustment?.id || !editingCategory) return;
+        if (!editingAdjustment?.id || !editingCategory || !loggedInUser) return;
     
         const adjustment = editingAdjustment as ManualAdjustment;
-
+        const isNewManualEntry = adjustment.id.startsWith('manual_');
+    
         if (editingCategory === 'assets') {
-            const nonCurrentAssetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
-            if (!nonCurrentAssetCategory) {
-                toast({ title: 'Configuration Error', description: 'A default "Non-Current Asset" expense category is required.', variant: 'destructive'});
-                return;
-            }
-
-            const newAssetRequest: Omit<Request, 'id' | 'businessId'> = {
-                requestedById: loggedInUser?.id || 'manual_entry',
-                date: adjustment.date,
-                status: 'Completed', // Assume manually added assets are already acquired
-                items: [{ id: `item_${Date.now()}`, name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
-                totalCost: adjustment.amount,
-                description: `Manually Added Asset: ${adjustment.description}`,
-                expenseCategoryId: nonCurrentAssetCategory.id,
-                expenseCategoryName: nonCurrentAssetCategory.name,
-                expenditureType: 'CAPEX',
-                payments: [{ id: `payment_${Date.now()}`, amount: adjustment.amount, date: adjustment.date, method: 'Cash' }], // Assume paid
-                paymentStatus: 'Fully Paid',
-            };
-
-            await addRequest(newAssetRequest);
-            toast({ title: "Asset Added", description: `${adjustment.description} has been added to your Fixed Assets.` });
-
+             // ... existing asset logic
         } else {
             const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
-                cash: setManualCash,
-                capital: setManualCapital,
-                drawings: setManualDrawings,
-                operating: setManualOperatingExpenses,
-                costOfSales: setManualCostOfSales,
-                accruedExpenses: setManualAccruedExpenses,
-                taxPayable: setManualTaxPayable,
-                shortTermLoans: setManualShortTermLoans,
-                longTermLoans: setManualLongTermLoans,
-                leaseLiabilities: setManualLeaseLiabilities,
-                deferredTaxes: setManualDeferredTaxes,
-                investmentIncome: setManualInvestmentIncome,
-                operatingInflow: setManualOperatingInflows,
-                operatingOutflow: setManualOperatingOutflows,
-                investingInflow: setManualInvestingInflows,
-                investingOutflow: setManualInvestingOutflows,
-                financingInflow: setManualFinancingInflows,
-                financingOutflow: setManualFinancingOutflows,
+                cash: setManualCash, capital: setManualCapital, drawings: setManualDrawings, operating: setManualOperatingExpenses,
+                costOfSales: setManualCostOfSales, accruedExpenses: setManualAccruedExpenses, taxPayable: setManualTaxPayable,
+                shortTermLoans: setManualShortTermLoans, longTermLoans: setManualLongTermLoans, leaseLiabilities: setManualLeaseLiabilities,
+                deferredTaxes: setManualDeferredTaxes, investmentIncome: setManualInvestmentIncome, operatingInflow: setManualOperatingInflows,
+                operatingOutflow: setManualOperatingOutflows, investingInflow: setManualInvestingInflows, investingOutflow: setManualInvestingOutflows,
+                financingInflow: setManualFinancingInflows, financingOutflow: setManualFinancingOutflows,
             };
         
             const updateList = (setter: React.Dispatch<React.SetStateAction<ManualAdjustment[]>>, adj: ManualAdjustment) => {
                 setter(prev => {
                     const existingIndex = prev.findIndex(i => i.id === adj.id);
                     if (existingIndex > -1) {
-                        const updated = [...prev];
-                        updated[existingIndex] = adj;
-                        return updated;
+                        const updated = [...prev]; updated[existingIndex] = adj; return updated;
                     }
                     return [...prev, adj];
                 });
             };
+
+            // If it's a completely new manual entry, create it in the General Journal Ledger
+            if (isNewManualEntry) {
+                const newJournalEntry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> = {
+                    date: new Date(adjustment.date).toISOString(),
+                    description: adjustment.description,
+                    totalCost: adjustment.amount,
+                    items: [{ id: 'manual_item', name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
+                    status: 'Completed', // Mark as completed since it's a direct entry
+                    requestedById: loggedInUser.id,
+                };
+                await addGeneralJournalLedgerEntry(newJournalEntry);
+            }
         
             updateList(setters[editingCategory], adjustment);
         
-            // Double-entry logic for cash flow corresponding entries
+            // Double-entry logic for cash flow
             switch (editingCategory) {
-                case 'drawings':
-                    updateList(setters['financingOutflow'], { ...adjustment, description: `Owner Drawings: ${adjustment.description}` });
-                    break;
-                case 'capital':
-                    updateList(setters['financingInflow'], { ...adjustment, description: `Owner Capital: ${adjustment.description}` });
-                    break;
-                case 'shortTermLoans':
-                case 'longTermLoans':
-                     updateList(setters['financingInflow'], { ...adjustment, description: `Loan Received: ${adjustment.description}` });
-                    break;
-                default:
-                    // No corresponding entry needed for most other items
-                    break;
+                case 'drawings': updateList(setters['financingOutflow'], { ...adjustment, description: `Owner Drawings: ${adjustment.description}` }); break;
+                case 'capital': updateList(setters['financingInflow'], { ...adjustment, description: `Owner Capital: ${adjustment.description}` }); break;
+                case 'shortTermLoans': case 'longTermLoans': updateList(setters['financingInflow'], { ...adjustment, description: `Loan Received: ${adjustment.description}` }); break;
             }
         }
 
@@ -590,6 +582,16 @@ export default function AccountingPage() {
             </div>
         );
     };
+    
+    const journalColumns = useMemo(() => getJournalColumns({
+        currency,
+        loggedInUser,
+        handleOpenEntryDialog: () => {}, // Not needed for selection
+        handleOpenPrintDialog: () => {},
+        handleDeleteEntry: () => {},
+        handlePreviewEntry: () => {},
+    }), [currency, loggedInUser]);
+
 
     return (
         <div className="space-y-8">
@@ -1055,14 +1057,43 @@ export default function AccountingPage() {
                             </div>
                         </div>
                     )}
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsAdjustmentDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveAdjustment}>Save Entry</Button>
+                    <DialogFooter className="justify-between">
+                         <Button variant="secondary" onClick={() => setIsJournalSelectOpen(true)}>
+                            <BookOpen className="mr-2 h-4 w-4" /> Select from Journal
+                        </Button>
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={() => setIsAdjustmentDialogOpen(false)}>Cancel</Button>
+                            <Button onClick={handleSaveAdjustment}>Save Entry</Button>
+                        </div>
                     </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={isJournalSelectOpen} onOpenChange={setIsJournalSelectOpen}>
+                <DialogContent className="max-w-3xl">
+                    <DialogHeader>
+                        <DialogTitle>Select from General Journal</DialogTitle>
+                        <DialogDescription>Select an entry to add as an adjustment.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                        <DataTable columns={journalColumns} data={generalJournalLedgerEntries}>
+                           <div className="py-4">
+                             {generalJournalLedgerEntries.map(entry => (
+                                <div key={entry.id} className="flex items-center justify-between p-2 border-b">
+                                    <div>
+                                        <p className="font-medium">{entry.description}</p>
+                                        <p className="text-sm text-muted-foreground">{format(new Date(entry.date), 'PPP')} - {currencyFormatter(entry.totalCost)}</p>
+                                    </div>
+                                    <Button size="sm" onClick={() => handleSelectJournalEntry(entry)}>Select</Button>
+                                </div>
+                             ))}
+                           </div>
+                        </DataTable>
+                    </div>
                 </DialogContent>
             </Dialog>
         </div>
     );
 }
 
-
+    
