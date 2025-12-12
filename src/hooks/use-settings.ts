@@ -132,10 +132,10 @@ type SettingsContextType = {
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
     addJournalEntry: (entry: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => Promise<void>;
-    updateJournalEntry: (id: string, entry: Partial<Omit<GeneralJournalEntry, 'id'|'businessId'>>) => Promise<void>;
+    updateJournalEntry: (id: string, entry: Partial<GeneralJournalEntry>) => Promise<void>;
     deleteJournalEntry: (id: string) => Promise<void>;
     addGeneralLedgerEntry: (entry: Omit<GeneralLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
-    updateGeneralLedgerEntry: (id: string, entry: Partial<Omit<GeneralLedgerEntry, 'id'|'businessId'>>) => Promise<void>;
+    updateGeneralLedgerEntry: (id: string, entry: Partial<GeneralLedgerEntry>) => Promise<void>;
     deleteGeneralLedgerEntry: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
@@ -567,10 +567,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             throw new Error("User or business not identified.");
         }
 
-        const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
-        const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
+        const proofOfPaymentName = Date.now() + '_' + proofOfPayment.name;
+        const proofOfPaymentPath = "subscription_proofs/" + proofOfPaymentName;
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
-        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
+        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, "subscription_proofs/" + proofOfPaymentName);
 
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
             ...requestData,
@@ -630,10 +630,74 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const addDocFactory = (collectionName: string) => async (data: any) => { 
         if (!loggedInUser?.businessId) return;
-        await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
+        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
+        const docData = { ...data, id: docRef.id, businessId: loggedInUser.businessId };
+        
+        // This is a simplified way to update local state. It assumes the setter can take a function.
+        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
+        const collectionsMap: any = {
+            'pos_devices': setPosDevices,
+            'printers': setPrintersState,
+            'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState,
+            'taxes': setTaxesState,
+            'customers': setCustomersState,
+            'suppliers': setSuppliersState,
+            'inventory_categories': setInventoryCategoriesState,
+            'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState,
+            'complaints': setComplaintsState,
+            'reminders': setRemindersState,
+            'tasks': setTasksState,
+        };
+        if (collectionsMap[collectionName]) {
+            collectionsMap[collectionName]((prev: any[]) => [...prev, docData]);
+        }
     };
-    const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { await updateDoc(doc(db, collectionName, id), data); };
-    const deleteDocFactory = (collectionName: string) => async (id: string) => { await deleteDoc(doc(db, collectionName, id)); };
+    const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
+        await updateDoc(doc(db, collectionName, id), data); 
+        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
+        const collectionsMap: any = {
+            'pos_devices': setPosDevices,
+            'printers': setPrintersState,
+            'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState,
+            'taxes': setTaxesState,
+            'customers': setCustomersState,
+            'suppliers': setSuppliersState,
+            'inventory_categories': setInventoryCategoriesState,
+            'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState,
+            'complaints': setComplaintsState,
+            'reminders': setRemindersState,
+            'tasks': setTasksState,
+        };
+        if (collectionsMap[collectionName]) {
+            collectionsMap[collectionName]((prev: any[]) => prev.map(item => item.id === id ? {...item, ...data} : item));
+        }
+    };
+    const deleteDocFactory = (collectionName: string) => async (id: string) => { 
+        await deleteDoc(doc(db, collectionName, id)); 
+        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
+        const collectionsMap: any = {
+            'pos_devices': setPosDevices,
+            'printers': setPrintersState,
+            'workshop_stages': setWorkshopStagesState,
+            'payment_types': setPaymentTypesState,
+            'taxes': setTaxesState,
+            'customers': setCustomersState,
+            'suppliers': setSuppliersState,
+            'inventory_categories': setInventoryCategoriesState,
+            'expense_categories': setExpenseCategoriesState,
+            'requests': setRequestsState,
+            'complaints': setComplaintsState,
+            'reminders': setRemindersState,
+            'tasks': setTasksState,
+        };
+        if (collectionsMap[collectionName]) {
+            collectionsMap[collectionName]((prev: any[]) => prev.filter(item => item.id !== id));
+        }
+    };
 
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
       if (!loggedInUser?.businessId) return;
@@ -647,6 +711,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addWorkshopStage = addDocFactory('workshop_stages');
     const updateWorkshopStage = updateDocFactory('workshop_stages');
     const deleteWorkshopStage = async (id: string): Promise<boolean> => {
+        // In a real app, you might check if the stage is in use.
         await deleteDoc(doc(db, 'workshop_stages', id));
         return true;
     };
@@ -671,6 +736,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addInventoryCategory = addDocFactory('inventory_categories');
     const updateInventoryCategory = updateDocFactory('inventory_categories');
     const deleteInventoryCategory = async (id: string): Promise<boolean> => {
+        // Check if any inventory items are using this category
         if (inventory.some(item => item.inventoryCategoryId === id)) {
             return false;
         }
@@ -787,11 +853,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const deleteReminder = deleteDocFactory('reminders');
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
-
     const addJournalEntry = addDocFactory('manual_entries');
     const updateJournalEntry = updateDocFactory('manual_entries');
     const deleteJournalEntry = deleteDocFactory('manual_entries');
-    
     const addGeneralLedgerEntry = addDocFactory('general_ledger_entries');
     const updateGeneralLedgerEntry = updateDocFactory('general_ledger_entries');
     const deleteGeneralLedgerEntry = deleteDocFactory('general_ledger_entries');
@@ -1018,3 +1082,5 @@ export function useSettings() {
     }
     return context;
 }
+
+    
