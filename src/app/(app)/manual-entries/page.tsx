@@ -1,9 +1,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
-import { format } from "date-fns";
-import Papa from "papaparse";
+import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,1232 +12,161 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
-import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings } from "lucide-react";
-import { Progress } from "@/components/ui/progress";
-import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
-import { Separator } from "@/components/ui/separator";
+import { PlusCircle, Trash2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { PrintableRequest } from "@/components/printable-request";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getColumns, type RequisitionRow } from "./columns";
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
-import { cn } from "@/lib/utils";
-import { useRouter, usePathname } from "next/navigation";
-import { DocumentUploadDialog } from '@/components/document-upload-dialog';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { getColumns } from "./columns";
 
-
-const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-
-const EMPTY_REQUISITION: Partial<Request> = {
-  jobOrderId: "",
-  requestedById: "",
-  assignedToIds: [],
-  vendorName: "",
-  vendorId: "",
-  date: new Date().toISOString(),
-  status: "Pending",
-  paymentStatus: "Unpaid",
-  payments: [],
-  items: [],
-  totalCost: 0,
-  requestDocuments: [],
-  description: "",
-  isStockRequisition: false,
+// A simple, standalone type for our journal entries
+export type GeneralJournalEntry = {
+  id: string;
+  date: string;
+  account: string;
+  description: string;
+  debit?: number;
+  credit?: number;
 };
 
-const EMPTY_REQUISITION_ITEM: RequestItem = {
-  id: uid(),
-  name: "",
-  quantity: 1,
-  price: 0,
-  inventoryItemId: null,
+const uid = () => `entry_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+const EMPTY_JOURNAL_ENTRY: Partial<GeneralJournalEntry> = {
+  date: new Date().toISOString().split('T')[0],
+  account: '',
+  description: '',
+  debit: 0,
+  credit: 0,
 };
 
-const EMPTY_PAYMENT: Payment = {
-    id: uid(),
-    amount: 0,
-    date: new Date().toISOString(),
-    method: 'Cash',
-};
-
-const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
-    const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
-
-    if (fileType.startsWith('image/')) {
-        return <img src={fileUrl} alt="File preview" className="max-w-full max-h-[80vh] mx-auto" />;
-    }
-    if (fileType.startsWith('video/')) {
-        return <video controls src={fileUrl} className="w-full max-h-[80vh]" />;
-    }
-    if (fileType.startsWith('audio/')) {
-        return <audio controls src={fileUrl} className="w-full" />;
-    }
-    if (isOfficeDoc) {
-        const googleDocsUrl = `https://docs.google.com/gview?url=${encodeURIComponent(fileUrl)}&embedded=true`;
-        return <iframe src={googleDocsUrl} className="w-full h-full border-0" title="Document Preview" />;
-    }
-
-    return (
-        <div className="flex flex-col items-center justify-center h-full text-center p-8">
-            <p className="text-lg font-semibold mb-4">Preview not available</p>
-            <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
-            <Button asChild>
-                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
-                </a>
-            </Button>
-        </div>
-    );
-};
-
-
-export default function ManualEntriesPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
-  const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
-  const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
-  
-  const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-  const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
-  const printRef = useRef<HTMLDivElement>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-
-  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  
-  const [isManualItem, setIsManualItem] = useState(true);
-  const [itemTotalPrice, setItemTotalPrice] = useState(0);
-
-  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
-  
-  const [popoverOpen, setPopoverOpen] = useState(false);
-  const [jobOrderPopover, setJobOrderPopover] = useState(false);
-  const [inventoryPopover, setInventoryPopover] = useState(false);
-  
-  const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
-  const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
-  const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
-  const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
-  
-  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
-  const [newVendorName, setNewVendorName] = useState('');
-  const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
-
+export default function GeneralJournalPage() {
+  const { currency } = useSettings();
+  const [journalEntries, setJournalEntries] = useState<GeneralJournalEntry[]>([]);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<Partial<GeneralJournalEntry> | null>(null);
   const { toast } = useToast();
-  const router = useRouter();
-  const pathname = usePathname();
 
-  const isPrivilegedUser = useMemo(() => {
-    if (!loggedInUser) return false;
-    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-    return privilegedRoles.includes(loggedInUser.department);
-  }, [loggedInUser]);
-
-  const tableData = useMemo<RequisitionRow[]>(() => {
-    return requests
-      .map(req => {
-        let jobOrderNumber = 'For Stock';
-        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
-            jobOrderNumber = 'General Expense';
-        } else if (req.jobOrderId) {
-            const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
-            if (jobOrder) {
-                jobOrderNumber = `#${jobOrder.jobOrderNumber}`;
-            }
-        }
-
-        const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.assignedToIds || [])
-            .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean)
-            .join(', ');
-        const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
-        return {
-          ...req,
-          amountPaid,
-          jobOrderNumber: jobOrderNumber,
-          requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-          assigneeName: assigneeNames || 'Unassigned',
-          approvedByName,
-        }
-      })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [requests, jobOrders, users]);
-
-  const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
-    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id };
-    setEditingRequisition(initialRequisition);
-    setIsRequisitionDialogOpen(true);
+  const handleOpenDialog = (entry: Partial<GeneralJournalEntry> | null) => {
+    setEditingEntry(entry ? { ...entry } : { ...EMPTY_JOURNAL_ENTRY });
+    setIsDialogOpen(true);
   };
-  
-  const handleSaveRequisition = async () => {
-    if (!editingRequisition || !loggedInUser?.businessId) return;
 
-    if (!editingRequisition.description) {
-        toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
+  const handleSaveEntry = () => {
+    if (!editingEntry?.account || !editingEntry.description) {
+        toast({ title: "Missing Information", description: "Please provide an account and description.", variant: "destructive" });
         return;
     }
 
-    const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
-    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
-        paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-        paymentStatus = 'Partially Paid';
+    if (editingEntry.id) {
+        // Update existing entry
+        setJournalEntries(prev => prev.map(e => e.id === editingEntry.id ? editingEntry as GeneralJournalEntry : e));
+        toast({ title: "Entry Updated" });
     } else {
-        paymentStatus = 'Unpaid';
+        // Add new entry
+        setJournalEntries(prev => [...prev, { ...editingEntry, id: uid() } as GeneralJournalEntry]);
+        toast({ title: "Entry Added" });
     }
-    
-    const requisitionData: Omit<Request, 'id'> = {
-        jobOrderId: editingRequisition.jobOrderId || "",
-        requestedById: editingRequisition.requestedById || loggedInUser.id,
-        assignedToIds: editingRequisition.assignedToIds || [],
-        vendorName: editingRequisition.vendorName || "",
-        vendorId: editingRequisition.vendorId || "",
-        date: editingRequisition.date || new Date().toISOString(),
-        status: editingRequisition.status || "Pending",
-        paymentStatus,
-        payments: editingRequisition.payments || [],
-        items: editingRequisition.items || [],
-        totalCost,
-        requestDocuments: editingRequisition.requestDocuments || [],
-        description: editingRequisition.description || "",
-        isStockRequisition: editingRequisition.isStockRequisition || false,
-        isMovedToInventory: editingRequisition.isMovedToInventory || false,
-        businessId: loggedInUser.businessId,
-    };
 
-    try {
-        if (editingRequisition.id) {
-            await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
-            toast({ title: "Requisition Updated" });
-        } else {
-            await addDoc(collection(db, 'requests'), requisitionData);
-            toast({ title: "Requisition Created" });
-        }
-        setIsRequisitionDialogOpen(false);
-        setEditingRequisition(null);
-    } catch(error: any) {
-       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
-    }
+    setIsDialogOpen(false);
+    setEditingEntry(null);
   };
 
-  const handleDeleteRequisition = async (requisitionId: string) => {
-    try {
-        await deleteDoc(doc(db, 'requests', requisitionId));
-        toast({ title: "Requisition Deleted", variant: "destructive" });
-    } catch (error: any) {
-        toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
-    }
+  const handleDeleteEntry = (id: string) => {
+    setJournalEntries(prev => prev.filter(e => e.id !== id));
+    toast({ title: "Entry Deleted", variant: "destructive" });
   };
-  
-  const handleBulkDelete = async (selectedIds: string[]) => {
-    const batch = writeBatch(db);
-    selectedIds.forEach(id => {
-      batch.delete(doc(db, "requests", id));
+
+  const handleBulkDelete = (selectedIds: string[]) => {
+    setJournalEntries(prev => prev.filter(e => !selectedIds.includes(e.id)));
+    toast({
+      title: `${selectedIds.length} entr(y/ies) deleted`,
+      variant: "destructive",
     });
-
-    try {
-      await batch.commit();
-      toast({
-        title: `${selectedIds.length} requisition(s) deleted`,
-        variant: "destructive",
-      });
-    } catch (error: any) {
-      toast({
-        title: "Error deleting requisitions",
-        description: error.message,
-        variant: "destructive",
-      });
-    }
   };
 
-  const handleOpenItemDialog = (item: RequestItem | null) => {
-    const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
-
-    let initialIsManual = true;
-    if (editingRequisition?.items && editingRequisition.items.length > 0) {
-      const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
-      if (hasInventoryItem) {
-        initialIsManual = false;
-      }
-    }
-
-    setEditingItem(newItem);
-    setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(item ? !item.inventoryItemId : initialIsManual);
-    setIsItemDialogOpen(true);
-  };
-  
-   const handleUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newPrice = parseFloat(e.target.value) || 0;
-    if (editingItem) {
-        setEditingItem(prev => ({...prev!, price: newPrice}));
-        setItemTotalPrice(newPrice * editingItem.quantity);
-    }
-  };
-
-  const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const newQuantity = parseInt(e.target.value, 10) || 0;
-      if (editingItem) {
-        setEditingItem(prev => ({...prev!, quantity: newQuantity}));
-        setItemTotalPrice(newQuantity * (editingItem.price || 0));
-      }
-  };
-  
-  const handleTotalPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const newTotal = parseFloat(e.target.value) || 0;
-      setItemTotalPrice(newTotal);
-      if (editingItem?.quantity && editingItem.quantity > 0) {
-          const newPrice = newTotal / editingItem.quantity;
-          setEditingItem(prev => ({...prev!, price: parseFloat(newPrice.toFixed(2))}));
-      }
-  };
-
-
-  const handleSaveItem = () => {
-    if (!editingItem || !editingRequisition) return;
-    
-    let updatedItems = [...(editingRequisition.items || [])];
-    const existingIndex = updatedItems.findIndex(i => i.id === editingItem.id);
-
-    if (existingIndex > -1) {
-        updatedItems[existingIndex] = editingItem;
-    } else {
-        updatedItems.push(editingItem);
-    }
-
-    setEditingRequisition(prev => ({ ...prev, items: updatedItems }));
-    setIsItemDialogOpen(false);
-    setEditingItem(null);
-  };
-
-  const handleInventoryItemSelect = (itemId: string) => {
-    const selectedInventoryItem = inventory.find(i => i.id === itemId);
-    if (selectedInventoryItem && editingItem) {
-        const updatedItem = {
-            ...editingItem,
-            name: selectedInventoryItem.name,
-            price: selectedInventoryItem.price,
-            inventoryItemId: selectedInventoryItem.id,
-        };
-        setEditingItem(updatedItem);
-        setItemTotalPrice(updatedItem.price * updatedItem.quantity);
-        setInventoryPopover(false);
-    }
-  };
-  
-  const handleDeleteItem = (itemId: string) => {
-    if (!editingRequisition) return;
-    setEditingRequisition(prev => ({
-        ...prev,
-        items: prev?.items?.filter(i => i.id !== itemId),
-    }));
-  };
-
-  const handleSetManualItem = (manual: boolean) => {
-    setIsManualItem(manual);
-    if (manual && editingItem) {
-        setEditingItem(prev => ({
-            ...prev!,
-            name: '',
-            price: 0,
-            inventoryItemId: null
-        }));
-        setItemTotalPrice(0);
-    }
-  };
-  
-  const handleOpenUploadDialog = () => {
-    if (!editingRequisition) return;
-    const job = jobOrders.find(jo => jo.id === editingRequisition.jobOrderId);
-    if (job) {
-      setUploadContext({ jobOrder: job });
-    } else {
-      setUploadContext({ requisition: { id: editingRequisition.id || `temp-${Date.now()}` } });
-    }
-    setIsUploadDialogOpen(true);
-  };
-  
-  const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
-      if (!editingRequisition) return;
-      setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
-  };
-
-  const handleOpenPrintDialog = (requisition: Request) => {
-    setRequisitionToPrint(requisition);
-    setIsPrintDialogOpen(true);
-  };
-
-  const handleGeneratePdf = async () => {
-    if (!printRef.current || !requisitionToPrint || !loggedInUser?.businessId) return;
-
-    setIsGeneratingPdf(true);
-    try {
-        const content = printRef.current;
-        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const imgData = canvas.toDataURL('image/png');
-            
-        const pdf = new jsPDF({
-            orientation: 'portrait',
-            unit: 'px',
-            format: 'a4',
-        });
-
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = imgWidth / imgHeight;
-        const newImgWidth = pdfWidth;
-        const newImgHeight = newImgWidth / ratio;
-        
-        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
-        const pdfBlob = pdf.output('blob');
-        
-        const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
-        const filePath = `generated_documents/${fileName}`;
-
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
-        
-        const url = await getPublicUrl(loggedInUser.businessId, filePath);
-
-        sessionStorage.setItem('pdfUrl', url);
-        sessionStorage.setItem('returnPath', pathname);
-        router.push('/pdf-viewer');
-
-    } catch (error: any) {
-        console.error("PDF Generation/Upload Error: ", error);
-        toast({
-            title: "Error Processing PDF",
-            description: `An unexpected error occurred: ${error.message}`,
-            variant: "destructive"
-        });
-    } finally {
-        setIsGeneratingPdf(false);
-        setIsPrintDialogOpen(false);
-    }
-  };
-
-  const handleExportTemplate = () => {
-    const headers = ["Item Name", "Quantity", "Unit Price", "Total Price"];
-    const csv = Papa.unparse([headers]);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", "requisition_items_template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file || !editingRequisition) return;
-
-    Papa.parse(file, {
-        header: true,
-        skipEmptyLines: true,
-        complete: (results) => {
-            try {
-                const newItems = results.data.map((row: any, index: number) => {
-                    const name = row["Item Name"];
-                    const quantity = parseInt(row["Quantity"], 10);
-                    const unitPrice = parseFloat(row["Unit Price"]);
-                    const totalPrice = parseFloat(row["Total Price"]);
-
-                    if (!name || isNaN(quantity)) {
-                        throw new Error(`Row ${index + 2}: 'Item Name' and 'Quantity' are required.`);
-                    }
-
-                    let finalPrice = 0;
-                    if (!isNaN(unitPrice)) {
-                        finalPrice = unitPrice;
-                    } else if (!isNaN(totalPrice) && quantity > 0) {
-                        finalPrice = parseFloat((totalPrice / quantity).toFixed(2));
-                    } else {
-                        throw new Error(`Row ${index + 2}: You must provide either 'Unit Price' or 'Total Price'.`);
-                    }
-
-                    return {
-                        id: uid(),
-                        name,
-                        quantity,
-                        price: finalPrice,
-                        inventoryItemId: null,
-                    };
-                });
-
-                const combinedItems = [...(editingRequisition.items || []), ...newItems];
-                setEditingRequisition(prev => ({ ...prev, items: combinedItems }));
-                toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
-                setIsItemDialogOpen(false);
-
-            } catch (error: any) {
-                toast({ title: "Import Error", description: error.message, variant: "destructive" });
-            }
-        },
-        error: (error: any) => {
-            toast({ title: "Import Error", description: error.message, variant: "destructive" });
-        }
-    });
-
-    if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-    }
-  };
-  
-  const handleAddPayment = () => {
-    if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
-    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
-  };
-
-  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
-  };
-
-  const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
-  };
-  
-  const handlePreviewRequest = (request: Request) => {
-    setRequestToPreview(request);
-    setIsPreviewDialogOpen(true);
-  };
-  
-  const handlePreviewDocument = async (doc: DocumentReference) => {
-    if (!loggedInUser?.businessId) return;
-    try {
-        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
-        const extension = doc.path.split('.').pop()?.toLowerCase();
-        let fileType = 'application/octet-stream';
-        if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
-        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        
-        setPreviewFile({ url, name: doc.path.split('/').pop() || 'Document', type: fileType });
-        setIsDocPreviewOpen(true);
-    } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
-    }
-  };
-
-
-  const handleMoveToInventory = async (requisitionId: string) => {
-    try {
-        await updateDoc(doc(db, 'requests', requisitionId), { isStockRequisition: true });
-        toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
-    } catch (error: any) {
-        toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
-    }
-  };
-
-
-  const { isInventorySource, isManualSource } = useMemo(() => {
-    if (!editingRequisition?.items || editingRequisition.items.length === 0) {
-      return { isInventorySource: false, isManualSource: false };
-    }
-    const hasInventoryItem = editingRequisition.items.some(i => i.inventoryItemId);
-    const hasManualItem = editingRequisition.items.some(i => !i.inventoryItemId);
-    return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
-  }, [editingRequisition?.items]);
-
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
-  
-  const handleSelectVendor = (vendorId: string) => {
-    const vendor = suppliers.find(s => s.id === vendorId);
-    if (vendor) {
-        setEditingRequisition(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
-    }
-    setVendorPopoverOpen(false);
-  };
-
-  const handleCreateNewVendor = (name: string) => {
-    setNewVendorName(name);
-    setIsNewVendorDialogOpen(true);
-  };
-  
-  const handleSaveNewVendor = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const name = formData.get("name") as string;
-    const email = formData.get("email") as string;
-    const phone = formData.get("phone") as string;
-  
-    if (!name) {
-      toast({ title: "Name is required", variant: "destructive" });
-      return;
-    }
-    try {
-      await addSupplier({ name, email, phone });
-      
-      toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
-      
-      setIsNewVendorDialogOpen(false);
-      setVendorPopoverOpen(false);
-      
-      const newSupplier = suppliers.find(s => s.name === name);
-      if (newSupplier) {
-          handleSelectVendor(newSupplier.id);
-      }
-      setNewVendorName('');
-
-    } catch (error: any) {
-      toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
-    }
-  };
-
+  const columns = useMemo(() => getColumns(currency, handleOpenDialog, handleDeleteEntry), [currency]);
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions" description="Manage all purchasing requisitions for inventory stock." />
+      <PageHeader title="General Journal" description="Record miscellaneous financial transactions." />
       
-      <DataTable columns={columns} data={tableData}>
+      <DataTable columns={columns} data={journalEntries}>
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
         >
-            <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
-            </div>
+          <Button onClick={() => handleOpenDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Entry</Button>
         </DataTableToolbar>
       </DataTable>
 
-      <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
-        <DialogContent className="max-w-4xl">
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
-             <DialogDescription>Create a requisition to replenish inventory stock.</DialogDescription>
+            <DialogTitle>{editingEntry?.id ? "Edit Journal Entry" : "Create New Journal Entry"}</DialogTitle>
           </DialogHeader>
-          {editingRequisition && (
-            <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
-                <div className="space-y-4">
-                     <div className="space-y-2">
-                        <Label htmlFor="job-order">Job Association (Optional)</Label>
-                        <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={jobOrderPopover}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {(() => {
-                                            const id = editingRequisition.jobOrderId;
-                                            if (id === 'FOR_STOCK') return "For Stock";
-                                            if (id === 'GENERAL_EXPENSE') return "General Expense";
-                                            if (id) {
-                                                const jo = jobOrders.find(jo => jo.id === id);
-                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
-                                            }
-                                            return "Select...";
-                                        })()}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search job orders..." />
-                                    <CommandList>
-                                        <CommandEmpty>No job orders found.</CommandEmpty>
-                                        <CommandGroup>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
-                                                    setJobOrderPopover(false);
-                                                }}
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
-                                                For Stock
-                                            </CommandItem>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
-                                                    setJobOrderPopover(false);
-                                                }}
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
-                                                General Expense
-                                            </CommandItem>
-                                            <Separator className="my-1"/>
-                                            {jobOrders.map(jo => (
-                                                <CommandItem
-                                                    key={jo.id}
-                                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
-                                                    onSelect={() => {
-                                                        setEditingRequisition(prev => ({...prev, jobOrderId: jo.id}));
-                                                        setJobOrderPopover(false);
-                                                    }}
-                                                >
-                                                    <Check
-                                                        className={cn(
-                                                            "mr-2 h-4 w-4",
-                                                            editingRequisition.jobOrderId === jo.id ? "opacity-100" : "opacity-0"
-                                                        )}
-                                                    />
-                                                    #${jo.jobOrderNumber} - ${jo.customerName}
-                                                </CommandItem>
-                                            ))}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
-                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.vendorName || "Select or create a supplier..."}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
-                                    <CommandInput
-                                        placeholder="Search or type to create..."
-                                        onValueChange={(search) => setNewVendorName(search)}
-                                    />
-                                    <CommandList>
-                                        <CommandEmpty>
-                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
-                                                Create "{newVendorName}"
-                                            </Button>
-                                        </CommandEmpty>
-                                        <CommandGroup>
-                                            {suppliers.map(s => (
-                                                <CommandItem
-                                                    key={s.id}
-                                                    value={s.name}
-                                                    onSelect={() => handleSelectVendor(s.id)}
-                                                >
-                                                    <Check className={cn("mr-2 h-4 w-4", editingRequisition.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
-                                                    {s.name}
-                                                </CommandItem>
-                                            ))}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={popoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
-                                            ? editingRequisition.assignedToIds
-                                                .map(id => users.find(u => u.id === id)?.name)
-                                                .filter(Boolean)
-                                                .join(', ')
-                                            : "Select employees..."}
-                                    </span>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search employees..." />
-                                    <CommandList>
-                                        <CommandEmpty>No employees found.</CommandEmpty>
-                                        <CommandGroup>
-                                            {users.map(user => {
-                                                const isSelected = editingRequisition.assignedToIds?.includes(user.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={user.id}
-                                                        onSelect={() => {
-                                                            setEditingRequisition(prev => {
-                                                                const newAssignedToIds = isSelected
-                                                                    ? prev?.assignedToIds?.filter(id => id !== user.id)
-                                                                    : [...(prev?.assignedToIds || []), user.id];
-                                                                return { ...prev, assignedToIds: newAssignedToIds };
-                                                            });
-                                                        }}
-                                                    >
-                                                        <Check
-                                                            className={cn(
-                                                                "mr-2 h-4 w-4",
-                                                                isSelected ? "opacity-100" : "opacity-0"
-                                                            )}
-                                                        />
-                                                        {user.name}
-                                                    </CommandItem>
-                                                )
-                                            })}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="description">Description</Label>
-                        <Textarea 
-                            id="description"
-                            placeholder="Provide a brief description for this requisition..."
-                            value={editingRequisition.description || ""}
-                            onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
-                            required
-                        />
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="payment-status">Payment Status</Label>
-                        <Select
-                            value={editingRequisition.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingRequisition((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                     <Separator />
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.payments || []).length > 0 ? (
-                                (editingRequisition.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Requisition Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.requestDocuments || []).length > 0 ? (
-                                (editingRequisition.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
-                        </div>
-                    </div>
-                </div>
-                <div className="space-y-2">
-                   <div className="flex justify-between items-center">
-                        <Label>Requisitioned Items</Label>
-                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                        </Button>
-                    </div>
-                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingRequisition.items?.map(item => (
-                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                <div>
-                                    <p className="font-medium">{item.name}</p>
-                                    <p className="text-xs text-muted-foreground">{item.quantity} x ${item.price.toFixed(2)} = ${ (item.quantity * item.price).toFixed(2)}</p>
-                                </div>
-                                <div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                </div>
-                            </div>
-                        ))}
-                         {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                        )}
-                    </div>
-                     <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: ${ (editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                    </div>
-                </div>
-            </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
-            </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-      
-      <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
-          <DialogContent>
-               <DialogHeader>
-                <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
-                    <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
-                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
-                        <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
-                    </div>
-                </div>
-              </DialogHeader>
-              {editingItem && (
-                  <div className="space-y-4 py-4">
-                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource}/>
-                          <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
-                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource}/>
-                          <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
-                      </div>
-
-                      {!isManualItem ? (
-                          <div className="space-y-2">
-                              <Label>Inventory Item</Label>
-                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            variant="outline"
-                                            role="combobox"
-                                            aria-expanded={inventoryPopover}
-                                            className="w-full justify-between"
-                                        >
-                                            <span className="truncate">
-                                                {editingItem.inventoryItemId
-                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
-                                                    : "Select an item..."}
-                                            </span>
-                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                        <Command>
-                                            <CommandInput placeholder="Search inventory..." />
-                                            <CommandList>
-                                                <CommandEmpty>No items found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    {inventory.map(item => (
-                                                        <CommandItem
-                                                            key={item.id}
-                                                            value={item.name}
-                                                            onSelect={() => handleInventoryItemSelect(item.id)}
-                                                            disabled={item.quantity <= 0}
-                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {item.name} ({item.quantity} in stock)
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
-                                            </CommandList>
-                                        </Command>
-                                    </PopoverContent>
-                                </Popover>
-                          </div>
-                      ) : (
-                          <>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-name">Item Name</Label>
-                                <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label htmlFor="item-price">Unit Price</Label>
-                                    <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="item-total-price">Total Price</Label>
-                                    <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
-                                </div>
-                            </div>
-                          </>
-                      )}
-                      
-                      <div className="space-y-2">
-                          <Label htmlFor="item-quantity">Quantity</Label>
-                          <Input id="item-quantity" type="number" value={editingItem.quantity} onChange={handleQuantityChange} />
-                      </div>
-                  </div>
-              )}
-              <DialogFooter>
-                  <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
-                  <Button onClick={handleSaveItem}>Save Item</Button>
-              </DialogFooter>
-          </DialogContent>
-      </Dialog>
-      
-      <DocumentUploadDialog
-        isOpen={isUploadDialogOpen}
-        onOpenChange={setIsUploadDialogOpen}
-        jobOrder={uploadContext?.jobOrder}
-        requisition={uploadContext?.requisition}
-        onUploadComplete={handleUploadComplete}
-      />
-      
-      <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
-        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-          <DialogHeader>
-              <DialogTitle>Print Preview</DialogTitle>
-              <DialogDescription>Review the document before printing or downloading.</DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 min-h-0">
-              <ScrollArea className="h-full bg-secondary rounded-md p-4">
-              <div className="flex justify-center">
-                  {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" />}
+          {editingEntry && (
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="entry-date">Date</Label>
+                <Input
+                  id="entry-date"
+                  type="date"
+                  value={editingEntry.date}
+                  onChange={(e) => setEditingEntry(prev => ({...prev, date: e.target.value}))}
+                />
               </div>
-              </ScrollArea>
-          </div>
+              <div className="space-y-2">
+                  <Label htmlFor="entry-account">Account</Label>
+                  <Input
+                    id="entry-account"
+                    placeholder="e.g., Owner's Drawings, Loan Payable"
+                    value={editingEntry.account || ""}
+                    onChange={(e) => setEditingEntry(prev => ({...prev, account: e.target.value}))}
+                  />
+              </div>
+              <div className="space-y-2">
+                  <Label htmlFor="entry-description">Description</Label>
+                  <Textarea
+                    id="entry-description"
+                    placeholder="Describe the transaction..."
+                    value={editingEntry.description || ""}
+                    onChange={(e) => setEditingEntry(prev => ({...prev, description: e.target.value}))}
+                    rows={3}
+                  />
+              </div>
+               <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                    <Label htmlFor="entry-debit">Debit</Label>
+                    <Input
+                        id="entry-debit"
+                        type="number"
+                        step="0.01"
+                        value={editingEntry.debit || ''}
+                        onChange={(e) => setEditingEntry(prev => ({...prev, debit: parseFloat(e.target.value) || 0, credit: 0 }))}
+                    />
+                </div>
+                 <div className="space-y-2">
+                    <Label htmlFor="entry-credit">Credit</Label>
+                    <Input
+                        id="entry-credit"
+                        type="number"
+                        step="0.01"
+                        value={editingEntry.credit || ''}
+                        onChange={(e) => setEditingEntry(prev => ({...prev, credit: parseFloat(e.target.value) || 0, debit: 0 }))}
+                    />
+                </div>
+              </div>
+            </div>
+          )}
           <DialogFooter>
-              <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-              <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-              </Button>
+            <Button variant="outline" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSaveEntry}>Save Entry</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      
-      <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
-           <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                  <DialogTitle>Requisition Details</DialogTitle>
-                  <DialogDescription>
-                       Preview of request #${requestToPreview?.id.substring(0, 5)}...
-                  </DialogDescription>
-              </DialogHeader>
-              {requestToPreview && (
-              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-                  <div className="space-y-1">
-                      <h4 className="font-semibold text-sm">Description</h4>
-                      <p className="text-sm text-muted-foreground">{requestToPreview.description || "N/A"}</p>
-                  </div>
-                  <Separator />
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
-                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
-                      <div>
-                          <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.assignedToIds || [])
-                              .map(id => users.find(u => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(', ') || 'N/A'
-                          }
-                      </div>
-                      <div>
-                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
-                        </div>
-                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
-                      <div><span className="font-semibold">Total Cost:</span> ${requestToPreview.totalCost.toFixed(2)}</div>
-                  </div>
-                  <Separator />
-                  <div>
-                      <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
-                      <Table>
-                          <TableHeader>
-                              <TableRow>
-                                  <TableHead>Item</TableHead>
-                                  <TableHead className="text-right">Qty</TableHead>
-                                  <TableHead className="text-right">Price</TableHead>
-                              </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                              {requestToPreview.items.map(item => (
-                                  <TableRow key={item.id}>
-                                      <TableCell>{item.name}</TableCell>
-                                      <TableCell className="text-right">{item.quantity}</TableCell>
-                                      <TableCell className="text-right">${item.price.toFixed(2)}</TableCell>
-                                  </TableRow>
-                              ))}
-                          </TableBody>
-                      </Table>
-                  </div>
-                    {(requestToPreview.payments || []).length > 0 && (
-                    <>
-                        <Separator />
-                        <div>
-                            <h4 className="font-semibold text-sm mb-2">Payment History</h4>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Date</TableHead>
-                                        <TableHead>Method</TableHead>
-                                        <TableHead className="text-right">Amount</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {requestToPreview.payments.map(p => (
-                                        <TableRow key={p.id}>
-                                            <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
-                                            <TableCell>{p.method}</TableCell>
-                                            <TableCell className="text-right">${p.amount.toFixed(2)}</TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                                <TableFooter>
-                                    <TableRow>
-                                        <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
-                                        <TableCell className="text-right font-semibold">${(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
-                                    </TableRow>
-                                </TableFooter>
-                            </Table>
-                        </div>
-                    </>
-                    )}
-                   <Separator />
-                   <div>
-                      <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
-                       {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
-                          <div className="space-y-2">
-                              {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
-                                  const docPath = typeof doc === 'string' ? doc : doc.path;
-                                  return (
-                                      <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
-                                          <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
-                                      </Button>
-                                  )
-                              })}
-                          </div>
-                      ) : (
-                          <p className="text-sm text-muted-foreground">No documents attached.</p>
-                      )}
-                   </div>
-              </div>
-              )}
-          </DialogContent>
-      </Dialog>
-
-      <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
-        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
-            {previewFile && (
-                <>
-                    <DialogHeader>
-                        <DialogTitle>{previewFile.name}</DialogTitle>
-                    </DialogHeader>
-                    <div className="mt-4 flex-1 overflow-auto">
-                        <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
-                    </div>
-                    <DialogFooter className="mt-4 flex-shrink-0">
-                        <Button variant="outline" onClick={() => setIsDocPreviewOpen(false)}>Close</Button>
-                    </DialogFooter>
-                </>
-            )}
-        </DialogContent>
-      </Dialog>
-        
-        <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
-            <DialogContent>
-            <form onSubmit={handleSaveNewVendor}>
-                <DialogHeader>
-                <DialogTitle>Create New Supplier</DialogTitle>
-                <DialogDescription>Add a new supplier to your client base.</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-name">Name</Label>
-                    <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-email">Email</Label>
-                    <Input id="new-vendor-email" name="email" type="email" />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-phone">Phone</Label>
-                    <Input id="new-vendor-phone" name="phone" />
-                </div>
-                </div>
-                <DialogFooter>
-                <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
-                <Button type="submit">Save Supplier</Button>
-                </DialogFooter>
-            </form>
-            </DialogContent>
-        </Dialog>
     </div>
   );
 }
