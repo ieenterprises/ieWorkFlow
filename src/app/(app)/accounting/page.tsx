@@ -48,7 +48,10 @@ type AdjustmentCategory =
     | 'operatingInflow'
     | 'operatingOutflow'
     | 'investingInflow'
-    | 'investingOutflow';
+    | 'investingOutflow'
+    | 'financingInflow'
+    | 'financingOutflow';
+
 
 export default function AccountingPage() {
     const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
@@ -82,6 +85,8 @@ export default function AccountingPage() {
     const [manualOperatingOutflows, setManualOperatingOutflows] = useState<ManualAdjustment[]>([]);
     const [manualInvestingInflows, setManualInvestingInflows] = useState<ManualAdjustment[]>([]);
     const [manualInvestingOutflows, setManualInvestingOutflows] = useState<ManualAdjustment[]>([]);
+    const [manualFinancingInflows, setManualFinancingInflows] = useState<ManualAdjustment[]>([]);
+    const [manualFinancingOutflows, setManualFinancingOutflows] = useState<ManualAdjustment[]>([]);
 
 
     // Dialog state
@@ -118,6 +123,8 @@ export default function AccountingPage() {
             operatingOutflow: setManualOperatingOutflows,
             investingInflow: setManualInvestingInflows,
             investingOutflow: setManualInvestingOutflows,
+            financingInflow: setManualFinancingInflows,
+            financingOutflow: setManualFinancingOutflows,
         };
 
         const setter = setters[editingCategory];
@@ -154,6 +161,8 @@ export default function AccountingPage() {
             operatingOutflow: setManualOperatingOutflows,
             investingInflow: setManualInvestingInflows,
             investingOutflow: setManualInvestingOutflows,
+            financingInflow: setManualFinancingInflows,
+            financingOutflow: setManualFinancingOutflows,
         };
         const setter = setters[category];
         setter(prev => prev.filter(i => i.id !== id));
@@ -180,6 +189,8 @@ export default function AccountingPage() {
     const totalManualOperatingOutflows = useMemo(() => manualOperatingOutflows.reduce((s, i) => s + i.amount, 0), [manualOperatingOutflows]);
     const totalManualInvestingInflows = useMemo(() => manualInvestingInflows.reduce((s, i) => s + i.amount, 0), [manualInvestingInflows]);
     const totalManualInvestingOutflows = useMemo(() => manualInvestingOutflows.reduce((s, i) => s + i.amount, 0), [manualInvestingOutflows]);
+    const totalManualFinancingInflows = useMemo(() => manualFinancingInflows.reduce((s, i) => s + i.amount, 0), [manualFinancingInflows]);
+    const totalManualFinancingOutflows = useMemo(() => manualFinancingOutflows.reduce((s, i) => s + i.amount, 0), [manualFinancingOutflows]);
 
 
     const { 
@@ -302,7 +313,7 @@ export default function AccountingPage() {
             .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
             .reduce((sum, req) => sum + req.totalCost, 0);
         
-        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets + totalManualOperatingOutflows + totalManualInvestingOutflows);
+        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows + totalManualFinancingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets + totalManualOperatingOutflows + totalManualInvestingOutflows + totalManualFinancingOutflows);
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
@@ -425,7 +436,6 @@ export default function AccountingPage() {
         const cashFlowInvesting = {
             outflows: {
                 'Purchase of Property, Plant & Equipment': purchaseOfPPE,
-                'Purchase of Intangible Assets': totalManualIntangibleAssets,
                 ...manualInvestingOutflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
             },
             inflows: {
@@ -438,7 +448,10 @@ export default function AccountingPage() {
         const totalInvestingOutflows = Object.values(cashFlowInvesting.outflows).reduce((s, a) => s + a, 0);
         const netCashFromInvesting = totalInvestingInflows - totalInvestingOutflows;
         
-        const netIncreaseInCash = netCashFromOperations + netCashFromInvesting;
+        // Cash Flow from Financing Activities
+        const netCashFromFinancing = totalManualFinancingInflows - totalManualFinancingOutflows;
+        
+        const netIncreaseInCash = netCashFromOperations + netCashFromInvesting + netCashFromFinancing;
         
         const allOperatingOutflows = { ...costOfSalesByCategory, ...cashOperatingExpensesByCategory };
         manualOperatingOutflows.forEach(item => {
@@ -456,6 +469,9 @@ export default function AccountingPage() {
             netFromOperations: netCashFromOperations,
             investing: cashFlowInvesting,
             netFromInvesting: netCashFromInvesting,
+            financingInflows: manualFinancingInflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
+            financingOutflows: manualFinancingOutflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
+            netFromFinancing: netCashFromFinancing,
             netIncreaseInCash: netIncreaseInCash,
             openingBalance: cashAndBank - netIncreaseInCash,
             closingBalance: cashAndBank,
@@ -474,7 +490,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
-    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualIntangibleAssets, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows]);
+    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualIntangibleAssets, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -622,6 +638,10 @@ export default function AccountingPage() {
                                      <p className="font-bold text-md pt-2">Investing Activities</p>
                                     {renderAdjustmentCategory("Manual Investing Inflows", 'investingInflow', manualInvestingInflows, totalManualInvestingInflows)}
                                     {renderAdjustmentCategory("Manual Investing Outflows", 'investingOutflow', manualInvestingOutflows, totalManualInvestingOutflows)}
+                                    <Separator />
+                                     <p className="font-bold text-md pt-2">Financing Activities</p>
+                                    {renderAdjustmentCategory("Manual Financing Inflows", 'financingInflow', manualFinancingInflows, totalManualFinancingInflows)}
+                                    {renderAdjustmentCategory("Manual Financing Outflows", 'financingOutflow', manualFinancingOutflows, totalManualFinancingOutflows)}
                                 </AccordionContent>
                             </AccordionItem>
                         </Accordion>
@@ -934,7 +954,16 @@ export default function AccountingPage() {
                                     ))}
                                     <TableRow className="border-t font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                     
-                                    <TableRow><TableCell className="font-semibold pt-4">3. Cash flow from financing activities</TableCell><TableCell className="text-right">{currencyFormatter(0)}</TableCell></TableRow>
+                                    <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>3. Cash Flow from Financing Activities</TableCell></TableRow>
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.financingInflows).map(([desc, amount]) => (
+                                        <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount as number)}</TableCell></TableRow>
+                                    ))}
+                                    <TableRow><TableCell className="pl-8 font-medium">Cash Outflows:</TableCell><TableCell></TableCell></TableRow>
+                                    {Object.entries(cashFlowData.financingOutflows).map(([desc, amount]) => (
+                                        <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount as number)})</TableCell></TableRow>
+                                    ))}
+                                     <TableRow className="border-t font-bold"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
 
                                     <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                     <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
