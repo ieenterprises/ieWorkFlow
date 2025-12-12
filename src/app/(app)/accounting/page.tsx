@@ -27,24 +27,23 @@ type ManualAdjustment = {
 };
 
 type AdjustmentCategory = 
+    // Balance Sheet
     | 'cash' 
     | 'assets' 
     | 'capital' 
     | 'drawings' 
-    | 'operating' 
-    | 'costOfSales'
-    // Current Liabilities
     | 'accruedExpenses'
     | 'taxPayable'
     | 'shortTermLoans'
-    // Non-Current Liabilities
     | 'longTermLoans'
     | 'leaseLiabilities'
     | 'deferredTaxes'
-    // Investing Activities (Balance Sheet side)
     | 'intangibleAssets'
+    // Income Statement
+    | 'costOfSales'
+    | 'operating' 
     | 'investmentIncome'
-    // Cash Flow Adjustments
+    // Cash Flow
     | 'operatingInflow'
     | 'operatingOutflow'
     | 'investingInflow'
@@ -102,8 +101,10 @@ export default function AccountingPage() {
     };
 
     const handleSaveAdjustment = () => {
-        if (!editingAdjustment || !editingCategory) return;
-        
+        if (!editingAdjustment?.id || !editingCategory) return;
+    
+        const adjustment = editingAdjustment as ManualAdjustment;
+    
         const setters: Record<AdjustmentCategory, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
             cash: setManualCash,
             assets: setManualAssets,
@@ -126,18 +127,43 @@ export default function AccountingPage() {
             financingInflow: setManualFinancingInflows,
             financingOutflow: setManualFinancingOutflows,
         };
-
-        const setter = setters[editingCategory];
-        setter(prev => {
-            const existingIndex = prev.findIndex(i => i.id === editingAdjustment.id);
-            if (existingIndex > -1) {
-                const updated = [...prev];
-                updated[existingIndex] = editingAdjustment as ManualAdjustment;
-                return updated;
-            }
-            return [...prev, editingAdjustment as ManualAdjustment];
-        });
-        
+    
+        const updateList = (setter: React.Dispatch<React.SetStateAction<ManualAdjustment[]>>, adj: ManualAdjustment) => {
+            setter(prev => {
+                const existingIndex = prev.findIndex(i => i.id === adj.id);
+                if (existingIndex > -1) {
+                    const updated = [...prev];
+                    updated[existingIndex] = adj;
+                    return updated;
+                }
+                return [...prev, adj];
+            });
+        };
+    
+        // Primary adjustment
+        updateList(setters[editingCategory], adjustment);
+    
+        // Double-entry logic
+        switch (editingCategory) {
+            case 'drawings':
+                updateList(setters['financingOutflow'], adjustment);
+                break;
+            case 'capital':
+                updateList(setters['financingInflow'], adjustment);
+                break;
+            case 'shortTermLoans':
+            case 'longTermLoans':
+                updateList(setters['financingInflow'], adjustment);
+                break;
+            case 'assets':
+            case 'intangibleAssets':
+                 updateList(setters['investingOutflow'], adjustment);
+                break;
+            default:
+                // No corresponding entry needed
+                break;
+        }
+    
         setIsAdjustmentDialogOpen(false);
     };
 
@@ -313,7 +339,7 @@ export default function AccountingPage() {
             .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)')
             .reduce((sum, req) => sum + req.totalCost, 0);
         
-        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows + totalManualFinancingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualIntangibleAssets + totalManualOperatingOutflows + totalManualInvestingOutflows + totalManualFinancingOutflows);
+        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows + totalManualFinancingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualInvestingOutflows + totalManualFinancingOutflows);
         const cashAndBank = cashBalance + totalManualCash;
 
         const capexData = allRequests
