@@ -4,7 +4,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, GeneralLedgerEntry } from '@/lib/types';
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, GeneralJournalEntry, ExpenseCategory } from '@/lib/types';
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -417,7 +417,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         payment_types: setPaymentTypesState,
                         shifts: setShiftsState,
                         access_codes: setAccessCodes,
-                        manual_entries: setJournalEntriesState,
                     };
     
                     Object.entries(collections).forEach(([name, setter]) => {
@@ -480,7 +479,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
-                    setTodosState, setNote, setJournalEntriesState,
+                    setTodosState, setNote,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
@@ -841,14 +840,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const deleteReminder = deleteDocFactory('reminders');
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
-    const addJournalEntry = addDocFactory('manual_entries');
-    const updateJournalEntry = updateDocFactory('manual_entries');
-    const deleteJournalEntry = deleteDocFactory('manual_entries');
-    const addGeneralLedgerEntry = addDocFactory('general_ledger_entries');
-    const updateGeneralLedgerEntry = updateDocFactory('general_ledger_entries');
-    const deleteGeneralLedgerEntry = deleteDocFactory('general_ledger_entries');
-
-
+    
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
         (value: React.SetStateAction<T[]>) => {
         localSetter(value);
@@ -1018,7 +1010,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         tasks, addTask, updateTask,
         todos,
         note, setNote,
-        journalEntries,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
