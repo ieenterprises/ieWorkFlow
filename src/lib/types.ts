@@ -2,6 +2,16 @@
 
 import type { AnyPermission } from "./permissions";
 
+export type GeneralLedgerEntry = {
+  id: string;
+  date: string;
+  account: string;
+  description: string;
+  depreciation: number;
+  amount: number;
+  documents?: DocumentReference[];
+};
+
 export type GeneralJournalEntry = {
   id: string;
   date: string;

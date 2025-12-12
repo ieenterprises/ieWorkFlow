@@ -1,11 +1,12 @@
 
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, GeneralJournalEntry, ExpenseCategory } from '@/lib/types';
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "@/lib/permissions";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, GeneralJournalEntry, ExpenseCategory, GeneralLedgerEntry } from '@/lib/types';
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -77,6 +78,7 @@ type SettingsContextType = {
     todos: Todo[];
     note: Note | null;
     journalEntries: GeneralJournalEntry[];
+    generalLedgerEntries: GeneralLedgerEntry[];
     sales: Sale[];
     reservations: Reservation[];
     debts: Debt[];
@@ -130,8 +132,11 @@ type SettingsContextType = {
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
     addJournalEntry: (entry: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => Promise<void>;
-    updateJournalEntry: (id: string, entry: Partial<Omit<GeneralJournalEntry, 'id' | 'businessId'>>) => Promise<void>;
+    updateJournalEntry: (id: string, entry: Partial<Omit<GeneralJournalEntry, 'id'|'businessId'>>) => Promise<void>;
     deleteJournalEntry: (id: string) => Promise<void>;
+    addGeneralLedgerEntry: (entry: Omit<GeneralLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
+    updateGeneralLedgerEntry: (id: string, entry: Partial<Omit<GeneralLedgerEntry, 'id'|'businessId'>>) => Promise<void>;
+    deleteGeneralLedgerEntry: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
     updateUserTempAccess: (userId: string, hasAccess: boolean) => Promise<void>;
@@ -251,6 +256,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [todos, setTodosState] = useState<Todo[]>([]);
     const [note, setNote] = useState<Note | null>(null);
     const [journalEntries, setJournalEntriesState] = useState<GeneralJournalEntry[]>([]);
+    const [generalLedgerEntries, setGeneralLedgerEntriesState] = useState<GeneralLedgerEntry[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
     const [debts, setDebtsState] = useState<Debt[]>([]);
@@ -423,6 +429,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         shifts: setShiftsState,
                         access_codes: setAccessCodes,
                         manual_entries: setJournalEntriesState,
+                        general_ledger_entries: setGeneralLedgerEntriesState,
                     };
     
                     Object.entries(collections).forEach(([name, setter]) => {
@@ -485,7 +492,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
-                    setTodosState, setNote, setJournalEntriesState,
+                    setTodosState, setNote, setJournalEntriesState, setGeneralLedgerEntriesState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
@@ -560,13 +567,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             throw new Error("User or business not identified.");
         }
 
-        // 1. Upload proof of payment
         const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
         const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
         const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
 
-        // 2. Create the request document
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
             ...requestData,
             businessName: businessProfile.name,
@@ -642,7 +647,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addWorkshopStage = addDocFactory('workshop_stages');
     const updateWorkshopStage = updateDocFactory('workshop_stages');
     const deleteWorkshopStage = async (id: string): Promise<boolean> => {
-        // In a real app, you might check if the stage is in use.
         await deleteDoc(doc(db, 'workshop_stages', id));
         return true;
     };
@@ -667,7 +671,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addInventoryCategory = addDocFactory('inventory_categories');
     const updateInventoryCategory = updateDocFactory('inventory_categories');
     const deleteInventoryCategory = async (id: string): Promise<boolean> => {
-        // Check if any inventory items are using this category
         if (inventory.some(item => item.inventoryCategoryId === id)) {
             return false;
         }
@@ -785,19 +788,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
 
-    const addJournalEntry = async (data: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => {
-        if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, 'manual_entries'), { ...data, businessId: loggedInUser.businessId });
-        setJournalEntriesState(prev => [{...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
-    };
-    const updateJournalEntry = async (id: string, data: Partial<Omit<GeneralJournalEntry, 'id'|'businessId'>>) => {
-        await updateDoc(doc(db, 'manual_entries', id), data);
-        setJournalEntriesState(prev => prev.map(e => e.id === id ? {...e, ...data} : e));
-    };
-    const deleteJournalEntry = async (id: string) => {
-        await deleteDoc(doc(db, 'manual_entries', id));
-        setJournalEntriesState(prev => prev.filter(e => e.id !== id));
-    };
+    const addJournalEntry = addDocFactory('manual_entries');
+    const updateJournalEntry = updateDocFactory('manual_entries');
+    const deleteJournalEntry = deleteDocFactory('manual_entries');
+    
+    const addGeneralLedgerEntry = addDocFactory('general_ledger_entries');
+    const updateGeneralLedgerEntry = updateDocFactory('general_ledger_entries');
+    const deleteGeneralLedgerEntry = deleteDocFactory('general_ledger_entries');
 
 
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
@@ -973,6 +970,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         addJournalEntry,
         updateJournalEntry,
         deleteJournalEntry,
+        generalLedgerEntries,
+        addGeneralLedgerEntry,
+        updateGeneralLedgerEntry,
+        deleteGeneralLedgerEntry,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
