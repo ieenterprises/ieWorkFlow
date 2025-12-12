@@ -82,6 +82,7 @@ const allNavItems: NavItem[] = [
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions", featureFlag: 'requisitions' },
+  { href: "/purchase-orders", icon: ShoppingCart, label: "Purchase Orders", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/accounting", icon: Banknote, label: "Accounting", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER", featureFlag: 'operations-tracker' },
