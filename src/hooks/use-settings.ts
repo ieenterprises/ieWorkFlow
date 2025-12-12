@@ -1,4 +1,3 @@
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -338,7 +337,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         const processQueue = async () => {
             if (isOnline && pendingActions.length > 0) {
-                console.log("Processing " + pendingActions.length + " pending offline actions...");
+                console.log(`Processing ${pendingActions.length} pending offline actions...`);
                 const batch = writeBatch(db);
                 pendingActions.forEach(action => {
                     const docRef = doc(db, action.collection, action.id);
@@ -559,17 +558,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
 
     const submitSubscriptionRequest = async (
-        requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date' | 'proofOfPaymentUrl'>,
+        requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>,
         proofOfPayment: File
     ) => {
         if (!loggedInUser?.businessId || !businessProfile?.name) {
             throw new Error("User or business not identified.");
         }
 
-        const proofOfPaymentName = Date.now() + '_' + proofOfPayment.name;
-        const proofOfPaymentPath = "subscription_proofs/" + proofOfPaymentName;
+        const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
+        const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
-        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, "subscription_proofs/" + proofOfPaymentName);
+        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
 
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
             ...requestData,
@@ -629,73 +628,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const addDocFactory = (collectionName: string) => async (data: any) => { 
         if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
-        const docData = { ...data, id: docRef.id, businessId: loggedInUser.businessId };
-        
-        // This is a simplified way to update local state. It assumes the setter can take a function.
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => [...prev, docData]);
-        }
+        await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
     };
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
         await updateDoc(doc(db, collectionName, id), data); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.map(item => item.id === id ? {...item, ...data} : item));
-        }
     };
     const deleteDocFactory = (collectionName: string) => async (id: string) => { 
         await deleteDoc(doc(db, collectionName, id)); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.filter(item => item.id !== id));
-        }
     };
 
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
@@ -852,34 +791,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const deleteReminder = deleteDocFactory('reminders');
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
-
-    const addJournalEntry = async (data: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => {
-        if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, 'manual_entries'), { ...data, businessId: loggedInUser.businessId });
-        setJournalEntriesState(prev => [{...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
-    };
-    const updateJournalEntry = async (id: string, data: Partial<GeneralJournalEntry>) => {
-        await updateDoc(doc(db, 'manual_entries', id), data);
-        setJournalEntriesState(prev => prev.map(e => e.id === id ? {...e, ...data} : e));
-    };
-    const deleteJournalEntry = async (id: string) => {
-        await deleteDoc(doc(db, 'manual_entries', id));
-        setJournalEntriesState(prev => prev.filter(e => e.id !== id));
-    };
-
-    const addGeneralLedgerEntry = async (data: Omit<GeneralLedgerEntry, 'id' | 'businessId'>) => {
-        if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, 'general_ledger_entries'), { ...data, businessId: loggedInUser.businessId });
-        setGeneralLedgerEntriesState(prev => [{ ...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
-    };
-    const updateGeneralLedgerEntry = async (id: string, data: Partial<GeneralLedgerEntry>) => {
-        await updateDoc(doc(db, 'general_ledger_entries', id), data);
-        setGeneralLedgerEntriesState(prev => prev.map(e => e.id === id ? { ...e, ...data } : e));
-    };
-    const deleteGeneralLedgerEntry = async (id: string) => {
-        await deleteDoc(doc(db, 'general_ledger_entries', id));
-        setGeneralLedgerEntriesState(prev => prev.filter(e => e.id !== id));
-    };
+    const addJournalEntry = addDocFactory('manual_entries');
+    const updateJournalEntry = updateDocFactory('manual_entries');
+    const deleteJournalEntry = deleteDocFactory('manual_entries');
+    const addGeneralLedgerEntry = addDocFactory('general_ledger_entries');
+    const updateGeneralLedgerEntry = updateDocFactory('general_ledger_entries');
+    const deleteGeneralLedgerEntry = deleteDocFactory('general_ledger_entries');
 
 
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
@@ -1103,3 +1020,5 @@ export function useSettings() {
     }
     return context;
 }
+
+    
