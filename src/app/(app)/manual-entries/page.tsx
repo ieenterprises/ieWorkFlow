@@ -31,7 +31,8 @@ export default function ManualEntriesPage() {
     addManualEntry, 
     updateManualEntry, 
     deleteManualEntry, 
-    loggedInUser 
+    loggedInUser,
+    currency
   } = useSettings();
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -95,7 +96,6 @@ export default function ManualEntriesPage() {
     }
   };
 
-  const { currency } = useSettings();
   const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteEntry, currency), [currency]);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');

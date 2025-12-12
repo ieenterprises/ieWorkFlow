@@ -75,7 +75,7 @@ export function DataTable<TData, TValue>({
 
   return (
     <div className="space-y-4">
-      {React.cloneElement(children as React.ReactElement, { table })}
+      {children && React.isValidElement(children) ? React.cloneElement(children as React.ReactElement, { table }) : null}
       <div className="rounded-md border">
         <Table>
           <TableHeader>
