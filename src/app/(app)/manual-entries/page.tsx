@@ -25,8 +25,6 @@ import { GeneralJournalEntry, DocumentReference } from "@/lib/types";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { Separator } from "@/components/ui/separator";
 
-const uid = () => `entry_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-
 const EMPTY_JOURNAL_ENTRY: Partial<GeneralJournalEntry> = {
   date: new Date().toISOString().split('T')[0],
   account: '',
@@ -36,8 +34,7 @@ const EMPTY_JOURNAL_ENTRY: Partial<GeneralJournalEntry> = {
 };
 
 export default function GeneralJournalPage() {
-  const { currency, loggedInUser } = useSettings();
-  const [journalEntries, setJournalEntries] = useState<GeneralJournalEntry[]>([]);
+  const { currency, loggedInUser, journalEntries, addJournalEntry, updateJournalEntry, deleteJournalEntry } = useSettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<Partial<GeneralJournalEntry> | null>(null);
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
@@ -49,37 +46,58 @@ export default function GeneralJournalPage() {
     setIsDialogOpen(true);
   };
 
-  const handleSaveEntry = () => {
+  const handleSaveEntry = async () => {
     if (!editingEntry?.account || !editingEntry.description) {
         toast({ title: "Missing Information", description: "Please provide an account and description.", variant: "destructive" });
         return;
     }
+    
+    const entryData = {
+        date: editingEntry.date,
+        account: editingEntry.account,
+        description: editingEntry.description,
+        amount: editingEntry.amount,
+        documents: editingEntry.documents,
+    };
 
-    if (editingEntry.id) {
-        // Update existing entry
-        setJournalEntries(prev => prev.map(e => e.id === editingEntry.id ? editingEntry as GeneralJournalEntry : e));
-        toast({ title: "Entry Updated" });
-    } else {
-        // Add new entry
-        setJournalEntries(prev => [...prev, { ...editingEntry, id: uid() } as GeneralJournalEntry]);
-        toast({ title: "Entry Added" });
+    try {
+        if (editingEntry.id) {
+            await updateJournalEntry(editingEntry.id, entryData);
+            toast({ title: "Entry Updated" });
+        } else {
+            await addJournalEntry(entryData as Omit<GeneralJournalEntry, 'id' | 'businessId'>);
+            toast({ title: "Entry Added" });
+        }
+        setIsDialogOpen(false);
+        setEditingEntry(null);
+    } catch (error: any) {
+        toast({ title: "Error Saving Entry", description: error.message, variant: "destructive"});
     }
-
-    setIsDialogOpen(false);
-    setEditingEntry(null);
   };
 
-  const handleDeleteEntry = (id: string) => {
-    setJournalEntries(prev => prev.filter(e => e.id !== id));
-    toast({ title: "Entry Deleted", variant: "destructive" });
+  const handleDeleteEntry = async (id: string) => {
+    try {
+      await deleteJournalEntry(id);
+      toast({ title: "Entry Deleted", variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting entry", description: error.message, variant: "destructive" });
+    }
   };
 
-  const handleBulkDelete = (selectedIds: string[]) => {
-    setJournalEntries(prev => prev.filter(e => !selectedIds.includes(e.id)));
-    toast({
-      title: `${selectedIds.length} entr(y/ies) deleted`,
-      variant: "destructive",
-    });
+  const handleBulkDelete = async (selectedIds: string[]) => {
+     try {
+        await Promise.all(selectedIds.map(id => deleteJournalEntry(id)));
+        toast({
+            title: `${selectedIds.length} entr(y/ies) deleted`,
+            variant: "destructive",
+        });
+    } catch (error: any) {
+        toast({
+            title: "Error deleting entries",
+            description: error.message,
+            variant: "destructive",
+        });
+    }
   };
 
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
@@ -115,7 +133,7 @@ export default function GeneralJournalPage() {
                   id="entry-date"
                   type="date"
                   value={editingEntry.date}
-                  onChange={(e) => setEditingEntry(prev => ({...prev, date: e.target.value}))}
+                  onChange={(e) => setEditingEntry(prev => ({...prev!, date: e.target.value}))}
                 />
               </div>
               <div className="space-y-2">
@@ -124,7 +142,7 @@ export default function GeneralJournalPage() {
                     id="entry-account"
                     placeholder="e.g., Owner's Drawings, Loan Payable"
                     value={editingEntry.account || ""}
-                    onChange={(e) => setEditingEntry(prev => ({...prev, account: e.target.value}))}
+                    onChange={(e) => setEditingEntry(prev => ({...prev!, account: e.target.value}))}
                   />
               </div>
               <div className="space-y-2">
@@ -133,7 +151,7 @@ export default function GeneralJournalPage() {
                     id="entry-description"
                     placeholder="Describe the transaction..."
                     value={editingEntry.description || ""}
-                    onChange={(e) => setEditingEntry(prev => ({...prev, description: e.target.value}))}
+                    onChange={(e) => setEditingEntry(prev => ({...prev!, description: e.target.value}))}
                     rows={3}
                   />
               </div>
@@ -144,7 +162,7 @@ export default function GeneralJournalPage() {
                         type="number"
                         step="0.01"
                         value={editingEntry.amount || ''}
-                        onChange={(e) => setEditingEntry(prev => ({...prev, amount: parseFloat(e.target.value) || 0 }))}
+                        onChange={(e) => setEditingEntry(prev => ({...prev!, amount: parseFloat(e.target.value) || 0 }))}
                     />
               </div>
               <Separator />
