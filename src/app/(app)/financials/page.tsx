@@ -586,7 +586,7 @@ export default function FinancialsPage() {
         <TabsList className="mb-4 grid w-full grid-cols-4">
             <TabsTrigger value="overview">Financial Overview</TabsTrigger>
             <TabsTrigger value="classification">Expenditure Classification</TabsTrigger>
-            <TabsTrigger value="fixed-assets">Fixed Assets</TabsTrigger>
+            <TabsTrigger value="fixed-assets">Non-Current Assets</TabsTrigger>
             <TabsTrigger value="sold-assets">Sold Assets</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
@@ -800,7 +800,7 @@ export default function FinancialsPage() {
         <TabsContent value="fixed-assets">
             <Card>
                 <CardHeader>
-                    <CardTitle>Fixed Assets</CardTitle>
+                    <CardTitle>Non-Current Assets</CardTitle>
                     <CardDescription>A register of all capital expenditures classified as Non-Current Assets.</CardDescription>
                 </CardHeader>
                 <CardContent>
