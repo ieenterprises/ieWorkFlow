@@ -270,8 +270,6 @@ export type Request = {
     saleDetails?: SaleDetails;
 }
 
-export type PurchaseOrder = Request;
-
 export type WorkshopStage = {
     id: string;
     name: string;

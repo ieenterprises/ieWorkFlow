@@ -1,11 +1,10 @@
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from '@/lib/permissions';
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, PurchaseOrder } from '@/lib/types';
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions } from "./permissions";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory } from "@/lib/types";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -68,7 +67,7 @@ type SettingsContextType = {
     inventoryCategories: InventoryCategory[];
     expenseCategories: ExpenseCategory[];
     requests: Request[];
-    purchaseOrders: PurchaseOrder[];
+    generalJournalLedgerEntries: Request[];
     customers: Customer[];
     suppliers: Supplier[];
     jobOrders: JobOrder[];
@@ -161,7 +160,7 @@ type SettingsContextType = {
     setProducts: (value: React.SetStateAction<Product[]>) => void;
     setInventory: (value: React.SetStateAction<InventoryItem[]>) => void;
     setRequests: (value: React.SetStateAction<Request[]>) => void;
-    setPurchaseOrders: (value: React.SetStateAction<PurchaseOrder[]>) => void;
+    setGeneralJournalLedgerEntries: (value: React.SetStateAction<Request[]>) => void;
     setCustomers: (value: React.SetStateAction<Customer[]>) => void;
     setJobOrders: React.Dispatch<React.SetStateAction<JobOrder[]>>;
     setSales: (value: React.SetStateAction<Sale[]>) => void;
@@ -240,7 +239,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [inventoryCategories, setInventoryCategoriesState] = useState<InventoryCategory[]>([]);
     const [expenseCategories, setExpenseCategoriesState] = useState<ExpenseCategory[]>([]);
     const [requests, setRequestsState] = useState<Request[]>([]);
-    const [purchaseOrders, setPurchaseOrdersState] = useState<PurchaseOrder[]>([]);
+    const [generalJournalLedgerEntries, setGeneralJournalLedgerEntriesState] = useState<Request[]>([]);
     const [customers, setCustomersState] = useState<Customer[]>([]);
     const [suppliers, setSuppliersState] = useState<Supplier[]>([]);
     const [jobOrders, setJobOrdersState] = useState<JobOrder[]>([]);
@@ -402,7 +401,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         inventory_categories: setInventoryCategoriesState,
                         expense_categories: setExpenseCategoriesState,
                         requests: setRequestsState,
-                        purchase_orders: setPurchaseOrdersState,
+                        general_journal_ledger: setGeneralJournalLedgerEntriesState,
                         customers: setCustomersState,
                         suppliers: setSuppliersState,
                         job_orders: setJobOrdersState,
@@ -481,7 +480,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setPlatformSettings, setFeatureSettingsState, setFeaturePricesState, setBusinessProfile,
                     setAllBusinesses, setSubscriptionRequests, setPosDevices, setPrintersState, setWorkshopStagesState,
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
-                    setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setPurchaseOrdersState,
+                    setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setGeneralJournalLedgerEntriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
                     setTodosState, setNote,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
@@ -853,7 +852,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setProducts = createSetter('products', setProductsState);
     const setInventory = createSetter('inventory', setInventoryState);
     const setRequests = createSetter('requests', setRequestsState);
-    const setPurchaseOrders = createSetter('purchase_orders', setPurchaseOrdersState);
+    const setGeneralJournalLedgerEntries = createSetter('general_journal_ledger', setGeneralJournalLedgerEntriesState);
     const setCustomers = createSetter('customers', setCustomersState);
     const setSales = createSetter('sales', setSalesState);
     const setReservations = createSetter('reservations', setReservationsState);
@@ -1005,7 +1004,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         inventoryCategories, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory,
         expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
         requests, setRequests,
-        purchaseOrders, setPurchaseOrders,
+        generalJournalLedgerEntries, setGeneralJournalLedgerEntries,
         addRequest,
         deleteRequest,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,

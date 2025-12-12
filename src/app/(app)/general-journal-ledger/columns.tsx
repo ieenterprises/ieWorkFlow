@@ -1,4 +1,3 @@
-
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -16,9 +15,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { PurchaseOrder, User } from "@/lib/types"
+import { Request as GeneralJournalLedgerEntry, User } from "@/lib/types"
 
-export type PurchaseOrderRow = PurchaseOrder & {
+export type GeneralJournalLedgerRow = GeneralJournalLedgerEntry & {
   jobOrderNumber?: string;
   requesterName?: string;
   assigneeName?: string;
@@ -28,20 +27,20 @@ export type PurchaseOrderRow = PurchaseOrder & {
 type GetColumnsProps = {
     currency: string;
     loggedInUser: User | null;
-    handleOpenRequestDialog: (req: PurchaseOrder) => void;
-    handleOpenPrintDialog: (req: PurchaseOrder) => void;
-    handleDeleteRequest: (id: string) => void;
-    handlePreviewRequest: (req: PurchaseOrder) => void;
+    handleOpenEntryDialog: (req: GeneralJournalLedgerEntry) => void;
+    handleOpenPrintDialog: (req: GeneralJournalLedgerEntry) => void;
+    handleDeleteEntry: (id: string) => void;
+    handlePreviewEntry: (req: GeneralJournalLedgerEntry) => void;
 }
 
 export const getColumns = ({
     currency,
     loggedInUser,
-    handleOpenRequestDialog,
+    handleOpenEntryDialog,
     handleOpenPrintDialog,
-    handleDeleteRequest,
-    handlePreviewRequest,
-}: GetColumnsProps): ColumnDef<PurchaseOrderRow>[] => [
+    handleDeleteEntry,
+    handlePreviewEntry,
+}: GetColumnsProps): ColumnDef<GeneralJournalLedgerRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -145,7 +144,7 @@ export const getColumns = ({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => handlePreviewRequest(request)}>
+            <DropdownMenuItem onClick={() => handlePreviewEntry(request)}>
                 <Eye className="mr-2 h-4 w-4" /> Preview
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleOpenPrintDialog(request)}>
@@ -154,12 +153,12 @@ export const getColumns = ({
             {isPrivilegedUser && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => handleOpenRequestDialog(request)}>
+                  <DropdownMenuItem onClick={() => handleOpenEntryDialog(request)}>
                     <Edit className="mr-2 h-4 w-4" /> Edit
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="text-destructive"
-                    onClick={() => handleDeleteRequest(request.id)}
+                    onClick={() => handleDeleteEntry(request.id)}
                   >
                     <Trash2 className="mr-2 h-4 w-4" /> Delete
                   </DropdownMenuItem>

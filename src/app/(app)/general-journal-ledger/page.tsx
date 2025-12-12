@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -27,13 +26,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { PurchaseOrder, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
+import { Request as GeneralJournalLedgerEntry, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Settings } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { getColumns, type PurchaseOrderRow } from "./columns";
+import { getColumns, type GeneralJournalLedgerRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { PrintableRequest } from "@/components/printable-request";
@@ -51,7 +50,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-const EMPTY_PURCHASE_ORDER: Partial<PurchaseOrder> = {
+const EMPTY_ENTRY: Partial<GeneralJournalLedgerEntry> = {
   jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
@@ -68,7 +67,7 @@ const EMPTY_PURCHASE_ORDER: Partial<PurchaseOrder> = {
   isStockRequisition: false,
 };
 
-const EMPTY_REQUEST_ITEM: RequestItem = {
+const EMPTY_ITEM: RequestItem = {
   id: uid(),
   name: "",
   quantity: 1,
@@ -107,13 +106,24 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 
-export default function PurchaseOrdersPage() {
-  const { purchaseOrders, setPurchaseOrders, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier } = useSettings();
-  const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
-  const [editingRequest, setEditingRequest] = useState<Partial<PurchaseOrder> | null>(null);
+export default function GeneralJournalLedgerPage() {
+  const { 
+    generalJournalLedgerEntries, 
+    setGeneralJournalLedgerEntries,
+    inventory, 
+    users, 
+    loggedInUser, 
+    currency, 
+    jobOrders, 
+    paymentTypes, 
+    suppliers, 
+    addSupplier 
+  } = useSettings();
+  const [isEntryDialogOpen, setIsEntryDialogOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<Partial<GeneralJournalLedgerEntry> | null>(null);
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-  const [requestToPrint, setRequestToPrint] = useState<PurchaseOrder | null>(null);
+  const [entryToPrint, setEntryToPrint] = useState<GeneralJournalLedgerEntry | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
@@ -132,7 +142,7 @@ export default function PurchaseOrdersPage() {
   const [inventoryPopover, setInventoryPopover] = useState(false);
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
-  const [requestToPreview, setRequestToPreview] = useState<PurchaseOrder | null>(null);
+  const [entryToPreview, setEntryToPreview] = useState<GeneralJournalLedgerEntry | null>(null);
   const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   
@@ -144,84 +154,84 @@ export default function PurchaseOrdersPage() {
   const router = useRouter();
   const pathname = usePathname();
 
-  const handleOpenRequestDialog = (request: Partial<PurchaseOrder> | null) => {
-    const initialRequest = request ? { ...request } : { ...EMPTY_PURCHASE_ORDER, requestedById: loggedInUser?.id };
-    setEditingRequest(initialRequest);
-    setIsRequestDialogOpen(true);
+  const handleOpenEntryDialog = (entry: Partial<GeneralJournalLedgerEntry> | null) => {
+    const initialEntry = entry ? { ...entry } : { ...EMPTY_ENTRY, requestedById: loggedInUser?.id };
+    setEditingEntry(initialEntry);
+    setIsEntryDialogOpen(true);
   };
   
-  const handleSaveRequest = async () => {
-    if (!editingRequest || !loggedInUser?.businessId) {
+  const handleSaveEntry = async () => {
+    if (!editingEntry || !loggedInUser?.businessId) {
       toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
       return;
     }
     
-    if (!editingRequest.description) {
-        toast({ title: "Description Required", description: "Please provide a description for this request.", variant: "destructive" });
+    if (!editingEntry.description) {
+        toast({ title: "Description Required", description: "Please provide a description for this entry.", variant: "destructive" });
         return;
     }
 
-    const totalCost = editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalCost = editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
 
-    const requestData: Omit<PurchaseOrder, 'id' | 'businessId'> & { businessId: string } = {
-        jobOrderId: editingRequest.jobOrderId || "",
-        requestedById: editingRequest.requestedById || loggedInUser.id,
-        assignedToIds: editingRequest.assignedToIds || [],
-        date: editingRequest.date || new Date().toISOString(),
-        status: editingRequest.status || "Pending",
-        items: editingRequest.items || [],
+    const entryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
+        jobOrderId: editingEntry.jobOrderId || "",
+        requestedById: editingEntry.requestedById || loggedInUser.id,
+        assignedToIds: editingEntry.assignedToIds || [],
+        date: editingEntry.date || new Date().toISOString(),
+        status: editingEntry.status || "Pending",
+        items: editingEntry.items || [],
         totalCost,
-        requestDocuments: editingRequest.requestDocuments || [],
-        description: editingRequest.description || "",
+        requestDocuments: editingEntry.requestDocuments || [],
+        description: editingEntry.description || "",
         businessId: loggedInUser.businessId,
-        vendorName: editingRequest.vendorName || "",
-        vendorId: editingRequest.vendorId || "",
-        paymentStatus: editingRequest.paymentStatus || 'Unpaid',
-        payments: editingRequest.payments || [],
-        isStockRequisition: editingRequest.isStockRequisition || false,
-        isMovedToInventory: editingRequest.isMovedToInventory || false,
+        vendorName: editingEntry.vendorName || "",
+        vendorId: editingEntry.vendorId || "",
+        paymentStatus: editingEntry.paymentStatus || 'Unpaid',
+        payments: editingEntry.payments || [],
+        isStockRequisition: editingEntry.isStockRequisition || false,
+        isMovedToInventory: editingEntry.isMovedToInventory || false,
     };
     
     try {
-      if (editingRequest.id) {
-        const { businessId, ...updateData } = requestData;
-        await updateDoc(doc(db, 'purchase_orders', editingRequest.id), updateData);
-        toast({ title: "Purchase Order Updated" });
+      if (editingEntry.id) {
+        const { businessId, ...updateData } = entryData;
+        await updateDoc(doc(db, 'general_journal_ledger', editingEntry.id), updateData);
+        toast({ title: "Entry Updated" });
       } else {
-        await addDoc(collection(db, 'purchase_orders'), requestData);
-        toast({ title: "Purchase Order Created" });
+        await addDoc(collection(db, 'general_journal_ledger'), entryData);
+        toast({ title: "Entry Created" });
       }
-      setIsRequestDialogOpen(false);
-      setEditingRequest(null);
+      setIsEntryDialogOpen(false);
+      setEditingEntry(null);
     } catch (error: any) {
-      toast({ title: "Error saving purchase order", description: error.message, variant: "destructive" });
+      toast({ title: "Error saving entry", description: error.message, variant: "destructive" });
     }
   };
 
-  const handleDeleteRequest = async (requestId: string) => {
+  const handleDeleteEntry = async (entryId: string) => {
     try {
-        await deleteDoc(doc(db, 'purchase_orders', requestId));
-        toast({ title: "Purchase Order Deleted", variant: "destructive" });
+        await deleteDoc(doc(db, 'general_journal_ledger', entryId));
+        toast({ title: "Entry Deleted", variant: "destructive" });
     } catch (error: any) {
-        toast({ title: "Error deleting purchase order", description: error.message, variant: "destructive" });
+        toast({ title: "Error deleting entry", description: error.message, variant: "destructive" });
     }
   };
 
   const handleBulkDelete = async (selectedIds: string[]) => {
     const batch = writeBatch(db);
     selectedIds.forEach(id => {
-      batch.delete(doc(db, "purchase_orders", id));
+      batch.delete(doc(db, "general_journal_ledger", id));
     });
 
     try {
       await batch.commit();
       toast({
-        title: `${selectedIds.length} purchase order(s) deleted`,
+        title: `${selectedIds.length} entr(y/ies) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
       toast({
-        title: "Error deleting purchase orders",
+        title: "Error deleting entries",
         description: error.message,
         variant: "destructive",
       });
@@ -229,11 +239,10 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
-    const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
+    const newItem = item ? { ...item } : { ...EMPTY_ITEM, id: uid() };
 
     let initialIsManual = true;
-    // Default to 'From Inventory' if there are items and ALL are from inventory.
-    if (editingRequest?.items && editingRequest.items.length > 0 && editingRequest.items.every(i => i.inventoryItemId)) {
+    if (editingEntry?.items && editingEntry.items.length > 0 && editingEntry.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
     }
     
@@ -269,9 +278,9 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleSaveItem = () => {
-    if (!editingItem || !editingRequest) return;
+    if (!editingItem || !editingEntry) return;
     
-    let updatedItems = [...(editingRequest.items || [])];
+    let updatedItems = [...(editingEntry.items || [])];
     const existingIndex = updatedItems.findIndex(i => i.id === editingItem.id);
 
     if (existingIndex > -1) {
@@ -280,7 +289,7 @@ export default function PurchaseOrdersPage() {
         updatedItems.push(editingItem);
     }
 
-    setEditingRequest(prev => ({ ...prev, items: updatedItems }));
+    setEditingEntry(prev => ({ ...prev, items: updatedItems }));
     setIsItemDialogOpen(false);
     setEditingItem(null);
   };
@@ -301,8 +310,8 @@ export default function PurchaseOrdersPage() {
   }
 
   const handleDeleteItem = (itemId: string) => {
-    if (!editingRequest) return;
-    setEditingRequest(prev => ({
+    if (!editingEntry) return;
+    setEditingEntry(prev => ({
         ...prev,
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
@@ -322,28 +331,28 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleOpenUploadDialog = () => {
-    if (!editingRequest) return;
-    const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
+    if (!editingEntry) return;
+    const job = jobOrders.find(jo => jo.id === editingEntry.jobOrderId);
     if (job) {
       setUploadContext({ jobOrder: job });
     } else {
-      setUploadContext({ requisition: { id: editingRequest.id || `temp-${Date.now()}` } });
+      setUploadContext({ requisition: { id: editingEntry.id || `temp-${Date.now()}` } });
     }
     setIsUploadDialogOpen(true);
   };
   
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
-      if (!editingRequest) return;
-      setEditingRequest(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+      if (!editingEntry) return;
+      setEditingEntry(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
   };
 
-  const handleOpenPrintDialog = (request: PurchaseOrder) => {
-    setRequestToPrint(request);
+  const handleOpenPrintDialog = (entry: GeneralJournalLedgerEntry) => {
+    setEntryToPrint(entry);
     setIsPrintDialogOpen(true);
   };
   
-  const handlePreviewRequest = (request: PurchaseOrder) => {
-    setRequestToPreview(request);
+  const handlePreviewEntry = (entry: GeneralJournalLedgerEntry) => {
+    setEntryToPreview(entry);
     setIsPreviewDialogOpen(true);
   };
 
@@ -370,7 +379,7 @@ export default function PurchaseOrdersPage() {
 
 
   const handleGeneratePdf = async () => {
-    if (!printRef.current || !requestToPrint || !loggedInUser?.businessId) return;
+    if (!printRef.current || !entryToPrint || !loggedInUser?.businessId) return;
 
     setIsGeneratingPdf(true);
     try {
@@ -395,7 +404,7 @@ export default function PurchaseOrdersPage() {
         pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
         const pdfBlob = pdf.output('blob');
         
-        const fileName = `purchase-order-${requestToPrint.id.substring(0, 7)}.pdf`;
+        const fileName = `general-journal-ledger-${entryToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
         await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
@@ -426,7 +435,7 @@ export default function PurchaseOrdersPage() {
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
-    link.setAttribute("download", "purchase_order_items_template.csv");
+    link.setAttribute("download", "ledger_items_template.csv");
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -434,7 +443,7 @@ export default function PurchaseOrdersPage() {
 
   const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file || !editingRequest) return;
+    if (!file || !editingEntry) return;
 
     Papa.parse(file, {
         header: true,
@@ -469,8 +478,8 @@ export default function PurchaseOrdersPage() {
                     };
                 });
 
-                const combinedItems = [...(editingRequest.items || []), ...newItems];
-                setEditingRequest(prev => ({ ...prev, items: combinedItems }));
+                const combinedItems = [...(editingEntry.items || []), ...newItems];
+                setEditingEntry(prev => ({ ...prev, items: combinedItems }));
                 toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
                 setIsItemDialogOpen(false);
 
@@ -489,40 +498,40 @@ export default function PurchaseOrdersPage() {
   };
   
   const handleAddPayment = () => {
-    if (!editingRequest) return;
-    const newPayments = [...(editingRequest.payments || []), { ...EMPTY_PURCHASE_ORDER.payments![0], id: uid() }];
-    setEditingRequest(prev => ({ ...prev, payments: newPayments }));
+    if (!editingEntry) return;
+    const newPayments = [...(editingEntry.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
+    setEditingEntry(prev => ({ ...prev, payments: newPayments }));
   };
 
   const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).map(p => {
+      if (!editingEntry) return;
+      const updatedPayments = (editingEntry.payments || []).map(p => {
           if (p.id === paymentId) {
               return { ...p, [field]: value };
           }
           return p;
       });
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
+      setEditingEntry(prev => ({ ...prev, payments: updatedPayments }));
   };
 
   const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequest) return;
-      const updatedPayments = (editingRequest.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequest(prev => ({ ...prev, payments: updatedPayments }));
+      if (!editingEntry) return;
+      const updatedPayments = (editingEntry.payments || []).filter(p => p.id !== paymentId);
+      setEditingEntry(prev => ({ ...prev, payments: updatedPayments }));
   };
   
   const { isInventorySource, isManualSource } = useMemo(() => {
-    if (!editingRequest?.items || editingRequest.items.length === 0) {
+    if (!editingEntry?.items || editingEntry.items.length === 0) {
       return { isInventorySource: false, isManualSource: false };
     }
-    const hasInventoryItem = editingRequest.items.some(i => i.inventoryItemId);
-    const hasManualItem = editingRequest.items.some(i => !i.inventoryItemId);
+    const hasInventoryItem = editingEntry.items.some(i => i.inventoryItemId);
+    const hasManualItem = editingEntry.items.some(i => !i.inventoryItemId);
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
-  }, [editingRequest?.items]);
+  }, [editingEntry?.items]);
 
 
-  const tableData = useMemo<PurchaseOrderRow[]>(() => {
-    return purchaseOrders.map(req => {
+  const tableData = useMemo<GeneralJournalLedgerRow[]>(() => {
+    return generalJournalLedgerEntries.map(req => {
         const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
@@ -538,14 +547,14 @@ export default function PurchaseOrdersPage() {
             approvedByName,
         }
     });
-  }, [purchaseOrders, jobOrders, users]);
+  }, [generalJournalLedgerEntries, jobOrders, users]);
   
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequest, handlePreviewRequest }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry }), [currency, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
     if (vendor) {
-        setEditingRequest(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
+        setEditingEntry(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
     }
     setVendorPopoverOpen(false);
   };
@@ -588,7 +597,7 @@ export default function PurchaseOrdersPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Purchase Orders" description="Create and manage purchase orders." />
+      <PageHeader title="General Journal Ledger" description="Create and manage journal entries." />
       
       <DataTable
         columns={columns}
@@ -599,18 +608,18 @@ export default function PurchaseOrdersPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequestDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Purchase Order</Button>
+                <Button onClick={() => handleOpenEntryDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Entry</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
 
-      {/* Add/Edit Request Dialog */}
-      <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
+      {/* Add/Edit Entry Dialog */}
+      <Dialog open={isEntryDialogOpen} onOpenChange={setIsEntryDialogOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{editingRequest?.id ? "Edit Purchase Order" : "Create New Purchase Order"}</DialogTitle>
+            <DialogTitle>{editingEntry?.id ? "Edit Entry" : "Create New Entry"}</DialogTitle>
           </DialogHeader>
-          {editingRequest && (
+          {editingEntry && (
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
@@ -626,7 +635,7 @@ export default function PurchaseOrdersPage() {
                                 >
                                     <span className="truncate">
                                         {(() => {
-                                            const id = editingRequest.jobOrderId;
+                                            const id = editingEntry.jobOrderId;
                                             if (id === 'FOR_STOCK') return "For Stock";
                                             if (id === 'GENERAL_EXPENSE') return "General Expense";
                                             if (id) {
@@ -647,20 +656,20 @@ export default function PurchaseOrdersPage() {
                                         <CommandGroup>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
+                                                    setEditingEntry(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
+                                                <Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
                                                 For Stock
                                             </CommandItem>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
+                                                    setEditingEntry(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
+                                                <Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
                                                 General Expense
                                             </CommandItem>
                                             <Separator className="my-1"/>
@@ -669,14 +678,14 @@ export default function PurchaseOrdersPage() {
                                                     key={jo.id}
                                                     value={`${jo.jobOrderNumber} ${jo.customerName}`}
                                                     onSelect={() => {
-                                                        setEditingRequest(prev => ({...prev, jobOrderId: jo.id}));
+                                                        setEditingEntry(prev => ({...prev, jobOrderId: jo.id}));
                                                         setJobOrderPopover(false);
                                                     }}
                                                 >
                                                     <Check
                                                         className={cn(
                                                             "mr-2 h-4 w-4",
-                                                            editingRequest.jobOrderId === jo.id ? "opacity-100" : "opacity-0"
+                                                            editingEntry.jobOrderId === jo.id ? "opacity-100" : "opacity-0"
                                                         )}
                                                     />
                                                     #{jo.jobOrderNumber} - {jo.customerName}
@@ -698,7 +707,7 @@ export default function PurchaseOrdersPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.vendorName || "Select or create a supplier..."}
+                                        {editingEntry.vendorName || "Select or create a supplier..."}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -722,7 +731,7 @@ export default function PurchaseOrdersPage() {
                                                     value={s.name}
                                                     onSelect={() => handleSelectVendor(s.id)}
                                                 >
-                                                    <Check className={cn("mr-2 h-4 w-4", editingRequest.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
+                                                    <Check className={cn("mr-2 h-4 w-4", editingEntry.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
                                                     {s.name}
                                                 </CommandItem>
                                             ))}
@@ -743,8 +752,8 @@ export default function PurchaseOrdersPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.assignedToIds && editingRequest.assignedToIds.length > 0
-                                            ? editingRequest.assignedToIds
+                                        {editingEntry.assignedToIds && editingEntry.assignedToIds.length > 0
+                                            ? editingEntry.assignedToIds
                                                 .map(id => users.find(u => u.id === id)?.name)
                                                 .filter(Boolean)
                                                 .join(', ')
@@ -759,12 +768,12 @@ export default function PurchaseOrdersPage() {
                                         <CommandEmpty>No employees found.</CommandEmpty>
                                         <CommandGroup>
                                             {users.map(user => {
-                                                const isSelected = editingRequest.assignedToIds?.includes(user.id);
+                                                const isSelected = editingEntry.assignedToIds?.includes(user.id);
                                                 return (
                                                     <CommandItem
                                                         key={user.id}
                                                         onSelect={() => {
-                                                            setEditingRequest(prev => {
+                                                            setEditingEntry(prev => {
                                                                 const newAssignedToIds = isSelected
                                                                     ? prev?.assignedToIds?.filter(id => id !== user.id)
                                                                     : [...(prev?.assignedToIds || []), user.id];
@@ -792,18 +801,18 @@ export default function PurchaseOrdersPage() {
                         <Label htmlFor="description">Description</Label>
                         <Textarea 
                             id="description"
-                            placeholder="Provide a brief description for this requisition..."
-                            value={editingRequest.description || ""}
-                            onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
+                            placeholder="Provide a brief description for this entry..."
+                            value={editingEntry.description || ""}
+                            onChange={(e) => setEditingEntry(prev => ({...prev, description: e.target.value}))}
                             required
                         />
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="payment-status">Payment Status</Label>
                         <Select
-                            value={editingRequest.paymentStatus}
+                            value={editingEntry.paymentStatus}
                             onValueChange={(value: PaymentStatus) =>
-                                setEditingRequest((prev) => ({ ...prev, paymentStatus: value }))
+                                setEditingEntry((prev) => ({ ...prev, paymentStatus: value }))
                             }
                         >
                             <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
@@ -823,8 +832,8 @@ export default function PurchaseOrdersPage() {
                             </Button>
                         </div>
                         <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequest.payments || []).length > 0 ? (
-                                (editingRequest.payments || []).map(p => (
+                            {(editingEntry.payments || []).length > 0 ? (
+                                (editingEntry.payments || []).map(p => (
                                     <div key={p.id} className="flex items-center gap-2">
                                         <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
                                         <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
@@ -843,14 +852,14 @@ export default function PurchaseOrdersPage() {
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
-                            <Label>Requisition Documents</Label>
+                            <Label>Supporting Documents</Label>
                             <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
                                 <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
                             </Button>
                         </div>
                         <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequest.requestDocuments || []).length > 0 ? (
-                                (editingRequest.requestDocuments || []).map(doc => {
+                            {(editingEntry.requestDocuments || []).length > 0 ? (
+                                (editingEntry.requestDocuments || []).map(doc => {
                                     const docPath = typeof doc === 'string' ? doc : doc.path;
                                     return (
                                         <div key={docPath} className="flex items-center justify-between text-sm p-1">
@@ -869,13 +878,13 @@ export default function PurchaseOrdersPage() {
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Requested Items</Label>
+                        <Label>Items</Label>
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                             <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                         </Button>
                     </div>
                     <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingRequest.items?.map(item => (
+                        {editingEntry.items?.map(item => (
                             <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
                                 <div>
                                     <p className="font-medium">{item.name}</p>
@@ -887,18 +896,18 @@ export default function PurchaseOrdersPage() {
                                 </div>
                             </div>
                         ))}
-                         {(!editingRequest.items || editingRequest.items.length === 0) && (
+                         {(!editingEntry.items || editingEntry.items.length === 0) && (
                             <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
                         )}
                     </div>
                      <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: {currency}{(editingRequest.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                        Total: {currency}{(editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
                     </div>
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" onClick={() => setIsRequestDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequest}>Save Purchase Order</Button>
+                <Button variant="outline" onClick={() => setIsEntryDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleSaveEntry}>Save Entry</Button>
             </DialogFooter>
             </>
           )}
@@ -1025,7 +1034,7 @@ export default function PurchaseOrdersPage() {
             <div className="flex-1 min-h-0">
                 <ScrollArea className="h-full bg-secondary rounded-md p-4">
                 <div className="flex justify-center">
-                    {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Requisition" />}
+                    {entryToPrint && <PrintableRequest ref={printRef} data={entryToPrint} type="Requisition" />}
                 </div>
                 </ScrollArea>
             </div>
@@ -1043,39 +1052,39 @@ export default function PurchaseOrdersPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Purchase Order Details</DialogTitle>
+                  <DialogTitle>Entry Details</DialogTitle>
                   <DialogDescription>
-                       Preview of purchase order #{requestToPreview?.id.substring(0, 5)}...
+                       Preview of entry #{entryToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
               </DialogHeader>
-              {requestToPreview && (
+              {entryToPreview && (
               <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
                   <div className="space-y-1">
                       <h4 className="font-semibold text-sm">Description</h4>
-                      <p className="text-sm text-muted-foreground">{requestToPreview.description || "N/A"}</p>
+                      <p className="text-sm text-muted-foreground">{entryToPreview.description || "N/A"}</p>
                   </div>
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
-                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
+                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === entryToPreview.requestedById)?.name || 'N/A'}</div>
+                      <div><span className="font-semibold">Date:</span> {format(new Date(entryToPreview.date), 'PPP')}</div>
                       <div>
                           <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.assignedToIds || [])
+                            (entryToPreview.assignedToIds || [])
                               .map(id => users.find(u => u.id === id)?.name)
                               .filter(Boolean)
                               .join(', ') || 'N/A'
                           }
                       </div>
                       <div>
-                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
+                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === entryToPreview.approvedById)?.name || 'N/A'}
                         </div>
-                      <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
-                      <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                      <div><span className="font-semibold">Status:</span> <Badge variant={entryToPreview.status === 'Approved' ? 'default' : 'secondary'}>{entryToPreview.status}</Badge></div>
+                      {entryToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {entryToPreview.vendorName}</div>}
+                      <div><span className="font-semibold">Total Cost:</span> {currency}{entryToPreview.totalCost.toFixed(2)}</div>
                   </div>
                   <Separator />
                   <div>
-                      <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
+                      <h4 className="font-semibold text-sm mb-2">Items</h4>
                       <Table>
                           <TableHeader>
                               <TableRow>
@@ -1085,7 +1094,7 @@ export default function PurchaseOrdersPage() {
                               </TableRow>
                           </TableHeader>
                           <TableBody>
-                              {requestToPreview.items.map(item => (
+                              {entryToPreview.items.map(item => (
                                   <TableRow key={item.id}>
                                       <TableCell>{item.name}</TableCell>
                                       <TableCell className="text-right">{item.quantity}</TableCell>
@@ -1095,7 +1104,7 @@ export default function PurchaseOrdersPage() {
                           </TableBody>
                       </Table>
                   </div>
-                    {(requestToPreview.payments || []).length > 0 && (
+                    {(entryToPreview.payments || []).length > 0 && (
                     <>
                         <Separator />
                         <div>
@@ -1109,7 +1118,7 @@ export default function PurchaseOrdersPage() {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {requestToPreview.payments.map(p => (
+                                    {entryToPreview.payments.map(p => (
                                         <TableRow key={p.id}>
                                             <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
                                             <TableCell>{p.method}</TableCell>
@@ -1120,7 +1129,7 @@ export default function PurchaseOrdersPage() {
                                 <TableFooter>
                                     <TableRow>
                                         <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
-                                        <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
+                                        <TableCell className="text-right font-semibold">{currency}{(entryToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
                                     </TableRow>
                                 </TableFooter>
                             </Table>
@@ -1130,9 +1139,9 @@ export default function PurchaseOrdersPage() {
                    <Separator />
                    <div>
                       <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
-                       {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
+                       {(entryToPreview.requestDocuments && entryToPreview.requestDocuments.length > 0) ? (
                           <div className="space-y-2">
-                              {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
+                              {entryToPreview.requestDocuments.map((doc: DocumentReference | string) => {
                                   const docPath = typeof doc === 'string' ? doc : doc.path;
                                   return (
                                       <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
