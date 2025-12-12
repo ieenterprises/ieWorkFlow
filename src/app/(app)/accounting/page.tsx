@@ -19,6 +19,9 @@ import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { Request } from "@/lib/types";
+import { useToast } from "@/hooks/use-toast";
+
 
 type ManualAdjustment = {
     id: string;
@@ -40,7 +43,7 @@ type AdjustmentCategory =
     | 'leaseLiabilities'
     | 'deferredTaxes'
     // Income Statement
-    | 'costOfSales'
+    | 'costOfSales' 
     | 'operating' 
     | 'investmentIncome'
     // Cash Flow
@@ -53,15 +56,15 @@ type AdjustmentCategory =
 
 
 export default function AccountingPage() {
-    const { jobOrders, requests, inventory, currency, expenseCategories } = useSettings();
+    const { jobOrders, requests, inventory, currency, expenseCategories, addRequest, loggedInUser } = useSettings();
     const [date, setDate] = useState<DateRange | undefined>({
         from: startOfYear(new Date()),
         to: endOfYear(new Date()),
     });
+    const { toast } = useToast();
     
     // State for manual adjustments
     const [manualCash, setManualCash] = useState<ManualAdjustment[]>([]);
-    const [manualAssets, setManualAssets] = useState<ManualAdjustment[]>([]);
     const [manualCapital, setManualCapital] = useState<ManualAdjustment[]>([]);
     const [manualDrawings, setManualDrawings] = useState<ManualAdjustment[]>([]);
     const [manualOperatingExpenses, setManualOperatingExpenses] = useState<ManualAdjustment[]>([]);
@@ -95,79 +98,103 @@ export default function AccountingPage() {
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
         setEditingCategory(category);
+        // We don't edit manual assets via this dialog anymore, so no special handling needed.
         setEditingAdjustment(item ? { ...item } : { id: `manual_${Date.now()}`, description: '', amount: 0, date: new Date().toISOString().split('T')[0] });
         setIsAdjustmentDialogOpen(true);
     };
 
-    const handleSaveAdjustment = () => {
+    const handleSaveAdjustment = async () => {
         if (!editingAdjustment?.id || !editingCategory) return;
     
         const adjustment = editingAdjustment as ManualAdjustment;
-    
-        const setters: Record<AdjustmentCategory, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
-            cash: setManualCash,
-            assets: setManualAssets,
-            capital: setManualCapital,
-            drawings: setManualDrawings,
-            operating: setManualOperatingExpenses,
-            costOfSales: setManualCostOfSales,
-            accruedExpenses: setManualAccruedExpenses,
-            taxPayable: setManualTaxPayable,
-            shortTermLoans: setManualShortTermLoans,
-            longTermLoans: setManualLongTermLoans,
-            leaseLiabilities: setManualLeaseLiabilities,
-            deferredTaxes: setManualDeferredTaxes,
-            investmentIncome: setManualInvestmentIncome,
-            operatingInflow: setManualOperatingInflows,
-            operatingOutflow: setManualOperatingOutflows,
-            investingInflow: setManualInvestingInflows,
-            investingOutflow: setManualInvestingOutflows,
-            financingInflow: setManualFinancingInflows,
-            financingOutflow: setManualFinancingOutflows,
-        };
-    
-        const updateList = (setter: React.Dispatch<React.SetStateAction<ManualAdjustment[]>>, adj: ManualAdjustment) => {
-            setter(prev => {
-                const existingIndex = prev.findIndex(i => i.id === adj.id);
-                if (existingIndex > -1) {
-                    const updated = [...prev];
-                    updated[existingIndex] = adj;
-                    return updated;
-                }
-                return [...prev, adj];
-            });
-        };
-    
-        updateList(setters[editingCategory], adjustment);
-    
-        // Double-entry logic for cash flow corresponding entries
-        switch (editingCategory) {
-            case 'drawings':
-                updateList(setters['financingOutflow'], adjustment);
-                break;
-            case 'capital':
-                updateList(setters['financingInflow'], adjustment);
-                break;
-            case 'shortTermLoans':
-            case 'longTermLoans':
-                updateList(setters['financingInflow'], adjustment);
-                break;
-            // Asset purchases are handled by the main logic now
-            case 'assets':
-                 // No direct cash flow entry needed here, it's derived from the mock asset record
-                break;
-            default:
-                // No corresponding entry needed for most other items
-                break;
+
+        if (editingCategory === 'assets') {
+            const nonCurrentAssetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
+            if (!nonCurrentAssetCategory) {
+                toast({ title: 'Configuration Error', description: 'A default "Non-Current Asset" expense category is required.', variant: 'destructive'});
+                return;
+            }
+
+            const newAssetRequest: Omit<Request, 'id' | 'businessId'> = {
+                requestedById: loggedInUser?.id || 'manual_entry',
+                date: adjustment.date,
+                status: 'Completed', // Assume manually added assets are already acquired
+                items: [{ id: `item_${Date.now()}`, name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
+                totalCost: adjustment.amount,
+                description: `Manually Added Asset: ${adjustment.description}`,
+                expenseCategoryId: nonCurrentAssetCategory.id,
+                expenseCategoryName: nonCurrentAssetCategory.name,
+                expenditureType: 'CAPEX',
+                payments: [{ id: `payment_${Date.now()}`, amount: adjustment.amount, date: adjustment.date, method: 'Cash' }], // Assume paid
+                paymentStatus: 'Fully Paid',
+            };
+
+            await addRequest(newAssetRequest);
+            toast({ title: "Asset Added", description: `${adjustment.description} has been added to your Fixed Assets.` });
+
+        } else {
+            const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
+                cash: setManualCash,
+                capital: setManualCapital,
+                drawings: setManualDrawings,
+                operating: setManualOperatingExpenses,
+                costOfSales: setManualCostOfSales,
+                accruedExpenses: setManualAccruedExpenses,
+                taxPayable: setManualTaxPayable,
+                shortTermLoans: setManualShortTermLoans,
+                longTermLoans: setManualLongTermLoans,
+                leaseLiabilities: setManualLeaseLiabilities,
+                deferredTaxes: setManualDeferredTaxes,
+                investmentIncome: setManualInvestmentIncome,
+                operatingInflow: setManualOperatingInflows,
+                operatingOutflow: setManualOperatingOutflows,
+                investingInflow: setManualInvestingInflows,
+                investingOutflow: setManualInvestingOutflows,
+                financingInflow: setManualFinancingInflows,
+                financingOutflow: setManualFinancingOutflows,
+            };
+        
+            const updateList = (setter: React.Dispatch<React.SetStateAction<ManualAdjustment[]>>, adj: ManualAdjustment) => {
+                setter(prev => {
+                    const existingIndex = prev.findIndex(i => i.id === adj.id);
+                    if (existingIndex > -1) {
+                        const updated = [...prev];
+                        updated[existingIndex] = adj;
+                        return updated;
+                    }
+                    return [...prev, adj];
+                });
+            };
+        
+            updateList(setters[editingCategory], adjustment);
+        
+            // Double-entry logic for cash flow corresponding entries
+            switch (editingCategory) {
+                case 'drawings':
+                    updateList(setters['financingOutflow'], { ...adjustment, description: `Owner Drawings: ${adjustment.description}` });
+                    break;
+                case 'capital':
+                    updateList(setters['financingInflow'], { ...adjustment, description: `Owner Capital: ${adjustment.description}` });
+                    break;
+                case 'shortTermLoans':
+                case 'longTermLoans':
+                     updateList(setters['financingInflow'], { ...adjustment, description: `Loan Received: ${adjustment.description}` });
+                    break;
+                default:
+                    // No corresponding entry needed for most other items
+                    break;
+            }
         }
-    
+
         setIsAdjustmentDialogOpen(false);
     };
 
     const handleDeleteAdjustment = (category: AdjustmentCategory, id: string) => {
-         const setters: Record<AdjustmentCategory, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
+        // This function now only handles non-asset manual adjustments
+        if (category === 'assets') return;
+        
+         const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
             cash: setManualCash,
-            assets: setManualAssets,
             capital: setManualCapital,
             drawings: setManualDrawings,
             operating: setManualOperatingExpenses,
@@ -230,20 +257,7 @@ export default function AccountingPage() {
         
         const periodInterval = { start: fromDate, end: endOfToDate };
 
-        // Create mock records for manual assets to integrate them into the main logic
-        const manualAssetRecords = manualAssets.map(item => ({
-            id: item.id,
-            totalCost: item.amount,
-            description: item.description,
-            date: item.date,
-            expenseCategoryName: 'Manual Non-Current Asset',
-            expenseCategoryId: 'manual-asset',
-            payments: [{ id: 'manual', amount: item.amount, date: item.date, method: 'Cash' }], // Assume paid
-            depreciationEntries: [], // Add logic for manual depreciation later if needed
-            saleDetails: null
-        }));
-
-        const allRequests = [...requests, ...manualAssetRecords].filter(req => ['Approved', 'Completed', 'For Review', undefined].includes((req as any).status));
+        const allRequests = requests.filter(req => ['Approved', 'Completed', 'For Review'].includes((req as any).status));
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), periodInterval));
         const filteredRequests = allRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
@@ -297,7 +311,7 @@ export default function AccountingPage() {
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
-        const isCapexRequest = (req: any) => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)' || req.expenseCategoryId === 'manual-asset';
+        const isCapexRequest = (req: any) => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
         
         const depreciationData = allRequests
             .filter(req => isCapexRequest(req))
@@ -449,7 +463,7 @@ export default function AccountingPage() {
 
         // Cash Flow from Investing Activities
         const purchaseOfPPE = filteredRequests
-            .filter(req => isCapexRequest(req) && !(req as any).saleDetails) // Exclude sold assets
+            .filter(req => isCapexRequest(req) && !(req as any).saleDetails)
             .reduce((sum, req) => sum + req.totalCost, 0);
             
         const proceedsFromSaleOfAssets = allRequests
@@ -513,7 +527,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
-    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
+    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -531,13 +545,21 @@ export default function AccountingPage() {
         items: ManualAdjustment[],
         total: number
     ) => {
+        const canAddItem = category !== 'assets'; // Disable direct adding for assets now
+
         return (
             <div>
                 <div className="flex justify-between items-center mb-2">
                     <h4 className="font-semibold">{title}</h4>
-                    <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
-                        <PlusCircle className="mr-2 h-4 w-4" /> Add
-                    </Button>
+                     {canAddItem ? (
+                        <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add
+                        </Button>
+                    ) : (
+                        <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog('assets', null)}>
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add Asset
+                        </Button>
+                    )}
                 </div>
                 <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
                     {items.length > 0 ? (
@@ -552,10 +574,15 @@ export default function AccountingPage() {
                             </div>
                         ))
                     ) : (
-                        <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
+                        category !== 'assets' && <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
+                    )}
+                    {category === 'assets' && (
+                        <p className="text-xs text-muted-foreground text-center p-2">
+                            Use the button above to add a new asset. It will be saved permanently.
+                        </p>
                     )}
                 </div>
-                <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
+                {canAddItem && <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>}
             </div>
         );
     };
@@ -619,7 +646,7 @@ export default function AccountingPage() {
                                 <AccordionContent className="pt-4 space-y-4">
                                     <p className="font-bold text-md pt-2">Assets</p>
                                     {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
-                                    {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, 0)}
+                                    {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', [], 0)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Current Liabilities</p>
                                     {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
@@ -987,7 +1014,7 @@ export default function AccountingPage() {
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>
-                            {editingAdjustment?.id.startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
+                            {editingAdjustment?.id?.toString().startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
                         </DialogTitle>
                          <DialogDescription>
                             Manually add or edit an item for your financial statements.
@@ -1033,3 +1060,4 @@ export default function AccountingPage() {
         </div>
     );
 }
+

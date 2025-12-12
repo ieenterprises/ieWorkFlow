@@ -118,6 +118,7 @@ type SettingsContextType = {
     addExpenseCategory: (category: Omit<ExpenseCategory, 'id' | 'businessId'>) => Promise<void>;
     updateExpenseCategory: (id: string, category: Partial<ExpenseCategory>) => Promise<void>;
     deleteExpenseCategory: (id: string) => Promise<boolean>;
+    addRequest: (request: Omit<Request, 'id' | 'businessId'>) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
@@ -679,7 +680,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         await deleteDoc(doc(db, 'expense_categories', id));
         return true;
     };
-
+    const addRequest = addDocFactory('requests');
+    
     const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
     
@@ -940,6 +942,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         inventoryCategories, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory,
         expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
         requests, setRequests,
+        addRequest,
         categories, setCategories,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         suppliers, addSupplier, updateSupplier, deleteSupplier,
@@ -994,4 +997,3 @@ export function useSettings() {
     return context;
 }
 
-    
