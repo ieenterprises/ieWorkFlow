@@ -23,6 +23,8 @@ import { Request, GeneralJournalLedgerEntry } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { DataTable } from "@/components/data-table";
 import { getColumns as getJournalColumns } from '../general-journal-ledger/columns';
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Checkbox } from "@/components/ui/checkbox";
 
 
 type ManualAdjustment = {
@@ -109,6 +111,7 @@ export default function AccountingPage() {
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
+    const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
 
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
@@ -125,6 +128,7 @@ export default function AccountingPage() {
             date: entry.date.split('T')[0],
         });
         setIsJournalSelectOpen(false);
+        setSelectedJournalEntryId(null);
     };
 
     const handleSaveAdjustment = async () => {
@@ -582,16 +586,6 @@ export default function AccountingPage() {
             </div>
         );
     };
-    
-    const journalColumns = useMemo(() => getJournalColumns({
-        currency,
-        loggedInUser,
-        handleOpenEntryDialog: () => {}, // Not needed for selection
-        handleOpenPrintDialog: () => {},
-        handleDeleteEntry: () => {},
-        handlePreviewEntry: () => {},
-    }), [currency, loggedInUser]);
-
 
     return (
         <div className="space-y-8">
@@ -1076,24 +1070,45 @@ export default function AccountingPage() {
                         <DialogDescription>Select an entry to add as an adjustment.</DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
-                        <DataTable columns={journalColumns} data={generalJournalLedgerEntries}>
-                           <div className="py-4">
-                             {generalJournalLedgerEntries.map(entry => (
-                                <div key={entry.id} className="flex items-center justify-between p-2 border-b">
-                                    <div>
-                                        <p className="font-medium">{entry.description}</p>
-                                        <p className="text-sm text-muted-foreground">{format(new Date(entry.date), 'PPP')} - {currencyFormatter(entry.totalCost)}</p>
-                                    </div>
-                                    <Button size="sm" onClick={() => handleSelectJournalEntry(entry)}>Select</Button>
-                                </div>
-                             ))}
-                           </div>
-                        </DataTable>
+                        <ScrollArea className="h-96">
+                           <Table>
+                               <TableHeader>
+                                   <TableRow>
+                                       <TableHead className="w-12"></TableHead>
+                                       <TableHead>Date</TableHead>
+                                       <TableHead>Description</TableHead>
+                                       <TableHead className="text-right">Amount</TableHead>
+                                       <TableHead className="w-24"></TableHead>
+                                   </TableRow>
+                               </TableHeader>
+                               <TableBody>
+                                 {generalJournalLedgerEntries.map(entry => (
+                                    <TableRow key={entry.id}>
+                                        <TableCell>
+                                            <Checkbox
+                                                id={`select-${entry.id}`}
+                                                checked={selectedJournalEntryId === entry.id}
+                                                onCheckedChange={(checked) => setSelectedJournalEntryId(checked ? entry.id : null)}
+                                            />
+                                        </TableCell>
+                                        <TableCell>{format(new Date(entry.date), 'PPP')}</TableCell>
+                                        <TableCell className="font-medium">{entry.description}</TableCell>
+                                        <TableCell className="text-right">{currencyFormatter(entry.totalCost)}</TableCell>
+                                        <TableCell>
+                                            {selectedJournalEntryId === entry.id && (
+                                                <Button size="sm" onClick={() => handleSelectJournalEntry(entry)}>
+                                                    Select
+                                                </Button>
+                                            )}
+                                        </TableCell>
+                                    </TableRow>
+                                 ))}
+                               </TableBody>
+                           </Table>
+                        </ScrollArea>
                     </div>
                 </DialogContent>
             </Dialog>
         </div>
     );
 }
-
-    
