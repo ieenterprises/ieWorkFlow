@@ -130,7 +130,7 @@ type SettingsContextType = {
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
     addJournalEntry: (entry: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => Promise<void>;
-    updateJournalEntry: (id: string, entry: Partial<GeneralJournalEntry>) => Promise<void>;
+    updateJournalEntry: (id: string, entry: Partial<Omit<GeneralJournalEntry, 'id' | 'businessId'>>) => Promise<void>;
     deleteJournalEntry: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
@@ -625,77 +625,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const addDocFactory = (collectionName: string) => async (data: any) => { 
         if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
-        const docData = { ...data, id: docRef.id, businessId: loggedInUser.businessId };
-        
-        // This is a simplified way to update local state. It assumes the setter can take a function.
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-            'manual_entries': setJournalEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => [...prev, docData]);
-        }
+        await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
     };
-    const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
-        await updateDoc(doc(db, collectionName, id), data); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-            'manual_entries': setJournalEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.map(item => item.id === id ? {...item, ...data} : item));
-        }
-    };
-    const deleteDocFactory = (collectionName: string) => async (id: string) => { 
-        await deleteDoc(doc(db, collectionName, id)); 
-        const stateUpdater = `set${collectionName.charAt(0).toUpperCase() + collectionName.slice(1)}State` as keyof typeof collectionsMap;
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices,
-            'printers': setPrintersState,
-            'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState,
-            'taxes': setTaxesState,
-            'customers': setCustomersState,
-            'suppliers': setSuppliersState,
-            'inventory_categories': setInventoryCategoriesState,
-            'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState,
-            'complaints': setComplaintsState,
-            'reminders': setRemindersState,
-            'tasks': setTasksState,
-            'manual_entries': setJournalEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.filter(item => item.id !== id));
-        }
-    };
+    const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { await updateDoc(doc(db, collectionName, id), data); };
+    const deleteDocFactory = (collectionName: string) => async (id: string) => { await deleteDoc(doc(db, collectionName, id)); };
 
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
       if (!loggedInUser?.businessId) return;
@@ -852,9 +785,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
 
-    const addJournalEntry = addDocFactory('manual_entries');
-    const updateJournalEntry = updateDocFactory('manual_entries');
-    const deleteJournalEntry = deleteDocFactory('manual_entries');
+    const addJournalEntry = async (data: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => {
+        if (!loggedInUser?.businessId) return;
+        const docRef = await addDoc(collection(db, 'manual_entries'), { ...data, businessId: loggedInUser.businessId });
+        setJournalEntriesState(prev => [{...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
+    };
+    const updateJournalEntry = async (id: string, data: Partial<Omit<GeneralJournalEntry, 'id'|'businessId'>>) => {
+        await updateDoc(doc(db, 'manual_entries', id), data);
+        setJournalEntriesState(prev => prev.map(e => e.id === id ? {...e, ...data} : e));
+    };
+    const deleteJournalEntry = async (id: string) => {
+        await deleteDoc(doc(db, 'manual_entries', id));
+        setJournalEntriesState(prev => prev.filter(e => e.id !== id));
+    };
 
 
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 

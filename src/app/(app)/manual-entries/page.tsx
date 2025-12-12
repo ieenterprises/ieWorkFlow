@@ -53,11 +53,11 @@ export default function GeneralJournalPage() {
     }
     
     const entryData = {
-        date: editingEntry.date,
+        date: editingEntry.date!,
         account: editingEntry.account,
         description: editingEntry.description,
-        amount: editingEntry.amount,
-        documents: editingEntry.documents,
+        amount: editingEntry.amount!,
+        documents: editingEntry.documents || [],
     };
 
     try {
@@ -65,7 +65,7 @@ export default function GeneralJournalPage() {
             await updateJournalEntry(editingEntry.id, entryData);
             toast({ title: "Entry Updated" });
         } else {
-            await addJournalEntry(entryData as Omit<GeneralJournalEntry, 'id' | 'businessId'>);
+            await addJournalEntry(entryData);
             toast({ title: "Entry Added" });
         }
         setIsDialogOpen(false);
