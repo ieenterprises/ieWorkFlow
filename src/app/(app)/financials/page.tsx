@@ -240,6 +240,19 @@ export default function FinancialsPage() {
             toast({ title: 'Error deleting asset sale records', description: error.message, variant: 'destructive' });
         }
     };
+    
+    const handleBulkDeleteFixedAssets = async (selectedIds: string[]) => {
+        const batch = writeBatch(db);
+        selectedIds.forEach(id => {
+            batch.delete(doc(db, "requests", id));
+        });
+        try {
+            await batch.commit();
+            toast({ title: `${selectedIds.length} asset(s) deleted`, variant: 'destructive' });
+        } catch (error: any) {
+            toast({ title: 'Error deleting assets', description: error.message, variant: 'destructive' });
+        }
+    };
 
 
   const handleSaveCategory = async () => {
@@ -792,7 +805,7 @@ export default function FinancialsPage() {
                 </CardHeader>
                 <CardContent>
                     <DataTable columns={fixedAssetsColumns} data={fixedAssetsData}>
-                        <DataTableToolbar filterColumn="description" />
+                        <DataTableToolbar filterColumn="description" onDelete={canBulkDelete ? handleBulkDeleteFixedAssets : undefined} />
                     </DataTable>
                 </CardContent>
             </Card>

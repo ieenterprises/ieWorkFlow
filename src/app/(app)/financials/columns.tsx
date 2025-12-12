@@ -185,6 +185,28 @@ export const getExpenditureColumns = (
 
 export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void, onSellAsset: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
     {
+        id: "select",
+        header: ({ table }) => (
+          <Checkbox
+            checked={
+              table.getIsAllPageRowsSelected() ||
+              (table.getIsSomePageRowsSelected() && "indeterminate")
+            }
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label="Select all"
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label="Select row"
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+    },
+    {
         accessorKey: "date",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Date" />,
         cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
@@ -320,8 +342,6 @@ export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset
         accessorFn: (row) => {
             if (!row.saleDetails) return 0;
             const cost = row.totalCost;
-            // The depreciationEntries should reflect the total accumulated depreciation up to the point of sale.
-            // Assuming the first entry holds the relevant total accumulated value for this simplified context.
             const accumulatedDepreciation = (row.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
             const netBookValue = cost - accumulatedDepreciation;
             return row.saleDetails.salePrice - netBookValue;
