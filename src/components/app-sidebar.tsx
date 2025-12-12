@@ -38,7 +38,6 @@ import {
   FileSignature,
   ClipboardList,
   BarChart,
-  Book,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
