@@ -39,7 +39,6 @@ type AdjustmentCategory =
     | 'longTermLoans'
     | 'leaseLiabilities'
     | 'deferredTaxes'
-    | 'intangibleAssets'
     // Income Statement
     | 'costOfSales'
     | 'operating' 
@@ -77,7 +76,6 @@ export default function AccountingPage() {
     const [manualDeferredTaxes, setManualDeferredTaxes] = useState<ManualAdjustment[]>([]);
     
     // New Investing States
-    const [manualIntangibleAssets, setManualIntangibleAssets] = useState<ManualAdjustment[]>([]);
     const [manualInvestmentIncome, setManualInvestmentIncome] = useState<ManualAdjustment[]>([]);
 
     // New Cash Flow Adjustment States
@@ -119,7 +117,6 @@ export default function AccountingPage() {
             longTermLoans: setManualLongTermLoans,
             leaseLiabilities: setManualLeaseLiabilities,
             deferredTaxes: setManualDeferredTaxes,
-            intangibleAssets: setManualIntangibleAssets,
             investmentIncome: setManualInvestmentIncome,
             operatingInflow: setManualOperatingInflows,
             operatingOutflow: setManualOperatingOutflows,
@@ -157,7 +154,6 @@ export default function AccountingPage() {
                 break;
             // Asset purchases are handled by the main logic now
             case 'assets':
-            case 'intangibleAssets':
                  // No direct cash flow entry needed here, it's derived from the mock asset record
                 break;
             default:
@@ -182,7 +178,6 @@ export default function AccountingPage() {
             longTermLoans: setManualLongTermLoans,
             leaseLiabilities: setManualLeaseLiabilities,
             deferredTaxes: setManualDeferredTaxes,
-            intangibleAssets: setManualIntangibleAssets,
             investmentIncome: setManualInvestmentIncome,
             operatingInflow: setManualOperatingInflows,
             operatingOutflow: setManualOperatingOutflows,
@@ -236,15 +231,12 @@ export default function AccountingPage() {
         const periodInterval = { start: fromDate, end: endOfToDate };
 
         // Create mock records for manual assets to integrate them into the main logic
-        const manualAssetRecords = [
-            ...manualAssets.map(item => ({...item, category: 'Manual Non-Current Asset'})),
-            ...manualIntangibleAssets.map(item => ({...item, category: 'Manual Intangible Asset'}))
-        ].map(item => ({
+        const manualAssetRecords = manualAssets.map(item => ({
             id: item.id,
             totalCost: item.amount,
             description: item.description,
             date: item.date,
-            expenseCategoryName: item.category,
+            expenseCategoryName: 'Manual Non-Current Asset',
             expenseCategoryId: 'manual-asset',
             payments: [{ id: 'manual', amount: item.amount, date: item.date, method: 'Cash' }], // Assume paid
             depreciationEntries: [], // Add logic for manual depreciation later if needed
@@ -521,7 +513,7 @@ export default function AccountingPage() {
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
 
-    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualIntangibleAssets, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
+    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualAssets, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -628,7 +620,6 @@ export default function AccountingPage() {
                                     <p className="font-bold text-md pt-2">Assets</p>
                                     {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
                                     {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssets, 0)}
-                                    {renderAdjustmentCategory("Manual Intangible Assets", 'intangibleAssets', manualIntangibleAssets, 0)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Current Liabilities</p>
                                     {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
