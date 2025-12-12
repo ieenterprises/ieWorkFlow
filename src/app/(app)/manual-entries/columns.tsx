@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import type { GeneralJournalEntry } from "./page" // Import the type from the page
+import type { GeneralJournalEntry } from "@/lib/types"
 
 const currencyFormatter = (amount: number, currency: string) => {
     try {
@@ -68,14 +68,9 @@ export const getColumns = (
         header: "Description",
     },
     {
-        accessorKey: "debit",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Debit" />,
-        cell: ({ row }) => row.original.debit ? currencyFormatter(row.original.debit, currency) : '-',
-    },
-    {
-        accessorKey: "credit",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Credit" />,
-        cell: ({ row }) => row.original.credit ? currencyFormatter(row.original.credit, currency) : '-',
+        accessorKey: "amount",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+        cell: ({ row }) => currencyFormatter(row.original.amount || 0, currency),
     },
     {
         id: "actions",

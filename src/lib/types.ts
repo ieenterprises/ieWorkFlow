@@ -2,6 +2,15 @@
 
 import type { AnyPermission } from "./permissions";
 
+export type GeneralJournalEntry = {
+  id: string;
+  date: string;
+  account: string;
+  description: string;
+  amount: number;
+  documents?: DocumentReference[];
+};
+
 export type Note = {
   id: string;
   userId: string;
