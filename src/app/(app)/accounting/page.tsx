@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -56,7 +57,7 @@ type AdjustmentCategory =
 
 
 export default function AccountingPage() {
-    const { jobOrders, requests, inventory, currency, expenseCategories, addRequest, loggedInUser } = useSettings();
+    const { jobOrders, requests, inventory, currency, expenseCategories, addRequest, deleteRequest, loggedInUser } = useSettings();
     const [date, setDate] = useState<DateRange | undefined>({
         from: startOfYear(new Date()),
         to: endOfYear(new Date()),
@@ -98,7 +99,6 @@ export default function AccountingPage() {
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
         setEditingCategory(category);
-        // We don't edit manual assets via this dialog anymore, so no special handling needed.
         setEditingAdjustment(item ? { ...item } : { id: `manual_${Date.now()}`, description: '', amount: 0, date: new Date().toISOString().split('T')[0] });
         setIsAdjustmentDialogOpen(true);
     };
@@ -189,9 +189,16 @@ export default function AccountingPage() {
         setIsAdjustmentDialogOpen(false);
     };
 
-    const handleDeleteAdjustment = (category: AdjustmentCategory, id: string) => {
-        // This function now only handles non-asset manual adjustments
-        if (category === 'assets') return;
+    const handleDeleteAdjustment = async (category: AdjustmentCategory, id: string) => {
+        if (category === 'assets') {
+             try {
+                await deleteRequest(id);
+                toast({ title: 'Asset Deleted', description: 'The manually added asset has been removed.', variant: 'destructive' });
+            } catch (error: any) {
+                toast({ title: 'Error Deleting Asset', description: error.message, variant: 'destructive' });
+            }
+            return;
+        }
         
          const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
             cash: setManualCash,
@@ -250,6 +257,7 @@ export default function AccountingPage() {
         inventoryDetails,
         accountsPayableDetails,
         cashFlowData,
+        manualAssetItems,
     } = useMemo(() => {
         const fromDate = date?.from || startOfYear(new Date());
         const toDate = date?.to ? date.to : endOfYear(new Date());
@@ -360,6 +368,15 @@ export default function AccountingPage() {
 
         const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows + totalManualFinancingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualInvestingOutflows + totalManualFinancingOutflows);
         const cashAndBank = cashBalance + totalManualCash;
+        
+        const manualAssetItems = allRequests
+            .filter(req => isCapexRequest(req) && (req.description || '').startsWith('Manually Added Asset:'))
+            .map(req => ({
+                id: req.id,
+                description: (req.description || '').replace('Manually Added Asset: ', ''),
+                amount: req.totalCost,
+                date: req.date,
+            }));
 
         const capexData = allRequests
             .filter(req => isCapexRequest(req) && !(req as any).saleDetails)
@@ -525,7 +542,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, 
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData, manualAssetItems };
 
     }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
     
@@ -545,21 +562,13 @@ export default function AccountingPage() {
         items: ManualAdjustment[],
         total: number
     ) => {
-        const canAddItem = category !== 'assets'; // Disable direct adding for assets now
-
         return (
             <div>
                 <div className="flex justify-between items-center mb-2">
                     <h4 className="font-semibold">{title}</h4>
-                     {canAddItem ? (
-                        <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add
-                        </Button>
-                    ) : (
-                        <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog('assets', null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Asset
-                        </Button>
-                    )}
+                    <Button size="sm" variant="outline" onClick={() => handleOpenAdjustmentDialog(category, null)}>
+                        <PlusCircle className="mr-2 h-4 w-4" /> Add
+                    </Button>
                 </div>
                 <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
                     {items.length > 0 ? (
@@ -574,15 +583,10 @@ export default function AccountingPage() {
                             </div>
                         ))
                     ) : (
-                        category !== 'assets' && <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
-                    )}
-                    {category === 'assets' && (
-                        <p className="text-xs text-muted-foreground text-center p-2">
-                            Use the button above to add a new asset. It will be saved permanently.
-                        </p>
+                        <p className="text-xs text-muted-foreground text-center p-2">No items added.</p>
                     )}
                 </div>
-                {canAddItem && <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>}
+                <div className="flex justify-end font-semibold text-sm pr-2 mt-1">Total: {currencyFormatter(total)}</div>
             </div>
         );
     };
@@ -646,7 +650,7 @@ export default function AccountingPage() {
                                 <AccordionContent className="pt-4 space-y-4">
                                     <p className="font-bold text-md pt-2">Assets</p>
                                     {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
-                                    {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', [], 0)}
+                                    {renderAdjustmentCategory("Manual Non-Current Assets", 'assets', manualAssetItems, 0)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Current Liabilities</p>
                                     {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
@@ -1060,4 +1064,5 @@ export default function AccountingPage() {
         </div>
     );
 }
+
 
