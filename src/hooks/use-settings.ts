@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -853,12 +852,34 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const deleteReminder = deleteDocFactory('reminders');
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
-    const addJournalEntry = addDocFactory('manual_entries');
-    const updateJournalEntry = updateDocFactory('manual_entries');
-    const deleteJournalEntry = deleteDocFactory('manual_entries');
-    const addGeneralLedgerEntry = addDocFactory('general_ledger_entries');
-    const updateGeneralLedgerEntry = updateDocFactory('general_ledger_entries');
-    const deleteGeneralLedgerEntry = deleteDocFactory('general_ledger_entries');
+
+    const addJournalEntry = async (data: Omit<GeneralJournalEntry, 'id' | 'businessId'>) => {
+        if (!loggedInUser?.businessId) return;
+        const docRef = await addDoc(collection(db, 'manual_entries'), { ...data, businessId: loggedInUser.businessId });
+        setJournalEntriesState(prev => [{...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
+    };
+    const updateJournalEntry = async (id: string, data: Partial<GeneralJournalEntry>) => {
+        await updateDoc(doc(db, 'manual_entries', id), data);
+        setJournalEntriesState(prev => prev.map(e => e.id === id ? {...e, ...data} : e));
+    };
+    const deleteJournalEntry = async (id: string) => {
+        await deleteDoc(doc(db, 'manual_entries', id));
+        setJournalEntriesState(prev => prev.filter(e => e.id !== id));
+    };
+
+    const addGeneralLedgerEntry = async (data: Omit<GeneralLedgerEntry, 'id' | 'businessId'>) => {
+        if (!loggedInUser?.businessId) return;
+        const docRef = await addDoc(collection(db, 'general_ledger_entries'), { ...data, businessId: loggedInUser.businessId });
+        setGeneralLedgerEntriesState(prev => [{ ...data, id: docRef.id, businessId: loggedInUser!.businessId }, ...prev]);
+    };
+    const updateGeneralLedgerEntry = async (id: string, data: Partial<GeneralLedgerEntry>) => {
+        await updateDoc(doc(db, 'general_ledger_entries', id), data);
+        setGeneralLedgerEntriesState(prev => prev.map(e => e.id === id ? { ...e, ...data } : e));
+    };
+    const deleteGeneralLedgerEntry = async (id: string) => {
+        await deleteDoc(doc(db, 'general_ledger_entries', id));
+        setGeneralLedgerEntriesState(prev => prev.filter(e => e.id !== id));
+    };
 
 
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
@@ -1082,5 +1103,3 @@ export function useSettings() {
     }
     return context;
 }
-
-    
