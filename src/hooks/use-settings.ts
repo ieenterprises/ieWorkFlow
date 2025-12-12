@@ -565,7 +565,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             throw new Error("User or business not identified.");
         }
 
-        const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
+        const proofOfPaymentName = `Date.now()}_${proofOfPayment.name}`;
         const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
         const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
@@ -1020,5 +1020,3 @@ export function useSettings() {
     }
     return context;
 }
-
-    

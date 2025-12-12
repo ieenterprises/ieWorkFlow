@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo } from "react";
@@ -107,7 +106,7 @@ export default function GeneralLedgerPage() {
       setEditingEntry(prev => ({ ...prev, documents: [...(prev?.documents || []), ...uploadedPaths] }));
   };
 
-  const columns = useMemo(() => getColumns(currency, handleOpenDialog, handleDeleteEntry), [currency]);
+  const columns = useMemo(() => getColumns(currency, handleOpenDialog, handleDeleteEntry), [currency, handleOpenDialog, handleDeleteEntry]);
 
   return (
     <div className="space-y-8">
