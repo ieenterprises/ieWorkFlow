@@ -13,15 +13,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ManualEntry } from "@/lib/types"
-import { useSettings } from "@/hooks/use-settings"
 
 export const getColumns = (
     handleOpenDialog: (entry: ManualEntry) => void,
-    handleDelete: (id: string) => void
+    handleDelete: (id: string) => void,
+    currency: string
 ): ColumnDef<ManualEntry>[] => {
-    
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const { currency } = useSettings();
     
     return [
     {

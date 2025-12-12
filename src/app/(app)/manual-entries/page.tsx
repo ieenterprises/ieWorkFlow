@@ -95,13 +95,14 @@ export default function ManualEntriesPage() {
     }
   };
 
-  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteEntry), []);
+  const { currency } = useSettings();
+  const columns = useMemo(() => getColumns(handleOpenDialog, handleDeleteEntry, currency), [currency]);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Manual Journal Entries" description="Record transactions that are not part of daily operations." />
+      <PageHeader title="General Journal" description="Record transactions that are not part of daily operations." />
       
       <Card>
         <CardHeader>
