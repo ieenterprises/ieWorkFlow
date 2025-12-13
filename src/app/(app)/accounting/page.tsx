@@ -111,7 +111,6 @@ export default function AccountingPage() {
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
-    const [selectedJournalEntryForDialog, setSelectedJournalEntryForDialog] = useState<GeneralJournalLedgerEntry | null>(null);
 
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
@@ -120,16 +119,15 @@ export default function AccountingPage() {
         setIsAdjustmentDialogOpen(true);
     };
 
-    const handleSelectJournalEntry = () => {
-        if (!selectedJournalEntryForDialog) return;
+    const handleSelectJournalEntry = (selectedEntry: GeneralJournalLedgerEntry | null) => {
+        if (!selectedEntry) return;
         setEditingAdjustment({
-            id: selectedJournalEntryForDialog.id, // Use the journal entry id
-            description: selectedJournalEntryForDialog.description,
-            amount: selectedJournalEntryForDialog.totalCost,
-            date: new Date(selectedJournalEntryForDialog.date).toISOString().split('T')[0],
+            id: selectedEntry.id, // Use the journal entry id
+            description: selectedEntry.description,
+            amount: selectedEntry.totalCost,
+            date: new Date(selectedEntry.date).toISOString().split('T')[0],
         });
         setIsJournalSelectOpen(false);
-        setSelectedJournalEntryForDialog(null);
     };
 
     const handleSaveAdjustment = async () => {
@@ -1090,16 +1088,21 @@ export default function AccountingPage() {
                             data={generalJournalLedgerEntries}
                         >
                             <DataTableToolbar
+                                deleteActionLabel="Select Entry"
+                                deleteActionVariant="default"
                                 onDelete={(selectedIds) => {
                                     if (selectedIds.length === 1) {
                                         const selectedEntry = generalJournalLedgerEntries.find(entry => entry.id === selectedIds[0]);
                                         if (selectedEntry) {
-                                            setSelectedJournalEntryForDialog(selectedEntry);
-                                            handleSelectJournalEntry();
+                                            handleSelectJournalEntry(selectedEntry);
                                         }
+                                    } else {
+                                        toast({
+                                            title: "Please select one entry",
+                                            variant: "destructive"
+                                        })
                                     }
                                 }}
-                                deleteActionLabel="Select Entry"
                             />
                         </DataTable>
                     </div>
@@ -1111,6 +1114,8 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
 
     
 
