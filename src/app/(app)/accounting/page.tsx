@@ -1064,51 +1064,23 @@ export default function AccountingPage() {
             </Dialog>
 
             <Dialog open={isJournalSelectOpen} onOpenChange={setIsJournalSelectOpen}>
-                <DialogContent className="max-w-3xl">
+                <DialogContent className="max-w-4xl">
                     <DialogHeader>
                         <DialogTitle>Select from General Journal</DialogTitle>
                         <DialogDescription>Select an entry to add as an adjustment.</DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
-                        <ScrollArea className="h-96">
-                           <Table>
-                               <TableHeader>
-                                   <TableRow>
-                                       <TableHead className="w-12"></TableHead>
-                                       <TableHead>Date</TableHead>
-                                       <TableHead>Description</TableHead>
-                                       <TableHead className="text-right">Amount</TableHead>
-                                       <TableHead className="w-24"></TableHead>
-                                   </TableRow>
-                               </TableHeader>
-                               <TableBody>
-                                 {generalJournalLedgerEntries.map(entry => (
-                                    <TableRow key={entry.id}>
-                                        <TableCell>
-                                            <Checkbox
-                                                id={`select-${entry.id}`}
-                                                checked={selectedJournalEntryId === entry.id}
-                                                onCheckedChange={(checked) => setSelectedJournalEntryId(checked ? entry.id : null)}
-                                            />
-                                        </TableCell>
-                                        <TableCell>{format(new Date(entry.date), 'PPP')}</TableCell>
-                                        <TableCell className="font-medium">{entry.description}</TableCell>
-                                        <TableCell className="text-right">{currencyFormatter(entry.totalCost)}</TableCell>
-                                        <TableCell>
-                                            {selectedJournalEntryId === entry.id && (
-                                                <Button size="sm" onClick={() => handleSelectJournalEntry(entry)}>
-                                                    Select
-                                                </Button>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                 ))}
-                               </TableBody>
-                           </Table>
-                        </ScrollArea>
+                        <DataTable columns={getJournalColumns({ currency, loggedInUser, handleOpenEntryDialog: ()=>{}, handleOpenPrintDialog: ()=>{}, handleDeleteEntry: ()=>{}, handlePreviewEntry: ()=>{} })} data={generalJournalLedgerEntries}>
+                           
+                        </DataTable>
                     </div>
+                     <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsJournalSelectOpen(false)}>Close</Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>
     );
 }
+
+    
