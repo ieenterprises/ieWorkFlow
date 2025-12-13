@@ -27,6 +27,7 @@ interface DataTableToolbarProps<TData> {
   statusesFilterColumn?: string
   statuses?: { value: string, label: string }[]
   onDelete?: (selectedIds: string[]) => void
+  deleteActionLabel?: string;
   children?: React.ReactNode
 }
 
@@ -36,6 +37,7 @@ export function DataTableToolbar<TData extends {id: string}>({
   statusesFilterColumn,
   statuses = [],
   onDelete,
+  deleteActionLabel = "Delete",
   children,
 }: DataTableToolbarProps<TData>) {
   const { loggedInUser } = useSettings();
@@ -194,7 +196,7 @@ export function DataTableToolbar<TData extends {id: string}>({
       <div className="flex items-center space-x-2">
         {table.getFilteredSelectedRowModel().rows.length > 0 && onDelete && (
             <Button
-                variant="destructive"
+                variant={deleteActionLabel === "Delete" ? "destructive" : "default"}
                 size="sm"
                 className="h-8"
                 onClick={() => {
@@ -203,7 +205,8 @@ export function DataTableToolbar<TData extends {id: string}>({
                     table.resetRowSelection();
                 }}
             >
-                <Trash2 className="mr-2 h-4 w-4" /> Delete ({table.getFilteredSelectedRowModel().rows.length})
+                {deleteActionLabel === "Delete" && <Trash2 className="mr-2 h-4 w-4" />}
+                {deleteActionLabel} ({table.getFilteredSelectedRowModel().rows.length})
             </Button>
         )}
         {children}
@@ -215,3 +218,5 @@ export function DataTableToolbar<TData extends {id: string}>({
     </div>
   )
 }
+
+    

@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -10,7 +11,7 @@ import { format, startOfYear, endOfYear, isWithinInterval } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen } from "lucide-react";
+import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen, Check } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
@@ -588,17 +589,17 @@ export default function AccountingPage() {
     };
 
     const getSelectionColumns = useMemo(() => {
-        const baseColumns = getJournalColumns({
-            currency,
-            loggedInUser,
-            handleOpenEntryDialog: () => {},
-            handleOpenPrintDialog: () => {},
-            handleDeleteEntry: () => {},
-            handlePreviewEntry: () => {},
-        });
-        
-        // Remove the "actions" column
-        return baseColumns.filter(col => col.id !== 'actions');
+      const baseColumns = getJournalColumns({
+        currency,
+        loggedInUser,
+        handleOpenEntryDialog: () => {},
+        handleOpenPrintDialog: () => {},
+        handleDeleteEntry: () => {},
+        handlePreviewEntry: () => {},
+      });
+  
+      // Remove the "actions" column and add a selection mechanism
+      return baseColumns.filter(col => col.id !== 'actions');
     }, [currency, loggedInUser]);
 
     return (
@@ -1088,24 +1089,29 @@ export default function AccountingPage() {
                             columns={getSelectionColumns}
                             data={generalJournalLedgerEntries}
                         >
-                            <DataTableToolbar 
-                                onDelete={(selectedIds) => {}} // No delete action needed here
+                            <DataTableToolbar
+                                onDelete={(selectedIds) => {
+                                    if (selectedIds.length === 1) {
+                                        const selectedEntry = generalJournalLedgerEntries.find(entry => entry.id === selectedIds[0]);
+                                        if (selectedEntry) {
+                                            setSelectedJournalEntryForDialog(selectedEntry);
+                                            handleSelectJournalEntry();
+                                        }
+                                    }
+                                }}
+                                deleteActionLabel="Select Entry"
                             />
                         </DataTable>
                     </div>
                      <DialogFooter>
                         <Button variant="outline" onClick={() => setIsJournalSelectOpen(false)}>Close</Button>
-                        <Button
-                            onClick={handleSelectJournalEntry}
-                            disabled={!selectedJournalEntryForDialog}
-                        >
-                            Select Entry
-                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>
     );
 }
+
+    
 
     
