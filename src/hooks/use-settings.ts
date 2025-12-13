@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
-import type { AnyPermission } from '@/lib/permissions';
+import type { AnyPermission } from "@/lib/permissions";
 import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, GeneralJournalLedgerEntry } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
@@ -624,45 +624,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const addDocFactory = (collectionName: string) => async (data: any) => { 
         if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
-        const docData = { ...data, id: docRef.id, businessId: loggedInUser.businessId };
-        
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
-            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
-            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => [...prev, docData]);
-        }
+        await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
     };
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
         await updateDoc(doc(db, collectionName, id), data); 
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
-            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
-            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.map(item => item.id === id ? {...item, ...data} : item));
-        }
     };
     const deleteDocFactory = (collectionName: string) => async (id: string) => { 
         await deleteDoc(doc(db, collectionName, id)); 
-        const collectionsMap: any = {
-            'pos_devices': setPosDevices, 'printers': setPrintersState, 'workshop_stages': setWorkshopStagesState,
-            'payment_types': setPaymentTypesState, 'taxes': setTaxesState, 'customers': setCustomersState,
-            'suppliers': setSuppliersState, 'inventory_categories': setInventoryCategoriesState, 'expense_categories': setExpenseCategoriesState,
-            'requests': setRequestsState, 'complaints': setComplaintsState, 'reminders': setRemindersState, 'tasks': setTasksState,
-            'general_journal_ledger': setGeneralJournalLedgerEntriesState,
-        };
-        if (collectionsMap[collectionName]) {
-            collectionsMap[collectionName]((prev: any[]) => prev.filter(item => item.id !== id));
-        }
     };
 
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
@@ -719,7 +687,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addRequest = addDocFactory('requests');
     const deleteRequest = deleteDocFactory('requests');
     
-    const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
+    const addGeneralJournalLedgerEntry = async (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => {
+      if (!loggedInUser?.businessId) return;
+      await addDoc(collection(db, 'general_journal_ledger'), {
+        ...entry,
+        businessId: loggedInUser.businessId,
+      });
+    };
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
     const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
 
