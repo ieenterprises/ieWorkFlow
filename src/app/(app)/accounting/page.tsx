@@ -116,12 +116,17 @@ export default function AccountingPage() {
 
     useEffect(() => {
         const manualEntries = generalJournalLedgerEntries.filter(
-            (entry) => entry.items.length === 1 && entry.items[0].id === 'manual_item'
+            (entry) => entry.manualEntryCategory && entry.items.length === 1 && entry.items[0].id === 'manual_item'
         );
 
-        const newCostOfSales: ManualAdjustment[] = [];
-        const newOperatingExpenses: ManualAdjustment[] = [];
-        
+        const categoryMap: Record<AdjustmentCategory, ManualAdjustment[]> = {
+            cash: [], assets: [], capital: [], drawings: [], accruedExpenses: [], taxPayable: [],
+            shortTermLoans: [], longTermLoans: [], leaseLiabilities: [], deferredTaxes: [],
+            costOfSales: [], operating: [], investmentIncome: [], operatingInflow: [],
+            operatingOutflow: [], investingInflow: [], investingOutflow: [], financingInflow: [],
+            financingOutflow: [],
+        };
+    
         manualEntries.forEach(entry => {
             const adjustment: ManualAdjustment = {
                 id: entry.id,
@@ -129,15 +134,30 @@ export default function AccountingPage() {
                 amount: entry.totalCost,
                 date: new Date(entry.date).toISOString().split('T')[0],
             };
-            if (entry.manualEntryCategory === 'costOfSales') {
-                newCostOfSales.push(adjustment);
-            } else if (entry.manualEntryCategory === 'operating') {
-                newOperatingExpenses.push(adjustment);
+            const category = entry.manualEntryCategory as AdjustmentCategory;
+            if (category && categoryMap[category]) {
+                categoryMap[category].push(adjustment);
             }
         });
 
-        setManualCostOfSales(newCostOfSales);
-        setManualOperatingExpenses(newOperatingExpenses);
+        setManualCash(categoryMap.cash);
+        setManualCapital(categoryMap.capital);
+        setManualDrawings(categoryMap.drawings);
+        setManualOperatingExpenses(categoryMap.operating);
+        setManualCostOfSales(categoryMap.costOfSales);
+        setManualAccruedExpenses(categoryMap.accruedExpenses);
+        setManualTaxPayable(categoryMap.taxPayable);
+        setManualShortTermLoans(categoryMap.shortTermLoans);
+        setManualLongTermLoans(categoryMap.longTermLoans);
+        setManualLeaseLiabilities(categoryMap.leaseLiabilities);
+        setManualDeferredTaxes(categoryMap.deferredTaxes);
+        setManualInvestmentIncome(categoryMap.investmentIncome);
+        setManualOperatingInflows(categoryMap.operatingInflow);
+        setManualOperatingOutflows(categoryMap.operatingOutflow);
+        setManualInvestingInflows(categoryMap.investingInflow);
+        setManualInvestingOutflows(categoryMap.investingOutflow);
+        setManualFinancingInflows(categoryMap.financingInflow);
+        setManualFinancingOutflows(categoryMap.financingOutflow);
 
     }, [generalJournalLedgerEntries]);
 
