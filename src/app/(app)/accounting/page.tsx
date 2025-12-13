@@ -1081,7 +1081,7 @@ export default function AccountingPage() {
             </Tabs>
             
             <Dialog open={isAdjustmentDialogOpen} onOpenChange={setIsAdjustmentDialogOpen}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
                         <DialogTitle>
                             {editingAdjustment?.id?.toString().startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
@@ -1212,3 +1212,4 @@ export default function AccountingPage() {
     
 
     
+
