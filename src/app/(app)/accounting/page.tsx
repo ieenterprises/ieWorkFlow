@@ -11,7 +11,7 @@ import { format, startOfYear, endOfYear, isWithinInterval } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen, Check } from "lucide-react";
+import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen, Check, Building } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getColumns as getJournalColumns } from '../general-journal-ledger/columns';
+import { getFixedAssetsColumns } from '../financials/columns';
 import { ColumnDef } from "@tanstack/react-table";
 
 
@@ -111,6 +112,7 @@ export default function AccountingPage() {
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
+    const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false);
 
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
@@ -128,6 +130,17 @@ export default function AccountingPage() {
             date: new Date(selectedEntry.date).toISOString().split('T')[0],
         });
         setIsJournalSelectOpen(false);
+    };
+
+    const handleSelectAsset = (selectedAsset: Request | null) => {
+        if (!selectedAsset) return;
+        setEditingAdjustment({
+            id: selectedAsset.id,
+            description: selectedAsset.description || 'Asset',
+            amount: selectedAsset.totalCost,
+            date: new Date(selectedAsset.date).toISOString().split('T')[0],
+        });
+        setIsAssetSelectOpen(false);
     };
 
     const handleSaveAdjustment = async () => {
@@ -253,6 +266,7 @@ export default function AccountingPage() {
         accountsPayableDetails,
         cashFlowData,
         manualAssetItems,
+        fixedAssetsData,
     } = useMemo(() => {
         const fromDate = date?.from || startOfYear(new Date());
         const toDate = date?.to ? date.to : endOfYear(new Date());
@@ -264,6 +278,10 @@ export default function AccountingPage() {
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), periodInterval));
         const filteredRequests = allRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
+        const isCapexRequest = (req: any) => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
+        
+        const fixedAssetsData = allRequests.filter(req => isCapexRequest(req) && !req.saleDetails);
+
         // --- INCOME STATEMENT (Period Specific) ---
         const revenueData = filteredJobOrders.map(jo => ({
             date: jo.date,
@@ -314,7 +332,6 @@ export default function AccountingPage() {
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
         
-        const isCapexRequest = (req: any) => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
         
         const depreciationData = allRequests
             .filter(req => isCapexRequest(req))
@@ -537,7 +554,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, 
         };
 
-        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData, manualAssetItems };
+        return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData, manualAssetItems, fixedAssetsData };
 
     }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows, manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows, manualFinancingInflows, manualFinancingOutflows]);
     
@@ -599,6 +616,11 @@ export default function AccountingPage() {
       // Remove the "actions" column and add a selection mechanism
       return baseColumns.filter(col => col.id !== 'actions');
     }, [currency, loggedInUser]);
+
+     const getAssetSelectionColumns = useMemo(() => {
+        const baseColumns = getFixedAssetsColumns(currency, () => {}, () => {});
+        return baseColumns.filter(col => col.id !== 'actions');
+    }, [currency]);
 
     return (
         <div className="space-y-8">
@@ -1064,11 +1086,14 @@ export default function AccountingPage() {
                             </div>
                         </div>
                     )}
-                    <DialogFooter className="justify-between">
-                         <Button variant="secondary" onClick={() => setIsJournalSelectOpen(true)}>
+                    <DialogFooter className="flex-col gap-2">
+                         <Button variant="secondary" onClick={() => setIsAssetSelectOpen(true)} className="w-full justify-center">
+                            <Building className="mr-2 h-4 w-4" /> Select from Assets
+                        </Button>
+                         <Button variant="secondary" onClick={() => setIsJournalSelectOpen(true)} className="w-full justify-center">
                             <BookOpen className="mr-2 h-4 w-4" /> Select from Journal
                         </Button>
-                        <div className="flex gap-2">
+                        <div className="flex gap-2 self-end pt-4">
                             <Button variant="outline" onClick={() => setIsAdjustmentDialogOpen(false)}>Cancel</Button>
                             <Button onClick={handleSaveAdjustment}>Save Entry</Button>
                         </div>
@@ -1111,12 +1136,42 @@ export default function AccountingPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+             <Dialog open={isAssetSelectOpen} onOpenChange={setIsAssetSelectOpen}>
+                <DialogContent className="max-w-4xl">
+                    <DialogHeader>
+                        <DialogTitle>Select from Assets</DialogTitle>
+                        <DialogDescription>Select a non-current asset to add as an adjustment.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4">
+                       <DataTable
+                            columns={getAssetSelectionColumns}
+                            data={fixedAssetsData}
+                        >
+                            <DataTableToolbar
+                                deleteActionLabel="Select Asset"
+                                deleteActionVariant="default"
+                                onDelete={(selectedIds) => {
+                                    if (selectedIds.length === 1) {
+                                        const selectedAsset = fixedAssetsData.find(asset => asset.id === selectedIds[0]);
+                                        if (selectedAsset) {
+                                            handleSelectAsset(selectedAsset);
+                                        }
+                                    } else {
+                                        toast({
+                                            title: "Please select one asset",
+                                            variant: "destructive"
+                                        })
+                                    }
+                                }}
+                            />
+                        </DataTable>
+                    </div>
+                     <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsAssetSelectOpen(false)}>Close</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
-
-    
-
-    
-
-    

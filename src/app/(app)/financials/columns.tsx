@@ -277,6 +277,64 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
     },
 ];
 
+export const getAssetSelectionColumns = (currency: string): ColumnDef<Expenditure>[] => [
+    {
+        id: "select",
+        header: ({ table }) => (
+          <Checkbox
+            checked={
+              table.getIsAllPageRowsSelected() ||
+              (table.getIsSomePageRowsSelected() && "indeterminate")
+            }
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label="Select all"
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label="Select row"
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+    },
+    {
+        accessorKey: "date",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Date" />,
+        cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+    },
+    {
+        accessorKey: "description",
+        header: "Asset Description",
+    },
+    {
+        accessorKey: "totalCost",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Cost" />,
+        cell: ({ row }) => {
+            const amount = parseFloat(row.getValue("totalCost"))
+            return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        },
+    },
+     {
+        id: 'netBookValue',
+        header: 'Net Book Value',
+        accessorFn: (row) => {
+            const cost = row.totalCost;
+            const depreciation = row.depreciationEntries?.[0]?.amount || 0;
+            return cost - depreciation;
+        },
+        cell: ({ row }) => {
+            const cost = row.original.totalCost;
+            const depreciation = row.original.depreciationEntries?.[0]?.amount || 0;
+            const netBookValue = cost - depreciation;
+            return <div className="text-right font-medium">{currencyFormatter(netBookValue, currency)}</div>
+        },
+    },
+];
+
+
 export const getSoldAssetsColumns = (currency: string, onGenerateInvoice: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
     {
     id: "select",
