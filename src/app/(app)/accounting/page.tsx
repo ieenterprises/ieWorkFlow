@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState } from "react";
@@ -22,9 +21,9 @@ import { Separator } from "@/components/ui/separator";
 import { Request, GeneralJournalLedgerEntry } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getColumns as getJournalColumns } from '../general-journal-ledger/columns';
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Checkbox } from "@/components/ui/checkbox";
+import { ColumnDef } from "@tanstack/react-table";
 
 
 type ManualAdjustment = {
@@ -111,7 +110,7 @@ export default function AccountingPage() {
     const [editingAdjustment, setEditingAdjustment] = useState<Partial<ManualAdjustment> | null>(null);
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
-    const [selectedJournalEntryId, setSelectedJournalEntryId] = useState<string | null>(null);
+    const [selectedJournalEntryForDialog, setSelectedJournalEntryForDialog] = useState<GeneralJournalLedgerEntry | null>(null);
 
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
@@ -120,15 +119,16 @@ export default function AccountingPage() {
         setIsAdjustmentDialogOpen(true);
     };
 
-    const handleSelectJournalEntry = (entry: GeneralJournalLedgerEntry) => {
+    const handleSelectJournalEntry = () => {
+        if (!selectedJournalEntryForDialog) return;
         setEditingAdjustment({
-            id: entry.id, // Use the journal entry id temporarily
-            description: entry.description,
-            amount: entry.totalCost,
-            date: entry.date.split('T')[0],
+            id: selectedJournalEntryForDialog.id, // Use the journal entry id
+            description: selectedJournalEntryForDialog.description,
+            amount: selectedJournalEntryForDialog.totalCost,
+            date: new Date(selectedJournalEntryForDialog.date).toISOString().split('T')[0],
         });
         setIsJournalSelectOpen(false);
-        setSelectedJournalEntryId(null);
+        setSelectedJournalEntryForDialog(null);
     };
 
     const handleSaveAdjustment = async () => {
@@ -586,6 +586,20 @@ export default function AccountingPage() {
             </div>
         );
     };
+
+    const getSelectionColumns = useMemo(() => {
+        const baseColumns = getJournalColumns({
+            currency,
+            loggedInUser,
+            handleOpenEntryDialog: () => {},
+            handleOpenPrintDialog: () => {},
+            handleDeleteEntry: () => {},
+            handlePreviewEntry: () => {},
+        });
+        
+        // Remove the "actions" column
+        return baseColumns.filter(col => col.id !== 'actions');
+    }, [currency, loggedInUser]);
 
     return (
         <div className="space-y-8">
@@ -1070,12 +1084,23 @@ export default function AccountingPage() {
                         <DialogDescription>Select an entry to add as an adjustment.</DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
-                        <DataTable columns={getJournalColumns({ currency, loggedInUser, handleOpenEntryDialog: ()=>{}, handleOpenPrintDialog: ()=>{}, handleDeleteEntry: ()=>{}, handlePreviewEntry: ()=>{} })} data={generalJournalLedgerEntries}>
-                           
+                       <DataTable
+                            columns={getSelectionColumns}
+                            data={generalJournalLedgerEntries}
+                        >
+                            <DataTableToolbar 
+                                onDelete={(selectedIds) => {}} // No delete action needed here
+                            />
                         </DataTable>
                     </div>
                      <DialogFooter>
                         <Button variant="outline" onClick={() => setIsJournalSelectOpen(false)}>Close</Button>
+                        <Button
+                            onClick={handleSelectJournalEntry}
+                            disabled={!selectedJournalEntryForDialog}
+                        >
+                            Select Entry
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
