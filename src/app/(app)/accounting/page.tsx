@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSettings } from "@/hooks/use-settings";
@@ -114,6 +114,33 @@ export default function AccountingPage() {
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
     const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false);
 
+    useEffect(() => {
+        const manualEntries = generalJournalLedgerEntries.filter(
+            (entry) => entry.items.length === 1 && entry.items[0].id === 'manual_item'
+        );
+
+        const newCostOfSales: ManualAdjustment[] = [];
+        const newOperatingExpenses: ManualAdjustment[] = [];
+        
+        manualEntries.forEach(entry => {
+            const adjustment: ManualAdjustment = {
+                id: entry.id,
+                description: entry.description,
+                amount: entry.totalCost,
+                date: new Date(entry.date).toISOString().split('T')[0],
+            };
+            if (entry.manualEntryCategory === 'costOfSales') {
+                newCostOfSales.push(adjustment);
+            } else if (entry.manualEntryCategory === 'operating') {
+                newOperatingExpenses.push(adjustment);
+            }
+        });
+
+        setManualCostOfSales(newCostOfSales);
+        setManualOperatingExpenses(newOperatingExpenses);
+
+    }, [generalJournalLedgerEntries]);
+
 
     const handleOpenAdjustmentDialog = (category: AdjustmentCategory, item: ManualAdjustment | null) => {
         setEditingCategory(category);
@@ -180,6 +207,7 @@ export default function AccountingPage() {
                     items: [{ id: 'manual_item', name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
                     status: 'Completed', // Mark as completed since it's a direct entry
                     requestedById: loggedInUser.id,
+                    manualEntryCategory: editingCategory, // Tag the entry with its accounting category
                 };
                 await addGeneralJournalLedgerEntry(newJournalEntry);
             }
@@ -1173,5 +1201,7 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
 
     
