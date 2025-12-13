@@ -270,6 +270,12 @@ export type Request = {
     saleDetails?: SaleDetails;
 }
 
+export type GeneralJournalLedgerEntry = Request & {
+  manualEntryCategory?: string;
+  isDismissedFromAccounting?: boolean;
+};
+
+
 export type WorkshopStage = {
     id: string;
     name: string;

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
@@ -72,6 +73,7 @@ export default function AccountingPage() {
         loggedInUser,
         generalJournalLedgerEntries,
         addGeneralJournalLedgerEntry,
+        updateGeneralJournalLedgerEntry,
     } = useSettings();
 
     const [date, setDate] = useState<DateRange | undefined>({
@@ -116,7 +118,7 @@ export default function AccountingPage() {
 
     useEffect(() => {
         const manualEntries = generalJournalLedgerEntries.filter(
-            (entry) => entry.manualEntryCategory && entry.items.length === 1 && entry.items[0].id === 'manual_item'
+            (entry) => entry.manualEntryCategory && !entry.isDismissedFromAccounting && entry.items.length === 1 && entry.items[0].id === 'manual_item'
         );
 
         const categoryMap: Record<AdjustmentCategory, ManualAdjustment[]> = {
@@ -255,29 +257,14 @@ export default function AccountingPage() {
             }
             return;
         }
-        
-         const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
-            cash: setManualCash,
-            capital: setManualCapital,
-            drawings: setManualDrawings,
-            operating: setManualOperatingExpenses,
-            costOfSales: setManualCostOfSales,
-            accruedExpenses: setManualAccruedExpenses,
-            taxPayable: setManualTaxPayable,
-            shortTermLoans: setManualShortTermLoans,
-            longTermLoans: setManualLongTermLoans,
-            leaseLiabilities: setManualLeaseLiabilities,
-            deferredTaxes: setManualDeferredTaxes,
-            investmentIncome: setManualInvestmentIncome,
-            operatingInflow: setManualOperatingInflows,
-            operatingOutflow: setManualOperatingOutflows,
-            investingInflow: setManualInvestingInflows,
-            investingOutflow: setManualInvestingOutflows,
-            financingInflow: setManualFinancingInflows,
-            financingOutflow: setManualFinancingOutflows,
-        };
-        const setter = setters[category];
-        setter(prev => prev.filter(i => i.id !== id));
+
+        // For manual entries, just hide them from the accounting page
+        try {
+            await updateGeneralJournalLedgerEntry(id, { isDismissedFromAccounting: true });
+            toast({ title: 'Adjustment Hidden', description: 'The item has been removed from this view but remains in the General Journal.', variant: 'destructive' });
+        } catch (error: any) {
+            toast({ title: 'Error Hiding Adjustment', description: error.message, variant: 'destructive' });
+        }
     };
 
     const totalManualCash = useMemo(() => manualCash.reduce((sum, item) => sum + item.amount, 0), [manualCash]);
@@ -1094,7 +1081,7 @@ export default function AccountingPage() {
             </Tabs>
             
             <Dialog open={isAdjustmentDialogOpen} onOpenChange={setIsAdjustmentDialogOpen}>
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>
                             {editingAdjustment?.id?.toString().startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
