@@ -1046,7 +1046,7 @@ export default function AccountingPage() {
             </Tabs>
             
             <Dialog open={isAdjustmentDialogOpen} onOpenChange={setIsAdjustmentDialogOpen}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>
                             {editingAdjustment?.id?.toString().startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
@@ -1114,7 +1114,6 @@ export default function AccountingPage() {
                         >
                             <DataTableToolbar
                                 deleteActionLabel="Select Entry"
-                                deleteActionVariant="default"
                                 onDelete={(selectedIds) => {
                                     if (selectedIds.length === 1) {
                                         const selectedEntry = generalJournalLedgerEntries.find(entry => entry.id === selectedIds[0]);
@@ -1150,7 +1149,6 @@ export default function AccountingPage() {
                         >
                             <DataTableToolbar
                                 deleteActionLabel="Select Asset"
-                                deleteActionVariant="default"
                                 onDelete={(selectedIds) => {
                                     if (selectedIds.length === 1) {
                                         const selectedAsset = fixedAssetsData.find(asset => asset.id === selectedIds[0]);
@@ -1175,3 +1173,5 @@ export default function AccountingPage() {
         </div>
     );
 }
+
+    
