@@ -1081,7 +1081,7 @@ export default function AccountingPage() {
             </Tabs>
             
             <Dialog open={isAdjustmentDialogOpen} onOpenChange={setIsAdjustmentDialogOpen}>
-                <DialogContent className="sm:max-w-lg">
+                <DialogContent className="sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>
                             {editingAdjustment?.id?.toString().startsWith('manual_') ? 'Add' : 'Edit'} Manual Entry
@@ -1121,14 +1121,16 @@ export default function AccountingPage() {
                             </div>
                         </div>
                     )}
-                    <DialogFooter className="flex-col gap-2">
-                         <Button variant="secondary" onClick={() => setIsAssetSelectOpen(true)} className="w-full justify-center">
-                            <Building className="mr-2 h-4 w-4" /> Select from Assets
-                        </Button>
-                         <Button variant="secondary" onClick={() => setIsJournalSelectOpen(true)} className="w-full justify-center">
-                            <BookOpen className="mr-2 h-4 w-4" /> Select from Journal
-                        </Button>
-                        <div className="flex gap-2 self-end pt-4">
+                    <DialogFooter className="flex-col sm:flex-row sm:justify-between items-center">
+                        <div className="flex gap-2 w-full sm:w-auto justify-start">
+                             <Button variant="secondary" onClick={() => setIsAssetSelectOpen(true)}>
+                                <Building className="mr-2 h-4 w-4" /> Select from Assets
+                            </Button>
+                             <Button variant="secondary" onClick={() => setIsJournalSelectOpen(true)}>
+                                <BookOpen className="mr-2 h-4 w-4" /> Select from Journal
+                            </Button>
+                        </div>
+                        <div className="flex gap-2 self-end pt-4 sm:pt-0">
                             <Button variant="outline" onClick={() => setIsAdjustmentDialogOpen(false)}>Cancel</Button>
                             <Button onClick={handleSaveAdjustment}>Save Entry</Button>
                         </div>
@@ -1212,4 +1214,5 @@ export default function AccountingPage() {
     
 
     
+
 
