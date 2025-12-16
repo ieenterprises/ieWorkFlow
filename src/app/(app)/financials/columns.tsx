@@ -456,7 +456,7 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
       const [startDate, endDate] = value as [Date, Date];
       const toDate = endDate ? new Date(endDate) : new Date(startDate);
       toDate.setHours(23, 59, 59, 999);
-      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
+      return isWithinInterval(rowDate, { start: startDate, end: toDate });
     },
   },
   {
