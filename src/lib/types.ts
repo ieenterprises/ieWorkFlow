@@ -1,5 +1,4 @@
 
-
 import type { AnyPermission } from "./permissions";
 
 export type Note = {
@@ -940,3 +939,5 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
+    
