@@ -74,6 +74,7 @@ export default function AccountingPage() {
         generalJournalLedgerEntries,
         addGeneralJournalLedgerEntry,
         updateGeneralJournalLedgerEntry,
+        deleteGeneralJournalLedgerEntry,
     } = useSettings();
 
     const [date, setDate] = useState<DateRange | undefined>({
@@ -118,17 +119,17 @@ export default function AccountingPage() {
 
     useEffect(() => {
         const manualEntries = generalJournalLedgerEntries.filter(
-            (entry) => entry.manualEntryCategory && !entry.isDismissedFromAccounting && entry.items.length === 1 && entry.items[0].id === 'manual_item'
+            (entry) => entry.manualEntryCategory && !entry.isDismissedFromAccounting
         );
 
-        const categoryMap: Record<AdjustmentCategory, ManualAdjustment[]> = {
+        const categoryMap: Record<string, ManualAdjustment[]> = {
             cash: [], assets: [], capital: [], drawings: [], accruedExpenses: [], taxPayable: [],
             shortTermLoans: [], longTermLoans: [], leaseLiabilities: [], deferredTaxes: [],
             costOfSales: [], operating: [], investmentIncome: [], operatingInflow: [],
             operatingOutflow: [], investingInflow: [], investingOutflow: [], financingInflow: [],
             financingOutflow: [],
         };
-    
+
         manualEntries.forEach(entry => {
             const adjustment: ManualAdjustment = {
                 id: entry.id,
@@ -197,73 +198,54 @@ export default function AccountingPage() {
     
         const adjustment = editingAdjustment as ManualAdjustment;
         const isNewManualEntry = adjustment.id.startsWith('manual_');
-    
-        if (editingCategory === 'assets') {
-             // ... existing asset logic
-        } else {
-            const setters: Record<string, React.Dispatch<React.SetStateAction<ManualAdjustment[]>>> = {
-                cash: setManualCash, capital: setManualCapital, drawings: setManualDrawings, operating: setManualOperatingExpenses,
-                costOfSales: setManualCostOfSales, accruedExpenses: setManualAccruedExpenses, taxPayable: setManualTaxPayable,
-                shortTermLoans: setManualShortTermLoans, longTermLoans: setManualLongTermLoans, leaseLiabilities: setManualLeaseLiabilities,
-                deferredTaxes: setManualDeferredTaxes, investmentIncome: setManualInvestmentIncome, operatingInflow: setManualOperatingInflows,
-                operatingOutflow: setManualOperatingOutflows, investingInflow: setManualInvestingInflows, investingOutflow: setManualInvestingOutflows,
-                financingInflow: setManualFinancingInflows, financingOutflow: setManualFinancingOutflows,
-            };
         
-            const updateList = (setter: React.Dispatch<React.SetStateAction<ManualAdjustment[]>>, adj: ManualAdjustment) => {
-                setter(prev => {
-                    const existingIndex = prev.findIndex(i => i.id === adj.id);
-                    if (existingIndex > -1) {
-                        const updated = [...prev]; updated[existingIndex] = adj; return updated;
-                    }
-                    return [...prev, adj];
-                });
+        let existingEntry = generalJournalLedgerEntries.find(e => e.id === adjustment.id);
+
+        // If it's a new entry, or it was previously dismissed, we need to create/update it.
+        if (isNewManualEntry || (existingEntry && existingEntry.isDismissedFromAccounting)) {
+            const entryData = {
+                date: new Date(adjustment.date).toISOString(),
+                description: adjustment.description,
+                totalCost: adjustment.amount,
+                items: [{ id: 'manual_item', name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
+                status: 'Completed' as const,
+                requestedById: loggedInUser.id,
+                manualEntryCategory: editingCategory,
+                isDismissedFromAccounting: false,
             };
 
-            // If it's a completely new manual entry, create it in the General Journal Ledger
             if (isNewManualEntry) {
-                const newJournalEntry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> = {
-                    date: new Date(adjustment.date).toISOString(),
-                    description: adjustment.description,
-                    totalCost: adjustment.amount,
-                    items: [{ id: 'manual_item', name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
-                    status: 'Completed', // Mark as completed since it's a direct entry
-                    requestedById: loggedInUser.id,
-                    manualEntryCategory: editingCategory, // Tag the entry with its accounting category
-                };
-                await addGeneralJournalLedgerEntry(newJournalEntry);
-            }
-        
-            updateList(setters[editingCategory], adjustment);
-        
-            // Double-entry logic for cash flow
-            switch (editingCategory) {
-                case 'drawings': updateList(setters['financingOutflow'], { ...adjustment, description: `Owner Drawings: ${adjustment.description}` }); break;
-                case 'capital': updateList(setters['financingInflow'], { ...adjustment, description: `Owner Capital: ${adjustment.description}` }); break;
-                case 'shortTermLoans': case 'longTermLoans': updateList(setters['financingInflow'], { ...adjustment, description: `Loan Received: ${adjustment.description}` }); break;
+                await addGeneralJournalLedgerEntry(entryData);
+            } else if (existingEntry) {
+                await updateGeneralJournalLedgerEntry(existingEntry.id, entryData);
             }
         }
-
+        
         setIsAdjustmentDialogOpen(false);
     };
 
     const handleDeleteAdjustment = async (category: AdjustmentCategory, id: string) => {
-        if (category === 'assets') {
+        // Find the manual entry to "soft delete"
+        const entryToDismiss = generalJournalLedgerEntries.find(entry => entry.id === id && entry.manualEntryCategory === category);
+        
+        if (entryToDismiss) {
+            try {
+                await updateGeneralJournalLedgerEntry(id, { isDismissedFromAccounting: true });
+                toast({ title: 'Adjustment Hidden', description: 'The item has been removed from this view but remains in the General Journal.', variant: 'destructive' });
+            } catch (error: any) {
+                toast({ title: 'Error Hiding Adjustment', description: error.message, variant: 'destructive' });
+            }
+        } else if (category === 'assets') {
+             // Keep original asset delete logic if needed
              try {
                 await deleteRequest(id);
                 toast({ title: 'Asset Deleted', description: 'The manually added asset has been removed.', variant: 'destructive' });
             } catch (error: any) {
                 toast({ title: 'Error Deleting Asset', description: error.message, variant: 'destructive' });
             }
-            return;
-        }
-
-        // For manual entries, just hide them from the accounting page
-        try {
-            await updateGeneralJournalLedgerEntry(id, { isDismissedFromAccounting: true });
-            toast({ title: 'Adjustment Hidden', description: 'The item has been removed from this view but remains in the General Journal.', variant: 'destructive' });
-        } catch (error: any) {
-            toast({ title: 'Error Hiding Adjustment', description: error.message, variant: 'destructive' });
+        } else {
+            // This case should ideally not happen with the new logic, but as a fallback:
+            await deleteGeneralJournalLedgerEntry(id);
         }
     };
 
@@ -637,6 +619,26 @@ export default function AccountingPage() {
             </div>
         );
     };
+    
+    const allManualIds = useMemo(() => {
+        const ids = new Set<string>();
+        [
+            manualCash, manualCapital, manualDrawings, manualOperatingExpenses,
+            manualCostOfSales, manualAccruedExpenses, manualTaxPayable,
+            manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities,
+            manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows,
+            manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows,
+            manualFinancingInflows, manualFinancingOutflows, manualAssetItems
+        ].forEach(list => list.forEach(item => ids.add(item.id)));
+        return Array.from(ids);
+    }, [
+        manualCash, manualCapital, manualDrawings, manualOperatingExpenses,
+        manualCostOfSales, manualAccruedExpenses, manualTaxPayable,
+        manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities,
+        manualDeferredTaxes, manualInvestmentIncome, manualOperatingInflows,
+        manualOperatingOutflows, manualInvestingInflows, manualInvestingOutflows,
+        manualFinancingInflows, manualFinancingOutflows, manualAssetItems
+    ]);
 
     const getSelectionColumns = useMemo(() => {
       const baseColumns = getJournalColumns({
@@ -646,16 +648,17 @@ export default function AccountingPage() {
         handleOpenPrintDialog: () => {},
         handleDeleteEntry: () => {},
         handlePreviewEntry: () => {},
+        disabledIds: allManualIds, // Pass disabled IDs
       });
   
       // Remove the "actions" column and add a selection mechanism
       return baseColumns.filter(col => col.id !== 'actions');
-    }, [currency, loggedInUser]);
+    }, [currency, loggedInUser, allManualIds]);
 
      const getAssetSelectionColumns = useMemo(() => {
-        const baseColumns = getFixedAssetsColumns(currency, () => {}, () => {});
+        const baseColumns = getFixedAssetsColumns(currency, () => {}, () => {}, allManualIds);
         return baseColumns.filter(col => col.id !== 'actions');
-    }, [currency]);
+    }, [currency, allManualIds]);
 
     return (
         <div className="space-y-8">
@@ -1214,5 +1217,6 @@ export default function AccountingPage() {
     
 
     
+
 
 

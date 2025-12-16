@@ -183,7 +183,7 @@ export const getExpenditureColumns = (
   },
 ]
 
-export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void, onSellAsset: (asset: Expenditure) => void): ColumnDef<Expenditure>[] => [
+export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (asset: Expenditure) => void, onSellAsset: (asset: Expenditure) => void, disabledIds: string[] = []): ColumnDef<Expenditure>[] => [
     {
         id: "select",
         header: ({ table }) => (
@@ -201,6 +201,7 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
             checked={row.getIsSelected()}
             onCheckedChange={(value) => row.toggleSelected(!!value)}
             aria-label="Select row"
+            disabled={disabledIds.includes(row.original.id)}
           />
         ),
         enableSorting: false,
@@ -455,7 +456,7 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
       const [startDate, endDate] = value as [Date, Date];
       const toDate = endDate ? new Date(endDate) : new Date(startDate);
       toDate.setHours(23, 59, 59, 999);
-      return isWithinInterval(rowDate, { start: startDate, end: toDate });
+      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
     },
   },
   {

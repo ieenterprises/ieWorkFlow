@@ -32,6 +32,7 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: GeneralJournalLedgerEntry) => void;
     handleDeleteEntry: (id: string) => void;
     handlePreviewEntry: (req: GeneralJournalLedgerEntry) => void;
+    disabledIds?: string[];
 }
 
 export const getColumns = ({
@@ -41,6 +42,7 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteEntry,
     handlePreviewEntry,
+    disabledIds = [],
 }: GetColumnsProps): ColumnDef<GeneralJournalLedgerRow>[] => [
   {
     id: "select",
@@ -59,6 +61,7 @@ export const getColumns = ({
         checked={row.getIsSelected()}
         onCheckedChange={(value) => row.toggleSelected(!!value)}
         aria-label="Select row"
+        disabled={disabledIds.includes(row.original.id)}
       />
     ),
     enableSorting: false,
