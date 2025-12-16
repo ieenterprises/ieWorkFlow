@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -623,50 +624,6 @@ export default function GeneralJournalLedgerPage() {
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
-                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingEntry.vendorName || "Select or create a supplier..."}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
-                                    <CommandInput
-                                        placeholder="Search or type to create..."
-                                        onValueChange={(search) => setNewVendorName(search)}
-                                    />
-                                    <CommandList>
-                                        <CommandEmpty>
-                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
-                                                Create "{newVendorName}"
-                                            </Button>
-                                        </CommandEmpty>
-                                        <CommandGroup>
-                                            {suppliers.map(s => (
-                                                <CommandItem
-                                                    key={s.id}
-                                                    value={s.name}
-                                                    onSelect={() => handleSelectVendor(s.id)}
-                                                >
-                                                    <Check className={cn("mr-2 h-4 w-4", editingEntry.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
-                                                    {s.name}
-                                                </CommandItem>
-                                            ))}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
