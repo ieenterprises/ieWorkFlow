@@ -1,3 +1,4 @@
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -81,7 +82,7 @@ const allNavItems: NavItem[] = [
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
-  { href: "/requisitions", icon: ShoppingCart, label: "Requisitions", featureFlag: 'requisitions' },
+  { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/accounting", icon: Banknote, label: "Accounting", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
