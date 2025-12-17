@@ -30,7 +30,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request as GeneralJournalLedgerEntry, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Settings } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type GeneralJournalLedgerRow } from "./columns";
@@ -230,22 +230,38 @@ export default function GeneralJournalLedgerPage() {
   };
 
   const handleMoveToRequisitions = async (entry: GeneralJournalLedgerEntry) => {
+    if (!loggedInUser?.businessId) return;
     try {
-      const { id, ...entryData } = entry;
-      // Re-cast to Omit<Request, 'id' | 'businessId'> to satisfy addRequest
-      const requestData = entryData as Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>;
-      await addRequest(requestData);
-      await deleteGeneralJournalLedgerEntry(id);
-      toast({
-        title: "Moved to Requisitions",
-        description: "The entry has been successfully moved.",
-      });
+        // Create a new requisition object with only the required fields
+        const requisitionData = {
+            date: entry.date,
+            description: entry.description,
+            items: entry.items,
+            payments: entry.payments || [],
+            paymentStatus: entry.paymentStatus || 'Unpaid',
+            requestDocuments: entry.requestDocuments || [],
+            requestedById: entry.requestedById,
+            status: entry.status,
+            totalCost: entry.totalCost,
+            assignedToIds: entry.assignedToIds || [],
+            vendorId: entry.vendorId || "",
+            vendorName: entry.vendorName || "",
+            jobOrderId: entry.jobOrderId || "",
+        };
+
+        await addRequest(requisitionData);
+        await deleteGeneralJournalLedgerEntry(entry.id);
+
+        toast({
+            title: "Moved to Requisitions",
+            description: "The entry has been successfully moved.",
+        });
     } catch (error: any) {
-      toast({
-        title: "Error Moving Entry",
-        description: `Could not move the entry to requisitions: ${error.message}`,
-        variant: "destructive",
-      });
+        toast({
+            title: "Error Moving Entry",
+            description: `Could not move the entry to requisitions: ${error.message}`,
+            variant: "destructive",
+        });
     }
   };
 
