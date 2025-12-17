@@ -427,7 +427,7 @@ export default function AccountingPage() {
         }, {} as Record<string, number>);
 
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = capexNBV + totalManualAssets;
+        const totalNonCurrentAssets = capexNBV;
 
         const accountsReceivableDetails = jobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -442,7 +442,7 @@ export default function AccountingPage() {
         const inventoryDetails = inventory.map(item => ({ ...item, totalValue: item.price * item.quantity }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
-        const currentAssets = cashAndBank + totalManualCash + accountsReceivable + inventoryValue;
+        const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
         
         const accountsPayableDetails = allRequests.map(req => {
@@ -460,7 +460,7 @@ export default function AccountingPage() {
         const nonCurrentLiabilities = manualNonCurrentLiabilities;
 
         const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
-
+        
         // --- All-time Retained Earnings Calculation ---
         const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
         const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0);
@@ -472,10 +472,10 @@ export default function AccountingPage() {
             return sum + (((req as any).saleDetails?.salePrice || 0) - nbv);
         }, 0);
         
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + totalManualInvestmentIncome;
+        const retainedEarnings = totalManualCapital + allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + totalManualInvestmentIncome - totalManualDrawings;
         // --- End All-time Retained Earnings ---
         
-        const totalEquity = totalManualCapital + retainedEarnings - totalManualDrawings;
+        const totalEquity = retainedEarnings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
         
         // --- CASH FLOW STATEMENT (Period Specific) ---
@@ -558,13 +558,13 @@ export default function AccountingPage() {
             financingOutflows: manualFinancingOutflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
             netFromFinancing: netCashFromFinancing,
             netIncreaseInCash: netIncreaseInCash,
-            openingBalance: cashAndBank + totalManualCash - netIncreaseInCash,
-            closingBalance: cashAndBank + totalManualCash,
+            openingBalance: cashAndBank - netIncreaseInCash,
+            closingBalance: cashAndBank,
         };
 
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit, netProfit, gainLossOnDisposal,
-            accountsReceivable, inventoryValue, cashBalance: cashAndBank + totalManualCash, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
+            accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, 
             totalCurrentLiabilities: currentLiabilities,
             totalNonCurrentLiabilities: nonCurrentLiabilities,
@@ -927,13 +927,6 @@ export default function AccountingPage() {
                                             <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={3}>ASSETS</TableCell></TableRow>
                                             <TableRow><TableCell className="font-semibold pl-8">Current Assets</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Cash and Bank</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance)}</TableCell></TableRow>
-                                            {manualCash.map((item) => (
-                                                <TableRow key={item.id} className="text-muted-foreground">
-                                                    <TableCell className="pl-16 italic">{item.description}</TableCell>
-                                                    <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
-                                                    <TableCell></TableCell>
-                                                </TableRow>
-                                            ))}
                                             <TableRow><TableCell className="pl-12">Accounts Receivable</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Inventory</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Current Assets</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)}</TableCell></TableRow>
@@ -970,21 +963,7 @@ export default function AccountingPage() {
                                             <TableRow className="font-bold border-t"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
 
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
-                                             {manualCapital.map((item) => (
-                                                <TableRow key={item.id} className="text-muted-foreground">
-                                                    <TableCell className="pl-12 italic">{item.description}</TableCell>
-                                                    <TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell>
-                                                    <TableCell></TableCell>
-                                                </TableRow>
-                                            ))}
-                                            <TableRow><TableCell className="pl-12">Retained Earnings (All Time)</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
-                                            {manualDrawings.map((item) => (
-                                                <TableRow key={item.id} className="text-muted-foreground">
-                                                    <TableCell className="pl-12 italic">{item.description} (Drawings)</TableCell>
-                                                    <TableCell className="text-right italic">({currencyFormatter(item.amount)})</TableCell>
-                                                    <TableCell></TableCell>
-                                                </TableRow>
-                                            ))}
+                                            <TableRow><TableCell className="pl-12">Retained Earnings</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>
 
                                             <TableRow className="font-bold"><TableCell>Total Liabilities and Equity</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilitiesAndEquity)}</TableCell></TableRow>
@@ -1219,6 +1198,7 @@ export default function AccountingPage() {
     
 
     
+
 
 
 
