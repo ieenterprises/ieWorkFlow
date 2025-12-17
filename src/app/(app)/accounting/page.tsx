@@ -396,7 +396,7 @@ export default function AccountingPage() {
         const allTimeManualCashIn = manualCapital.reduce((s,i)=>s+i.amount,0) + totalManualInvestmentIncome;
 
         const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn + totalManualOperatingInflows + totalManualInvestingInflows + totalManualFinancingInflows) - (allTimeCashOutFromRequests + allTimeManualCashOut + totalManualInvestingOutflows + totalManualFinancingOutflows);
-        const cashAndBank = cashBalance + totalManualCash;
+        const cashAndBank = cashBalance;
         
         const manualAssetItems = allRequests
             .filter(req => isCapexRequest(req) && (req.description || '').startsWith('Manually Added Asset:'))
@@ -406,6 +406,8 @@ export default function AccountingPage() {
                 amount: req.totalCost,
                 date: req.date,
             }));
+            
+        const totalManualAssets = manualAssetItems.reduce((acc, item) => acc + item.amount, 0);
 
         const capexData = allRequests
             .filter(req => isCapexRequest(req) && !(req as any).saleDetails)
@@ -425,7 +427,7 @@ export default function AccountingPage() {
         }, {} as Record<string, number>);
 
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = capexNBV;
+        const totalNonCurrentAssets = capexNBV + totalManualAssets;
 
         const accountsReceivableDetails = jobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -440,7 +442,7 @@ export default function AccountingPage() {
         const inventoryDetails = inventory.map(item => ({ ...item, totalValue: item.price * item.quantity }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
-        const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
+        const currentAssets = cashAndBank + totalManualCash + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
         
         const accountsPayableDetails = allRequests.map(req => {
@@ -461,8 +463,8 @@ export default function AccountingPage() {
 
         // --- All-time Retained Earnings Calculation ---
         const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
-        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualCostOfSales;
-        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualOperatingExpenses;
+        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0);
+        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0);
         const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
         const allTimeGainLossOnDisposal = allRequests.filter(req => (req as any).saleDetails).reduce((sum, req) => {
             const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
@@ -556,13 +558,13 @@ export default function AccountingPage() {
             financingOutflows: manualFinancingOutflows.reduce((acc, item) => ({ ...acc, [item.description]: item.amount }), {}),
             netFromFinancing: netCashFromFinancing,
             netIncreaseInCash: netIncreaseInCash,
-            openingBalance: cashAndBank - netIncreaseInCash,
-            closingBalance: cashAndBank,
+            openingBalance: cashAndBank + totalManualCash - netIncreaseInCash,
+            closingBalance: cashAndBank + totalManualCash,
         };
 
         const financialSummary = {
             totalRevenue, costOfSales, grossProfit, operatingExpenses, operatingProfit, netProfit, gainLossOnDisposal,
-            accountsReceivable, inventoryValue, cashBalance: cashAndBank, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
+            accountsReceivable, inventoryValue, cashBalance: cashAndBank + totalManualCash, nonCurrentAssets: totalNonCurrentAssets, totalAssets,
             accountsPayable, 
             totalCurrentLiabilities: currentLiabilities,
             totalNonCurrentLiabilities: nonCurrentLiabilities,
@@ -1217,6 +1219,7 @@ export default function AccountingPage() {
     
 
     
+
 
 
 
