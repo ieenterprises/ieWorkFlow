@@ -52,11 +52,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_ENTRY: Partial<GeneralJournalLedgerEntry> = {
-  jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
-  vendorName: "",
-  vendorId: "",
   date: new Date().toISOString(),
   status: "Pending",
   paymentStatus: "Unpaid",
@@ -110,7 +107,6 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 export default function GeneralJournalLedgerPage() {
   const { 
     generalJournalLedgerEntries, 
-    setGeneralJournalLedgerEntries,
     inventory, 
     users, 
     loggedInUser, 
@@ -118,7 +114,9 @@ export default function GeneralJournalLedgerPage() {
     jobOrders, 
     paymentTypes, 
     suppliers, 
-    addSupplier 
+    addSupplier,
+    addRequest,
+    deleteGeneralJournalLedgerEntry
   } = useSettings();
   const [isEntryDialogOpen, setIsEntryDialogOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<Partial<GeneralJournalLedgerEntry> | null>(null);
@@ -139,7 +137,6 @@ export default function GeneralJournalLedgerPage() {
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const [jobOrderPopover, setJobOrderPopover] = useState(false);
   const [inventoryPopover, setInventoryPopover] = useState(false);
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
@@ -147,10 +144,6 @@ export default function GeneralJournalLedgerPage() {
   const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
   
-  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
-  const [newVendorName, setNewVendorName] = useState('');
-  const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
-
   const { toast } = useToast();
   const router = useRouter();
   const pathname = usePathname();
@@ -175,7 +168,6 @@ export default function GeneralJournalLedgerPage() {
     const totalCost = editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
 
     const entryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
-        jobOrderId: editingEntry.jobOrderId || "",
         requestedById: editingEntry.requestedById || loggedInUser.id,
         assignedToIds: editingEntry.assignedToIds || [],
         date: editingEntry.date || new Date().toISOString(),
@@ -185,8 +177,6 @@ export default function GeneralJournalLedgerPage() {
         requestDocuments: editingEntry.requestDocuments || [],
         description: editingEntry.description || "",
         businessId: loggedInUser.businessId,
-        vendorName: editingEntry.vendorName || "",
-        vendorId: editingEntry.vendorId || "",
         paymentStatus: editingEntry.paymentStatus || 'Unpaid',
         payments: editingEntry.payments || [],
         isStockRequisition: editingEntry.isStockRequisition || false,
@@ -234,6 +224,26 @@ export default function GeneralJournalLedgerPage() {
       toast({
         title: "Error deleting entries",
         description: error.message,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleMoveToRequisitions = async (entry: GeneralJournalLedgerEntry) => {
+    try {
+      const { id, ...entryData } = entry;
+      // Re-cast to Omit<Request, 'id' | 'businessId'> to satisfy addRequest
+      const requestData = entryData as Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>;
+      await addRequest(requestData);
+      await deleteGeneralJournalLedgerEntry(id);
+      toast({
+        title: "Moved to Requisitions",
+        description: "The entry has been successfully moved.",
+      });
+    } catch (error: any) {
+      toast({
+        title: "Error Moving Entry",
+        description: `Could not move the entry to requisitions: ${error.message}`,
         variant: "destructive",
       });
     }
@@ -550,52 +560,8 @@ export default function GeneralJournalLedgerPage() {
     });
   }, [generalJournalLedgerEntries, jobOrders, users]);
   
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry, handleMoveToRequisitions }), [currency, loggedInUser]);
   
-  const handleSelectVendor = (vendorId: string) => {
-    const vendor = suppliers.find(s => s.id === vendorId);
-    if (vendor) {
-        setEditingEntry(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
-    }
-    setVendorPopoverOpen(false);
-  };
-
-  const handleCreateNewVendor = (name: string) => {
-    setNewVendorName(name);
-    setIsNewVendorDialogOpen(true);
-  };
-  
-  const handleSaveNewVendor = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const name = formData.get("name") as string;
-    const email = formData.get("email") as string;
-    const phone = formData.get("phone") as string;
-  
-    if (!name) {
-      toast({ title: "Name is required", variant: "destructive" });
-      return;
-    }
-    try {
-      await addSupplier({ name, email, phone });
-      
-      toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
-      
-      setIsNewVendorDialogOpen(false);
-      setVendorPopoverOpen(false);
-      
-      const newSupplier = suppliers.find(s => s.name === name);
-      if (newSupplier) {
-          handleSelectVendor(newSupplier.id);
-      }
-      setNewVendorName('');
-
-    } catch (error: any) {
-      toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
-    }
-  };
-
-
   return (
     <div className="space-y-8">
       <PageHeader title="General Journal Ledger" description="Create and manage journal entries." />
@@ -1060,36 +1026,6 @@ export default function GeneralJournalLedgerPage() {
             )}
         </DialogContent>
       </Dialog>
-        
-        {/* Add New Vendor Dialog */}
-        <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
-            <DialogContent>
-            <form onSubmit={handleSaveNewVendor}>
-                <DialogHeader>
-                <DialogTitle>Create New Supplier</DialogTitle>
-                <DialogDescription>Add a new supplier to your client base.</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-name">Name</Label>
-                    <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-email">Email</Label>
-                    <Input id="new-vendor-email" name="email" type="email" />
-                </div>
-                <div className="space-y-2">
-                    <Label htmlFor="new-vendor-phone">Phone</Label>
-                    <Input id="new-vendor-phone" name="phone" />
-                </div>
-                </div>
-                <DialogFooter>
-                <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
-                <Button type="submit">Save Supplier</Button>
-                </DialogFooter>
-            </form>
-            </DialogContent>
-        </Dialog>
     </div>
   );
 }

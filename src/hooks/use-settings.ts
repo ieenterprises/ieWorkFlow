@@ -687,13 +687,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addRequest = addDocFactory('requests');
     const deleteRequest = deleteDocFactory('requests');
     
-    const addGeneralJournalLedgerEntry = async (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => {
-      if (!loggedInUser?.businessId) return;
-      await addDoc(collection(db, 'general_journal_ledger'), {
-        ...entry,
-        businessId: loggedInUser.businessId,
-      });
-    };
+    const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
     const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
 
@@ -1013,5 +1007,3 @@ export function useSettings() {
     }
     return context;
 }
-
-    

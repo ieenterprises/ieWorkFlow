@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse, Eye } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse, Eye, Send } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -32,6 +32,7 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: GeneralJournalLedgerEntry) => void;
     handleDeleteEntry: (id: string) => void;
     handlePreviewEntry: (req: GeneralJournalLedgerEntry) => void;
+    handleMoveToRequisitions: (req: GeneralJournalLedgerEntry) => void;
     disabledIds?: string[];
 }
 
@@ -42,6 +43,7 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteEntry,
     handlePreviewEntry,
+    handleMoveToRequisitions,
     disabledIds = [],
 }: GetColumnsProps): ColumnDef<GeneralJournalLedgerRow>[] => [
   {
@@ -129,6 +131,9 @@ export const getColumns = ({
             <DropdownMenuItem onClick={() => handleOpenPrintDialog(request)}>
                 <Printer className="mr-2 h-4 w-4" /> Print
             </DropdownMenuItem>
+             <DropdownMenuItem onClick={() => handleMoveToRequisitions(request)}>
+                <Send className="mr-2 h-4 w-4" /> Move to Requisitions
+            </DropdownMenuItem>
             {isPrivilegedUser && (
                 <>
                   <DropdownMenuSeparator />
@@ -149,5 +154,3 @@ export const getColumns = ({
     },
   },
 ]
-
-    
