@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -595,9 +596,28 @@ export default function RequisitionsPage() {
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
     if (vendor) {
-        setEditingRequisition(prev => ({ ...prev, vendorId: vendor.id, vendorName: vendor.name }));
+        setEditingRequisition(prev => {
+            if (!prev) return null;
+            const currentIds = (prev.vendorId?.split(',') || []).filter(Boolean);
+            const currentNames = (prev.vendorName?.split(', ') || []).filter(Boolean);
+            
+            const isSelected = currentIds.includes(vendorId);
+
+            const newIds = isSelected
+                ? currentIds.filter(id => id !== vendorId)
+                : [...currentIds, vendorId];
+
+            const newNames = isSelected
+                ? currentNames.filter(name => name !== vendor.name)
+                : [...currentNames, vendor.name];
+
+            return {
+                ...prev,
+                vendorId: newIds.join(','),
+                vendorName: newNames.join(', '),
+            };
+        });
     }
-    setVendorPopoverOpen(false);
   };
 
   const handleCreateNewVendor = (name: string) => {
@@ -764,16 +784,18 @@ export default function RequisitionsPage() {
                                             </Button>
                                         </CommandEmpty>
                                         <CommandGroup>
-                                            {suppliers.map(s => (
-                                                <CommandItem
-                                                    key={s.id}
-                                                    value={s.name}
-                                                    onSelect={() => handleSelectVendor(s.id)}
-                                                >
-                                                    <Check className={cn("mr-2 h-4 w-4", editingRequisition.vendorId === s.id ? "opacity-100" : "opacity-0")}/>
-                                                    {s.name}
-                                                </CommandItem>
-                                            ))}
+                                            {suppliers.map(s => {
+                                                const isSelected = (editingRequisition.vendorId?.split(',') || []).includes(s.id);
+                                                return (
+                                                    <CommandItem
+                                                        key={s.id}
+                                                        value={s.name}
+                                                        onSelect={() => handleSelectVendor(s.id)}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
+                                                        {s.name}
+                                                    </CommandItem>
+                                            )})}
                                         </CommandGroup>
                                     </CommandList>
                                 </Command>
@@ -956,7 +978,7 @@ export default function RequisitionsPage() {
       {/* Add/Edit Item Dialog */}
       <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
           <DialogContent>
-               <DialogHeader>
+              <DialogHeader>
                 <div className="flex justify-between items-center">
                     <DialogTitle>Add/Edit Requisition Item</DialogTitle>
                     <div className="flex items-center gap-2">
@@ -1143,7 +1165,7 @@ export default function RequisitionsPage() {
                           </TableBody>
                       </Table>
                   </div>
-                    {(requestToPreview.payments || []).length > 0 && (
+                    {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
                     <>
                         <Separator />
                         <div>
@@ -1249,3 +1271,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+

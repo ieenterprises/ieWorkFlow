@@ -115,7 +115,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
         'Billed': { variant: 'default', icon: CheckCircle, label: 'Billed' },
     };
     const { variant, icon: Icon, label } = variants[status] || variants['Not Started'];
-    return <Badge variant={variant} className="flex items-center gap-1.5"><Icon className="h-3 w-3" /> {label}</Badge>;
+    return <Badge variant={variant} className="flex items-center gap-1.5 w-fit"><Icon className="h-3 w-3" /> {label}</Badge>;
 };
 
 const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) => {
@@ -253,7 +253,7 @@ export default function JobOrdersPage() {
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
         return complaints.filter(c => c.jobOrderId === selectedJobOrder.id)
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [selectedJobOrder, complaints]);
 
     const associatedCost = useMemo(() => {
@@ -984,7 +984,34 @@ export default function JobOrdersPage() {
         if (customer) {
             setEditingJobOrder(prev => ({ ...prev, customerId: customer.id, customerName: customer.name }));
         }
-        setCustomerPopoverOpen(false);
+    };
+    
+    const handleToggleCustomer = (customerId: string) => {
+        setEditingJobOrder(prev => {
+            if (!prev) return null;
+    
+            const currentIds = (prev.customerId?.split(',') || []).filter(Boolean);
+            const currentNames = (prev.customerName?.split(', ') || []).filter(Boolean);
+    
+            const customer = customers.find(c => c.id === customerId);
+            if (!customer) return prev;
+    
+            const isSelected = currentIds.includes(customerId);
+    
+            const newIds = isSelected
+                ? currentIds.filter(id => id !== customerId)
+                : [...currentIds, customerId];
+    
+            const newNames = isSelected
+                ? currentNames.filter(name => name !== customer.name)
+                : [...currentNames, customer.name];
+    
+            return {
+                ...prev,
+                customerId: newIds.join(','),
+                customerName: newNames.join(', '),
+            };
+        });
     };
 
     const handleCreateNewCustomer = (name: string) => {
@@ -1472,7 +1499,7 @@ export default function JobOrdersPage() {
                                                                 checked={complaint.status === 'Resolved'}
                                                                 onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
                                                             />
-                                                            <Label htmlFor={`complaint-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
+                                                            <Label htmlFor={`complaint-ws-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
                                                         </div>
                                                     </CardHeader>
                                                     <CardContent>
@@ -1539,7 +1566,7 @@ export default function JobOrdersPage() {
                                                     {(selectedJobOrder.payments || []).map(p => (
                                                         <div key={p.id} className="flex justify-between items-center text-muted-foreground">
                                                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
-                                                            <span>{currency}{p.amount.toFixed(2)}</span>
+                                                            <span>({currency}{p.amount.toFixed(2)})</span>
                                                         </div>
                                                     ))}
                                                 </div>
@@ -1632,16 +1659,18 @@ export default function JobOrdersPage() {
                                                             </Button>
                                                         </CommandEmpty>
                                                         <CommandGroup>
-                                                            {customers.map(c => (
+                                                            {customers.map(c => {
+                                                                const isSelected = (editingJobOrder.customerId?.split(',') || []).includes(c.id);
+                                                                return (
                                                                 <CommandItem
                                                                     key={c.id}
                                                                     value={c.name}
-                                                                    onSelect={() => handleSelectCustomer(c.id)}
+                                                                    onSelect={() => handleToggleCustomer(c.id)}
                                                                 >
-                                                                     <Check className={cn("mr-2 h-4 w-4", editingJobOrder.customerId === c.id ? "opacity-100" : "opacity-0")}/>
+                                                                    <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
                                                                     {c.name}
                                                                 </CommandItem>
-                                                            ))}
+                                                            )})}
                                                         </CommandGroup>
                                                     </CommandList>
                                                 </Command>
@@ -1889,8 +1918,8 @@ export default function JobOrdersPage() {
                             </TableHeader>
                             <TableBody>
                                 {selectedRequest?.items.map(item => {
-                                    const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
-                                    return (
+                                     const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
+                                     return (
                                         <TableRow key={item.id}>
                                             <TableCell className="font-medium">{item.name}</TableCell>
                                             <TableCell className="text-right">{item.quantity}</TableCell>
@@ -2170,7 +2199,7 @@ export default function JobOrdersPage() {
                         <div className="space-y-4 py-4">
                              <div className="space-y-2">
                                 <Label>Job Order</Label>
-                                <Input value={`#${selectedJobOrder?.jobOrderNumber}`} disabled />
+                                <Input value={`#${selectedJobForTask?.jobOrderNumber}`} disabled />
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="task-description">Task Description</Label>
@@ -2249,7 +2278,7 @@ export default function JobOrdersPage() {
                     )}
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsTaskDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveTask}>Save Task</Button>
+                        <Button onClick={handleSaveTask}>Create Task</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -2259,6 +2288,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 
