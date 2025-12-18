@@ -39,6 +39,7 @@ import {
   ClipboardList,
   BarChart,
   BookUser,
+  ClipboardCheck,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -87,7 +88,7 @@ const allNavItems: NavItem[] = [
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/accounting", icon: Banknote, label: "Accounting", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/operations-tracker", icon: TrendingUp, label: "Operations Tracker", permission: "VIEW_OPERATIONS_TRACKER", featureFlag: 'operations-tracker' },
-  { href: "/usage-inspection", icon: TrendingUp, label: "Usage Inspection", permission: "PERFORM_USAGE_INSPECTION", featureFlag: 'usage-inspection' },
+  { href: "/usage-inspection", icon: ClipboardCheck, label: "Usage Inspection", permission: "PERFORM_USAGE_INSPECTION", featureFlag: 'usage-inspection' },
   { href: "/inventory", icon: Warehouse, label: "Inventory", permission: "MANAGE_INVENTORY", featureFlag: 'inventory' },
   { href: "/quick-inventory", icon: Camera, label: "Quick Add", permission: "MANAGE_INVENTORY", featureFlag: 'quick-inventory' },
   { href: "/file-manager", icon: Folder, label: "File Manager", featureFlag: 'file-manager' },
