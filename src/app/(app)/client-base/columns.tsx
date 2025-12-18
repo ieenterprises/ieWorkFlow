@@ -51,6 +51,10 @@ export const getCustomerColumns = (
     header: "Phone",
   },
   {
+    accessorKey: "address",
+    header: "Address",
+  },
+  {
     id: "actions",
     cell: ({ row }) => {
       const customer = row.original
@@ -117,6 +121,10 @@ export const getSupplierColumns = (
   {
     accessorKey: "phone",
     header: "Phone",
+  },
+  {
+    accessorKey: "address",
+    header: "Address",
   },
   {
     id: "actions",

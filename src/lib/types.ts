@@ -1,4 +1,5 @@
 
+
 import type { AnyPermission } from "./permissions";
 
 export type Note = {
@@ -168,6 +169,7 @@ export type JobOrder = {
     jobOrderNumber: string;
     customerId: string;
     customerName: string;
+    customerAddress?: string | null;
     date: string;
     type: 'Quote' | 'Order' | 'Rental';
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed' | 'Rented Out';
@@ -245,6 +247,7 @@ export type Request = {
     approvedById?: string;
     vendorName?: string;
     vendorId?: string;
+    vendorAddress?: string | null;
     date: string;
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
@@ -370,6 +373,7 @@ export type Customer = {
   name: string;
   email?: string | null;
   phone?: string | null;
+  address?: string | null;
   businessId: string;
   created_at: string;
 };
@@ -378,6 +382,7 @@ export type Supplier = {
   name: string;
   email?: string | null;
   phone?: string | null;
+  address?: string | null;
   businessId: string;
   created_at: string;
 };
@@ -546,6 +551,7 @@ export type Database = {
           id: string
           name: string
           phone: string | null
+          address: string | null
           businessId: string
         }
         Insert: {
@@ -554,6 +560,7 @@ export type Database = {
           id?: string
           name: string
           phone?: string | null
+          address?: string | null
           businessId: string
         }
         Update: {
@@ -562,6 +569,7 @@ export type Database = {
           id?: string
           name?: string
           phone?: string | null
+          address?: string | null
           businessId?: string
         }
         Relationships: []

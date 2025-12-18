@@ -190,7 +190,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <div>
                 <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
                 <p className="font-bold">{jobOrder.customerName}</p>
-                {/* You can add more customer details here if they exist */}
+                {jobOrder.customerAddress && <p className="text-gray-600 whitespace-pre-line">{jobOrder.customerAddress}</p>}
             </div>
              <div className="text-right">
                 <h3 className="font-semibold mb-1">Job Order No:</h3>

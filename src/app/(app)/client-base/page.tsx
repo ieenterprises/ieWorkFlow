@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Customer, Supplier } from "@/lib/types";
@@ -18,8 +19,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { writeBatch, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
-const EMPTY_CUSTOMER: Partial<Customer> = { name: "", email: "", phone: "" };
-const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "" };
+const EMPTY_CUSTOMER: Partial<Customer> = { name: "", email: "", phone: "", address: "" };
+const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "", address: "" };
 
 export default function ClientBasePage() {
   const { 
@@ -54,12 +55,19 @@ export default function ClientBasePage() {
         return;
     }
 
+    const customerData = { 
+        name: editingCustomer.name, 
+        email: editingCustomer.email, 
+        phone: editingCustomer.phone,
+        address: editingCustomer.address,
+    };
+
     try {
       if (editingCustomer.id) {
-        await updateCustomer(editingCustomer.id, { name: editingCustomer.name, email: editingCustomer.email, phone: editingCustomer.phone });
+        await updateCustomer(editingCustomer.id, customerData);
         toast({ title: "Customer Updated" });
       } else {
-        await addCustomer({ name: editingCustomer.name, email: editingCustomer.email, phone: editingCustomer.phone });
+        await addCustomer(customerData);
         toast({ title: "Customer Created" });
       }
       setIsCustomerDialogOpen(false);
@@ -103,12 +111,19 @@ export default function ClientBasePage() {
       return;
     }
 
+    const supplierData = { 
+        name: editingSupplier.name, 
+        email: editingSupplier.email, 
+        phone: editingSupplier.phone,
+        address: editingSupplier.address,
+    };
+
     try {
       if (editingSupplier.id) {
-        await updateSupplier(editingSupplier.id, { name: editingSupplier.name, email: editingSupplier.email, phone: editingSupplier.phone });
+        await updateSupplier(editingSupplier.id, supplierData);
         toast({ title: "Supplier Updated" });
       } else {
-        await addSupplier({ name: editingSupplier.name, email: editingSupplier.email, phone: editingSupplier.phone });
+        await addSupplier(supplierData);
         toast({ title: "Supplier Created" });
       }
       setIsSupplierDialogOpen(false);
@@ -213,6 +228,10 @@ export default function ClientBasePage() {
                   <Label htmlFor="customer-phone">Phone</Label>
                   <Input id="customer-phone" value={editingCustomer.phone || ""} onChange={(e) => setEditingCustomer(p => ({...p, phone: e.target.value}))} />
               </div>
+               <div className="space-y-2">
+                  <Label htmlFor="customer-address">Address</Label>
+                  <Textarea id="customer-address" value={editingCustomer.address || ""} onChange={(e) => setEditingCustomer(p => ({...p, address: e.target.value}))} />
+              </div>
             </div>
           )}
           <DialogFooter>
@@ -241,6 +260,10 @@ export default function ClientBasePage() {
               <div className="space-y-2">
                   <Label htmlFor="supplier-phone">Phone</Label>
                   <Input id="supplier-phone" value={editingSupplier.phone || ""} onChange={(e) => setEditingSupplier(p => ({...p, phone: e.target.value}))} />
+              </div>
+              <div className="space-y-2">
+                  <Label htmlFor="supplier-address">Address</Label>
+                  <Textarea id="supplier-address" value={editingSupplier.address || ""} onChange={(e) => setEditingSupplier(p => ({...p, address: e.target.value}))} />
               </div>
             </div>
           )}
