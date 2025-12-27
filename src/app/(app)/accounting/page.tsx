@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
@@ -738,7 +737,7 @@ export default function AccountingPage() {
                             </AccordionItem>
                             <AccordionItem value="item-3">
                                 <AccordionTrigger>
-                                    <span className="text-lg font-semibold">Financing & Equity Adjustments</span>
+                                    <span className="text-lg font-semibold">Cashflow Adjustment</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital, "Positive amounts for injections.")}
