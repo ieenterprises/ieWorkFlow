@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -153,10 +154,10 @@ export default function SignUpPage() {
             <div className="grid gap-2">
               <Label htmlFor="password">Password</Label>
                <div className="relative">
-                <Input id="password" name="password" type={passwordVisible ? "text" : "password"} required />
-                <Button type="button" variant="ghost" size="icon" className="absolute top-1/2 right-2 -translate-y-1/2 h-7 w-7" onClick={() => setPasswordVisible(!passwordVisible)}>
+                <Button type="button" variant="ghost" size="icon" className="absolute top-1/2 left-2 -translate-y-1/2 h-7 w-7" onClick={() => setPasswordVisible(!passwordVisible)}>
                   {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </Button>
+                <Input id="password" name="password" type={passwordVisible ? "text" : "password"} required className="pl-10" />
               </div>
             </div>
           </CardContent>

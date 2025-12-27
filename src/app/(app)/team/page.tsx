@@ -566,17 +566,18 @@ export default function TeamPage() {
                   <div className="space-y-2">
                       <Label htmlFor="password">Password</Label>
                       <div className="relative">
+                        <Button type="button" variant="ghost" size="icon" className="absolute top-1/2 left-2 -translate-y-1/2 h-7 w-7" onClick={() => setPasswordVisible(!passwordVisible)}>
+                          {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </Button>
                         <Input 
                           id="password" 
                           name="password" 
                           type={passwordVisible ? "text" : "password"} 
                           placeholder={editingUser?.id ? "Leave blank to keep current" : ""}
                           defaultValue={editingUser?.password ?? ''}
-                          required={!editingUser?.id} 
+                          required={!editingUser?.id}
+                          className="pl-10"
                         />
-                        <Button type="button" variant="ghost" size="icon" className="absolute top-1/2 right-2 -translate-y-1/2 h-7 w-7" onClick={() => setPasswordVisible(!passwordVisible)}>
-                          {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </Button>
                       </div>
                   </div>
                   <div className="space-y-2"><Label htmlFor="department">Role</Label>
