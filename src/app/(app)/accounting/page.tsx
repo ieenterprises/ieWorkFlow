@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
@@ -428,8 +427,9 @@ export default function AccountingPage() {
             return acc;
         }, {} as Record<string, number>);
 
+        const manualAssetNBV = manualAssetItems.reduce((acc, item) => acc + item.amount, 0);
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = capexNBV;
+        const totalNonCurrentAssets = capexNBV + manualAssetNBV;
 
         const accountsReceivableDetails = jobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -475,7 +475,6 @@ export default function AccountingPage() {
         }, 0);
         
         const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + totalManualInvestmentIncome + totalManualCapital - totalManualDrawings;
-        // --- End All-time Retained Earnings ---
         
         const totalEquity = retainedEarnings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -655,6 +654,7 @@ export default function AccountingPage() {
         handleOpenPrintDialog: () => {},
         handleDeleteEntry: () => {},
         handlePreviewEntry: () => {},
+        handleMoveToRequisitions: () => {},
         disabledIds: allManualIds, // Pass disabled IDs
       });
   
@@ -1028,7 +1028,7 @@ export default function AccountingPage() {
                                 <TabsContent value="summary">
                                     <Table>
                                         <TableBody>
-                                            <TableRow className="font-semibold"><TableCell colSpan={2}>1. Cash Flow from Operating Activities</TableCell></TableRow>
+                                            <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                             
                                             <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
                                             {Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => (
@@ -1044,7 +1044,7 @@ export default function AccountingPage() {
 
                                             <TableRow className="border-t-2 border-black font-bold"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             
-                                            <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>2. Cash Flow from Investing Activities</TableCell></TableRow>
+                                            <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
                                             {Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
@@ -1055,7 +1055,7 @@ export default function AccountingPage() {
                                             ))}
                                             <TableRow className="border-t font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             
-                                            <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>3. Cash Flow from Financing Activities</TableCell></TableRow>
+                                            <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
                                             {Object.entries(cashFlowData.financingInflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount as number)}</TableCell></TableRow>
@@ -1270,11 +1270,3 @@ export default function AccountingPage() {
 }
 
     
-
-    
-
-
-
-
-
-
