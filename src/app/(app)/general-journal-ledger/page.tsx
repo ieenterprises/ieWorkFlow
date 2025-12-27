@@ -63,7 +63,7 @@ const EMPTY_ENTRY: Partial<GeneralJournalLedgerEntry> = {
   requestDocuments: [],
   description: "",
   isStockRequisition: false,
-  manualEntryCategory: undefined, // New field for categorization
+  manualEntryCategory: "none", 
 };
 
 const EMPTY_ITEM: RequestItem = {
@@ -75,6 +75,7 @@ const EMPTY_ITEM: RequestItem = {
 };
 
 const adjustmentCategories = [
+    { value: 'none', label: "None / Standard Entry" },
     { value: 'capital', label: "Owner's Capital" },
     { value: 'drawings', label: "Owner's Drawings" },
     { value: 'dividends', label: "Dividends Paid" },
@@ -90,6 +91,12 @@ const adjustmentCategories = [
     { value: 'leaseLiabilities', label: 'Lease Liabilities' },
     { value: 'deferredTaxes', label: 'Deferred Taxes' },
     { value: 'assets', label: 'Manual Non-Current Asset' },
+];
+
+const directAmountCategories = [
+    'capital', 'drawings', 'dividends', 'investmentIncome', 'shortTermLoans',
+    'longTermLoans', 'interestExpense', 'costOfSales', 'operating',
+    'cash', 'accruedExpenses', 'taxPayable', 'leaseLiabilities', 'deferredTaxes', 'assets'
 ];
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -169,6 +176,9 @@ export default function GeneralJournalLedgerPage() {
 
   const handleOpenEntryDialog = (entry: Partial<GeneralJournalLedgerEntry> | null) => {
     const initialEntry = entry ? { ...entry } : { ...EMPTY_ENTRY, requestedById: loggedInUser?.id };
+    if (!initialEntry.manualEntryCategory) {
+        initialEntry.manualEntryCategory = 'none';
+    }
     setEditingEntry(initialEntry);
     setIsEntryDialogOpen(true);
   };
@@ -184,15 +194,23 @@ export default function GeneralJournalLedgerPage() {
         return;
     }
 
-    const totalCost = editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const isDirectAmountEntry = editingEntry.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
+    let finalItems = editingEntry.items || [];
+    let finalTotalCost = editingEntry.totalCost || 0;
 
+    if (isDirectAmountEntry) {
+        finalItems = [{ id: uid(), name: editingEntry.description, quantity: 1, price: finalTotalCost, inventoryItemId: null }];
+    } else {
+        finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+    }
+    
     const entryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
         requestedById: editingEntry.requestedById || loggedInUser.id,
         assignedToIds: editingEntry.assignedToIds || [],
         date: editingEntry.date || new Date().toISOString(),
         status: editingEntry.status || "Pending",
-        items: editingEntry.items || [],
-        totalCost,
+        items: finalItems,
+        totalCost: finalTotalCost,
         requestDocuments: editingEntry.requestDocuments || [],
         description: editingEntry.description || "",
         businessId: loggedInUser.businessId,
@@ -252,7 +270,6 @@ export default function GeneralJournalLedgerPage() {
   const handleMoveToRequisitions = async (entry: GeneralJournalLedgerEntry) => {
     if (!loggedInUser?.businessId) return;
     try {
-        // Create a new requisition object with only the required fields
         const requisitionData = {
             date: entry.date,
             description: entry.description,
@@ -597,6 +614,8 @@ export default function GeneralJournalLedgerPage() {
   }, [generalJournalLedgerEntries, jobOrders, users]);
   
   const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry, handleMoveToRequisitions }), [currency, loggedInUser]);
+
+  const showDirectAmountInput = editingEntry?.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
   
   return (
     <div className="space-y-8">
@@ -693,6 +712,35 @@ export default function GeneralJournalLedgerPage() {
                         />
                     </div>
                      <div className="space-y-2">
+                        <Label htmlFor="manualEntryCategory">Accounting Category</Label>
+                        <Select
+                            value={editingEntry.manualEntryCategory || 'none'}
+                            onValueChange={(value) => {
+                                const isDirectAmount = directAmountCategories.includes(value);
+                                const currentDescription = editingEntry.description || '';
+                                let newDescription = currentDescription;
+
+                                if (isDirectAmount && (currentDescription === '' || adjustmentCategories.some(c => c.label === currentDescription))) {
+                                    newDescription = adjustmentCategories.find(c => c.value === value)?.label || '';
+                                }
+
+                                setEditingEntry((prev) => ({ 
+                                    ...prev, 
+                                    manualEntryCategory: value,
+                                    description: newDescription,
+                                    items: isDirectAmount ? [] : prev?.items 
+                                }));
+                            }}
+                        >
+                            <SelectTrigger id="manualEntryCategory"><SelectValue placeholder="Select a category..."/></SelectTrigger>
+                            <SelectContent>
+                                {adjustmentCategories.map(cat => (
+                                    <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <div className="space-y-2">
                         <Label htmlFor="payment-status">Payment Status</Label>
                         <Select
                             value={editingEntry.paymentStatus}
@@ -708,21 +756,7 @@ export default function GeneralJournalLedgerPage() {
                             </SelectContent>
                         </Select>
                     </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="manualEntryCategory">Accounting Category</Label>
-                        <Select
-                            value={editingEntry.manualEntryCategory || 'none'}
-                            onValueChange={(value) => setEditingEntry((prev) => ({ ...prev, manualEntryCategory: value }))}
-                        >
-                            <SelectTrigger id="manualEntryCategory"><SelectValue placeholder="Select a category..."/></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">None</SelectItem>
-                                {adjustmentCategories.map(cat => (
-                                    <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
+                     
                      <Separator />
                       <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -777,32 +811,51 @@ export default function GeneralJournalLedgerPage() {
                     </div>
                 </div>
                 <div className="space-y-2">
-                   <div className="flex justify-between items-center">
-                        <Label>Items</Label>
-                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                        </Button>
-                    </div>
-                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingEntry.items?.map(item => (
-                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                <div>
-                                    <p className="font-medium">{item.name}</p>
-                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                </div>
-                                <div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                </div>
+                    {showDirectAmountInput ? (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="direct-amount">Amount</Label>
+                                <Input
+                                    id="direct-amount"
+                                    type="number"
+                                    step="0.01"
+                                    value={editingEntry.totalCost}
+                                    onChange={(e) => setEditingEntry(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0 }))}
+                                    placeholder="Enter positive or negative amount"
+                                />
+                                <p className="text-xs text-muted-foreground">For loans, use a positive amount for proceeds received and a negative amount for principal repaid.</p>
                             </div>
-                        ))}
-                         {(!editingEntry.items || editingEntry.items.length === 0) && (
-                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                        )}
-                    </div>
-                     <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: {currency}{(editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                    </div>
+                        </>
+                    ) : (
+                        <>
+                           <div className="flex justify-between items-center">
+                                <Label>Items</Label>
+                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                </Button>
+                            </div>
+                            <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                                {editingEntry.items?.map(item => (
+                                    <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                        <div>
+                                            <p className="font-medium">{item.name}</p>
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                        </div>
+                                        <div>
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                        </div>
+                                    </div>
+                                ))}
+                                {(!editingEntry.items || editingEntry.items.length === 0) && (
+                                    <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                                )}
+                            </div>
+                             <div className="flex justify-end font-bold text-lg pr-2">
+                                Total: {currency}{(editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
             <DialogFooter>
@@ -1080,5 +1133,3 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
-
-      
