@@ -200,7 +200,7 @@ export default function GeneralJournalLedgerPage() {
         payments: editingEntry.payments || [],
         isStockRequisition: editingEntry.isStockRequisition || false,
         isMovedToInventory: editingEntry.isMovedToInventory || false,
-        manualEntryCategory: editingEntry.manualEntryCategory || undefined,
+        manualEntryCategory: editingEntry.manualEntryCategory === 'none' ? undefined : editingEntry.manualEntryCategory,
     };
     
     try {
@@ -711,12 +711,12 @@ export default function GeneralJournalLedgerPage() {
                      <div className="space-y-2">
                         <Label htmlFor="manualEntryCategory">Accounting Category</Label>
                         <Select
-                            value={editingEntry.manualEntryCategory}
+                            value={editingEntry.manualEntryCategory || 'none'}
                             onValueChange={(value) => setEditingEntry((prev) => ({ ...prev, manualEntryCategory: value }))}
                         >
                             <SelectTrigger id="manualEntryCategory"><SelectValue placeholder="Select a category..."/></SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="">None</SelectItem>
+                                <SelectItem value="none">None</SelectItem>
                                 {adjustmentCategories.map(cat => (
                                     <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
                                 ))}
