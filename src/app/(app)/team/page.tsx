@@ -59,7 +59,7 @@ import Papa from "papaparse";
 import { db, auth } from "@/lib/firebase";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import { collection, doc, setDoc, updateDoc, deleteDoc, writeBatch, query, where, getDocs, addDoc } from "firebase/firestore";
-import { updateUserPassword } from './actions';
+import { updateUserPassword, updateUserEmail } from './actions';
 
 
 const EMPTY_USER: Partial<User> = {
@@ -155,15 +155,16 @@ export default function TeamPage() {
     const formData = new FormData(event.currentTarget);
     const newPassword = formData.get("password") as string;
     const roleName = formData.get("department") as string;
+    const newEmail = formData.get("email") as string;
     
     // Correctly fetch permissions for the selected role
     const permissionsForRole = getPermissionsForDepartment(roleName);
 
     const userData: Partial<User> = {
         name: formData.get("name") as string,
-        email: formData.get("email") as string,
+        email: newEmail,
         department: roleName,
-        permissions: permissionsForRole, // Use the fetched permissions
+        permissions: permissionsForRole,
         avatar_url: editingUser.avatar_url || EMPTY_USER.avatar_url!,
         businessId: loggedInUser.businessId,
         temp_access_given: editingUser.temp_access_given || false,
@@ -174,6 +175,16 @@ export default function TeamPage() {
             const userId = editingUser.id;
             const firestoreData: any = { ...userData };
             
+            // Handle email change
+            if (newEmail !== editingUser.email) {
+                const emailUpdateResult = await updateUserEmail(userId, newEmail);
+                if (!emailUpdateResult.success) {
+                    throw new Error(emailUpdateResult.error);
+                }
+                toast({ title: "Email Updated", description: "The user's sign-in email has been changed." });
+            }
+
+            // Handle password change
             if (newPassword && newPassword !== editingUser.password) {
                 const result = await updateUserPassword(userId, newPassword);
                 if (!result.success) {
@@ -631,3 +642,4 @@ export default function TeamPage() {
     </div>
   );
 }
+
