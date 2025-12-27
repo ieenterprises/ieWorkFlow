@@ -63,6 +63,7 @@ const EMPTY_ENTRY: Partial<GeneralJournalLedgerEntry> = {
   requestDocuments: [],
   description: "",
   isStockRequisition: false,
+  manualEntryCategory: undefined, // New field for categorization
 };
 
 const EMPTY_ITEM: RequestItem = {
@@ -72,6 +73,24 @@ const EMPTY_ITEM: RequestItem = {
   price: 0,
   inventoryItemId: null,
 };
+
+const adjustmentCategories = [
+    { value: 'capital', label: "Owner's Capital" },
+    { value: 'drawings', label: "Owner's Drawings" },
+    { value: 'dividends', label: "Dividends Paid" },
+    { value: 'investmentIncome', label: "Investment Income" },
+    { value: 'shortTermLoans', label: "Short-term Loans" },
+    { value: 'longTermLoans', label: "Long-term Loans" },
+    { value: 'interestExpense', label: "Interest Expense" },
+    { value: 'costOfSales', label: "Cost of Sales" },
+    { value: 'operating', label: "Operating Expense" },
+    { value: 'cash', label: "Cash Adjustment" },
+    { value: 'accruedExpenses', label: 'Accrued Expenses' },
+    { value: 'taxPayable', label: 'Tax Payable' },
+    { value: 'leaseLiabilities', label: 'Lease Liabilities' },
+    { value: 'deferredTaxes', label: 'Deferred Taxes' },
+    { value: 'assets', label: 'Manual Non-Current Asset' },
+];
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
     const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
@@ -181,6 +200,7 @@ export default function GeneralJournalLedgerPage() {
         payments: editingEntry.payments || [],
         isStockRequisition: editingEntry.isStockRequisition || false,
         isMovedToInventory: editingEntry.isMovedToInventory || false,
+        manualEntryCategory: editingEntry.manualEntryCategory || undefined,
     };
     
     try {
@@ -688,6 +708,21 @@ export default function GeneralJournalLedgerPage() {
                             </SelectContent>
                         </Select>
                     </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="manualEntryCategory">Accounting Category</Label>
+                        <Select
+                            value={editingEntry.manualEntryCategory}
+                            onValueChange={(value) => setEditingEntry((prev) => ({ ...prev, manualEntryCategory: value }))}
+                        >
+                            <SelectTrigger id="manualEntryCategory"><SelectValue placeholder="Select a category..."/></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="">None</SelectItem>
+                                {adjustmentCategories.map(cat => (
+                                    <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                      <Separator />
                       <div className="space-y-2">
                         <div className="flex justify-between items-center">
@@ -1045,3 +1080,5 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
+
+      
