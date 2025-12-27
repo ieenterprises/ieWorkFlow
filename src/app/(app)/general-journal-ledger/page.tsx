@@ -214,8 +214,8 @@ export default function GeneralJournalLedgerPage() {
         requestDocuments: editingEntry.requestDocuments || [],
         description: editingEntry.description || "",
         businessId: loggedInUser.businessId,
-        paymentStatus: editingEntry.paymentStatus || 'Unpaid',
-        payments: editingEntry.payments || [],
+        paymentStatus: isDirectAmountEntry ? 'Fully Paid' : (editingEntry.paymentStatus || 'Unpaid'),
+        payments: isDirectAmountEntry ? [{ id: uid(), amount: Math.abs(finalTotalCost), date: editingEntry.date || new Date().toISOString(), method: 'Journal' }] : (editingEntry.payments || []),
         isStockRequisition: editingEntry.isStockRequisition || false,
         isMovedToInventory: editingEntry.isMovedToInventory || false,
         manualEntryCategory: editingEntry.manualEntryCategory === 'none' ? undefined : editingEntry.manualEntryCategory,
@@ -740,49 +740,55 @@ export default function GeneralJournalLedgerPage() {
                             </SelectContent>
                         </Select>
                     </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="payment-status">Payment Status</Label>
-                        <Select
-                            value={editingEntry.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingEntry((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
+                    
+                    {!showDirectAmountInput && (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="payment-status">Payment Status</Label>
+                                <Select
+                                    value={editingEntry.paymentStatus}
+                                    onValueChange={(value: PaymentStatus) =>
+                                        setEditingEntry((prev) => ({ ...prev, paymentStatus: value }))
+                                    }
+                                >
+                                    <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                        <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                        <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            
+                            <Separator />
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Payment History</Label>
+                                    <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
+                                        <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                                    </Button>
+                                </div>
+                                <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                    {(editingEntry.payments || []).length > 0 ? (
+                                        (editingEntry.payments || []).map(p => (
+                                            <div key={p.id} className="flex items-center gap-2">
+                                                <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
+                                                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                                    <SelectContent>
+                                                        {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                                    </SelectContent>
+                                                </Select>
+                                                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                            </div>
+                                        ))
+                                    ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                </div>
+                            </div>
+                        </>
+                    )}
                      
-                     <Separator />
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingEntry.payments || []).length > 0 ? (
-                                (editingEntry.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
                      <Separator />
                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
