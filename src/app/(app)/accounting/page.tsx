@@ -1286,7 +1286,7 @@ export default function AccountingPage() {
                                             <TableRow className="font-bold border-t">
                                                 <TableCell>Operating Profit</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
                                             </TableRow>
                                             {(financialSummary.gainLossOnDisposal !== 0 || otherIncomeAndExpenses.investmentIncome.total > 0 || otherIncomeAndExpenses.interestExpense.total > 0) && (
                                                 <TableRow><TableCell className="font-semibold pt-4">Other Income & Expenses</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
@@ -1324,10 +1324,10 @@ export default function AccountingPage() {
                                                     <TableCell></TableCell>
                                                  </TableRow>
                                             )}
-                                             <TableRow className="font-bold border-t-2 border-b-2 border-black">
+                                             <TableRow className="font-bold border-t">
                                                 <TableCell>Net Profit</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right">{currencyFormatter(financialSummary.netProfit)}</TableCell>
+                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.netProfit)}</TableCell>
                                             </TableRow>
                                         </TableBody>
                                     </Table>
@@ -1478,15 +1478,15 @@ export default function AccountingPage() {
                                             <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Inflows from Operations</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Outflows from Operations</TableCell><TableCell className="text-right">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t border-b border-black"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Inflows from Investing</TableCell><TableCell className="text-right">{currencyFormatter(Object.values(cashFlowData.investing.inflows).reduce((s, a) => s + a, 0))}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Outflows from Investing</TableCell><TableCell className="text-right">({currencyFormatter(Object.values(cashFlowData.investing.outflows).reduce((s, a) => s + a, 0))})</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t border-b border-black"><TableCell>Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell>Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Inflows from Financing</TableCell><TableCell className="text-right">{currencyFormatter(Object.values(cashFlowData.financing.inflows).reduce((s:number, a:any) => s + a, 0))}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8">Cash Outflows from Financing</TableCell><TableCell className="text-right">({currencyFormatter(Object.values(cashFlowData.financing.outflows).reduce((s:number, a:any) => s + a, 0))})</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t border-b border-black"><TableCell>Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell>Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
                                             <TableRow className="border-t font-semibold"><TableCell>Net increase in cash</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                             <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
                                             <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
