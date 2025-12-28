@@ -370,6 +370,7 @@ export default function AccountingPage() {
         const periodManualCostOfSales = manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualOpEx = manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualInterestEx = manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
+        const periodManualTaxPayable = manualTaxPayable.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         
         const interestExpenseByCategory: Record<string, { total: number; items: any[] }> = {};
         manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
@@ -378,13 +379,18 @@ export default function AccountingPage() {
             interestExpenseByCategory[key].total += expense.amount;
         });
 
-        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory, ...interestExpenseByCategory };
+        const taxExpenseByCategory: Record<string, { total: number; items: any[] }> = {};
+        if (periodManualTaxPayable > 0) {
+            taxExpenseByCategory['Tax Expense'] = { total: periodManualTaxPayable, items: [] };
+        }
+
+        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory, ...interestExpenseByCategory, ...taxExpenseByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
 
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + periodManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + totalDepreciation + periodManualInterestEx;
+        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + totalDepreciation + periodManualInterestEx + periodManualTaxPayable;
         const operatingProfit = grossProfit - operatingExpenses;
         const periodManualInvestmentIncome = manualInvestmentIncome.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const netProfit = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome;
@@ -480,7 +486,7 @@ export default function AccountingPage() {
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - totalManualInterestExpense - totalManualDividends;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - totalManualInterestExpense - totalManualDividends - totalManualTaxPayable;
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -502,7 +508,7 @@ export default function AccountingPage() {
             periodManualCostOfSales + 
             periodManualOpEx;
             
-        const netCashFromOperations = totalCashInFromOps - totalCashOutFromOps;
+        const netCashFromOperations = totalCashInFromOps - totalCashOutFromOps - periodManualTaxPayable; // Tax is a cash outflow from operations
 
         // Cash Flow from Investing Activities
         const purchaseOfPPE = filteredRequests
@@ -548,14 +554,14 @@ export default function AccountingPage() {
         
         const netIncreaseInCash = netCashFromOperations + netCashFromInvesting + netCashFromFinancing;
         
-        const allOperatingOutflows = { ...costOfSalesByCategory, ...cashOperatingExpensesByCategory };
+        const allOperatingOutflows = { ...costOfSalesByCategory, ...cashOperatingExpensesByCategory, 'Taxes Paid': { total: periodManualTaxPayable, items: [] } };
 
         const cashFlowData = {
             operatingInflows: cashInflowsByCategory,
             operatingInflowItems: periodPaymentsIn.map(p => ({ date: p.date, description: `Payment for Job #${jobOrders.find(jo => jo.payments?.some(payment => payment.id === p.id))?.jobOrderNumber}`, amount: p.amount })),
             operatingOutflows: allOperatingOutflows,
             totalOperatingInflows: totalCashInFromOps,
-            totalOperatingOutflows: totalCashOutFromOps,
+            totalOperatingOutflows: totalCashOutFromOps + periodManualTaxPayable,
             netFromOperations: netCashFromOperations,
             investing: cashFlowInvesting,
             investingOutflowItems: filteredRequests.filter(req => isCapexRequest(req) && !(req as any).saleDetails).map(req => ({ date: req.date, description: req.description, amount: req.totalCost })),
@@ -610,6 +616,10 @@ export default function AccountingPage() {
         const fileName = `${reportTitle.split(' ')[0]}-${new Date().toISOString().split('T')[0]}`;
         
         try {
+            let blob;
+            let mimeType;
+            let fileExtension;
+
             if (type === 'pdf') {
                 const headerContent = `
                     <div style="text-align: center; margin-bottom: 20px;">
@@ -647,14 +657,9 @@ export default function AccountingPage() {
                         heightLeft -= pdf.internal.pageSize.getHeight();
                     }
 
-                    const pdfBlob = pdf.output('blob');
-                    const file = new File([pdfBlob], `${fileName}.pdf`, { type: 'application/pdf' });
-                    const filePath = `generated_documents/${file.name}`;
-                    await uploadFile(loggedInUser.businessId, 'generated_documents', file, () => {});
-                    const url = await getPublicUrl(loggedInUser.businessId, filePath);
-                    sessionStorage.setItem('pdfUrl', url);
-                    sessionStorage.setItem('returnPath', pathname);
-                    router.push('/pdf-viewer');
+                    blob = pdf.output('blob');
+                    mimeType = 'application/pdf';
+                    fileExtension = 'pdf';
                 }
             } else { // CSV or Word
                 let data: (string | number)[][] = [];
@@ -665,17 +670,17 @@ export default function AccountingPage() {
                     [] // Empty row for spacing
                 ];
                 
-                const formatForExcel = (value: number) => `(${Math.abs(value).toFixed(2)})`;
-
+                const formatForExcel = (value: number) => value < 0 ? `(${Math.abs(value).toFixed(2)})` : value.toFixed(2);
+                
                 if (report === 'income') {
                      data = [
-                        ["Descriptions", `Amount ${currency}`, `Amount ${currency}`],
+                        ["Descriptions", `Amount (${currency})`, `Amount (${currency})`],
                         ["Revenue", "", financialSummary.totalRevenue.toFixed(2)],
                         ["Cost of Sales", "", ""],
-                        ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [category, formatForExcel(total), ""]),
+                        ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [`  ${category}`, `(${total.toFixed(2)})`, ""]),
                         ["Gross Profit", "", financialSummary.grossProfit.toFixed(2)],
                         ["Operating Expenses", "", ""],
-                        ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [category, formatForExcel(total), ""]),
+                        ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [`  ${category}`, `(${total.toFixed(2)})`, ""]),
                         ["Operating Profit", "", financialSummary.operatingProfit.toFixed(2)],
                     ];
                     if (financialSummary.gainLossOnDisposal !== 0) {
@@ -685,11 +690,11 @@ export default function AccountingPage() {
                             financialSummary.gainLossOnDisposal.toFixed(2)
                         ]);
                     }
-                    if (totalManualInvestmentIncome > 0) {
+                    if (manualInvestmentIncome.reduce((s,i)=>s+i.amount,0) > 0) {
                         data.push([
                             "Investment Income/Interest",
                             "",
-                            totalManualInvestmentIncome.toFixed(2)
+                            manualInvestmentIncome.reduce((s,i)=>s+i.amount,0).toFixed(2)
                         ]);
                     }
                     data.push(["Net Profit", "", financialSummary.netProfit.toFixed(2)]);
@@ -703,6 +708,7 @@ export default function AccountingPage() {
                         ["Accounts Receivable", "", financialSummary.accountsReceivable.toFixed(2)],
                         ["Inventory", "", financialSummary.inventoryValue.toFixed(2)],
                         ["Total Current Assets", "", (financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue).toFixed(2)],
+                        ["", "", ""], // Spacer
                         ["Non-Current Assets", "", ""],
                         ...Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => [`  ${category}`, total.toFixed(2), ""]),
                         ["Total Non-Current Assets", "", financialSummary.nonCurrentAssets.toFixed(2)],
@@ -713,18 +719,20 @@ export default function AccountingPage() {
                         ["Accounts Payable", "", financialSummary.accountsPayable.toFixed(2)],
                         ...manualAccruedExpenses.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
                         ...manualTaxPayable.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
-                        ...manualShortTermLoans.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ...manualShortTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ["Total Current Liabilities", "", financialSummary.totalCurrentLiabilities.toFixed(2)],
+                         ["", "", ""], // Spacer
                         ["Non-Current Liabilities", "", ""],
-                         ...manualLongTermLoans.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                         ...manualLongTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ...manualLeaseLiabilities.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
                         ...manualDeferredTaxes.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
                         ["Total Non-Current Liabilities", "", financialSummary.totalNonCurrentLiabilities.toFixed(2)],
                         ["Total Liabilities", "", financialSummary.totalLiabilities.toFixed(2)],
+                         ["", "", ""], // Spacer
                         ["Equity", "", ""],
                         ["Owner's Capital", "", financialSummary.ownersCapital.toFixed(2)],
                         ["Retained Earnings", "", financialSummary.retainedEarnings.toFixed(2)],
-                        ["Drawings", formatForExcel(financialSummary.drawings), ""],
+                        ["Drawings", `(${financialSummary.drawings.toFixed(2)})`, ""],
                         ["Total Equity", "", financialSummary.totalEquity.toFixed(2)],
                         ["Total Liabilities and Equity", "", financialSummary.totalLiabilitiesAndEquity.toFixed(2)],
                     ];
@@ -735,29 +743,25 @@ export default function AccountingPage() {
                         ...Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => [`  ${method} receipts`, (amount as number).toFixed(2), ""]),
                         ["Total Cash Inflows", "", cashFlowData.totalOperatingInflows.toFixed(2)],
                         ["Cash Outflows:", "", ""],
-                        ...Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => [`  ${category}`, formatForExcel(total), ""]),
-                        ["Total Cash Outflows", "", formatForExcel(cashFlowData.totalOperatingOutflows)],
-                        ["Net Cash Flow from Operating Activities", "", cashFlowData.netFromOperations.toFixed(2)],
+                        ...Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => [`  ${category}`, `(${(total as number).toFixed(2)})`, ""]),
+                        ["Total Cash Outflows", "", `(${(cashFlowData.totalOperatingOutflows).toFixed(2)})`],
+                        ["Net Cash Flow from Operating Activities", "", formatForExcel(cashFlowData.netFromOperations)],
                         ["", "", ""],
                         ["Cash Flow from Investing Activities", "", ""],
-                         ...Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => [`  ${desc}`, amount.toFixed(2), ""]),
-                        ...Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => [`  ${desc}`, formatForExcel(amount), ""]),
-                        ["Net Cash Flow from Investing Activities", "", cashFlowData.netFromInvesting.toFixed(2)],
+                         ...Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => [`  ${desc}`, (amount as number).toFixed(2), ""]),
+                        ...Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => [`  ${desc}`, `(${(amount as number).toFixed(2)})`, ""]),
+                        ["Net Cash Flow from Investing Activities", "", formatForExcel(cashFlowData.netFromInvesting)],
                         ["", "", ""],
                         ["Cash Flow from Financing Activities", "", ""],
                         ...Object.entries(cashFlowData.financing.inflows).map(([desc, amount]) => [`  ${desc}`, (amount as number).toFixed(2), ""]),
-                        ...Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => [`  ${desc}`, formatForExcel(amount as number), ""]),
-                        ["Net Cash Flow from Financing Activities", "", cashFlowData.netFromFinancing.toFixed(2)],
+                        ...Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => [`  ${desc}`, `(${(amount as number).toFixed(2)})`, ""]),
+                        ["Net Cash Flow from Financing Activities", "", formatForExcel(cashFlowData.netFromFinancing)],
                         ["", "", ""],
-                        ["Net increase in cash", "", cashFlowData.netIncreaseInCash.toFixed(2)],
+                        ["Net increase in cash", "", formatForExcel(cashFlowData.netIncreaseInCash)],
                         ["Cash at beginning of period", "", cashFlowData.openingBalance.toFixed(2)],
                         ["Cash at end of period", "", cashFlowData.closingBalance.toFixed(2)],
                     ];
                 }
-
-                let blob;
-                let mimeType;
-                let fileExtension;
 
                 if (type === 'csv') {
                     const csvContent = Papa.unparse(headerRows.concat(data));
@@ -790,7 +794,9 @@ export default function AccountingPage() {
                     mimeType = 'application/msword';
                     fileExtension = 'doc';
                 }
+            }
 
+            if (blob) {
                 const file = new File([blob], `${fileName}.${fileExtension}`, { type: mimeType });
                 const filePath = `generated_documents/${file.name}`;
                 await uploadFile(loggedInUser.businessId, 'generated_documents', file, () => {});
@@ -1296,7 +1302,7 @@ export default function AccountingPage() {
                                             ))}
                                             <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
 
-                                            <TableRow className="font-bold border-t"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1307,7 +1313,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1318,7 +1324,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount as number)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold border-t"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
 
                                             <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                             <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
@@ -1523,6 +1529,7 @@ export default function AccountingPage() {
         </div>
     );
 }
+
 
 
 
