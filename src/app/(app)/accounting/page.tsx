@@ -480,7 +480,7 @@ export default function AccountingPage() {
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - totalManualInterestExpense - totalManualDividends;
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -665,33 +665,94 @@ export default function AccountingPage() {
                     [] // Empty row for spacing
                 ];
                 
+                const formatForExcel = (value: number) => `(${Math.abs(value).toFixed(2)})`;
+
                 if (report === 'income') {
-                    data = [
+                     data = [
                         ["Descriptions", `Amount ${currency}`, `Amount ${currency}`],
                         ["Revenue", "", financialSummary.totalRevenue.toFixed(2)],
                         ["Cost of Sales", "", ""],
-                        ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [category, `(${total.toFixed(2)})`, ""]),
+                        ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [category, formatForExcel(total), ""]),
                         ["Gross Profit", "", financialSummary.grossProfit.toFixed(2)],
                         ["Operating Expenses", "", ""],
-                        ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [category, `(${total.toFixed(2)})`, ""]),
+                        ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [category, formatForExcel(total), ""]),
                         ["Operating Profit", "", financialSummary.operatingProfit.toFixed(2)],
-                        ["Net Profit", "", financialSummary.netProfit.toFixed(2)],
                     ];
-                } else {
-                    const dataRef = report === 'balance' ? balanceSheetRef : cashFlowRef;
-                    const tableEl = dataRef.current?.querySelector('table');
-                    if (tableEl) {
-                        data = Array.from(tableEl.querySelectorAll('tr')).map(tr => 
-                            Array.from(tr.querySelectorAll('th, td')).map(cell => {
-                                let cellText = cell.innerText;
-                                cellText = cellText.replace(new RegExp(`^${currency.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}`), '');
-                                if (cellText.startsWith('(') && cellText.endsWith(')')) {
-                                    return `-${cellText.substring(1, cellText.length - 1).replace(/,/g, '')}`;
-                                }
-                                return cellText.replace(/,/g, '');
-                            })
-                        );
+                    if (financialSummary.gainLossOnDisposal !== 0) {
+                        data.push([
+                            financialSummary.gainLossOnDisposal > 0 ? 'Gain on Asset Disposal' : 'Loss on Asset Disposal',
+                            "",
+                            financialSummary.gainLossOnDisposal.toFixed(2)
+                        ]);
                     }
+                    if (totalManualInvestmentIncome > 0) {
+                        data.push([
+                            "Investment Income/Interest",
+                            "",
+                            totalManualInvestmentIncome.toFixed(2)
+                        ]);
+                    }
+                    data.push(["Net Profit", "", financialSummary.netProfit.toFixed(2)]);
+
+                } else if (report === 'balance') {
+                     data = [
+                        ["ASSETS", "", ""],
+                        ["Current Assets", "", ""],
+                        ["Cash and Bank", "", financialSummary.cashBalance.toFixed(2)],
+                        ...manualCash.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ["Accounts Receivable", "", financialSummary.accountsReceivable.toFixed(2)],
+                        ["Inventory", "", financialSummary.inventoryValue.toFixed(2)],
+                        ["Total Current Assets", "", (financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue).toFixed(2)],
+                        ["Non-Current Assets", "", ""],
+                        ...Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => [`  ${category}`, total.toFixed(2), ""]),
+                        ["Total Non-Current Assets", "", financialSummary.nonCurrentAssets.toFixed(2)],
+                        ["Total Assets", "", financialSummary.totalAssets.toFixed(2)],
+                        ["", "", ""], // Spacer
+                        ["LIABILITIES AND EQUITY", "", ""],
+                        ["Current Liabilities", "", ""],
+                        ["Accounts Payable", "", financialSummary.accountsPayable.toFixed(2)],
+                        ...manualAccruedExpenses.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ...manualTaxPayable.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ...manualShortTermLoans.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ["Total Current Liabilities", "", financialSummary.totalCurrentLiabilities.toFixed(2)],
+                        ["Non-Current Liabilities", "", ""],
+                         ...manualLongTermLoans.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ...manualLeaseLiabilities.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ...manualDeferredTaxes.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ["Total Non-Current Liabilities", "", financialSummary.totalNonCurrentLiabilities.toFixed(2)],
+                        ["Total Liabilities", "", financialSummary.totalLiabilities.toFixed(2)],
+                        ["Equity", "", ""],
+                        ["Owner's Capital", "", financialSummary.ownersCapital.toFixed(2)],
+                        ["Retained Earnings", "", financialSummary.retainedEarnings.toFixed(2)],
+                        ["Drawings", formatForExcel(financialSummary.drawings), ""],
+                        ["Total Equity", "", financialSummary.totalEquity.toFixed(2)],
+                        ["Total Liabilities and Equity", "", financialSummary.totalLiabilitiesAndEquity.toFixed(2)],
+                    ];
+                } else if (report === 'cashflow') {
+                    data = [
+                        ["Cash Flow from Operating Activities", "", ""],
+                        ["Cash Inflows:", "", ""],
+                        ...Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => [`  ${method} receipts`, (amount as number).toFixed(2), ""]),
+                        ["Total Cash Inflows", "", cashFlowData.totalOperatingInflows.toFixed(2)],
+                        ["Cash Outflows:", "", ""],
+                        ...Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => [`  ${category}`, formatForExcel(total), ""]),
+                        ["Total Cash Outflows", "", formatForExcel(cashFlowData.totalOperatingOutflows)],
+                        ["Net Cash Flow from Operating Activities", "", cashFlowData.netFromOperations.toFixed(2)],
+                        ["", "", ""],
+                        ["Cash Flow from Investing Activities", "", ""],
+                         ...Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => [`  ${desc}`, amount.toFixed(2), ""]),
+                        ...Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => [`  ${desc}`, formatForExcel(amount), ""]),
+                        ["Net Cash Flow from Investing Activities", "", cashFlowData.netFromInvesting.toFixed(2)],
+                        ["", "", ""],
+                        ["Cash Flow from Financing Activities", "", ""],
+                        ...Object.entries(cashFlowData.financing.inflows).map(([desc, amount]) => [`  ${desc}`, (amount as number).toFixed(2), ""]),
+                        ...Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => [`  ${desc}`, formatForExcel(amount as number), ""]),
+                        ["Net Cash Flow from Financing Activities", "", cashFlowData.netFromFinancing.toFixed(2)],
+                        ["", "", ""],
+                        ["Net increase in cash", "", cashFlowData.netIncreaseInCash.toFixed(2)],
+                        ["Cash at beginning of period", "", cashFlowData.openingBalance.toFixed(2)],
+                        ["Cash at end of period", "", cashFlowData.closingBalance.toFixed(2)],
+                    ];
                 }
 
                 let blob;
@@ -1462,5 +1523,6 @@ export default function AccountingPage() {
         </div>
     );
 }
+
 
 
