@@ -415,9 +415,10 @@ export default function AccountingPage() {
         
         const loanInflows = totalManualShortTermLoans + totalManualLongTermLoans;
         const loanPrincipalRepayments = manualShortTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0) + manualLongTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0);
+        const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
 
-        const allTimeManualCashIn = totalManualCapital + manualInvestmentIncome.reduce((s,i)=>s+i.amount,0) + loanInflows;
-        const allTimeManualCashOut = totalManualDrawings + totalManualDividends + totalManualInterestExpense + Math.abs(loanPrincipalRepayments) + totalManualCostOfSales;
+        const allTimeManualCashIn = totalManualCapital + allTimeManualInvestmentIncome + loanInflows;
+        const allTimeManualCashOut = totalManualDrawings + totalManualDividends + totalManualInterestExpense + Math.abs(loanPrincipalRepayments) + totalManualCostOfSales + totalManualOperatingExpenses;
         
         const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut);
         const cashAndBank = cashBalance + totalManualCash;
@@ -498,7 +499,6 @@ export default function AccountingPage() {
             return sum + (((req as any).saleDetails?.salePrice || 0) - nbv);
         }, 0);
         const allTimeManualAccruedEx = manualAccruedExpenses.reduce((s,i)=>s+i.amount,0);
-        const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
         const allTimeTaxPayable = manualTaxPayable.reduce((s,i)=>s+i.amount,0);
         const allTimeDeferredTaxes = manualDeferredTaxes.reduce((s,i)=>s+i.amount,0);
