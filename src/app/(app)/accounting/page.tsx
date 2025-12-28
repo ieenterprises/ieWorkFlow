@@ -413,7 +413,7 @@ export default function AccountingPage() {
         const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
         const allTimeCashOutFromRequests = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => acc + p.amount, 0);
         
-        const loanInflows = totalManualShortTermLoans + totalManualLongTermLoans;
+        const loanInflows = manualShortTermLoans.filter(i => i.amount > 0).reduce((s,i)=>s+i.amount,0) + manualLongTermLoans.filter(i => i.amount > 0).reduce((s,i)=>s+i.amount,0);
         const loanPrincipalRepayments = manualShortTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0) + manualLongTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0);
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
 
@@ -1546,5 +1546,4 @@ export default function AccountingPage() {
 
 
 
-
-
+    
