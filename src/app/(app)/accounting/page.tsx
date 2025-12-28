@@ -378,6 +378,7 @@ export default function AccountingPage() {
         const periodManualOpEx = manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualInterestEx = manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualTaxPayable = manualTaxPayable.filter(item => isWithinInterval(new Date(item.date), periodInterval)).reduce((sum, item) => sum + item.amount, 0);
+        const periodManualDeferredTaxes = manualDeferredTaxes.filter(item => isWithinInterval(new Date(item.date), periodInterval)).reduce((sum, item) => sum + item.amount, 0);
         
         const interestExpenseByCategory: Record<string, { total: number; items: any[] }> = {};
         manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
@@ -386,9 +387,10 @@ export default function AccountingPage() {
             interestExpenseByCategory[key].total += expense.amount;
         });
 
+        const taxExpense = periodManualTaxPayable + periodManualDeferredTaxes;
         const taxExpenseByCategory: Record<string, { total: number; items: any[] }> = {};
-        if (periodManualTaxPayable > 0) {
-            taxExpenseByCategory['Tax Expense'] = { total: periodManualTaxPayable, items: [] };
+        if (taxExpense > 0) {
+            taxExpenseByCategory['Tax Expense'] = { total: taxExpense, items: [] };
         }
         
         const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory };
@@ -401,7 +403,7 @@ export default function AccountingPage() {
         const operatingProfit = grossProfit - operatingExpenses;
         const periodManualInvestmentIncome = manualInvestmentIncome.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const profitBeforeTax = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome - periodManualInterestEx;
-        const netProfit = profitBeforeTax - periodManualTaxPayable;
+        const netProfit = profitBeforeTax - taxExpense;
         
         // --- BALANCE SHEET (All Time) ---
         const allTimeProceedsFromSale = allRequests
@@ -499,8 +501,10 @@ export default function AccountingPage() {
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
         const allTimeTaxPayable = manualTaxPayable.reduce((s,i)=>s+i.amount,0);
+        const allTimeDeferredTaxes = manualDeferredTaxes.reduce((s,i)=>s+i.amount,0);
+        const allTimeTaxExpense = allTimeTaxPayable + allTimeDeferredTaxes;
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal - allTimeManualAccruedEx + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxPayable;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal - allTimeManualAccruedEx + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxExpense;
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -597,7 +601,7 @@ export default function AccountingPage() {
             totalLiabilities, 
             ownersCapital: totalManualCapital, drawings: totalManualDrawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
-            taxExpense: periodManualTaxPayable,
+            taxExpense,
             profitBeforeTax,
             interestExpense: periodManualInterestEx,
         };
