@@ -343,6 +343,7 @@ export default function AccountingPage() {
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
 
+        const periodManualAccruedEx = manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
             const categoryKey = `Accrued Expense: ${expense.description}`;
             if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
@@ -375,7 +376,6 @@ export default function AccountingPage() {
 
         const periodManualCostOfSales = manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualOpEx = manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
-        const periodManualAccruedEx = manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualInterestEx = manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualTaxPayable = manualTaxPayable.filter(item => isWithinInterval(new Date(item.date), periodInterval)).reduce((sum, item) => sum + item.amount, 0);
         
@@ -391,16 +391,16 @@ export default function AccountingPage() {
             taxExpenseByCategory['Tax Expense'] = { total: periodManualTaxPayable, items: [] };
         }
         
-        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory, ...interestExpenseByCategory };
+        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
         
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + periodManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + periodManualAccruedEx + totalDepreciation + periodManualInterestEx;
+        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + periodManualAccruedEx + totalDepreciation;
         const operatingProfit = grossProfit - operatingExpenses;
         const periodManualInvestmentIncome = manualInvestmentIncome.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
-        const profitBeforeTax = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome;
+        const profitBeforeTax = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome - periodManualInterestEx;
         const netProfit = profitBeforeTax - periodManualTaxPayable;
         
         // --- BALANCE SHEET (All Time) ---
@@ -439,15 +439,19 @@ export default function AccountingPage() {
                 };
             });
             
-        const nonCurrentAssetsByCategory = capexData.reduce((acc, asset) => {
+        const nonCurrentAssetsByCategory: Record<string, number> = capexData.reduce((acc, asset) => {
             const key = `${asset.category} (${asset.description})`;
             if (!acc[key]) { acc[key] = 0; }
             acc[key] += asset.netBookValue;
             return acc;
         }, {} as Record<string, number>);
+        
+        if (totalManualLeaseLiabilities > 0) {
+            nonCurrentAssetsByCategory['Lease Assets'] = (nonCurrentAssetsByCategory['Lease Assets'] || 0) + totalManualLeaseLiabilities;
+        }
 
         const capexNBV = capexData.reduce((acc, req) => acc + req.netBookValue, 0);
-        const totalNonCurrentAssets = capexNBV;
+        const totalNonCurrentAssets = capexNBV + totalManualLeaseLiabilities;
 
         const accountsReceivableDetails = jobOrders.map(jo => {
             const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
@@ -483,8 +487,8 @@ export default function AccountingPage() {
         
         // --- All-time Retained Earnings Calculation ---
         const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
-        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0);
-        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0);
+        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + manualCostOfSales.reduce((s,i)=>s+i.amount,0);
+        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + manualOperatingExpenses.reduce((s,i)=>s+i.amount,0);
         const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
         const allTimeGainLossOnDisposal = allRequests.filter(req => (req as any).saleDetails).reduce((sum, req) => {
             const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
@@ -595,6 +599,7 @@ export default function AccountingPage() {
             totalLiabilitiesAndEquity, 
             taxExpense: periodManualTaxPayable,
             profitBeforeTax,
+            interestExpense: periodManualInterestEx,
         };
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData, manualAssetItems, fixedAssetsData };
@@ -682,17 +687,15 @@ export default function AccountingPage() {
                     [] // Empty row for spacing
                 ];
                 
-                const formatForExcel = (value: number) => value < 0 ? `(${Math.abs(value).toFixed(2)})` : value.toFixed(2);
+                const formatForExcel = (value: number) => value.toFixed(2);
                 
                 if (report === 'income') {
                      data = [
                         ["Descriptions", `Amount (${currency})`, `Amount (${currency})`],
                         ["Revenue", "", financialSummary.totalRevenue.toFixed(2)],
-                        ["Cost of Sales", "", ""],
-                        ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [`  ${category}`, `(${total.toFixed(2)})`, ""]),
+                        ["Cost of Sales", `(${financialSummary.costOfSales.toFixed(2)})`, ""],
                         ["Gross Profit", "", financialSummary.grossProfit.toFixed(2)],
-                        ["Operating Expenses", "", ""],
-                        ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [`  ${category}`, `(${total.toFixed(2)})`, ""]),
+                        ["Operating Expenses", `(${financialSummary.operatingExpenses.toFixed(2)})`, ""],
                         ["Operating Profit", "", financialSummary.operatingProfit.toFixed(2)],
                     ];
                     if (financialSummary.gainLossOnDisposal !== 0) {
@@ -705,6 +708,9 @@ export default function AccountingPage() {
                     if (totalManualInvestmentIncome > 0) {
                         data.push(["Investment Income/Interest", "", totalManualInvestmentIncome.toFixed(2)]);
                     }
+                     if (financialSummary.interestExpense > 0) {
+                        data.push(["Interest Expense", `(${financialSummary.interestExpense.toFixed(2)})`, ""]);
+                    }
                     data.push(["Profit Before Tax", "", financialSummary.profitBeforeTax.toFixed(2)]);
                     if (financialSummary.taxExpense > 0) {
                         data.push(["Tax Expense", `(${financialSummary.taxExpense.toFixed(2)})`, ""]);
@@ -715,63 +721,59 @@ export default function AccountingPage() {
                      data = [
                         ["ASSETS", "", ""],
                         ["Current Assets", "", ""],
-                        ["Cash and Bank", "", financialSummary.cashBalance.toFixed(2)],
-                        ...manualCash.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
-                        ["Accounts Receivable", "", financialSummary.accountsReceivable.toFixed(2)],
-                        ["Inventory", "", financialSummary.inventoryValue.toFixed(2)],
-                        ["Total Current Assets", "", (financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue).toFixed(2)],
+                        ["Cash and Bank", "", formatForExcel(financialSummary.cashBalance)],
+                        ...manualCash.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
+                        ["Accounts Receivable", "", formatForExcel(financialSummary.accountsReceivable)],
+                        ["Inventory", "", formatForExcel(financialSummary.inventoryValue)],
+                        ["Total Current Assets", "", formatForExcel(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)],
                         ["", "", ""], // Spacer
                         ["Non-Current Assets", "", ""],
-                        ...Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => [`  ${category}`, total.toFixed(2), ""]),
-                        ["Total Non-Current Assets", "", financialSummary.nonCurrentAssets.toFixed(2)],
-                        ["Total Assets", "", financialSummary.totalAssets.toFixed(2)],
+                        ...Object.entries(nonCurrentAssetsByCategory).map(([category, total]) => [`  ${category}`, formatForExcel(total), ""]),
+                        ["Total Non-Current Assets", "", formatForExcel(financialSummary.nonCurrentAssets)],
+                        ["Total Assets", "", formatForExcel(financialSummary.totalAssets)],
                         ["", "", ""], // Spacer
                         ["LIABILITIES AND EQUITY", "", ""],
                         ["Current Liabilities", "", ""],
-                        ["Accounts Payable", "", financialSummary.accountsPayable.toFixed(2)],
-                        ...manualAccruedExpenses.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
-                        ...manualTaxPayable.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
+                        ["Accounts Payable", "", formatForExcel(financialSummary.accountsPayable)],
+                        ...manualAccruedExpenses.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
+                        ...manualTaxPayable.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ...manualShortTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ["Total Current Liabilities", "", financialSummary.totalCurrentLiabilities.toFixed(2)],
+                        ["Total Current Liabilities", "", formatForExcel(financialSummary.totalCurrentLiabilities)],
                          ["", "", ""], // Spacer
                         ["Non-Current Liabilities", "", ""],
                          ...manualLongTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ...manualLeaseLiabilities.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
-                        ...manualDeferredTaxes.map(item => [`  ${item.description}`, item.amount.toFixed(2), ""]),
-                        ["Total Non-Current Liabilities", "", financialSummary.totalNonCurrentLiabilities.toFixed(2)],
-                        ["Total Liabilities", "", financialSummary.totalLiabilities.toFixed(2)],
+                        ...manualLeaseLiabilities.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
+                        ...manualDeferredTaxes.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
+                        ["Total Non-Current Liabilities", "", formatForExcel(financialSummary.totalNonCurrentLiabilities)],
+                        ["Total Liabilities", "", formatForExcel(financialSummary.totalLiabilities)],
                          ["", "", ""], // Spacer
                         ["Equity", "", ""],
-                        ["Owner's Capital", "", financialSummary.ownersCapital.toFixed(2)],
-                        ["Retained Earnings", "", financialSummary.retainedEarnings.toFixed(2)],
-                        ["Drawings", `(${financialSummary.drawings.toFixed(2)})`, ""],
-                        ["Total Equity", "", financialSummary.totalEquity.toFixed(2)],
-                        ["Total Liabilities and Equity", "", financialSummary.totalLiabilitiesAndEquity.toFixed(2)],
+                        ["Owner's Capital", "", formatForExcel(financialSummary.ownersCapital)],
+                        ["Retained Earnings", "", formatForExcel(financialSummary.retainedEarnings)],
+                        ["Drawings", `(${formatForExcel(financialSummary.drawings)})`, ""],
+                        ["Total Equity", "", formatForExcel(financialSummary.totalEquity)],
+                        ["Total Liabilities and Equity", "", formatForExcel(financialSummary.totalLiabilitiesAndEquity)],
                     ];
                 } else if (report === 'cashflow') {
                     data = [
                         ["Cash Flow from Operating Activities", "", ""],
-                        ["Cash Inflows:", "", ""],
-                        ...Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => [`  ${method} receipts`, (amount as number).toFixed(2), ""]),
-                        ["Total Cash Inflows", "", cashFlowData.totalOperatingInflows.toFixed(2)],
-                        ["Cash Outflows:", "", ""],
-                        ...Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => [`  ${category}`, `(${(total as number).toFixed(2)})`, ""]),
-                        ["Total Cash Outflows", "", `(${(cashFlowData.totalOperatingOutflows).toFixed(2)})`],
+                        ["Cash Inflows from Operations", "", formatForExcel(cashFlowData.totalOperatingInflows)],
+                        ["Cash Outflows from Operations", `(${formatForExcel(cashFlowData.totalOperatingOutflows)})`, ""],
                         ["Net Cash Flow from Operating Activities", "", formatForExcel(cashFlowData.netFromOperations)],
                         ["", "", ""],
                         ["Cash Flow from Investing Activities", "", ""],
-                         ...Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => [`  ${desc}`, (amount as number).toFixed(2), ""]),
-                        ...Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => [`  ${desc}`, `(${(amount as number).toFixed(2)})`, ""]),
+                         ["Cash Inflows from Investing", "", formatForExcel(Object.values(cashFlowData.investing.inflows).reduce((s:number, a:any) => s + a, 0))],
+                         ["Cash Outflows from Investing", `(${formatForExcel(Object.values(cashFlowData.investing.outflows).reduce((s:number, a:any) => s + a, 0))})`, ""],
                         ["Net Cash Flow from Investing Activities", "", formatForExcel(cashFlowData.netFromInvesting)],
                         ["", "", ""],
                         ["Cash Flow from Financing Activities", "", ""],
-                        ...Object.entries(cashFlowData.financing.inflows).map(([desc, amount]) => [`  ${desc}`, (amount as number).toFixed(2), ""]),
-                        ...Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => [`  ${desc}`, `(${(amount as number).toFixed(2)})`, ""]),
+                         ["Cash Inflows from Financing", "", formatForExcel(Object.values(cashFlowData.financing.inflows).reduce((s:number, a:any) => s + a, 0))],
+                         ["Cash Outflows from Financing", `(${formatForExcel(Object.values(cashFlowData.financing.outflows).reduce((s:number, a:any) => s + a, 0))})`, ""],
                         ["Net Cash Flow from Financing Activities", "", formatForExcel(cashFlowData.netFromFinancing)],
                         ["", "", ""],
                         ["Net increase in cash", "", formatForExcel(cashFlowData.netIncreaseInCash)],
-                        ["Cash at beginning of period", "", cashFlowData.openingBalance.toFixed(2)],
-                        ["Cash at end of period", "", cashFlowData.closingBalance.toFixed(2)],
+                        ["Cash at beginning of period", "", formatForExcel(cashFlowData.openingBalance)],
+                        ["Cash at end of period", "", formatForExcel(cashFlowData.closingBalance)],
                     ];
                 }
 
@@ -1046,17 +1048,10 @@ export default function AccountingPage() {
                                                 <TableCell className="text-right">{currencyFormatter(financialSummary.totalRevenue)}</TableCell>
                                             </TableRow>
                                             <TableRow>
-                                                <TableCell className="font-semibold pt-4">Cost of Sales</TableCell>
-                                                <TableCell></TableCell>
+                                                <TableCell className="pl-8">Cost of Sales</TableCell>
+                                                <TableCell className="text-right">({currencyFormatter(financialSummary.costOfSales)})</TableCell>
                                                 <TableCell></TableCell>
                                             </TableRow>
-                                            {Object.entries(costOfSalesByCategory).map(([category, { total }]) => (
-                                                <TableRow key={category}>
-                                                    <TableCell className="pl-8">{category}</TableCell>
-                                                    <TableCell className="text-right">({currencyFormatter(total)})</TableCell>
-                                                    <TableCell></TableCell>
-                                                </TableRow>
-                                            ))}
                                             <TableRow className="font-bold border-t">
                                                 <TableCell>Gross Profit</TableCell>
                                                 <TableCell></TableCell>
@@ -1077,30 +1072,45 @@ export default function AccountingPage() {
                                             <TableRow className="font-bold border-t">
                                                 <TableCell>Operating Profit</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                                <TableCell className="text-right">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
                                             </TableRow>
+                                            {(financialSummary.gainLossOnDisposal !== 0 || totalManualInvestmentIncome > 0 || financialSummary.interestExpense > 0) && (
+                                                <TableRow><TableCell className="font-semibold pt-4">Other Income & Expenses</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
+                                            )}
                                             {financialSummary.gainLossOnDisposal !== 0 && (
                                                 <TableRow>
                                                     <TableCell className="pl-8">{financialSummary.gainLossOnDisposal > 0 ? 'Gain' : 'Loss'} on Asset Disposal</TableCell>
-                                                    <TableCell></TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(financialSummary.gainLossOnDisposal)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             )}
                                             {totalManualInvestmentIncome > 0 && (
                                                 <TableRow>
                                                     <TableCell className="pl-8">Investment Income/Interest</TableCell>
-                                                    <TableCell></TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(totalManualInvestmentIncome)}</TableCell>
+                                                    <TableCell></TableCell>
                                                 </TableRow>
                                             )}
+                                            {financialSummary.interestExpense > 0 && (
+                                                <TableRow>
+                                                    <TableCell className="pl-8">Interest Expense</TableCell>
+                                                    <TableCell className="text-right">({currencyFormatter(financialSummary.interestExpense)})</TableCell>
+                                                    <TableCell></TableCell>
+                                                </TableRow>
+                                            )}
+                                            <TableRow className="font-bold border-t">
+                                                <TableCell>Profit Before Tax</TableCell>
+                                                <TableCell></TableCell>
+                                                <TableCell className="text-right">{currencyFormatter(financialSummary.profitBeforeTax)}</TableCell>
+                                            </TableRow>
                                             {financialSummary.taxExpense > 0 && (
                                                  <TableRow>
-                                                    <TableCell className="font-semibold pt-4">Tax Expense</TableCell>
+                                                    <TableCell className="pl-8">Tax Expense</TableCell>
                                                     <TableCell className="text-right">({currencyFormatter(financialSummary.taxExpense)})</TableCell>
                                                     <TableCell></TableCell>
                                                  </TableRow>
                                             )}
-                                             <TableRow className="font-bold">
+                                             <TableRow className="font-bold border-t-2 border-b-2 border-black">
                                                 <TableCell>Net Profit</TableCell>
                                                 <TableCell></TableCell>
                                                 <TableCell className="text-right">{currencyFormatter(financialSummary.netProfit)}</TableCell>
@@ -1309,45 +1319,23 @@ export default function AccountingPage() {
                                         <TableBody>
                                             <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
                                             
-                                            <TableRow><TableCell className="pl-8 font-medium">Cash and Bank Inflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.operatingInflows).map(([method, amount]) => (
-                                                <TableRow key={method}><TableCell className="pl-12">{method} receipts from customers</TableCell><TableCell className="text-right">{currencyFormatter(amount as number)}</TableCell></TableRow>
-                                            ))}
-                                            <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Inflows</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow>
-
-                                            <TableRow className="pt-4"><TableCell className="pl-8 font-medium">Cash and Bank Outflows:</TableCell><TableCell className="text-right"></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => (
-                                                <TableRow key={category}><TableCell className="pl-12">{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>
-                                            ))}
-                                            <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
-
+                                            <TableRow><TableCell className="pl-8">Cash Inflows from Operations</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-8">Cash Outflows from Operations</TableCell><TableCell className="text-right">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
                                             <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => (
-                                                <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount)}</TableCell></TableRow>
-                                            ))}
-                                            <TableRow><TableCell className="pl-8 font-medium">Cash Outflows:</TableCell><TableCell></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => (
-                                                <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount)})</TableCell></TableRow>
-                                            ))}
+                                            <TableRow><TableCell className="pl-8">Cash Inflows from Investing</TableCell><TableCell className="text-right">{currencyFormatter(Object.values(cashFlowData.investing.inflows).reduce((s, a) => s + a, 0))}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-8">Cash Outflows from Investing</TableCell><TableCell className="text-right">({currencyFormatter(Object.values(cashFlowData.investing.outflows).reduce((s, a) => s + a, 0))})</TableCell></TableRow>
                                             <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
-                                            <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.financing.inflows).map(([desc, amount]) => (
-                                                <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">{currencyFormatter(amount as number)}</TableCell></TableRow>
-                                            ))}
-                                            <TableRow><TableCell className="pl-8 font-medium">Cash Outflows:</TableCell><TableCell></TableCell></TableRow>
-                                            {Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => (
-                                                <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount as number)})</TableCell></TableRow>
-                                            ))}
+                                            <TableRow><TableCell className="pl-8">Cash Inflows from Financing</TableCell><TableCell className="text-right">{currencyFormatter(Object.values(cashFlowData.financing.inflows).reduce((s:number, a:any) => s + a, 0))}</TableCell></TableRow>
+                                            <TableRow><TableCell className="pl-8">Cash Outflows from Financing</TableCell><TableCell className="text-right">({currencyFormatter(Object.values(cashFlowData.financing.outflows).reduce((s:number, a:any) => s + a, 0))})</TableCell></TableRow>
                                             <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
 
-                                            <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
-                                            <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
-                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash and Bank at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
+                                            <TableRow className="border-t font-semibold"><TableCell>Net increase in cash</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
+                                            <TableRow><TableCell className="">Cash at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Cash at end of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.closingBalance)}</TableCell></TableRow>
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
