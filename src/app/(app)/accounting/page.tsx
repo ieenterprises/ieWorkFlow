@@ -319,7 +319,7 @@ export default function AccountingPage() {
                 amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Direct Costs'
             }));
 
-        const costOfSalesByCategory = costOfSalesData.reduce((acc, expense) => {
+        const costOfSalesByCategory: Record<string, { total: number; items: any[] }> = costOfSalesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
             if (!acc[categoryKey]) { acc[categoryKey] = { total: 0, items: [] }; }
             acc[categoryKey].total += expense.amount;
@@ -328,9 +328,10 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number; items: any[] }>);
         
         manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
-            const categoryKey = `${expense.description}`;
+            const categoryKey = `Manual: ${expense.description}`;
             if (!costOfSalesByCategory[categoryKey]) { costOfSalesByCategory[categoryKey] = { total: 0, items: [] }; }
             costOfSalesByCategory[categoryKey].total += expense.amount;
+             costOfSalesByCategory[categoryKey].items.push({ ...expense, vendorName: 'Manual' });
         });
 
         const cashOperatingExpensesData = filteredRequests
@@ -340,7 +341,7 @@ export default function AccountingPage() {
                 amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Operating'
             }));
         
-        const cashOperatingExpensesByCategory = cashOperatingExpensesData.reduce((acc, expense) => {
+        const cashOperatingExpensesByCategory: Record<string, { total: number; items: any[] }> = cashOperatingExpensesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
             if (!acc[categoryKey]) { acc[categoryKey] = { total: 0, items: [] }; }
             acc[categoryKey].total += expense.amount;
@@ -349,15 +350,17 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number; items: any[] }>);
         
         manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
-            const categoryKey = `${expense.description}`;
+            const categoryKey = `Manual: ${expense.description}`;
             if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
+            cashOperatingExpensesByCategory[categoryKey].items.push({ ...expense, vendorName: 'Manual' });
         });
         
         manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
             const categoryKey = `Accrued Expense: ${expense.description}`;
             if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
+             cashOperatingExpensesByCategory[categoryKey].items.push({ ...expense, vendorName: 'Accrual' });
         });
         
         
@@ -464,7 +467,7 @@ export default function AccountingPage() {
         const allTimeManualCashIn = allTimeManualCapital + allTimeManualInvestmentIncome + allTimeLoanInflows;
         const allTimeManualCashOut = allTimeManualDrawings + allTimeManualDividends + allTimeManualInterestEx + Math.abs(allTimeLoanPrincipalRepayments) + allTimeManualCos + allTimeManualOpEx;
         
-        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale + allTimeManualCashIn) - (allTimeCashOutFromRequests + allTimeManualCashOut);
+        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale) - allTimeCashOutFromRequests + allTimeManualCashIn - allTimeManualCashOut;
         const cashAndBank = cashBalance + allTimeManualCash;
         
         const manualAssetItems = allRequests
@@ -572,9 +575,9 @@ export default function AccountingPage() {
             - allTimeDepreciationTotal 
             - allTimeManualAccruedEx 
             + allTimeGainLossOnDisposal 
-            + allTimeManualInvestmentIncome 
-            - allTimeManualInterestEx 
-            - allTimeManualDividends 
+            + totalManualInvestmentIncome 
+            - totalManualInterestExpense 
+            - totalManualDividends 
             + allTimeManualCash;
         
         const totalEquity = retainedEarnings + allTimeManualCapital - allTimeManualDrawings;
@@ -872,63 +875,120 @@ export default function AccountingPage() {
                 } else if (report === 'balance') {
                      data = [
                         ["SUMMARY"],
-                        ["ASSETS", "", ""],
-                        ["Current Assets", "", ""],
-                        ["Cash and Bank", "", formatForExcel(financialSummary.cashBalance)],
-                        ...manualCash.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ["Accounts Receivable", "", formatForExcel(financialSummary.accountsReceivable)],
-                        ["Inventory", "", formatForExcel(financialSummary.inventoryValue)],
-                        ["Total Current Assets", "", formatForExcel(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)],
-                        ["", "", ""],
-                        ["Non-Current Assets", "", ""],
-                        ...Object.entries(nonCurrentAssetsByCategory).map(([category, {total}]) => [`  ${category}`, formatForExcel(total), ""]),
-                        ["Total Non-Current Assets", "", formatForExcel(financialSummary.nonCurrentAssets)],
-                        ["Total Assets", "", formatForExcel(financialSummary.totalAssets)],
-                        ["", "", ""],
-                        ["LIABILITIES AND EQUITY", "", ""],
-                        ["Current Liabilities", "", ""],
-                        ["Accounts Payable", "", formatForExcel(financialSummary.accountsPayable)],
-                        ...manualAccruedExpenses.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ...manualTaxPayable.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ...manualShortTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ["Total Current Liabilities", "", formatForExcel(financialSummary.totalCurrentLiabilities)],
-                         ["", "", ""],
-                        ["Non-Current Liabilities", "", ""],
-                         ...manualLongTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ...manualLeaseLiabilities.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ...manualDeferredTaxes.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
-                        ["Total Non-Current Liabilities", "", formatForExcel(financialSummary.totalNonCurrentLiabilities)],
-                        ["Total Liabilities", "", formatForExcel(financialSummary.totalLiabilities)],
-                         ["", "", ""],
-                        ["Equity", "", ""],
-                        ["Owner's Capital", "", formatForExcel(financialSummary.ownersCapital)],
-                        ["Retained Earnings", "", formatForExcel(financialSummary.retainedEarnings)],
-                        ["Drawings", `(${formatForExcel(financialSummary.drawings)})`, ""],
-                        ["Total Equity", "", formatForExcel(financialSummary.totalEquity)],
-                        ["Total Liabilities and Equity", "", formatForExcel(financialSummary.totalLiabilitiesAndEquity)],
+                        ["ASSETS"],
+                        ["Current Assets"],
+                        ["Cash and Bank", financialSummary.cashBalance.toFixed(2)],
+                        ["Accounts Receivable", financialSummary.accountsReceivable.toFixed(2)],
+                        ["Inventory", financialSummary.inventoryValue.toFixed(2)],
+                        ["Total Current Assets", (financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue).toFixed(2)],
+                        [],
+                        ["Non-Current Assets"],
+                        ...Object.entries(nonCurrentAssetsByCategory).map(([category, {total}]) => [category, total.toFixed(2)]),
+                        ["Total Non-Current Assets", financialSummary.nonCurrentAssets.toFixed(2)],
+                        ["TOTAL ASSETS", financialSummary.totalAssets.toFixed(2)],
+                        [],
+                        ["LIABILITIES & EQUITY"],
+                        ["Current Liabilities"],
+                        ["Accounts Payable", financialSummary.accountsPayable.toFixed(2)],
+                         ...Object.entries(otherCurrentLiabilitiesDetails).flatMap(([key, items]) => items.length > 0 ? [[key, items.reduce((s,i)=>s+i.amount,0).toFixed(2)]] : []),
+                        ["Total Current Liabilities", financialSummary.totalCurrentLiabilities.toFixed(2)],
+                        [],
+                        ["Non-Current Liabilities"],
+                         ...Object.entries(nonCurrentLiabilitiesDetails).flatMap(([key, items]) => items.length > 0 ? [[key, items.reduce((s,i)=>s+i.amount,0).toFixed(2)]] : []),
+                        ["Total Non-Current Liabilities", financialSummary.totalNonCurrentLiabilities.toFixed(2)],
+                        ["TOTAL LIABILITIES", financialSummary.totalLiabilities.toFixed(2)],
+                        [],
+                        ["Equity"],
+                        ["Owner's Capital", financialSummary.ownersCapital.toFixed(2)],
+                        ["Owner's Drawings", `(${financialSummary.drawings.toFixed(2)})`],
+                        ["Retained Earnings", financialSummary.retainedEarnings.toFixed(2)],
+                        ["TOTAL EQUITY", financialSummary.totalEquity.toFixed(2)],
+                        ["TOTAL LIABILITIES & EQUITY", financialSummary.totalLiabilitiesAndEquity.toFixed(2)],
                     ];
+                     data.push([]);
+                    data.push(["DETAILS"]);
+                    data.push(["Accounts Receivable Details"]);
+                    data.push(["Date", "Customer", "Job Order #", "Balance Due"]);
+                    accountsReceivableDetails.forEach(item => data.push([format(new Date(item.date), "PPP"), item.customerName, item.jobOrderNumber, item.balanceDue.toFixed(2)]));
+                    data.push([]);
+
+                    data.push(["Inventory Details"]);
+                    data.push(["Item Name", "Quantity", "Unit Price", "Total Value"]);
+                    inventoryDetails.forEach(item => data.push([item.name, item.quantity, item.price.toFixed(2), item.totalValue.toFixed(2)]));
+                    data.push([]);
+
+                    data.push(["Non-Current Asset Details"]);
+                     Object.entries(nonCurrentAssetsByCategory).forEach(([category, { items }]) => {
+                        data.push([category]);
+                        data.push(["Date", "Description", "Net Book Value"]);
+                        items.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, (item.netBookValue || item.amount).toFixed(2)]));
+                    });
+                    data.push([]);
+
+                    data.push(["Accounts Payable Details"]);
+                    data.push(["Date", "Vendor", "Description", "Balance Due"]);
+                    accountsPayableDetails.forEach(item => data.push([format(new Date(item.date), "PPP"), item.vendorName, item.description, item.balanceDue.toFixed(2)]));
+                    data.push([]);
+
+                    data.push(["Other Liability Details"]);
+                    Object.entries(otherCurrentLiabilitiesDetails).concat(Object.entries(nonCurrentLiabilitiesDetails)).forEach(([key, items]) => {
+                        if (items.length > 0) {
+                            data.push([key]);
+                            data.push(["Date", "Description", "Amount"]);
+                            items.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                        }
+                    });
+                     data.push([]);
+
+                    data.push(["Equity Movement Details"]);
+                     Object.entries(equityDetails).forEach(([key, items]) => {
+                        if (items.length > 0) {
+                            data.push([key]);
+                            data.push(["Date", "Description", "Amount"]);
+                            items.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                        }
+                    });
+
                 } else if (report === 'cashflow') {
-                    data = [
+                     data = [
                         ["SUMMARY"],
-                        ["Cash Flow from Operating Activities", "", ""],
-                        ["Cash Inflows from Operations", "", formatForExcel(cashFlowData.totalOperatingInflows)],
-                        ["Cash Outflows from Operations", `(${formatForExcel(cashFlowData.totalOperatingOutflows)})`, ""],
-                        ["Net Cash Flow from Operating Activities", "", formatForExcel(cashFlowData.netFromOperations)],
-                        ["", "", ""],
-                        ["Cash Flow from Investing Activities", "", ""],
-                         ["Cash Inflows from Investing", "", formatForExcel(Object.values(cashFlowData.investing.inflows).reduce((s:number, a:any) => s + a, 0))],
-                         ["Cash Outflows from Investing", `(${formatForExcel(Object.values(cashFlowData.investing.outflows).reduce((s:number, a:any) => s + a, 0))})`, ""],
-                        ["Net Cash Flow from Investing Activities", "", formatForExcel(cashFlowData.netFromInvesting)],
-                        ["", "", ""],
-                        ["Cash Flow from Financing Activities", "", ""],
-                         ["Cash Inflows from Financing", "", formatForExcel(Object.values(cashFlowData.financing.inflows).reduce((s:number, a:any) => s + a, 0))],
-                         ["Cash Outflows from Financing", `(${formatForExcel(Object.values(cashFlowData.financing.outflows).reduce((s:number, a:any) => s + a, 0))})`, ""],
-                        ["Net Cash Flow from Financing Activities", "", formatForExcel(cashFlowData.netFromFinancing)],
-                        ["", "", ""],
-                        ["Net increase in cash", "", formatForExcel(cashFlowData.netIncreaseInCash)],
-                        ["Cash at beginning of period", "", formatForExcel(cashFlowData.openingBalance)],
-                        ["Cash at end of period", "", formatForExcel(cashFlowData.closingBalance)],
+                        ["Cash Flow from Operating Activities"],
+                        ["Cash received from customers", cashFlowData.totalOperatingInflows.toFixed(2)],
+                        ["Cash paid to suppliers and employees", `(${cashFlowData.totalOperatingOutflows.toFixed(2)})`],
+                        ["Net cash from operating activities", "", cashFlowData.netFromOperations.toFixed(2)],
+                        [],
+                        ["Cash Flow from Investing Activities"],
+                        ...Object.entries(cashFlowData.investing.inflows).map(([desc, amount]) => [desc, amount.toFixed(2)]),
+                        ...Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => [desc, `(${(amount as number).toFixed(2)})`]),
+                        ["Net cash from investing activities", "", cashFlowData.netFromInvesting.toFixed(2)],
+                        [],
+                        ["Cash Flow from Financing Activities"],
+                        ...Object.entries(cashFlowData.financing.inflows).map(([desc, amount]) => [desc, amount.toFixed(2)]),
+                        ...Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => [desc, `(${(amount as number).toFixed(2)})`]),
+                        ["Net cash from financing activities", "", cashFlowData.netFromFinancing.toFixed(2)],
+                        [],
+                        ["Net increase in cash", "", cashFlowData.netIncreaseInCash.toFixed(2)],
+                        ["Cash at beginning of period", "", cashFlowData.openingBalance.toFixed(2)],
+                        ["Cash at end of period", "", cashFlowData.closingBalance.toFixed(2)],
                     ];
+                    data.push([]);
+                    data.push(["DETAILS"]);
+                    data.push(["Operating Activities Details"]);
+                    data.push(["Date", "Description", "Amount"]);
+                    cashFlowData.operatingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                    Object.entries(cashFlowData.operatingOutflows).forEach(([category, { total }]) => data.push([format(new Date(), "PPP"), category, `(${total.toFixed(2)})`]));
+                    data.push([]);
+                    
+                    data.push(["Investing Activities Details"]);
+                    data.push(["Date", "Description", "Amount"]);
+                    cashFlowData.investingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                    cashFlowData.investingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, `(${item.amount.toFixed(2)})`]));
+                    data.push([]);
+
+                    data.push(["Financing Activities Details"]);
+                    data.push(["Date", "Description", "Amount"]);
+                    cashFlowData.financingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                    cashFlowData.financingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, `(${item.amount.toFixed(2)})`]));
                 }
 
                 if (type === 'csv') {
@@ -1574,3 +1634,4 @@ export default function AccountingPage() {
         </div>
     );
 }
+
