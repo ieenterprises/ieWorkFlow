@@ -122,9 +122,16 @@ export default function AccountingPage() {
     const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false);
     
     const [isExporting, setIsExporting] = useState(false);
+    
+    // Refs for all report sections
     const incomeStatementRef = useRef<HTMLDivElement>(null);
     const balanceSheetRef = useRef<HTMLDivElement>(null);
     const cashFlowRef = useRef<HTMLDivElement>(null);
+
+    const incomeStatementDetailsRef = useRef<HTMLDivElement>(null);
+    const balanceSheetDetailsRef = useRef<HTMLDivElement>(null);
+    const cashFlowDetailsRef = useRef<HTMLDivElement>(null);
+
 
     useEffect(() => {
         const manualEntries = generalJournalLedgerEntries.filter(
@@ -568,7 +575,6 @@ export default function AccountingPage() {
             + allTimeManualInvestmentIncome 
             - allTimeManualInterestEx 
             - allTimeManualDividends 
-            - allTimeTaxExpense 
             + allTimeManualCash;
         
         const totalEquity = retainedEarnings + allTimeManualCapital - allTimeManualDrawings;
@@ -718,9 +724,9 @@ export default function AccountingPage() {
             toast({ title: 'Error', description: 'Could not identify business to save the export.', variant: 'destructive' });
             return;
         }
-
+    
         setIsExporting(true);
-
+    
         const reportTitleMap = {
             income: 'Income Statement (Profit or Loss)',
             balance: 'Statement of Financial Position (Balance Sheet)',
@@ -728,30 +734,46 @@ export default function AccountingPage() {
         };
         const reportTitle = reportTitleMap[report];
         const fileName = `${reportTitle.split(' ')[0]}-${new Date().toISOString().split('T')[0]}`;
-        
+    
         try {
             let blob;
             let mimeType;
             let fileExtension;
-
+    
             if (type === 'pdf') {
-                const headerContent = `
-                    <div style="text-align: center; margin-bottom: 20px;">
+                const headerHtml = `
+                    <div style="text-align: center; margin-bottom: 20px; padding: 0 20px;">
                         <h1 style="font-size: 24px; font-weight: bold;">${businessProfile?.name || 'Your Company'}</h1>
                         <p style="font-size: 12px;">${businessProfile?.address || ''}</p>
                         <h2 style="font-size: 18px; font-weight: bold; margin-top: 20px;">${reportTitle}</h2>
                         <p style="font-size: 14px;">For the period ${displayDate}</p>
                     </div>
                 `;
-                const dataRef = report === 'income' ? incomeStatementRef : report === 'balance' ? balanceSheetRef : cashFlowRef;
-                if (dataRef.current) {
+    
+                const reportMap = {
+                    income: { summary: incomeStatementRef, details: incomeStatementDetailsRef },
+                    balance: { summary: balanceSheetRef, details: balanceSheetDetailsRef },
+                    cashflow: { summary: cashFlowRef, details: cashFlowDetailsRef },
+                };
+    
+                const summaryRef = reportMap[report].summary;
+                const detailsRef = reportMap[report].details;
+    
+                if (summaryRef.current && detailsRef.current) {
                     const tempContainer = document.createElement('div');
-                    tempContainer.innerHTML = headerContent + dataRef.current.innerHTML;
+                    tempContainer.innerHTML = `
+                        ${headerHtml}
+                        <h3 style="font-size: 16px; font-weight: bold; margin-top: 20px; padding: 0 20px;">Summary</h3>
+                        ${summaryRef.current.innerHTML}
+                        <hr style="margin: 20px 0;" />
+                        <h3 style="font-size: 16px; font-weight: bold; padding: 0 20px;">Details</h3>
+                        ${detailsRef.current.innerHTML}
+                    `;
                     document.body.appendChild(tempContainer);
-        
+    
                     const canvas = await html2canvas(tempContainer, { scale: 2 });
                     document.body.removeChild(tempContainer);
-        
+    
                     const imgData = canvas.toDataURL('image/png');
                     const pdf = new jsPDF('p', 'mm', 'a4');
                     const pdfWidth = pdf.internal.pageSize.getWidth();
@@ -763,14 +785,14 @@ export default function AccountingPage() {
                     
                     pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
                     heightLeft -= pdf.internal.pageSize.getHeight();
-        
+    
                     while (heightLeft > 0) {
                         position = heightLeft - imgHeight;
                         pdf.addPage();
                         pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
                         heightLeft -= pdf.internal.pageSize.getHeight();
                     }
-
+    
                     blob = pdf.output('blob');
                     mimeType = 'application/pdf';
                     fileExtension = 'pdf';
@@ -788,6 +810,7 @@ export default function AccountingPage() {
                 
                 if (report === 'income') {
                      data = [
+                        ["SUMMARY"],
                         ["Descriptions", `Amount (${currency})`, `Amount (${currency})`],
                         ["Revenue", "", financialSummary.totalRevenue.toFixed(2)],
                         ["Cost of Sales", `(${financialSummary.costOfSales.toFixed(2)})`, ""],
@@ -813,9 +836,42 @@ export default function AccountingPage() {
                         data.push(["Tax Expense", `(${financialSummary.taxExpense.toFixed(2)})`, ""]);
                     }
                     data.push(["Net Profit", "", financialSummary.netProfit.toFixed(2)]);
+                    
+                    data.push([]); // Spacer
+                    data.push(["DETAILS"]);
+                    data.push(["Revenue Details"]);
+                    data.push(["Date", "Customer", "Description", "Amount"]);
+                    revenueData.forEach(item => data.push([format(new Date(item.date), "PPP"), item.customerName, item.description, item.amount.toFixed(2)]));
+                    data.push([]);
+
+                    data.push(["Cost of Sales Details"]);
+                    Object.entries(costOfSalesByCategory).forEach(([category, { items }]) => {
+                        data.push([category]);
+                        data.push(["Date", "Vendor", "Description", "Amount"]);
+                        items.forEach(item => data.push([format(new Date(item.date), "PPP"), item.vendorName, item.description, item.amount.toFixed(2)]));
+                    });
+                    data.push([]);
+                    
+                    data.push(["Operating Expenses Details"]);
+                    Object.entries(operatingExpensesByCategory).forEach(([category, { items }]) => {
+                        data.push([category]);
+                        data.push(["Date", "Vendor", "Description", "Amount"]);
+                        items.forEach(item => data.push([format(new Date(item.date), "PPP"), item.vendorName, item.description, item.amount.toFixed(2)]));
+                    });
+                    data.push([]);
+
+                    data.push(["Other Income & Expenses Details"]);
+                     Object.entries(otherIncomeAndExpenses).forEach(([key, detailData]) => {
+                        if (detailData.items.length > 0) {
+                            data.push([key.replace(/([A-Z])/g, ' $1').trim()]);
+                            data.push(["Date", "Description", "Amount"]);
+                            (detailData.items as any[]).forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
+                        }
+                    });
 
                 } else if (report === 'balance') {
                      data = [
+                        ["SUMMARY"],
                         ["ASSETS", "", ""],
                         ["Current Assets", "", ""],
                         ["Cash and Bank", "", formatForExcel(financialSummary.cashBalance)],
@@ -823,12 +879,12 @@ export default function AccountingPage() {
                         ["Accounts Receivable", "", formatForExcel(financialSummary.accountsReceivable)],
                         ["Inventory", "", formatForExcel(financialSummary.inventoryValue)],
                         ["Total Current Assets", "", formatForExcel(financialSummary.cashBalance + financialSummary.accountsReceivable + financialSummary.inventoryValue)],
-                        ["", "", ""], // Spacer
+                        ["", "", ""],
                         ["Non-Current Assets", "", ""],
                         ...Object.entries(nonCurrentAssetsByCategory).map(([category, {total}]) => [`  ${category}`, formatForExcel(total), ""]),
                         ["Total Non-Current Assets", "", formatForExcel(financialSummary.nonCurrentAssets)],
                         ["Total Assets", "", formatForExcel(financialSummary.totalAssets)],
-                        ["", "", ""], // Spacer
+                        ["", "", ""],
                         ["LIABILITIES AND EQUITY", "", ""],
                         ["Current Liabilities", "", ""],
                         ["Accounts Payable", "", formatForExcel(financialSummary.accountsPayable)],
@@ -836,14 +892,14 @@ export default function AccountingPage() {
                         ...manualTaxPayable.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ...manualShortTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ["Total Current Liabilities", "", formatForExcel(financialSummary.totalCurrentLiabilities)],
-                         ["", "", ""], // Spacer
+                         ["", "", ""],
                         ["Non-Current Liabilities", "", ""],
                          ...manualLongTermLoans.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ...manualLeaseLiabilities.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ...manualDeferredTaxes.map(item => [`  ${item.description}`, formatForExcel(item.amount), ""]),
                         ["Total Non-Current Liabilities", "", formatForExcel(financialSummary.totalNonCurrentLiabilities)],
                         ["Total Liabilities", "", formatForExcel(financialSummary.totalLiabilities)],
-                         ["", "", ""], // Spacer
+                         ["", "", ""],
                         ["Equity", "", ""],
                         ["Owner's Capital", "", formatForExcel(financialSummary.ownersCapital)],
                         ["Retained Earnings", "", formatForExcel(financialSummary.retainedEarnings)],
@@ -853,6 +909,7 @@ export default function AccountingPage() {
                     ];
                 } else if (report === 'cashflow') {
                     data = [
+                        ["SUMMARY"],
                         ["Cash Flow from Operating Activities", "", ""],
                         ["Cash Inflows from Operations", "", formatForExcel(cashFlowData.totalOperatingInflows)],
                         ["Cash Outflows from Operations", `(${formatForExcel(cashFlowData.totalOperatingOutflows)})`, ""],
@@ -906,7 +963,7 @@ export default function AccountingPage() {
                     fileExtension = 'doc';
                 }
             }
-
+    
             if (blob) {
                 const file = new File([blob], `${fileName}.${fileExtension}`, { type: mimeType });
                 const filePath = `generated_documents/${file.name}`;
@@ -1130,13 +1187,13 @@ export default function AccountingPage() {
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </CardHeader>
-                        <CardContent ref={incomeStatementRef}>
+                        <CardContent>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
                                     <TabsTrigger value="details">Details</TabsTrigger>
                                 </TabsList>
-                                <TabsContent value="summary">
+                                <TabsContent value="summary" ref={incomeStatementRef}>
                                      <Table>
                                         <TableBody>
                                             <TableRow>
@@ -1215,7 +1272,7 @@ export default function AccountingPage() {
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
-                                <TabsContent value="details" className="space-y-6">
+                                <TabsContent value="details" className="space-y-6" ref={incomeStatementDetailsRef}>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Revenue Details</h3>
                                         <Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{revenueData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Revenue</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.totalRevenue)}</TableCell></TableRow></TableFooter></Table>
@@ -1263,13 +1320,13 @@ export default function AccountingPage() {
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </CardHeader>
-                        <CardContent ref={balanceSheetRef}>
+                        <CardContent>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
                                     <TabsTrigger value="details">Details</TabsTrigger>
                                 </TabsList>
-                                <TabsContent value="summary">
+                                <TabsContent value="summary" ref={balanceSheetRef}>
                                     <Table>
                                         <TableBody>
                                             <TableRow className="bg-muted/50 font-bold"><TableCell colSpan={3}>ASSETS</TableCell></TableRow>
@@ -1315,7 +1372,7 @@ export default function AccountingPage() {
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
-                                <TabsContent value="details" className="space-y-6">
+                                <TabsContent value="details" className="space-y-6" ref={balanceSheetDetailsRef}>
                                     <div><h3 className="text-lg font-semibold mb-2">Accounts Receivable Details</h3><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Job Order #</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader><TableBody>{accountsReceivableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.jobOrderNumber}</TableCell><TableCell className="text-right">{currencyFormatter(item.balanceDue)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Receivable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Inventory Details</h3><Table><TableHeader><TableRow><TableHead>Item Name</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total Value</TableHead></TableRow></TableHeader><TableBody>{inventoryDetails.map(item => <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currencyFormatter(item.price)}</TableCell><TableCell className="text-right">{currencyFormatter(item.totalValue)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Inventory Value</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Non-Current Asset Details</h3>{Object.entries(nonCurrentAssetsByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-4"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Net Book Value</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index: number) => <TableRow key={index}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.netBookValue || item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={2} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}</div>
@@ -1349,13 +1406,13 @@ export default function AccountingPage() {
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </CardHeader>
-                        <CardContent ref={cashFlowRef}>
+                        <CardContent>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
                                     <TabsTrigger value="details">Details</TabsTrigger>
                                 </TabsList>
-                                <TabsContent value="summary">
+                                <TabsContent value="summary" ref={cashFlowRef}>
                                     <Table>
                                         <TableBody>
                                             <TableRow className="font-semibold"><TableCell colSpan={2}>Cash Flow from Operating Activities</TableCell></TableRow>
@@ -1376,7 +1433,7 @@ export default function AccountingPage() {
                                         </TableBody>
                                     </Table>
                                 </TabsContent>
-                                <TabsContent value="details" className="space-y-6">
+                                <TabsContent value="details" className="space-y-6" ref={cashFlowDetailsRef}>
                                     <div><h3 className="text-lg font-semibold mb-2">Operating Activities</h3><h4 className="font-semibold mb-2">Cash Inflows</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{cashFlowData.operatingInflowItems.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={2} className="font-bold">Total Operating Inflows</TableCell><TableCell className="text-right font-bold">{currencyFormatter(cashFlowData.totalOperatingInflows)}</TableCell></TableRow></TableFooter></Table><h4 className="font-semibold mb-2 mt-4">Cash Outflows</h4><Table><TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{Object.entries(cashFlowData.operatingOutflows).map(([category, { total }]) => (<TableRow key={category}><TableCell>{category}</TableCell><TableCell className="text-right">({currencyFormatter(total)})</TableCell></TableRow>))}</TableBody><TableFooter><TableRow><TableCell className="font-bold">Total Operating Outflows</TableCell><TableCell className="text-right font-bold">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Investing Activities</h3><h4 className="font-semibold mb-2">Cash Inflows</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{cashFlowData.investingInflowItems.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody></Table><h4 className="font-semibold mb-2 mt-4">Cash Outflows</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{cashFlowData.investingOutflowItems.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">({currencyFormatter(item.amount)})</TableCell></TableRow>)}</TableBody></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Financing Activities</h3><h4 className="font-semibold mb-2">Cash Inflows</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{cashFlowData.financingInflowItems.map((item, index) => (<TableRow key={index}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>))}</TableBody></Table><h4 className="font-semibold mb-2 mt-4">Cash Outflows</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{cashFlowData.financingOutflowItems.map((item, index) => (<TableRow key={index}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">({currencyFormatter(item.amount)})</TableCell></TableRow>))}</TableBody></Table></div>
@@ -1517,11 +1574,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
-
-
-    
-
-
-
-    
