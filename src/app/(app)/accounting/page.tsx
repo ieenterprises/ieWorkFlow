@@ -80,6 +80,7 @@ export default function AccountingPage() {
         addGeneralJournalLedgerEntry,
         updateGeneralJournalLedgerEntry,
         deleteGeneralJournalLedgerEntry,
+        businessProfile,
     } = useSettings();
 
     const [date, setDate] = useState<DateRange | undefined>({
@@ -589,37 +590,83 @@ export default function AccountingPage() {
     
     const handleExport = async (type: 'pdf' | 'csv' | 'word', report: 'income' | 'balance' | 'cashflow') => {
         setIsExporting(true);
-        const reportTitle = report === 'income' ? 'Income-Statement' : report === 'balance' ? 'Balance-Sheet' : 'Cash-Flow-Statement';
-        const fileName = `${reportTitle}-${new Date().toISOString().split('T')[0]}`;
+    
+        const reportTitleMap = {
+            income: 'Income Statement (Profit or Loss)',
+            balance: 'Statement of Financial Position (Balance Sheet)',
+            cashflow: 'Cash Flow Statement (Direct Method)'
+        };
+        const reportTitle = reportTitleMap[report];
+        const fileName = `${reportTitle.split(' ')[0]}-${new Date().toISOString().split('T')[0]}`;
         const dataRef = report === 'income' ? incomeStatementRef : report === 'balance' ? balanceSheetRef : cashFlowRef;
-
+    
+        const headerContent = `
+            <div style="text-align: center; margin-bottom: 20px;">
+                <h1 style="font-size: 24px; font-weight: bold;">${businessProfile?.name || 'Your Company'}</h1>
+                <p style="font-size: 12px;">${businessProfile?.address || ''}</p>
+                <h2 style="font-size: 18px; font-weight: bold; margin-top: 20px;">${reportTitle}</h2>
+                <p style="font-size: 14px;">For the period ${displayDate}</p>
+            </div>
+        `;
+    
         if (type === 'pdf') {
             if (dataRef.current) {
-                const canvas = await html2canvas(dataRef.current, { scale: 2 });
+                const tempContainer = document.createElement('div');
+                tempContainer.innerHTML = headerContent + dataRef.current.innerHTML;
+                document.body.appendChild(tempContainer);
+    
+                const canvas = await html2canvas(tempContainer, { scale: 2 });
+                document.body.removeChild(tempContainer);
+    
                 const imgData = canvas.toDataURL('image/png');
                 const pdf = new jsPDF('p', 'mm', 'a4');
                 const pdfWidth = pdf.internal.pageSize.getWidth();
-                const pdfHeight = pdf.internal.pageSize.getHeight();
                 const imgProps = pdf.getImageProperties(imgData);
                 const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+                
                 let heightLeft = imgHeight;
                 let position = 0;
+                
                 pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-                heightLeft -= pdfHeight;
+                heightLeft -= pdf.internal.pageSize.getHeight();
+    
                 while (heightLeft > 0) {
                     position = heightLeft - imgHeight;
                     pdf.addPage();
                     pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-                    heightLeft -= pdfHeight;
+                    heightLeft -= pdf.internal.pageSize.getHeight();
                 }
+                
                 pdf.save(`${fileName}.pdf`);
             }
         } else if (type === 'csv' || type === 'word') {
             const tableEl = dataRef.current?.querySelector('table');
             if (tableEl) {
+                const headerRows = [
+                    [businessProfile?.name || 'Your Company'],
+                    [reportTitle],
+                    [`For the period ${displayDate}`],
+                    [] // Empty row for spacing
+                ];
+    
+                const tableData = Array.from(tableEl.querySelectorAll('tr')).map(tr => 
+                    Array.from(tr.querySelectorAll('th, td')).map(cell => {
+                        let cellText = cell.innerText;
+                        // Clean for CSV: remove currency and handle negative parentheses
+                        if (type === 'csv') {
+                           cellText = cellText.replace(new RegExp(currency.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '');
+                           if (cellText.startsWith('(') && cellText.endsWith(')')) {
+                               cellText = '-' + cellText.substring(1, cellText.length - 1);
+                           }
+                           return cellText.trim();
+                        }
+                        return cellText;
+                    })
+                );
+    
                 if (type === 'csv') {
-                    const csv = Papa.unparse(Array.from(tableEl.querySelectorAll('tr')).map(tr => Array.from(tr.querySelectorAll('th, td')).map(cell => cell.innerText)));
-                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const csvContent = Papa.unparse(headerRows.concat(tableData));
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
                     const link = document.createElement("a");
                     link.href = URL.createObjectURL(blob);
                     link.setAttribute("download", `${fileName}.csv`);
@@ -627,10 +674,15 @@ export default function AccountingPage() {
                     link.click();
                     document.body.removeChild(link);
                 } else { // Word
+                     const tempDiv = document.createElement('div');
+                     tempDiv.innerHTML = headerContent;
+                     const tableClone = tableEl.cloneNode(true) as HTMLElement;
+                     tempDiv.appendChild(tableClone);
+                     
                      const htmlContent = `
                         <html>
                             <head><title>${reportTitle}</title></head>
-                            <body>${tableEl.outerHTML}</body>
+                            <body>${tempDiv.innerHTML}</body>
                         </html>
                     `;
                     const blob = new Blob([htmlContent], { type: 'application/msword' });
@@ -1043,7 +1095,7 @@ export default function AccountingPage() {
                                             {manualDeferredTaxes.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalNonCurrentLiabilities)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold border-t"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+                                            <TableRow className="font-bold"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
 
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
