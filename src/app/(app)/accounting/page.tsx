@@ -342,6 +342,12 @@ export default function AccountingPage() {
             if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
         });
+
+        manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
+            const categoryKey = `Accrued Expense: ${expense.description}`;
+            if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
+            cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
+        });
         
         
         const depreciationData = allRequests
@@ -369,6 +375,7 @@ export default function AccountingPage() {
 
         const periodManualCostOfSales = manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualOpEx = manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
+        const periodManualAccruedEx = manualAccruedExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualInterestEx = manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualTaxPayable = manualTaxPayable.filter(item => isWithinInterval(new Date(item.date), periodInterval)).reduce((sum, item) => sum + item.amount, 0);
         
@@ -390,7 +397,7 @@ export default function AccountingPage() {
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + periodManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + totalDepreciation + periodManualInterestEx;
+        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + periodManualAccruedEx + totalDepreciation + periodManualInterestEx;
         const operatingProfit = grossProfit - operatingExpenses;
         const periodManualInvestmentIncome = manualInvestmentIncome.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const profitBeforeTax = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome;
@@ -484,11 +491,12 @@ export default function AccountingPage() {
             const nbv = req.totalCost - accumulatedDepreciation;
             return sum + (((req as any).saleDetails?.salePrice || 0) - nbv);
         }, 0);
+        const allTimeManualAccruedEx = manualAccruedExpenses.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
         const allTimeTaxPayable = manualTaxPayable.reduce((s,i)=>s+i.amount,0);
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxPayable;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal - allTimeManualAccruedEx + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxPayable;
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -952,7 +960,7 @@ export default function AccountingPage() {
                                     {renderAdjustmentCategory("Cash or Funds in Bank", 'cash', manualCash, totalManualCash)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Current Liabilities</p>
-                                    {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses)}
+                                    {renderAdjustmentCategory("Accrued Expenses", 'accruedExpenses', manualAccruedExpenses, totalManualAccruedExpenses, "e.g., Salaries incurred but not yet paid.")}
                                     {renderAdjustmentCategory("VAT/WHT/PAYE Payable", 'taxPayable', manualTaxPayable, totalManualTaxPayable)}
                                     <Separator />
                                     <p className="font-bold text-md pt-2">Non-Current Liabilities</p>
@@ -1540,11 +1548,3 @@ export default function AccountingPage() {
         </div>
     );
 }
-
-
-
-
-
-
-
-    
