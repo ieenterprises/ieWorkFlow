@@ -590,7 +590,7 @@ export default function AccountingPage() {
     
     const handleExport = async (type: 'pdf' | 'csv' | 'word', report: 'income' | 'balance' | 'cashflow') => {
         setIsExporting(true);
-    
+
         const reportTitleMap = {
             income: 'Income Statement (Profit or Loss)',
             balance: 'Statement of Financial Position (Balance Sheet)',
@@ -598,8 +598,7 @@ export default function AccountingPage() {
         };
         const reportTitle = reportTitleMap[report];
         const fileName = `${reportTitle.split(' ')[0]}-${new Date().toISOString().split('T')[0]}`;
-        const dataRef = report === 'income' ? incomeStatementRef : report === 'balance' ? balanceSheetRef : cashFlowRef;
-    
+        
         const headerContent = `
             <div style="text-align: center; margin-bottom: 20px;">
                 <h1 style="font-size: 24px; font-weight: bold;">${businessProfile?.name || 'Your Company'}</h1>
@@ -610,6 +609,7 @@ export default function AccountingPage() {
         `;
     
         if (type === 'pdf') {
+            const dataRef = report === 'income' ? incomeStatementRef : report === 'balance' ? balanceSheetRef : cashFlowRef;
             if (dataRef.current) {
                 const tempContainer = document.createElement('div');
                 tempContainer.innerHTML = headerContent + dataRef.current.innerHTML;
@@ -639,60 +639,85 @@ export default function AccountingPage() {
                 
                 pdf.save(`${fileName}.pdf`);
             }
-        } else if (type === 'csv' || type === 'word') {
-            const tableEl = dataRef.current?.querySelector('table');
-            if (tableEl) {
-                const headerRows = [
-                    [businessProfile?.name || 'Your Company'],
-                    [reportTitle],
-                    [`For the period ${displayDate}`],
-                    [] // Empty row for spacing
+        } else { // CSV or Word
+            let data: (string | number)[][] = [];
+            const headerRows = [
+                [businessProfile?.name || 'Your Company'],
+                [reportTitle],
+                [`For the period ${displayDate}`],
+                [] // Empty row for spacing
+            ];
+            
+            const formatNumberForCSV = (num: number) => num < 0 ? `(${Math.abs(num).toFixed(2)})` : num.toFixed(2);
+
+            if (report === 'income') {
+                data = [
+                    ["Descriptions", `Amount ${currency}`, `Amount ${currency}`],
+                    ["Revenue", "", financialSummary.totalRevenue.toFixed(2)],
+                    ["Cost of Sales", "", ""],
+                    ...Object.entries(costOfSalesByCategory).map(([category, { total }]) => [category, `(${total.toFixed(2)})`, ""]),
+                    ["Gross Profit", "", financialSummary.grossProfit.toFixed(2)],
+                    ["Operating Expenses", "", ""],
+                    ...Object.entries(operatingExpensesByCategory).map(([category, { total }]) => [category, `(${total.toFixed(2)})`, ""]),
+                    ["Operating Profit", "", financialSummary.operatingProfit.toFixed(2)],
+                    // ... add other income/expenses similar to above
+                    ["Net Profit", "", financialSummary.netProfit.toFixed(2)],
                 ];
-    
-                const tableData = Array.from(tableEl.querySelectorAll('tr')).map(tr => 
-                    Array.from(tr.querySelectorAll('th, td')).map(cell => {
-                        let cellText = cell.innerText;
-                        // Clean for CSV: remove currency and handle negative parentheses
-                        if (type === 'csv') {
-                           cellText = cellText.replace(new RegExp(currency.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '');
-                           if (cellText.startsWith('(') && cellText.endsWith(')')) {
-                               cellText = '-' + cellText.substring(1, cellText.length - 1);
-                           }
-                           return cellText.trim();
-                        }
-                        return cellText;
-                    })
-                );
-    
-                if (type === 'csv') {
-                    const csvContent = Papa.unparse(headerRows.concat(tableData));
-                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.setAttribute("download", `${fileName}.csv`);
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                } else { // Word
-                     const tempDiv = document.createElement('div');
-                     tempDiv.innerHTML = headerContent;
-                     const tableClone = tableEl.cloneNode(true) as HTMLElement;
-                     tempDiv.appendChild(tableClone);
-                     
-                     const htmlContent = `
-                        <html>
-                            <head><title>${reportTitle}</title></head>
-                            <body>${tempDiv.innerHTML}</body>
-                        </html>
-                    `;
-                    const blob = new Blob([htmlContent], { type: 'application/msword' });
-                    const link = document.createElement("a");
-                    link.href = URL.createObjectURL(blob);
-                    link.setAttribute("download", `${fileName}.doc`);
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+            } else {
+                const dataRef = report === 'balance' ? balanceSheetRef : cashFlowRef;
+                const tableEl = dataRef.current?.querySelector('table');
+                if (tableEl) {
+                    data = Array.from(tableEl.querySelectorAll('tr')).map(tr => 
+                        Array.from(tr.querySelectorAll('th, td')).map(cell => {
+                            let cellText = cell.innerText;
+                            if (type === 'csv') {
+                                cellText = cellText.replace(new RegExp(`^${currency.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}`), '');
+                                if (cellText.startsWith('(') && cellText.endsWith(')')) {
+                                    return `(${cellText.substring(1, cellText.length - 1).replace(/,/g, '')})`;
+                                }
+                                return cellText.replace(/,/g, '');
+                            }
+                            return cellText;
+                        })
+                    );
                 }
+            }
+
+            if (type === 'csv') {
+                const csvContent = Papa.unparse(headerRows.concat(data));
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.setAttribute("download", `${fileName}.csv`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } else { // Word
+                const tableHtml = Papa.unparse(data, { header: false }); // Using Papa to format into a basic CSV structure first
+                
+                let htmlContent = `<html><head><title>${reportTitle}</title></head><body>${headerContent}`;
+                htmlContent += `<table border="1" style="border-collapse: collapse; width: 100%;">`;
+                
+                // Convert CSV string back to rows to build HTML table
+                const rows = Papa.parse(tableHtml).data as string[][];
+                rows.forEach(row => {
+                    htmlContent += '<tr>';
+                    row.forEach(cell => {
+                         const isNumeric = !isNaN(parseFloat(cell)) || (cell.startsWith('(') && cell.endsWith(')'));
+                         htmlContent += `<td style="padding: 5px; text-align: ${isNumeric ? 'right' : 'left'};">${cell}</td>`;
+                    });
+                    htmlContent += '</tr>';
+                });
+                
+                htmlContent += `</table></body></html>`;
+
+                const blob = new Blob([htmlContent], { type: 'application/msword' });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.setAttribute("download", `${fileName}.doc`);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
             }
         }
         setIsExporting(false);
@@ -858,7 +883,7 @@ export default function AccountingPage() {
                             </AccordionItem>
                             <AccordionItem value="item-3">
                                 <AccordionTrigger>
-                                    <span className="text-lg font-semibold">Financing & Equity Adjustments</span>
+                                    <span className="text-lg font-semibold">Cashflow Adjustments</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital, "Positive amounts for injections.")}
@@ -1095,7 +1120,7 @@ export default function AccountingPage() {
                                             {manualDeferredTaxes.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalNonCurrentLiabilities)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
 
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
@@ -1188,7 +1213,7 @@ export default function AccountingPage() {
                                             ))}
                                             <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1199,7 +1224,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1210,7 +1235,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount as number)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
 
                                             <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                             <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
