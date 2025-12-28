@@ -370,7 +370,7 @@ export default function AccountingPage() {
         const periodManualCostOfSales = manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualOpEx = manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
         const periodManualInterestEx = manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
-        const periodManualTaxPayable = manualTaxPayable.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
+        const periodManualTaxPayable = manualTaxPayable.filter(item => isWithinInterval(new Date(item.date), periodInterval)).reduce((sum, item) => sum + item.amount, 0);
         
         const interestExpenseByCategory: Record<string, { total: number; items: any[] }> = {};
         manualInterestExpense.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
@@ -383,17 +383,18 @@ export default function AccountingPage() {
         if (periodManualTaxPayable > 0) {
             taxExpenseByCategory['Tax Expense'] = { total: periodManualTaxPayable, items: [] };
         }
-
-        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory, ...interestExpenseByCategory, ...taxExpenseByCategory };
+        
+        const operatingExpensesByCategory = { ...cashOperatingExpensesByCategory, ...depreciationByCategory, ...interestExpenseByCategory };
         const totalDepreciation = depreciationData.reduce((sum, item) => sum + item.amount, 0);
-
+        
         const totalRevenue = revenueData.reduce((acc, item) => acc + item.amount, 0);
         const costOfSales = costOfSalesData.reduce((acc, item) => acc + item.amount, 0) + periodManualCostOfSales;
         const grossProfit = totalRevenue - costOfSales;
-        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + totalDepreciation + periodManualInterestEx + periodManualTaxPayable;
+        const operatingExpenses = cashOperatingExpensesData.reduce((acc, item) => acc + item.amount, 0) + periodManualOpEx + totalDepreciation + periodManualInterestEx;
         const operatingProfit = grossProfit - operatingExpenses;
         const periodManualInvestmentIncome = manualInvestmentIncome.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).reduce((s,i)=>s+i.amount,0);
-        const netProfit = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome;
+        const profitBeforeTax = operatingProfit + gainLossOnDisposal + periodManualInvestmentIncome;
+        const netProfit = profitBeforeTax - periodManualTaxPayable;
         
         // --- BALANCE SHEET (All Time) ---
         const allTimeProceedsFromSale = allRequests
@@ -485,8 +486,9 @@ export default function AccountingPage() {
         }, 0);
         const allTimeManualInvestmentIncome = manualInvestmentIncome.reduce((s,i)=>s+i.amount,0);
         const allTimeManualInterestExpense = manualInterestExpense.reduce((s,i)=>s+i.amount,0);
+        const allTimeTaxPayable = manualTaxPayable.reduce((s,i)=>s+i.amount,0);
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - totalManualInterestExpense - totalManualDividends - totalManualTaxPayable;
+        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxPayable;
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -583,6 +585,8 @@ export default function AccountingPage() {
             totalLiabilities, 
             ownersCapital: totalManualCapital, drawings: totalManualDrawings, retainedEarnings, totalEquity,
             totalLiabilitiesAndEquity, 
+            taxExpense: periodManualTaxPayable,
+            profitBeforeTax,
         };
 
         return { financialSummary, revenueData, costOfSalesByCategory, operatingExpensesByCategory, nonCurrentAssetsByCategory, accountsReceivableDetails, inventoryDetails, accountsPayableDetails, cashFlowData, manualAssetItems, fixedAssetsData };
@@ -690,12 +694,12 @@ export default function AccountingPage() {
                             financialSummary.gainLossOnDisposal.toFixed(2)
                         ]);
                     }
-                    if (manualInvestmentIncome.reduce((s,i)=>s+i.amount,0) > 0) {
-                        data.push([
-                            "Investment Income/Interest",
-                            "",
-                            manualInvestmentIncome.reduce((s,i)=>s+i.amount,0).toFixed(2)
-                        ]);
+                    if (totalManualInvestmentIncome > 0) {
+                        data.push(["Investment Income/Interest", "", totalManualInvestmentIncome.toFixed(2)]);
+                    }
+                    data.push(["Profit Before Tax", "", financialSummary.profitBeforeTax.toFixed(2)]);
+                    if (financialSummary.taxExpense > 0) {
+                        data.push(["Tax Expense", `(${financialSummary.taxExpense.toFixed(2)})`, ""]);
                     }
                     data.push(["Net Profit", "", financialSummary.netProfit.toFixed(2)]);
 
@@ -1062,7 +1066,7 @@ export default function AccountingPage() {
                                                     <TableCell></TableCell>
                                                 </TableRow>
                                             ))}
-                                             <TableRow className="font-bold border-t">
+                                            <TableRow className="font-bold border-t">
                                                 <TableCell>Operating Profit</TableCell>
                                                 <TableCell></TableCell>
                                                 <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
@@ -1080,6 +1084,13 @@ export default function AccountingPage() {
                                                     <TableCell></TableCell>
                                                     <TableCell className="text-right">{currencyFormatter(totalManualInvestmentIncome)}</TableCell>
                                                 </TableRow>
+                                            )}
+                                            {financialSummary.taxExpense > 0 && (
+                                                 <TableRow>
+                                                    <TableCell className="font-semibold pt-4">Tax Expense</TableCell>
+                                                    <TableCell className="text-right">({currencyFormatter(financialSummary.taxExpense)})</TableCell>
+                                                    <TableCell></TableCell>
+                                                 </TableRow>
                                             )}
                                              <TableRow className="font-bold">
                                                 <TableCell>Net Profit</TableCell>
@@ -1302,7 +1313,7 @@ export default function AccountingPage() {
                                             ))}
                                             <TableRow className="border-t"><TableCell className="pl-8 font-semibold">Total Cash and Bank Outflows</TableCell><TableCell className="text-right font-semibold">({currencyFormatter(cashFlowData.totalOperatingOutflows)})</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Operating Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromOperations)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Investing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1313,7 +1324,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.investing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Investing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromInvesting)}</TableCell></TableRow>
                                             
                                             <TableRow className="font-semibold pt-4"><TableCell colSpan={2}>Cash Flow from Financing Activities</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-8 font-medium">Cash Inflows:</TableCell><TableCell></TableCell></TableRow>
@@ -1324,7 +1335,7 @@ export default function AccountingPage() {
                                             {Object.entries(cashFlowData.financing.outflows).map(([desc, amount]) => (
                                                 <TableRow key={desc}><TableCell className="pl-12">{desc}</TableCell><TableCell className="text-right">({currencyFormatter(amount as number)})</TableCell></TableRow>
                                             ))}
-                                            <TableRow className="font-bold"><TableCell className="pl-8">Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t-2 border-b-2 border-black"><TableCell>Net Cash Flow from Financing Activities</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.netFromFinancing)}</TableCell></TableRow>
 
                                             <TableRow className="border-t font-semibold"><TableCell>Net increase in cash for the period</TableCell><TableCell className="text-right font-semibold">{currencyFormatter(cashFlowData.netIncreaseInCash)}</TableCell></TableRow>
                                             <TableRow><TableCell className="">Cash and Bank at beginning of period</TableCell><TableCell className="text-right">{currencyFormatter(cashFlowData.openingBalance)}</TableCell></TableRow>
@@ -1534,3 +1545,6 @@ export default function AccountingPage() {
 
 
 
+
+
+    
