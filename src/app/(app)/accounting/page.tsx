@@ -504,7 +504,17 @@ export default function AccountingPage() {
         const allTimeDeferredTaxes = manualDeferredTaxes.reduce((s,i)=>s+i.amount,0);
         const allTimeTaxExpense = allTimeTaxPayable + allTimeDeferredTaxes;
 
-        const retainedEarnings = allTimeRevenueTotal - allTimeCosTotal - allTimeOpExTotal - allTimeDepreciationTotal - allTimeManualAccruedEx + allTimeGainLossOnDisposal + allTimeManualInvestmentIncome - allTimeManualInterestExpense - totalManualDividends - allTimeTaxExpense;
+        const retainedEarnings = allTimeRevenueTotal 
+            - allTimeCosTotal 
+            - allTimeOpExTotal 
+            - allTimeDepreciationTotal 
+            - allTimeManualAccruedEx 
+            + allTimeGainLossOnDisposal 
+            + allTimeManualInvestmentIncome 
+            - allTimeManualInterestExpense 
+            - totalManualDividends 
+            - allTimeTaxExpense 
+            + totalManualCash; // Add manual cash adjustments to equity
         
         const totalEquity = retainedEarnings + totalManualCapital - totalManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
@@ -1548,3 +1558,6 @@ export default function AccountingPage() {
 
     
 
+
+
+    
