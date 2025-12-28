@@ -1,6 +1,10 @@
+
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
+import Papa from "papaparse";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSettings } from "@/hooks/use-settings";
@@ -10,7 +14,8 @@ import { format, startOfYear, endOfYear, isWithinInterval } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen, Check, Building } from "lucide-react";
+import { Calendar as CalendarIcon, PlusCircle, Trash2, Edit, BookOpen, Check, Building, MoreHorizontal, FileDown, Loader2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
@@ -109,6 +114,11 @@ export default function AccountingPage() {
     const [editingCategory, setEditingCategory] = useState<AdjustmentCategory | null>(null);
     const [isJournalSelectOpen, setIsJournalSelectOpen] = useState(false);
     const [isAssetSelectOpen, setIsAssetSelectOpen] = useState(false);
+    
+    const [isExporting, setIsExporting] = useState(false);
+    const incomeStatementRef = useRef<HTMLDivElement>(null);
+    const balanceSheetRef = useRef<HTMLDivElement>(null);
+    const cashFlowRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const manualEntries = generalJournalLedgerEntries.filter(
@@ -577,6 +587,65 @@ export default function AccountingPage() {
 
     const displayDate = date?.to ? `${format(date.from!, "LLL dd, y")} - ${format(date.to, "LLL dd, y")}` : date?.from ? format(date.from, "LLL dd, y") : format(new Date(), "MMMM dd, yyyy");
     
+    const handleExport = async (type: 'pdf' | 'csv' | 'word', report: 'income' | 'balance' | 'cashflow') => {
+        setIsExporting(true);
+        const reportTitle = report === 'income' ? 'Income-Statement' : report === 'balance' ? 'Balance-Sheet' : 'Cash-Flow-Statement';
+        const fileName = `${reportTitle}-${new Date().toISOString().split('T')[0]}`;
+        const dataRef = report === 'income' ? incomeStatementRef : report === 'balance' ? balanceSheetRef : cashFlowRef;
+
+        if (type === 'pdf') {
+            if (dataRef.current) {
+                const canvas = await html2canvas(dataRef.current, { scale: 2 });
+                const imgData = canvas.toDataURL('image/png');
+                const pdf = new jsPDF('p', 'mm', 'a4');
+                const pdfWidth = pdf.internal.pageSize.getWidth();
+                const pdfHeight = pdf.internal.pageSize.getHeight();
+                const imgProps = pdf.getImageProperties(imgData);
+                const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+                let heightLeft = imgHeight;
+                let position = 0;
+                pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+                heightLeft -= pdfHeight;
+                while (heightLeft > 0) {
+                    position = heightLeft - imgHeight;
+                    pdf.addPage();
+                    pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+                    heightLeft -= pdfHeight;
+                }
+                pdf.save(`${fileName}.pdf`);
+            }
+        } else if (type === 'csv' || type === 'word') {
+            const tableEl = dataRef.current?.querySelector('table');
+            if (tableEl) {
+                if (type === 'csv') {
+                    const csv = Papa.unparse(Array.from(tableEl.querySelectorAll('tr')).map(tr => Array.from(tr.querySelectorAll('th, td')).map(cell => cell.innerText)));
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.setAttribute("download", `${fileName}.csv`);
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                } else { // Word
+                     const htmlContent = `
+                        <html>
+                            <head><title>${reportTitle}</title></head>
+                            <body>${tableEl.outerHTML}</body>
+                        </html>
+                    `;
+                    const blob = new Blob([htmlContent], { type: 'application/msword' });
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.setAttribute("download", `${fileName}.doc`);
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }
+            }
+        }
+        setIsExporting(false);
+    };
+    
     const renderAdjustmentCategory = (
         title: string,
         category: AdjustmentCategory,
@@ -737,7 +806,7 @@ export default function AccountingPage() {
                             </AccordionItem>
                             <AccordionItem value="item-3">
                                 <AccordionTrigger>
-                                    <span className="text-lg font-semibold">Cashflow Adjustment</span>
+                                    <span className="text-lg font-semibold">Financing & Equity Adjustments</span>
                                 </AccordionTrigger>
                                 <AccordionContent className="pt-4 space-y-4">
                                     {renderAdjustmentCategory("Owner's Capital", 'capital', manualCapital, totalManualCapital, "Positive amounts for injections.")}
@@ -765,11 +834,26 @@ export default function AccountingPage() {
                 
                 <TabsContent value="income-statement">
                     <Card>
-                        <CardHeader>
-                            <CardTitle>Income Statement (Profit or Loss)</CardTitle>
-                            <CardDescription>For the period {displayDate}</CardDescription>
+                        <CardHeader className="flex flex-row items-center justify-between">
+                            <div>
+                                <CardTitle>Income Statement (Profit or Loss)</CardTitle>
+                                <CardDescription>For the period {displayDate}</CardDescription>
+                            </div>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" disabled={isExporting}>
+                                        {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4" />}
+                                        Export
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>
+                                    <DropdownMenuItem onSelect={() => handleExport('pdf', 'income')}>as PDF</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('csv', 'income')}>as Excel (CSV)</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('word', 'income')}>as Word</DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent ref={incomeStatementRef}>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
@@ -894,11 +978,26 @@ export default function AccountingPage() {
 
                 <TabsContent value="balance-sheet">
                      <Card>
-                        <CardHeader>
-                            <CardTitle>Statement of Financial Position (Balance Sheet)</CardTitle>
-                            <CardDescription>As at {format(date?.to || new Date(), "MMMM dd, yyyy")}</CardDescription>
+                        <CardHeader className="flex flex-row items-center justify-between">
+                            <div>
+                                <CardTitle>Statement of Financial Position (Balance Sheet)</CardTitle>
+                                <CardDescription>As at {format(date?.to || new Date(), "MMMM dd, yyyy")}</CardDescription>
+                            </div>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" disabled={isExporting}>
+                                        {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4" />}
+                                        Export
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>
+                                    <DropdownMenuItem onSelect={() => handleExport('pdf', 'balance')}>as PDF</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('csv', 'balance')}>as Excel (CSV)</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('word', 'balance')}>as Word</DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent ref={balanceSheetRef}>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
@@ -944,7 +1043,7 @@ export default function AccountingPage() {
                                             {manualDeferredTaxes.map(item => (<TableRow key={item.id}><TableCell className="pl-12 italic">{item.description}</TableCell><TableCell className="text-right italic">{currencyFormatter(item.amount)}</TableCell><TableCell></TableCell></TableRow>))}
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Non-Current Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.totalNonCurrentLiabilities)}</TableCell></TableRow>
 
-                                            <TableRow className="font-bold"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
+                                            <TableRow className="font-bold border-t"><TableCell>Total Liabilities</TableCell><TableCell></TableCell><TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.totalLiabilities)}</TableCell></TableRow>
 
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
@@ -995,11 +1094,26 @@ export default function AccountingPage() {
 
                 <TabsContent value="cash-flow">
                      <Card>
-                        <CardHeader>
-                            <CardTitle>Cash Flow Statement (Direct Method)</CardTitle>
-                            <CardDescription>For the period {displayDate}</CardDescription>
+                        <CardHeader className="flex flex-row items-center justify-between">
+                            <div>
+                                <CardTitle>Cash Flow Statement (Direct Method)</CardTitle>
+                                <CardDescription>For the period {displayDate}</CardDescription>
+                            </div>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" disabled={isExporting}>
+                                        {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4" />}
+                                        Export
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>
+                                    <DropdownMenuItem onSelect={() => handleExport('pdf', 'cashflow')}>as PDF</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('csv', 'cashflow')}>as Excel (CSV)</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={() => handleExport('word', 'cashflow')}>as Word</DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent ref={cashFlowRef}>
                             <Tabs defaultValue="summary">
                                 <TabsList className="mb-4">
                                     <TabsTrigger value="summary">Summary</TabsTrigger>
@@ -1249,3 +1363,4 @@ export default function AccountingPage() {
         </div>
     );
 }
+
