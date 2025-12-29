@@ -90,6 +90,7 @@ export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => 
      filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
       const [startDate, endDate] = value as [Date, Date];
+      const fromDate = new Date(startDate)
       const toDate = endDate ? new Date(endDate) : new Date(startDate);
       toDate.setHours(23, 59, 59, 999);
       return isWithinInterval(rowDate, { start: fromDate, end: toDate });
