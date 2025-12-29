@@ -18,6 +18,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getJobColumns, getExpenseColumns, getUsageColumns, getTrackerColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
+import { DataTable } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -616,20 +617,6 @@ export default function OperationsTrackerPage() {
             </CardContent>
           </Card>
         </TabsContent>
-
-        <TabsContent value="tracker">
-            <Card>
-                <CardHeader>
-                    <CardTitle>Tracker</CardTitle>
-                    <CardDescription>A combined view of all job orders and requisitions.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <DataTable columns={trackerColumns} data={allTrackableItems}>
-                      <DataTableToolbar table={trackerTable} />
-                    </DataTable>
-                </CardContent>
-            </Card>
-        </TabsContent>
         
         <TabsContent value="rentals">
           <Card>
@@ -866,6 +853,20 @@ export default function OperationsTrackerPage() {
                 </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="tracker">
+            <Card>
+                <CardHeader>
+                    <CardTitle>Tracker</CardTitle>
+                    <CardDescription>A combined view of all job orders and requisitions.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <DataTable columns={trackerColumns} data={allTrackableItems}>
+                      <DataTableToolbar table={trackerTable} />
+                    </DataTable>
+                </CardContent>
+            </Card>
         </TabsContent>
 
       </Tabs>
