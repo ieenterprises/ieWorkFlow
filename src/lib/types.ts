@@ -180,6 +180,7 @@ export type JobOrder = {
     requestDocuments?: DocumentReference[];
     deadline?: string;
     finalCost?: number;
+    isTreated?: boolean;
 };
 
 export type InventoryCategory = {
@@ -270,6 +271,7 @@ export type Request = {
     depreciationEntries?: DepreciationEntry[];
     capitalAllowanceEntries?: CapitalAllowanceEntry[]; // For tax purposes
     saleDetails?: SaleDetails;
+    isTreated?: boolean;
 }
 
 export type GeneralJournalLedgerEntry = Request & {

@@ -97,28 +97,32 @@ export default function OperationsTrackerPage() {
   }, [requests, users, jobOrders]);
   
   const allTrackableItems = useMemo<TrackerRow[]>(() => {
-    const jobItems: TrackerRow[] = allJobs.map(jo => ({
-        id: jo.id,
-        type: 'Job Order',
-        date: jo.date,
-        number: jo.jobOrderNumber,
-        customerOrVendor: jo.customerName,
-        description: jo.description,
-        status: jo.status,
-        total: jo.finalCost || 0,
-        originalData: jo,
-    }));
-    const reqItems: TrackerRow[] = allExpenses.map(req => ({
-        id: req.id,
-        type: 'Requisition',
-        date: req.date,
-        number: req.id.substring(0, 7),
-        customerOrVendor: req.vendorName || 'N/A',
-        description: req.description,
-        status: req.status,
-        total: req.totalCost,
-        originalData: req,
-    }));
+    const jobItems: TrackerRow[] = allJobs
+        .filter(jo => !jo.isTreated)
+        .map(jo => ({
+            id: jo.id,
+            type: 'Job Order',
+            date: jo.date,
+            number: jo.jobOrderNumber,
+            customerOrVendor: jo.customerName,
+            description: jo.description,
+            status: jo.status,
+            total: jo.finalCost || 0,
+            originalData: jo,
+        }));
+    const reqItems: TrackerRow[] = allExpenses
+        .filter(req => !req.isTreated)
+        .map(req => ({
+            id: req.id,
+            type: 'Requisition',
+            date: req.date,
+            number: req.id.substring(0, 7),
+            customerOrVendor: req.vendorName || 'N/A',
+            description: req.description,
+            status: req.status,
+            total: req.totalCost,
+            originalData: req,
+        }));
     return [...jobItems, ...reqItems].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [allJobs, allExpenses]);
 
@@ -275,12 +279,24 @@ export default function OperationsTrackerPage() {
       toast({ title: "Error deleting expenses", description: error.message, variant: "destructive" });
     }
   };
+  
+  const handleMarkAsTreated = async (id: string, type: 'Job Order' | 'Requisition') => {
+    const collectionName = type === 'Job Order' ? 'job_orders' : 'requests';
+    const docRef = doc(db, collectionName, id);
+
+    try {
+        await updateDoc(docRef, { isTreated: true });
+        toast({ title: 'Item Marked as Treated' });
+    } catch (error: any) {
+        toast({ title: "Error", description: `Could not mark item as treated: ${error.message}`, variant: "destructive" });
+    }
+  };
 
 
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
-  const trackerColumns = useMemo(() => getTrackerColumns(currency), [currency]);
+  const trackerColumns = useMemo(() => getTrackerColumns(currency, handleMarkAsTreated), [currency]);
   
   const unpaidJobsTable = useReactTable({ data: unpaidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const unpaidExpensesTable = useReactTable({ data: unpaidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });

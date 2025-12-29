@@ -129,7 +129,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, tasks, addTask } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, tasks, addTask, updateTask } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -472,20 +472,20 @@ export default function JobOrdersPage() {
             };
             await addComplaint(complaintData);
 
-            // 2. Reset workflow stages for all items
+            // 2. Reset workflow stages and treated status
             const updatedItems = jobToCallBack.items.map(item => ({
                 ...item,
-                completedStages: [], // Reset the stages
-                isCompleted: false, // Mark as not completed
+                completedStages: [],
+                isCompleted: false, 
             }));
 
-            // 3. Update the job order status and items
             await updateDoc(doc(db, 'job_orders', jobToCallBack.id), {
                 status: 'In Progress',
                 items: updatedItems,
+                isTreated: false, 
             });
 
-            toast({ title: "Job Called Back", description: "Complaint logged and workflow has been reset." });
+            toast({ title: "Job Called Back", description: "Complaint logged and workflow has been reset. The job will reappear in the tracker." });
             setIsCallbackDialogOpen(false);
             setJobToCallBack(null);
 
@@ -1490,7 +1490,7 @@ export default function JobOrdersPage() {
                                         <>
                                         <Separator className="my-6" />
                                         <div>
-                                            <h3 className="text-lg font-semibold mb-4">Complaint History</h3>
+                                            <h3 className="text-lg font-semibold mb-4 text-destructive">Callback & Complaint History</h3>
                                             <div className="space-y-4">
                                                 {jobComplaints.map(complaint => (
                                                     <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
@@ -1503,7 +1503,7 @@ export default function JobOrdersPage() {
                                                             </div>
                                                             <div className="flex items-center space-x-2 pt-1">
                                                                 <Checkbox 
-                                                                    id={`complaint-${complaint.id}`}
+                                                                    id={`complaint-ws-${complaint.id}`}
                                                                     checked={complaint.status === 'Resolved'}
                                                                     onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
                                                                 />
@@ -1572,7 +1572,7 @@ export default function JobOrdersPage() {
                                                     <Separator/>
                                                     <div className="space-y-1 text-sm">
                                                         {(selectedJobOrder.payments || []).map(p => (
-                                                            <div key={p.id} className="flex justify-between items-center text-muted-foreground">
+                                                            <div key={p.id} className="flex justify-between text-muted-foreground">
                                                                 <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
                                                                 <span>({currency}{p.amount.toFixed(2)})</span>
                                                             </div>
@@ -2297,6 +2297,7 @@ export default function JobOrdersPage() {
 }
 
     
+
 
 
 

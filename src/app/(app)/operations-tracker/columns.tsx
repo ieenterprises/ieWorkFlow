@@ -60,7 +60,7 @@ const currencyFormatter = (amount: number, currency: string) => {
     }
 };
 
-export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => [
+export const getTrackerColumns = (currency: string, onMarkAsTreated: (id: string, type: 'Job Order' | 'Requisition') => void): ColumnDef<TrackerRow>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -138,11 +138,12 @@ export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => 
     id: "actions",
     header: "Action",
     cell: ({ row }) => {
+        const { id, type } = row.original;
       return (
         <Button
           variant="outline"
           size="sm"
-          // onClick={() => onMarkAsTreated(row.original)}
+          onClick={() => onMarkAsTreated(id, type)}
         >
           Mark as Treated
         </Button>
@@ -358,10 +359,9 @@ export const getUsageColumns = (): ColumnDef<UsageRow>[] => [
      filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
       const [startDate, endDate] = value as [Date, Date];
-      const toDate = new Date(endDate);
-      toDate.setHours(23, 59, 59, 999);
       const fromDate = new Date(startDate);
-      fromDate.setHours(0, 0, 0, 0);
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
       return isWithinInterval(rowDate, { start: fromDate, end: toDate });
     },
   },
