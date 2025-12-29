@@ -5,11 +5,12 @@ import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
-import { Button } from "@/components/ui/button"
-import { MoreHorizontal } from "lucide-react"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { JobOrder, Request, RequestItem } from "@/lib/types"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Button } from "@/components/ui/button"
+import { MoreHorizontal, FileText, Briefcase } from "lucide-react"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { JobOrder, Request, RequestItem } from "@/lib/types"
+import { Badge } from "@/components/ui/badge"
 
 export type JobOrderRow = JobOrder & {
     balanceDue: number;
@@ -35,6 +36,19 @@ export type UsageRow = {
     variance: number;
 }
 
+export type TrackerRow = {
+  id: string;
+  type: 'Job Order' | 'Requisition';
+  date: string;
+  number: string;
+  customerOrVendor: string;
+  description: string;
+  status: string;
+  total: number;
+  originalData: JobOrder | Request;
+};
+
+
 const currencyFormatter = (amount: number, currency: string) => {
     try {
         return new Intl.NumberFormat("en-US", {
@@ -45,6 +59,81 @@ const currencyFormatter = (amount: number, currency: string) => {
         return `${currency}${amount.toFixed(2)}`;
     }
 };
+
+export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => [
+    {
+    id: "select",
+    header: ({ table }) => (
+      <Checkbox
+        checked={
+          table.getIsAllPageRowsSelected() ||
+          (table.getIsSomePageRowsSelected() && "indeterminate")
+        }
+        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+        aria-label="Select all"
+      />
+    ),
+    cell: ({ row }) => (
+      <Checkbox
+        checked={row.getIsSelected()}
+        onCheckedChange={(value) => row.toggleSelected(!!value)}
+        aria-label="Select row"
+      />
+    ),
+    enableSorting: false,
+    enableHiding: false,
+  },
+  {
+    accessorKey: "date",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+     filterFn: (row, id, value) => {
+      const rowDate = new Date(row.getValue(id));
+      const [startDate, endDate] = value as [Date, Date];
+      const toDate = endDate ? new Date(endDate) : new Date(startDate);
+      toDate.setHours(23, 59, 59, 999);
+      return isWithinInterval(rowDate, { start: fromDate, end: toDate });
+    },
+  },
+  {
+      accessorKey: "type",
+      header: "Type",
+      cell: ({ row }) => {
+          const isJob = row.original.type === 'Job Order';
+          return (
+              <Badge variant={isJob ? 'secondary' : 'outline'} className="flex items-center gap-1.5 w-fit">
+                  {isJob ? <Briefcase className="h-3 w-3" /> : <FileText className="h-3 w-3" />}
+                  {row.original.type}
+              </Badge>
+          );
+      }
+  },
+  {
+    accessorKey: "number",
+    header: "Number",
+  },
+  {
+    accessorKey: "customerOrVendor",
+    header: "Customer/Vendor",
+  },
+    {
+    accessorKey: "description",
+    header: "Description",
+  },
+  {
+    accessorKey: "status",
+    header: "Status",
+     cell: ({ row }) => <Badge variant="outline">{row.original.status}</Badge>
+  },
+  {
+    accessorKey: "total",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
+    cell: ({ row }) => {
+      const amount = row.original.total;
+      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+    },
+  },
+];
 
 export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderRow) => void): ColumnDef<JobOrderRow>[] => [
   {

@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useSettings } from "@/hooks/use-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getJobColumns, getExpenseColumns, getUsageColumns, type JobOrderRow, type ExpenseRow, type UsageRow } from "./columns";
+import { getJobColumns, getExpenseColumns, getUsageColumns, getTrackerColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -95,6 +95,32 @@ export default function OperationsTrackerPage() {
     });
   }, [requests, users, jobOrders]);
   
+  const allTrackableItems = useMemo<TrackerRow[]>(() => {
+    const jobItems: TrackerRow[] = allJobs.map(jo => ({
+        id: jo.id,
+        type: 'Job Order',
+        date: jo.date,
+        number: jo.jobOrderNumber,
+        customerOrVendor: jo.customerName,
+        description: jo.description,
+        status: jo.status,
+        total: jo.finalCost || 0,
+        originalData: jo,
+    }));
+    const reqItems: TrackerRow[] = allExpenses.map(req => ({
+        id: req.id,
+        type: 'Requisition',
+        date: req.date,
+        number: req.id.substring(0, 7),
+        customerOrVendor: req.vendorName || 'N/A',
+        description: req.description,
+        status: req.status,
+        total: req.totalCost,
+        originalData: req,
+    }));
+    return [...jobItems, ...reqItems].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [allJobs, allExpenses]);
+
   const usageData = useMemo<UsageRow[]>(() => {
     return requests.flatMap(req => {
         const approver = users.find(u => (req.assignedToIds || []).includes(u.id));
@@ -253,6 +279,7 @@ export default function OperationsTrackerPage() {
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
+  const trackerColumns = useMemo(() => getTrackerColumns(currency), [currency]);
   
   const unpaidJobsTable = useReactTable({ data: unpaidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const unpaidExpensesTable = useReactTable({ data: unpaidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
@@ -265,6 +292,7 @@ export default function OperationsTrackerPage() {
   const forStockTable = useReactTable({ data: forStockExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const generalExpenseTable = useReactTable({ data: generalExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const jobRequisitionsTable = useReactTable({ data: jobRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const trackerTable = useReactTable({ data: allTrackableItems, columns: trackerColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
 
 
   return (
@@ -590,50 +618,17 @@ export default function OperationsTrackerPage() {
         </TabsContent>
 
         <TabsContent value="tracker">
-          <Card>
-            <CardHeader>
-                <CardTitle>Tracker</CardTitle>
-                <CardDescription>A duplicated list of all confirmed job orders.</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-4">
-                    <DataTableToolbar table={orderJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
-                    <div className="rounded-md border">
-                        <Table>
-                            <TableHeader>
-                                {orderJobsTable.getHeaderGroups().map((headerGroup) => (
-                                <TableRow key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                    <TableHead key={header.id}>
-                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                                    </TableHead>
-                                    ))}
-                                </TableRow>
-                                ))}
-                            </TableHeader>
-                            <TableBody>
-                                {orderJobsTable.getRowModel().rows?.length ? (
-                                orderJobsTable.getRowModel().rows.map((row) => (
-                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <TableCell key={cell.id}>
-                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </TableCell>
-                                    ))}
-                                    </TableRow>
-                                ))
-                                ) : (
-                                <TableRow>
-                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No job orders found.</TableCell>
-                                </TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                    <DataTablePagination table={orderJobsTable} />
-                </div>
-            </CardContent>
-          </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle>Tracker</CardTitle>
+                    <CardDescription>A combined view of all job orders and requisitions.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <DataTable columns={trackerColumns} data={allTrackableItems}>
+                      <DataTableToolbar table={trackerTable} />
+                    </DataTable>
+                </CardContent>
+            </Card>
         </TabsContent>
         
         <TabsContent value="rentals">
