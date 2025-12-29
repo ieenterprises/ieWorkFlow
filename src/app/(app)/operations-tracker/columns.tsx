@@ -90,7 +90,7 @@ export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => 
      filterFn: (row, id, value) => {
       const rowDate = new Date(row.getValue(id));
       const [startDate, endDate] = value as [Date, Date];
-      const fromDate = new Date(startDate)
+      const fromDate = new Date(startDate);
       const toDate = endDate ? new Date(endDate) : new Date(startDate);
       toDate.setHours(23, 59, 59, 999);
       return isWithinInterval(rowDate, { start: fromDate, end: toDate });
@@ -132,6 +132,21 @@ export const getTrackerColumns = (currency: string): ColumnDef<TrackerRow>[] => 
     cell: ({ row }) => {
       const amount = row.original.total;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+    },
+  },
+  {
+    id: "actions",
+    header: "Action",
+    cell: ({ row }) => {
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          // onClick={() => onMarkAsTreated(row.original)}
+        >
+          Mark as Treated
+        </Button>
+      );
     },
   },
 ];
@@ -380,7 +395,7 @@ export const getUsageColumns = (): ColumnDef<UsageRow>[] => [
     accessorKey: "variance",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Variance" />,
     cell: ({ row }) => {
-        const variance = row.original.variance;
+        const variance = row.original.utilizedQty - row.original.requestedQty;
         return <div className={`text-center font-medium ${variance > 0 ? 'text-orange-500' : variance < 0 ? 'text-destructive' : ''}`}>{variance}</div>
     },
   },
