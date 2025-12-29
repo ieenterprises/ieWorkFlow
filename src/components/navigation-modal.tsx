@@ -132,9 +132,6 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
             </div>
           </ScrollArea>
         </div>
-        <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
