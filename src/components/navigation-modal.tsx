@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
 import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck } from "lucide-react";
+import { ScrollArea } from "./ui/scroll-area";
 
 type NavItem = {
   href: string;
@@ -95,38 +96,45 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xs">
+      <DialogContent className="sm:max-w-xs flex flex-col">
         <DialogHeader>
           <DialogTitle>Navigation</DialogTitle>
           <DialogDescription>Quickly jump to any page in the application.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2 py-4">
-          {visibleNavItems.map(item => (
-            <Button
-              key={item.href}
-              variant={pathname === item.href ? "secondary" : "ghost"}
-              className="justify-start"
-              asChild
-            >
-              <Link href={item.href} onClick={() => onOpenChange(false)}>
-                <item.icon className="mr-2 h-4 w-4" />
-                {item.label}
-              </Link>
-            </Button>
-          ))}
-          {canAccessSettings && (
-             <Button
-              variant={pathname === "/settings" ? "secondary" : "ghost"}
-              className="justify-start"
-              asChild
-            >
-              <Link href="/settings" onClick={() => onOpenChange(false)}>
-                <Settings className="mr-2 h-4 w-4" />
-                Settings
-              </Link>
-            </Button>
-          )}
+        <div className="flex-1 min-h-0">
+          <ScrollArea className="h-full pr-4">
+            <div className="grid gap-2 py-4">
+              {visibleNavItems.map(item => (
+                <Button
+                  key={item.href}
+                  variant={pathname === item.href ? "secondary" : "ghost"}
+                  className="justify-start"
+                  asChild
+                >
+                  <Link href={item.href} onClick={() => onOpenChange(false)}>
+                    <item.icon className="mr-2 h-4 w-4" />
+                    {item.label}
+                  </Link>
+                </Button>
+              ))}
+              {canAccessSettings && (
+                 <Button
+                  variant={pathname === "/settings" ? "secondary" : "ghost"}
+                  className="justify-start"
+                  asChild
+                >
+                  <Link href="/settings" onClick={() => onOpenChange(false)}>
+                    <Settings className="mr-2 h-4 w-4" />
+                    Settings
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </ScrollArea>
         </div>
+        <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
