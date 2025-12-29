@@ -96,7 +96,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xs flex flex-col">
+      <DialogContent className="sm:max-w-xs flex flex-col h-full max-h-[80vh]">
         <DialogHeader>
           <DialogTitle>Navigation</DialogTitle>
           <DialogDescription>Quickly jump to any page in the application.</DialogDescription>
