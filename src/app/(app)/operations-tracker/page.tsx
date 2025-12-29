@@ -102,6 +102,8 @@ export default function OperationsTrackerPage() {
             .filter(item => typeof item.utilizedQuantity === 'number')
             .map(item => ({
                 id: `${req.id}-${item.id}`,
+                requestId: req.id,
+                itemId: item.id,
                 date: req.date,
                 jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'For Stock',
                 itemName: item.name,
@@ -109,7 +111,7 @@ export default function OperationsTrackerPage() {
                 approverName: approver?.name || 'N/A',
                 requestedQty: item.quantity,
                 utilizedQty: item.utilizedQuantity!,
-                variance: item.quantity - item.utilizedQuantity!,
+                inspectedQty: item.inspectedQuantity,
             }));
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
@@ -270,7 +272,7 @@ export default function OperationsTrackerPage() {
       <PageHeader title="Operations Tracker" description="Track all paid and unpaid jobs and expenses." />
 
       <Tabs defaultValue="unpaid">
-        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-5 lg:grid-cols-9 h-auto">
+        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-5 lg:grid-cols-10 h-auto">
             <TabsTrigger value="unpaid">Unpaid</TabsTrigger>
             <TabsTrigger value="paid">Paid</TabsTrigger>
             <TabsTrigger value="quotes">Quotes</TabsTrigger>
@@ -280,6 +282,7 @@ export default function OperationsTrackerPage() {
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="job-requisitions">Job Requisitions</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
+            <TabsTrigger value="tracker">Tracker</TabsTrigger>
         </TabsList>
         
         <TabsContent value="unpaid" className="space-y-6">
@@ -544,6 +547,53 @@ export default function OperationsTrackerPage() {
             <CardHeader>
                 <CardTitle>All Job Orders</CardTitle>
                 <CardDescription>A list of all confirmed job orders.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={orderJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {orderJobsTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {orderJobsTable.getRowModel().rows?.length ? (
+                                orderJobsTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No job orders found.</TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={orderJobsTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="tracker">
+          <Card>
+            <CardHeader>
+                <CardTitle>Tracker</CardTitle>
+                <CardDescription>A duplicated list of all confirmed job orders.</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-4">
