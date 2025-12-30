@@ -4,11 +4,11 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
-import { Request } from "@/lib/types"
+import { Request, AssetReport } from "@/lib/types"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,21 +27,22 @@ import {
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
 
-export type DashboardRequestRow = Request & {
+export type DashboardRequestRow = (Request | AssetReport) & {
   jobOrder?: { jobOrderNumber: string };
   assignee?: { name: string };
   requester?: { name: string };
+  isAssetReport?: boolean;
 }
 
 export const getAssignedRequestsColumns = (
-    handleApprove: (requestId: string) => void,
-    handleReject: (requestId: string) => void,
-    onPreviewRequest: (request: Request) => void
+    handleApprove: (requestId: string, type: 'request' | 'assetReport') => void,
+    handleReject: (requestId: string, type: 'request' | 'assetReport') => void,
+    onPreviewRequest: (request: DashboardRequestRow) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
-        cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+        cell: ({ row }) => format(new Date(row.original.isAssetReport ? (row.original as AssetReport).requestDate : (row.original as Request).date), 'MMM d, yyyy'),
         filterFn: (row, id, value) => {
             const rowDate = new Date(row.getValue(id));
             const [startDate, endDate] = value as [Date, Date];
@@ -49,12 +50,18 @@ export const getAssignedRequestsColumns = (
             toDate.setHours(23, 59, 59, 999);
             return isWithinInterval(rowDate, { start: startDate, end: toDate });
         },
+        accessorFn: row => row.isAssetReport ? (row as AssetReport).requestDate : (row as Request).date,
     },
     {
         accessorKey: "jobOrder",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
-        cell: ({ row }) => row.original.jobOrder ? `#${row.original.jobOrder.jobOrderNumber}` : 'For Stock',
-        accessorFn: row => row.jobOrder?.jobOrderNumber || 'For Stock',
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        cell: ({ row }) => {
+            if (row.original.isAssetReport) {
+                return <Badge variant="outline" className="flex items-center gap-1.5 w-fit"><Building className="h-3 w-3" /> Asset Report</Badge>;
+            }
+            return row.original.jobOrder ? `#${row.original.jobOrder.jobOrderNumber}` : 'For Stock';
+        },
+        accessorFn: row => row.isAssetReport ? 'Asset Report' : (row.jobOrder?.jobOrderNumber || 'For Stock'),
     },
     {
         accessorKey: "requester",
@@ -77,7 +84,11 @@ export const getAssignedRequestsColumns = (
     {
         accessorKey: "totalCost",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
-        cell: ({ row }) => `$${row.original.totalCost.toFixed(2)}`,
+        cell: ({ row }) => {
+            if (row.original.isAssetReport) return 'N/A';
+            return `$${(row.original as Request).totalCost.toFixed(2)}`;
+        },
+        accessorFn: row => row.isAssetReport ? null : (row as Request).totalCost,
     },
     {
         accessorKey: "status",
@@ -85,7 +96,7 @@ export const getAssignedRequestsColumns = (
         cell: ({ row }) => {
             const status = row.original.status;
             let variant: "outline" | "secondary" = "outline";
-            if (status === 'For Review') {
+            if (status === 'For Review' || status === 'Submitted' || status === 'Pending') {
                 variant = "secondary";
             }
             return <Badge variant={variant}>{status}</Badge>
@@ -99,9 +110,20 @@ export const getAssignedRequestsColumns = (
         header: "Actions",
         cell: ({ row }) => {
             const request = row.original;
+            const type = request.isAssetReport ? 'assetReport' : 'request';
+            
+            // Asset reports just need to be 'approved' (i.e., acknowledged), not rejected.
+            if (type === 'assetReport') {
+                return (
+                    <Button size="sm" variant="outline" onClick={() => handleApprove(request.id, type)}>
+                        <Check className="mr-2 h-4 w-4" /> Acknowledge
+                    </Button>
+                )
+            }
+
             return (
                 <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => handleApprove(request.id)}>
+                    <Button size="sm" variant="outline" onClick={() => handleApprove(request.id, type)}>
                         <Check className="mr-2 h-4 w-4" /> Approve
                     </Button>
                     <AlertDialog>
@@ -117,7 +139,7 @@ export const getAssignedRequestsColumns = (
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleReject(request.id)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
+                                <AlertDialogAction onClick={() => handleReject(request.id, type)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
                             </AlertDialogFooter>
                         </AlertDialogContent>
                     </AlertDialog>
@@ -133,7 +155,7 @@ export const getDashboardColumns = (
     {
         accessorKey: "date",
         header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
-        cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+        cell: ({ row }) => format(new Date((row.original as Request).date), 'MMM d, yyyy'),
         filterFn: (row, id, value) => {
             const rowDate = new Date(row.getValue(id));
             const [startDate, endDate] = value as [Date, Date];
@@ -152,7 +174,7 @@ export const getDashboardColumns = (
         id: "type",
         header: "Type",
         cell: ({ row }) => {
-            const isRequisition = row.original.items && !row.original.items.every(item => item.inventoryItemId !== null);
+            const isRequisition = (row.original as Request).items && !(row.original as Request).items.every(item => item.inventoryItemId !== null);
             return isRequisition ? (
                 <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
                     <ShoppingCart className="h-3 w-3" /> Requisition
@@ -186,7 +208,7 @@ export const getDashboardColumns = (
         id: "actions",
         header: "Action",
         cell: ({ row }) => {
-            const request = row.original;
+            const request = row.original as Request;
             if (request.status === 'Approved') {
                 return (
                      <Button size="sm" variant="outline" onClick={() => onOpenRequestDetails(request)}>

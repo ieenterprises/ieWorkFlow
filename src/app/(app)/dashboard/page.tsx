@@ -37,7 +37,7 @@ import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task } from "@/lib/types";
+import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task, AssetReport } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -103,6 +103,8 @@ export default function DashboardPage() {
         deleteReminder,
         tasks,
         updateTask,
+        assetReports,
+        updateAssetReport,
     } = useSettings();
     const { toast } = useToast();
     
@@ -115,7 +117,7 @@ export default function DashboardPage() {
     const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
     
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
-    const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
+    const [requestToPreview, setRequestToPreview] = useState<DashboardRequestRow | null>(null);
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
@@ -149,17 +151,29 @@ export default function DashboardPage() {
         return privilegedRoles.includes(loggedInUser.department);
     }, [loggedInUser]);
 
-    const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
+     const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
-        return requests
+
+        const purchaseRequests: DashboardRequestRow[] = requests
             .filter(req => req.assignedToIds?.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review'))
             .map(req => ({
                 ...req,
                 jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
                 requester: users.find(u => u.id === req.requestedById),
-            }))
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    }, [loggedInUser, requests, jobOrders, users]);
+                isAssetReport: false,
+            }));
+
+        const assetReportRequests: DashboardRequestRow[] = assetReports
+            .filter(rep => rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Submitted')
+            .map(rep => ({
+                ...rep,
+                requester: users.find(u => u.id === rep.reportedBy),
+                isAssetReport: true,
+            }));
+            
+        return [...purchaseRequests, ...assetReportRequests]
+            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
+    }, [loggedInUser, requests, assetReports, jobOrders, users]);
 
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
@@ -215,29 +229,37 @@ export default function DashboardPage() {
             .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
     }, [tasks, loggedInUser, jobOrders, users]);
 
-    const handleApprove = async (requestId: string) => {
+    const handleApprove = async (id: string, type: 'request' | 'assetReport') => {
         if (!loggedInUser) return;
         try {
-            await updateDoc(doc(db, 'requests', requestId), { 
-                status: 'Approved',
-                approvedById: loggedInUser.id 
-            });
-            toast({ title: 'Request Approved' });
+            if (type === 'request') {
+                await updateDoc(doc(db, 'requests', id), { 
+                    status: 'Approved',
+                    approvedById: loggedInUser.id 
+                });
+                 toast({ title: 'Request Approved' });
+            } else { // assetReport
+                await updateAssetReport(id, { status: 'Pending' }); // 'Pending' means acknowledged, 'Submitted' is the review state
+                 toast({ title: 'Report Acknowledged' });
+            }
         } catch (error: any) {
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
         }
     };
     
-    const handleReject = async (requestId: string) => {
+    const handleReject = async (id: string, type: 'request' | 'assetReport') => {
          try {
-            await deleteDoc(doc(db, 'requests', requestId));
-            toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
+            if (type === 'request') {
+                await deleteDoc(doc(db, 'requests', id));
+                toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
+            }
+            // No rejection for asset reports in this flow, they are just acknowledged.
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
         }
     };
     
-    const handleOpenRequestPreview = (request: Request) => {
+    const handleOpenRequestPreview = (request: DashboardRequestRow) => {
         setRequestToPreview(request);
         setIsPreviewDialogOpen(true);
     };
@@ -711,7 +733,7 @@ export default function DashboardPage() {
                 <CardHeader>
                     <CardTitle>Assigned Requests for Review & Approval</CardTitle>
                     <CardDescription>
-                        These are material and service requests assigned to you for approval or processing.
+                        These are material requisitions and asset reports assigned to you for approval or processing.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -723,6 +745,7 @@ export default function DashboardPage() {
                             filterColumn="jobOrder"
                              statuses={[
                                 { value: "Pending", label: "Pending" },
+                                { value: "Submitted", label: "Submitted" },
                                 { value: "For Review", label: "For Review" },
                             ]}
                         />
@@ -851,106 +874,107 @@ export default function DashboardPage() {
                     <DialogHeader>
                         <DialogTitle>Request Details</DialogTitle>
                         <DialogDescription>
-                             Preview of request #{requestToPreview?.id.substring(0, 5)}...
+                            {requestToPreview?.isAssetReport 
+                                ? `Asset Report #${requestToPreview?.id.substring(0, 5)}...`
+                                : `Requisition #${requestToPreview?.id.substring(0, 5)}...`
+                            }
                         </DialogDescription>
                     </DialogHeader>
                     {requestToPreview && (
                     <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-                        <div className="space-y-1">
-                            <h4 className="font-semibold text-sm">Description</h4>
-                            <p className="text-sm text-muted-foreground">{requestToPreview.description || "N/A"}</p>
-                        </div>
-                        <Separator />
-                        <div className="grid grid-cols-2 gap-4 text-sm">
-                            <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
-                            <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
-                            <div>
-                                <span className="font-semibold">Assigned To:</span> {
-                                    (requestToPreview.assignedToIds || [])
-                                    .map(id => users.find(u => u.id === id)?.name)
-                                    .filter(Boolean)
-                                    .join(', ') || 'N/A'
-                                }
-                            </div>
-                            <div>
-                                <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
-                            </div>
-                             <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName || 'N/A'}</div>
-                            <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                            <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
-                        </div>
-                        <Separator />
-                        <div>
-                            <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Item</TableHead>
-                                        <TableHead className="text-right">Qty</TableHead>
-                                        <TableHead className="text-right">Price</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {requestToPreview.items.map(item => (
-                                        <TableRow key={item.id}>
-                                            <TableCell>{item.name}</TableCell>
-                                            <TableCell className="text-right">{item.quantity}</TableCell>
-                                            <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </div>
-                        {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
-                        <>
-                            <Separator />
-                            <div>
-                                <h4 className="font-semibold text-sm mb-2">Payment History</h4>
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Date</TableHead>
-                                            <TableHead>Method</TableHead>
-                                            <TableHead className="text-right">Amount</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {requestToPreview.payments.map(p => (
-                                            <TableRow key={p.id}>
-                                                <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
-                                                <TableCell>{p.method}</TableCell>
-                                                <TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                    <TableFooter>
-                                        <TableRow>
-                                            <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
-                                            <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
-                                        </TableRow>
-                                    </TableFooter>
-                                </Table>
-                            </div>
-                        </>
-                        )}
-                         <Separator />
-                         <div>
-                            <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
-                             {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
-                                <div className="space-y-2">
-                                    {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
-                                        const docPath = typeof doc === 'string' ? doc : doc.path;
-                                        return (
-                                            <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
-                                                <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
-                                            </Button>
-                                        )
-                                    })}
+                         {requestToPreview.isAssetReport ? (
+                            <>
+                                <div className="space-y-1">
+                                    <h4 className="font-semibold text-sm">Asset(s)</h4>
+                                    <p className="text-sm text-muted-foreground">{(requestToPreview as AssetReport).assetNames.join(', ')}</p>
                                 </div>
-                            ) : (
-                                <p className="text-sm text-muted-foreground">No documents attached.</p>
-                            )}
-                         </div>
+                                <Separator />
+                                 <div className="space-y-1">
+                                    <h4 className="font-semibold text-sm">Situation Report</h4>
+                                    <p className="text-sm text-muted-foreground">{(requestToPreview as AssetReport).report}</p>
+                                </div>
+                                <Separator />
+                                <div className="grid grid-cols-2 gap-4 text-sm">
+                                    <div><span className="font-semibold">Submitted By:</span> {users.find(u=>u.id === (requestToPreview as AssetReport).reportedBy)?.name || 'N/A'}</div>
+                                    <div><span className="font-semibold">Date:</span> {format(new Date((requestToPreview as AssetReport).requestDate), 'PPP')}</div>
+                                </div>
+                            </>
+                         ) : (
+                            <>
+                                <div className="space-y-1">
+                                    <h4 className="font-semibold text-sm">Description</h4>
+                                    <p className="text-sm text-muted-foreground">{(requestToPreview as Request).description || "N/A"}</p>
+                                </div>
+                                <Separator />
+                                <div className="grid grid-cols-2 gap-4 text-sm">
+                                    <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === (requestToPreview as Request).requestedById)?.name || 'N/A'}</div>
+                                    <div><span className="font-semibold">Date:</span> {format(new Date((requestToPreview as Request).date), 'PPP')}</div>
+                                    <div>
+                                        <span className="font-semibold">Assigned To:</span> {
+                                            ((requestToPreview as Request).assignedToIds || [])
+                                            .map(id => users.find(u => u.id === id)?.name)
+                                            .filter(Boolean)
+                                            .join(', ') || 'N/A'
+                                        }
+                                    </div>
+                                    <div>
+                                        <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === (requestToPreview as Request).approvedById)?.name || 'N/A'}
+                                    </div>
+                                     <div><span className="font-semibold">Vendor:</span> {(requestToPreview as Request).vendorName || 'N/A'}</div>
+                                    <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
+                                    <div><span className="font-semibold">Total Cost:</span> {currency}{(requestToPreview as Request).totalCost.toFixed(2)}</div>
+                                </div>
+                                <Separator />
+                                <div>
+                                    <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
+                                    <Table>
+                                        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Price</TableHead></TableRow></TableHeader>
+                                        <TableBody>
+                                            {(requestToPreview as Request).items.map(item => (
+                                                <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell></TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                                {((requestToPreview as Request).payments && (requestToPreview as Request).payments.length > 0) && (
+                                <>
+                                    <Separator />
+                                    <div>
+                                        <h4 className="font-semibold text-sm mb-2">Payment History</h4>
+                                        <Table>
+                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                            <TableBody>
+                                                {(requestToPreview as Request).payments.map(p => (
+                                                    <TableRow key={p.id}><TableCell>{format(new Date(p.date), 'PPP')}</TableCell><TableCell>{p.method}</TableCell><TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell></TableRow>
+                                                ))}
+                                            </TableBody>
+                                            <TableFooter>
+                                                <TableRow><TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell><TableCell className="text-right font-semibold">{currency}{((requestToPreview as Request).payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell></TableRow>
+                                            </TableFooter>
+                                        </Table>
+                                    </div>
+                                </>
+                                )}
+                                 <Separator />
+                                 <div>
+                                    <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
+                                     {((requestToPreview as Request).requestDocuments && (requestToPreview as Request).requestDocuments.length > 0) ? (
+                                        <div className="space-y-2">
+                                            {(requestToPreview as Request).requestDocuments.map((doc: DocumentReference | string) => {
+                                                const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                return (
+                                                    <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                                        <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
+                                                    </Button>
+                                                )
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground">No documents attached.</p>
+                                    )}
+                                 </div>
+                             </>
+                         )}
                     </div>
                     )}
                 </DialogContent>
@@ -1202,6 +1226,7 @@ export default function DashboardPage() {
     
 
     
+
 
 
 
