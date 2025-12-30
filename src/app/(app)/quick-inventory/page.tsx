@@ -1,7 +1,8 @@
 
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import * as React from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from 'lucide-react';
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
-import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
+import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { InventoryItem, Request, JobOrder, Customer, Supplier, DocumentReference } from '@/lib/types';
@@ -28,6 +29,7 @@ import { DialogContent } from '@radix-ui/react-dialog';
 import Image from "next/image";
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
+import { Badge } from '@/components/ui/badge';
 
 
 type EntryType = 'stock' | 'job' | 'requisition';
