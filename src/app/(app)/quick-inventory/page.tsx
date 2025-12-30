@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -12,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2 } from 'lucide-react';
-import { doc, collection, addDoc } from 'firebase/firestore';
+import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
@@ -107,6 +108,7 @@ export default function QuickEntryPage() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
+            // If we already have a stream, just use it
             if (streamRef.current) {
                  if (videoRef.current && !videoRef.current.srcObject) {
                     videoRef.current.srcObject = streamRef.current;
@@ -114,6 +116,7 @@ export default function QuickEntryPage() {
                 setHasCameraPermission(true);
                 return;
             }
+            // Otherwise, get a new stream
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
             streamRef.current = stream;
             setHasCameraPermission(true);
@@ -135,9 +138,16 @@ export default function QuickEntryPage() {
         if (isCaptureStep) {
             getCameraPermission();
         } else {
+            // Stop the camera when not on a capture step
             stopCamera();
         }
 
+        // Cleanup function to stop camera when the component unmounts or step changes
+        return () => {
+            if (isCaptureStep) {
+                stopCamera();
+            }
+        };
     }, [step, toast, stopCamera]);
     
     const handleSnap = () => {
@@ -277,7 +287,7 @@ export default function QuickEntryPage() {
     const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
         const reqId = doc(collection(db, 'requests')).id;
-        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `waybill-${Date.now()}.jpg`, {type: 'image/jpeg'}));
+        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `waybill.jpg`, {type: 'image/jpeg'}));
         
         setUploadProgress(50);
         const docPath = `requests/${reqId}/waybill.jpg`;
@@ -374,11 +384,11 @@ export default function QuickEntryPage() {
                         )}
                         {(step === 1 || step === 3) && (
                             <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
-                                {hasCameraPermission === false && (
+                               {hasCameraPermission === false && (
                                     <Alert variant="destructive">
                                         <AlertTitle>Camera Access Required</AlertTitle>
                                         <AlertDescription>
-                                            Please allow camera access in your browser settings to use this feature.
+                                            Please allow camera access to use this feature.
                                         </AlertDescription>
                                     </Alert>
                                 )}
