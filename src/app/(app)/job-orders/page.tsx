@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, Complaint, PaymentStatus, Payment, Task } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -193,6 +193,7 @@ export default function JobOrdersPage() {
     const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
+    const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
 
 
     const { toast } = useToast();
@@ -1897,7 +1898,7 @@ export default function JobOrdersPage() {
             <DocumentUploadDialog
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
-                jobOrder={selectedJobForUpload}
+                jobOrder={jobForUpload}
                 onUploadComplete={handleUploadComplete}
             />
             
@@ -2210,7 +2211,7 @@ export default function JobOrdersPage() {
                                 <Textarea
                                     id="task-description"
                                     placeholder="Describe the task to be performed..."
-                                    value={editingTask.description || ""}
+                                    value={editingTask.description || ''}
                                     onChange={(e) => setEditingTask(prev => prev ? ({...prev, description: e.target.value}) : null)}
                                 />
                             </div>
