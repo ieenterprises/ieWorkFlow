@@ -23,9 +23,7 @@ const EMPTY_ASSET: Partial<Request> = {
     description: "",
     totalCost: 0,
     date: new Date().toISOString(),
-    status: 'Completed',
-    expenseCategoryName: 'Manual Asset',
-    expenseCategoryId: 'MANUAL_ASSET',
+    status: 'Completed', // Mark as completed since it's a direct entry
 };
 
 const EMPTY_REPORT: Partial<AssetReport> = {
@@ -49,7 +47,6 @@ export default function AssetInspectionPage() {
   const assets = useMemo<AssetRow[]>(() => {
     return requests
       .filter(req => {
-        if (req.expenseCategoryId === 'MANUAL_ASSET') return true;
         const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
         return category?.type === 'Non-Current Asset (for Balance Sheet)';
       })
@@ -84,14 +81,25 @@ export default function AssetInspectionPage() {
       toast({ title: "Missing Information", description: "Please provide a name and cost for the asset.", variant: "destructive" });
       return;
     }
+    
+    const assetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
+    if (!assetCategory) {
+        toast({ title: "Configuration Error", description: "No 'Non-Current Asset' category found in settings.", variant: "destructive"});
+        return;
+    }
+
     try {
       const assetData = {
         ...editingAsset,
+        description: `Manually Added Asset: ${editingAsset.description}`,
+        expenseCategoryId: assetCategory.id,
+        expenseCategoryName: assetCategory.name,
+        expenditureType: 'CAPEX',
         businessId: loggedInUser.businessId,
         requestedById: loggedInUser.id, // Attribute manual entry to current user
       };
       await addDoc(collection(db, 'requests'), assetData);
-      toast({ title: "Asset Added", description: "The new asset has been added to your records." });
+      toast({ title: "Asset Added", description: "The new asset has been added and will reflect in your financials." });
       setIsAssetDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error Saving Asset", description: error.message, variant: "destructive" });
@@ -130,6 +138,11 @@ export default function AssetInspectionPage() {
 
   const assetColumns = useMemo(() => getAssetColumns(currency), [currency]);
   const reportColumns = useMemo(() => getReportColumns(), []);
+  
+  const handleRowClick = (row: any) => {
+    setActiveAssetId(row.original.id);
+  };
+
 
   return (
     <div className="space-y-8">
@@ -147,7 +160,7 @@ export default function AssetInspectionPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <DataTable columns={assetColumns} data={assets}>
+            <DataTable columns={assetColumns} data={assets} onRowClick={handleRowClick}>
                 <DataTableToolbar filterColumn="name" />
             </DataTable>
              <p className="text-xs text-muted-foreground mt-2">Click on a row to select an asset and view its reports.</p>
