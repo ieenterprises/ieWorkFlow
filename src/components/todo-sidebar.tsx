@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useRef } from "react";
@@ -7,47 +8,69 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PlusCircle, Trash2, Save } from "lucide-react";
+import { PlusCircle, Trash2, Save, Send } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { type Todo, type Subtask, type Note } from "@/lib/types";
+import { type Todo, type Subtask, type Note, AssetReport, Request } from "@/lib/types";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, updateDoc, doc, deleteDoc, setDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Textarea } from "./ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { format } from "date-fns";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { cn } from "@/lib/utils";
+import { ChevronsUpDown, Check } from "lucide-react";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, note, setNote, loggedInUser } = useSettings();
+  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users } = useSettings();
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
   const [notepadContent, setNotepadContent] = useState("");
   const { toast } = useToast();
 
+  const [assetPopoverOpen, setAssetPopoverOpen] = useState(false);
+  const [selectedAssetId, setSelectedAssetId] = useState("");
+  const [reportContent, setReportContent] = useState("");
+
+  const assets = useMemo(() => {
+    return requests
+      .filter(req => {
+        if (req.expenseCategoryId === 'MANUAL_ASSET') return true;
+        const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+        return category?.type === 'Non-Current Asset (for Balance Sheet)';
+      })
+      .map(req => ({
+        id: req.id,
+        name: req.description || 'Unnamed Asset',
+      }));
+  }, [requests, expenseCategories]);
+
   useEffect(() => {
     if (note) {
         setNotepadContent(note.content);
     } else {
-        setNotepadContent(""); // Clear notepad if there's no note from DB
+        setNotepadContent("");
     }
-  }, [note, open]); // Also trigger on `open` to reset when sidebar re-opens
+  }, [note, open]);
 
   const handleSaveNote = async () => {
     if (!loggedInUser) return;
     
-    // Prevent saving if content hasn't changed
     if (note && notepadContent === note.content) {
         toast({ title: "No Changes", description: "Your note is already up to date." });
         return;
     }
 
-    if (note) { // If a note exists, update it
+    if (note) {
         await updateDoc(doc(db, 'notes', note.id), {
             content: notepadContent,
             updatedAt: new Date().toISOString()
         });
-    } else { // If no note exists, create a new one
+    } else {
         if (notepadContent.trim() !== "") {
             const newNoteData: Omit<Note, 'id'> = {
                 userId: loggedInUser.id,
@@ -56,7 +79,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                 updatedAt: new Date().toISOString()
             };
             const newNoteRef = await addDoc(collection(db, 'notes'), newNoteData);
-            setNote({ id: newNoteRef.id, ...newNoteData }); // Update context state
+            setNote({ id: newNoteRef.id, ...newNoteData });
         }
     }
     toast({ title: "Note Saved", description: "Your notes have been saved successfully." });
@@ -141,6 +164,39 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     }
   };
 
+  const handleSubmitReport = async () => {
+    if (!selectedAssetId || !reportContent.trim() || !loggedInUser) {
+        toast({ variant: 'destructive', title: 'Missing Information', description: 'Please select an asset and write a report.' });
+        return;
+    }
+    
+    const asset = assets.find(a => a.id === selectedAssetId);
+    if (!asset) return;
+
+    const reportData: Omit<AssetReport, 'id'|'businessId'> = {
+        assetId: selectedAssetId,
+        assetName: asset.name,
+        report: reportContent,
+        reportedBy: loggedInUser.id,
+        date: new Date().toISOString(),
+    };
+    
+    await addAssetReport(reportData);
+    toast({ title: "Report Sent" });
+    setReportContent("");
+    setSelectedAssetId("");
+  }
+  
+  const recentReports = useMemo(() => {
+    return assetReports
+      .map(r => ({
+          ...r,
+          reportedByName: users.find(u => u.id === r.reportedBy)?.name || 'Unknown User'
+      }))
+      .sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 5);
+  }, [assetReports, users]);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex flex-col sm:max-w-md">
@@ -151,9 +207,10 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
           </SheetDescription>
         </SheetHeader>
         <Tabs defaultValue="todo" className="flex-1 flex flex-col min-h-0">
-            <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="todo">To-Do List</TabsTrigger>
+            <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="todo">To-Do</TabsTrigger>
                 <TabsTrigger value="notepad">Notepad</TabsTrigger>
+                <TabsTrigger value="report">Report</TabsTrigger>
             </TabsList>
             <TabsContent value="todo" className="flex-1 flex flex-col min-h-0">
                  <ScrollArea className="flex-1 -mx-6 px-6 py-4">
@@ -265,6 +322,90 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                         Save Note
                     </Button>
                 </div>
+            </TabsContent>
+             <TabsContent value="report" className="flex-1 flex flex-col min-h-0">
+                <div className="space-y-4">
+                     <div>
+                        <Label htmlFor="asset-select">Asset</Label>
+                         <Popover open={assetPopoverOpen} onOpenChange={setAssetPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={assetPopoverOpen}
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {selectedAssetId
+                                            ? assets.find(a => a.id === selectedAssetId)?.name
+                                            : "Select an asset..."}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search assets..." />
+                                    <CommandList>
+                                        <CommandEmpty>No assets found.</CommandEmpty>
+                                        <CommandGroup>
+                                            {assets.map(asset => (
+                                                <CommandItem
+                                                    key={asset.id}
+                                                    value={asset.name}
+                                                    onSelect={() => {
+                                                        setSelectedAssetId(asset.id)
+                                                        setAssetPopoverOpen(false)
+                                                    }}
+                                                >
+                                                    <Check
+                                                        className={cn(
+                                                            "mr-2 h-4 w-4",
+                                                            selectedAssetId === asset.id ? "opacity-100" : "opacity-0"
+                                                        )}
+                                                    />
+                                                    {asset.name}
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+                    <div>
+                        <Label htmlFor="report-content">Situation Report</Label>
+                        <Textarea
+                            id="report-content"
+                            value={reportContent}
+                            onChange={e => setReportContent(e.target.value)}
+                            placeholder="e.g., Generator diesel level at 25%."
+                            rows={4}
+                        />
+                    </div>
+                    <Button onClick={handleSubmitReport} className="w-full">
+                        <Send className="mr-2 h-4 w-4" /> Send Report
+                    </Button>
+                </div>
+                 <div className="mt-4 pt-4 border-t">
+                    <h4 className="font-medium mb-2">Recent Reports</h4>
+                    <ScrollArea className="h-48">
+                        <div className="space-y-2">
+                        {recentReports.map(report => (
+                            <div key={report.id} className="p-2 border rounded-md text-sm">
+                                <p className="font-medium truncate">{report.assetName}</p>
+                                <p className="text-xs text-muted-foreground">{report.report}</p>
+                                <p className="text-xs text-muted-foreground text-right mt-1">
+                                    - {report.reportedByName}, {format(new Date(report.date), 'MMM d, h:mm a')}
+                                </p>
+                            </div>
+                        ))}
+                        {recentReports.length === 0 && (
+                            <p className="text-xs text-muted-foreground text-center py-4">No recent reports.</p>
+                        )}
+                        </div>
+                    </ScrollArea>
+                 </div>
             </TabsContent>
         </Tabs>
       </SheetContent>

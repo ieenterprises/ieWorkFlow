@@ -2,6 +2,16 @@
 
 import type { AnyPermission } from "./permissions";
 
+export type AssetReport = {
+  id: string;
+  assetId: string; // The ID of the InventoryItem or Request marked as an asset
+  assetName: string;
+  report: string;
+  reportedBy: string; // User ID
+  date: string;
+  businessId: string;
+};
+
 export type Note = {
   id: string;
   userId: string;
