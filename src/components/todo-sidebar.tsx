@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -174,11 +174,13 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     if (!asset) return;
 
     const reportData: Omit<AssetReport, 'id'|'businessId'> = {
-        assetId: selectedAssetId,
-        assetName: asset.name,
+        assetIds: [selectedAssetId],
+        assetNames: [asset.name],
         report: reportContent,
         reportedBy: loggedInUser.id,
-        date: new Date().toISOString(),
+        status: 'Submitted',
+        requestDate: new Date().toISOString(),
+        submissionDate: new Date().toISOString(),
     };
     
     await addAssetReport(reportData);
@@ -193,7 +195,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
           ...r,
           reportedByName: users.find(u => u.id === r.reportedBy)?.name || 'Unknown User'
       }))
-      .sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .sort((a,b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime())
       .slice(0, 5);
   }, [assetReports, users]);
 
@@ -393,10 +395,10 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                         <div className="space-y-2">
                         {recentReports.map(report => (
                             <div key={report.id} className="p-2 border rounded-md text-sm">
-                                <p className="font-medium truncate">{report.assetName}</p>
+                                <p className="font-medium truncate">{report.assetNames.join(', ')}</p>
                                 <p className="text-xs text-muted-foreground">{report.report}</p>
                                 <p className="text-xs text-muted-foreground text-right mt-1">
-                                    - {report.reportedByName}, {format(new Date(report.date), 'MMM d, h:mm a')}
+                                    - {report.reportedByName}, {format(new Date(report.requestDate), 'MMM d, h:mm a')}
                                 </p>
                             </div>
                         ))}
