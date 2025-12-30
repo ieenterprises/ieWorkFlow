@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo } from "react";
@@ -15,20 +16,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { PlusCircle } from "lucide-react";
+import { PlusCircle, ChevronsUpDown, Check } from "lucide-react";
 import { collection, addDoc, doc, updateDoc, writeBatch, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { cn } from "@/lib/utils";
+
 
 const EMPTY_ASSET: Partial<Request> = {
     description: "",
     totalCost: 0,
     date: new Date().toISOString(),
     status: 'Completed', // Mark as completed since it's a direct entry
-};
-
-const EMPTY_REPORT: Partial<AssetReport> = {
-    report: "",
-    date: new Date().toISOString(),
 };
 
 export default function AssetInspectionPage() {
@@ -39,14 +39,19 @@ export default function AssetInspectionPage() {
   const [editingAsset, setEditingAsset] = useState<Partial<Request> | null>(null);
 
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
-  const [editingReport, setEditingReport] = useState<Partial<AssetReport> | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<AssetRow | null>(null);
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [assignedToIds, setAssignedToIds] = useState<string[]>([]);
+  const [reportContent, setReportContent] = useState("");
+  
+  const [assetPopoverOpen, setAssetPopoverOpen] = useState(false);
+  const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
   
   const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
 
   const assets = useMemo<AssetRow[]>(() => {
     return requests
       .filter(req => {
+        if (req.expenseCategoryId === 'MANUAL_ASSET') return true;
         const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
         return category?.type === 'Non-Current Asset (for Balance Sheet)';
       })
@@ -62,12 +67,14 @@ export default function AssetInspectionPage() {
   const assetReportsForSelectedAsset = useMemo<ReportRow[]>(() => {
       if (!activeAssetId) return [];
       return assetReports
-        .filter(r => r.assetId === activeAssetId)
+        .filter(r => r.assetIds.includes(activeAssetId))
         .map(r => ({
             ...r,
-            reportedByName: users.find(u => u.id === r.reportedBy)?.name || 'Unknown User'
+            reportedByName: users.find(u => u.id === r.reportedBy)?.name || 'N/A',
+            requestedByName: users.find(u => u.id === r.requestedBy)?.name || 'N/A',
+            assignedToNames: r.assignedToIds?.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ') || 'N/A'
         }))
-        .sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        .sort((a,b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime());
   }, [assetReports, activeAssetId, users]);
 
 
@@ -86,16 +93,8 @@ export default function AssetInspectionPage() {
     
     if (!assetCategory) {
         try {
-            await addExpenseCategory({ name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)' });
-            // Re-fetch or find the newly created category. For now, we'll construct it.
-            // This is a simplification. A more robust solution might refetch categories.
-            const newCategories = await getDocs(query(collection(db, 'expense_categories'), where('businessId', '==', loggedInUser.businessId), where('type', '==', 'Non-Current Asset (for Balance Sheet)')));
-            if (!newCategories.empty) {
-                const newCatDoc = newCategories.docs[0];
-                assetCategory = { id: newCatDoc.id, ...newCatDoc.data() } as any;
-            } else {
-                 throw new Error("Failed to create and retrieve the asset category.");
-            }
+            const newCatRef = await addExpenseCategory({ name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)' });
+            assetCategory = { id: newCatRef.id, name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)', businessId: loggedInUser.businessId };
             toast({ title: "Configuration Updated", description: "A 'Non-Current Assets' category was automatically created for you in Financials settings."});
         } catch(e: any) {
             toast({ title: "Configuration Error", description: `Could not create required asset category: ${e.message}`, variant: "destructive"});
@@ -111,7 +110,7 @@ export default function AssetInspectionPage() {
         expenseCategoryName: assetCategory.name,
         expenditureType: 'CAPEX',
         businessId: loggedInUser.businessId,
-        requestedById: loggedInUser.id, // Attribute manual entry to current user
+        requestedById: loggedInUser.id,
       };
       await addDoc(collection(db, 'requests'), assetData);
       toast({ title: "Asset Added", description: "The new asset has been added and will reflect in your financials." });
@@ -123,33 +122,59 @@ export default function AssetInspectionPage() {
 
   const handleOpenReportDialog = () => {
     if (!activeAssetId) return;
-    const asset = assets.find(a => a.id === activeAssetId);
-    if (!asset) return;
-
-    setSelectedAsset(asset);
-    setEditingReport({ ...EMPTY_REPORT, assetId: asset.id, assetName: asset.name });
+    setSelectedAssetIds([activeAssetId]); // Pre-select the active asset
+    setAssignedToIds([]);
+    setReportContent("");
     setIsReportDialogOpen(true);
   };
+  
+  const handleToggleAssetSelection = (assetId: string) => {
+    setSelectedAssetIds(prev =>
+      prev.includes(assetId)
+        ? prev.filter(id => id !== assetId)
+        : [...prev, assetId]
+    );
+  };
 
-  const handleSaveReport = async () => {
-    if (!editingReport || !loggedInUser?.businessId || !editingReport.report || !editingReport.assetId) {
-      toast({ title: "Report is empty", variant: "destructive" });
-      return;
+  const handleToggleAssigneeSelection = (userId: string) => {
+    setAssignedToIds(prev =>
+      prev.includes(userId)
+        ? prev.filter(id => id !== userId)
+        : [...prev, userId]
+    );
+  };
+
+  const handleReportAction = async (action: 'submit' | 'request') => {
+    if (selectedAssetIds.length === 0 || !reportContent.trim() || !loggedInUser) {
+        toast({ variant: "destructive", title: "Missing Information", description: "Please select an asset and provide report details." });
+        return;
     }
-    
+    if (action === 'request' && assignedToIds.length === 0) {
+        toast({ variant: "destructive", title: "No Assignee", description: "Please select who to request the report from." });
+        return;
+    }
+
+    const selectedAssets = assets.filter(a => selectedAssetIds.includes(a.id));
+
+    const reportData: Omit<AssetReport, 'id' | 'businessId'> = {
+        assetIds: selectedAssetIds,
+        assetNames: selectedAssets.map(a => a.name),
+        report: reportContent,
+        requestDate: new Date().toISOString(),
+        status: action === 'submit' ? 'Submitted' : 'Pending',
+        ...(action === 'submit' && { reportedBy: loggedInUser.id, submissionDate: new Date().toISOString() }),
+        ...(action === 'request' && { requestedBy: loggedInUser.id, assignedToIds: assignedToIds }),
+    };
+
     try {
-        const reportData = {
-            ...editingReport,
-            reportedBy: loggedInUser.id,
-            date: new Date().toISOString(),
-        };
-        await addAssetReport(reportData as Omit<AssetReport, 'id' | 'businessId'>);
-        toast({ title: "Report Submitted", description: "Your situation report has been saved." });
+        await addAssetReport(reportData);
+        toast({ title: `Report ${action === 'submit' ? 'Submitted' : 'Requested'}` });
         setIsReportDialogOpen(false);
     } catch (error: any) {
-         toast({ title: "Error Saving Report", description: error.message, variant: "destructive" });
+        toast({ title: "Error", description: `Could not save report: ${error.message}`, variant: "destructive" });
     }
   };
+
 
   const assetColumns = useMemo(() => getAssetColumns(currency), [currency]);
   const reportColumns = useMemo(() => getReportColumns(), []);
@@ -235,25 +260,88 @@ export default function AssetInspectionPage() {
         <DialogContent>
             <DialogHeader>
                 <DialogTitle>New Situation Report</DialogTitle>
-                <DialogDescription>
-                    For asset: <span className="font-semibold">{selectedAsset?.name}</span>
-                </DialogDescription>
+                <DialogDescription>Submit a new report or request one from another employee.</DialogDescription>
             </DialogHeader>
             <div className="py-4 space-y-4">
+                <div className="space-y-2">
+                    <Label>Asset(s)</Label>
+                     <Popover open={assetPopoverOpen} onOpenChange={setAssetPopoverOpen}>
+                        <PopoverTrigger asChild>
+                            <Button variant="outline" role="combobox" className="w-full justify-between">
+                                <span className="truncate">
+                                    {selectedAssetIds.length > 0
+                                        ? `${selectedAssetIds.length} asset(s) selected`
+                                        : "Select asset(s)..."}
+                                </span>
+                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                            <Command>
+                                <CommandInput placeholder="Search assets..." />
+                                <CommandList>
+                                    <CommandEmpty>No assets found.</CommandEmpty>
+                                    <CommandGroup>
+                                        {assets.map(asset => (
+                                            <CommandItem key={asset.id} onSelect={() => handleToggleAssetSelection(asset.id)}>
+                                                <Check className={cn("mr-2 h-4 w-4", selectedAssetIds.includes(asset.id) ? "opacity-100" : "opacity-0")} />
+                                                {asset.name}
+                                            </CommandItem>
+                                        ))}
+                                    </CommandGroup>
+                                </CommandList>
+                            </Command>
+                        </PopoverContent>
+                    </Popover>
+                </div>
                  <div className="space-y-2">
-                    <Label htmlFor="report-content">Report Details</Label>
+                    <Label>Assign To (for requesting reports)</Label>
+                    <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
+                        <PopoverTrigger asChild>
+                            <Button variant="outline" role="combobox" className="w-full justify-between">
+                                <span className="truncate">
+                                     {assignedToIds.length > 0
+                                        ? `${assignedToIds.length} employee(s) selected`
+                                        : "Select employee(s)..."}
+                                </span>
+                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                             <Command>
+                                <CommandInput placeholder="Search employees..." />
+                                <CommandList>
+                                    <CommandEmpty>No users found.</CommandEmpty>
+                                    <CommandGroup>
+                                        {users.map(user => (
+                                            <CommandItem key={user.id} onSelect={() => handleToggleAssigneeSelection(user.id)}>
+                                                <Check className={cn("mr-2 h-4 w-4", assignedToIds.includes(user.id) ? "opacity-100" : "opacity-0")} />
+                                                {user.name}
+                                            </CommandItem>
+                                        ))}
+                                    </CommandGroup>
+                                </CommandList>
+                            </Command>
+                        </PopoverContent>
+                    </Popover>
+                </div>
+                 <div className="space-y-2">
+                    <Label htmlFor="report-content">Report / Request Details</Label>
                     <Textarea 
                         id="report-content" 
-                        value={editingReport?.report || ""} 
-                        onChange={(e) => setEditingReport(p => ({...p!, report: e.target.value}))}
-                        placeholder="e.g., Diesel is at 25%, needs topping up."
+                        value={reportContent} 
+                        onChange={(e) => setReportContent(e.target.value)}
+                        placeholder="e.g., Diesel is at 25%, needs topping up. OR Please provide an update on the generator status."
                         rows={5}
                     />
                 </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsReportDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveReport}>Submit Report</Button>
+            <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between">
+                <Button variant="secondary" onClick={() => handleReportAction('request')}>Request Report</Button>
+                <div className="flex gap-2 self-end">
+                    <Button variant="outline" onClick={() => setIsReportDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={() => handleReportAction('submit')}>Submit Report</Button>
+                </div>
             </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -261,3 +349,4 @@ export default function AssetInspectionPage() {
     </div>
   );
 }
+
