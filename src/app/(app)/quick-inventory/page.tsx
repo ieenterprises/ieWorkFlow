@@ -46,7 +46,7 @@ const EMPTY_ITEM: Omit<QuickItem, 'id'> = {
 };
 
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, addCustomer, currency } = useSettings();
+    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, addCustomer, currency, users } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -66,10 +66,14 @@ export default function QuickEntryPage() {
     const [editingItem, setEditingItem] = useState<QuickItem | null>(null);
     
     // Type-specific fields
+    const [description, setDescription] = useState("");
     const [customerId, setCustomerId] = useState('');
     const [customerName, setCustomerName] = useState('');
     const [supplierId, setSupplierId] = useState('');
     const [supplierName, setSupplierName] = useState('');
+    const [jobAssociationId, setJobAssociationId] = useState("FOR_STOCK");
+    const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+
 
     const [isSaving, setIsSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
@@ -79,6 +83,9 @@ export default function QuickEntryPage() {
     
     const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
     const [newVendorName, setNewVendorName] = useState('');
+    
+    const [jobOrderPopoverOpen, setJobOrderPopoverOpen] = useState(false);
+    const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
 
     const streamRef = useRef<MediaStream | null>(null);
 
@@ -97,7 +104,6 @@ export default function QuickEntryPage() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
-            // If stream exists, just re-assign it. Avoids asking for permission again.
             if (streamRef.current) {
                  if (videoRef.current && !videoRef.current.srcObject) {
                     videoRef.current.srcObject = streamRef.current;
@@ -129,8 +135,6 @@ export default function QuickEntryPage() {
             stopCamera();
         }
 
-        // Cleanup function to stop the camera when the component unmounts
-        // or when moving away from a camera step.
         return () => {
             if (!isCaptureStep) {
               stopCamera();
@@ -261,6 +265,7 @@ export default function QuickEntryPage() {
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: new Date().toISOString(),
+            description: description || `Quick job entry for ${customerName}`,
             type: 'Order', status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
             items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description })),
             requestDocuments: [{ path: docPath, isPrivate: false }],
@@ -284,13 +289,15 @@ export default function QuickEntryPage() {
             requestedById: loggedInUser!.id,
             vendorId: supplierId,
             vendorName: supplierName,
+            assignedToIds: assigneeIds,
+            jobOrderId: jobAssociationId,
             date: new Date().toISOString(),
             status: 'Pending',
             items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null })),
             totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
-            description: `Quick Entry for ${items.length} item(s)`,
+            description: description || `Quick Entry for ${items.length} item(s)`,
             requestDocuments: [{ path: docPath, isPrivate: false }],
-            isStockRequisition: true,
+            isStockRequisition: jobAssociationId === 'FOR_STOCK',
         });
         setUploadProgress(100);
         toast({ title: "Requisition Created!" });
@@ -309,7 +316,7 @@ export default function QuickEntryPage() {
             if (items.length === 0) return true;
             if (entryType==='stock' && items.some(i => !i.categoryId)) return true;
             if (entryType==='job' && !customerId) return true;
-            if (entryType==='requisition' && !supplierId) return true;
+            if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
         }
         return false;
     };
@@ -318,7 +325,7 @@ export default function QuickEntryPage() {
       switch(step) {
         case 0: return "Step 1: Select Entry Type";
         case 1: return "Step 2: Capture Main Item/Material Image";
-        case 2: return "Step 3: Enter Item Details";
+        case 2: return "Step 3: Enter Details";
         case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'}`;
         default: return "";
       }
@@ -383,53 +390,54 @@ export default function QuickEntryPage() {
                     {/* --- Details Form --- */}
                     <div className="space-y-4">
                          {step === 2 && (
-                             <>
+                             <div className="space-y-4">
                                 {entryType === 'job' && (
-                                    <div className="space-y-2">
-                                        <Label>Customer</Label>
-                                        <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
-                                            <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
-                                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
-                                        </Popover>
-                                    </div>
+                                    <>
+                                        <h3 className="font-semibold text-lg">New Job Order Details</h3>
+                                        <div className="space-y-2">
+                                            <Label>Customer</Label>
+                                            <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                         <div className="space-y-2">
+                                            <Label>Description</Label>
+                                            <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Enter a brief job description..."/>
+                                        </div>
+                                    </>
                                 )}
-                                {entryType === 'requisition' && (
-                                    <div className="space-y-2">
-                                        <Label>Vendor / Supplier</Label>
-                                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                                            <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
-                                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
-                                        </Popover>
-                                    </div>
+                                {(entryType === 'requisition' || entryType === 'stock') && (
+                                    <>
+                                        <h3 className="font-semibold text-lg">{entryType === 'stock' ? 'New Stock Details' : 'New Purchase Details'}</h3>
+                                        <div className="space-y-2">
+                                            <Label>Vendor / Supplier</Label>
+                                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                         <div className="space-y-2">
+                                            <Label>Job Association</Label>
+                                            <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{jobAssociationId === 'FOR_STOCK' ? 'For Stock' : jobAssociationId === 'GENERAL_EXPENSE' ? 'General Expense' : jobOrders.find(j => j.id === jobAssociationId)?.jobOrderNumber || "Select..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search jobs..."/><CommandList><CommandEmpty>No jobs found.</CommandEmpty><CommandGroup><CommandItem onSelect={() => {setJobAssociationId('FOR_STOCK'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'FOR_STOCK' ? "opacity-100":"opacity-0")}/>For Stock</CommandItem><CommandItem onSelect={() => {setJobAssociationId('GENERAL_EXPENSE'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'GENERAL_EXPENSE' ? "opacity-100":"opacity-0")}/>General Expense</CommandItem>{jobOrders.map(j => <CommandItem key={j.id} value={j.jobOrderNumber} onSelect={() => {setJobAssociationId(j.id); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === j.id ? "opacity-100":"opacity-0")}/>#{j.jobOrderNumber}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label>Assign To</Label>
+                                            <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{assigneeIds.length > 0 ? `${assigneeIds.length} user(s) selected` : "Select users for approval..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u => <CommandItem key={u.id} onSelect={() => setAssigneeIds(p => p.includes(u.id) ? p.filter(id => id !== u.id) : [...p, u.id])}><Check className={cn("mr-2 h-4 w-4", assigneeIds.includes(u.id) ? "opacity-100":"opacity-0")}/>{u.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label>Description</Label>
+                                            <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Enter a brief purchase description..."/>
+                                        </div>
+                                    </>
                                 )}
-                                <div className="flex justify-between items-center">
+                                <div className="flex justify-between items-center pt-2">
                                     <h3 className="font-semibold">Items List</h3>
                                     <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
                                         <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                                     </Button>
                                 </div>
-                                <div className="rounded-md border p-2 min-h-[200px] max-h-[400px] overflow-y-auto">
+                                <div className="rounded-md border p-2 min-h-[150px] max-h-[250px] overflow-y-auto">
                                     {items.length > 0 ? (
                                         <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead>Item</TableHead>
-                                                    <TableHead className="text-right">Qty</TableHead>
-                                                    <TableHead className="text-right">Total</TableHead>
-                                                    <TableHead className="w-20"></TableHead>
-                                                </TableRow>
-                                            </TableHeader>
+                                            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="w-20"></TableHead></TableRow></TableHeader>
                                             <TableBody>
                                                 {items.map(item => (
-                                                    <TableRow key={item.id}>
-                                                        <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
-                                                        <TableCell className="text-right">{item.quantity}</TableCell>
-                                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
-                                                        <TableCell className="text-right">
-                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                                        </TableCell>
-                                                    </TableRow>
+                                                    <TableRow key={item.id}><TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell><TableCell className="text-right"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell></TableRow>
                                                 ))}
                                             </TableBody>
                                         </Table>
@@ -439,7 +447,7 @@ export default function QuickEntryPage() {
                                         </div>
                                     )}
                                 </div>
-                             </>
+                             </div>
                          )}
                          {(step === 0 || step === 1 || step === 3) && (
                             <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">
