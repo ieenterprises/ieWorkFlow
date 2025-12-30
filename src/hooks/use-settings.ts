@@ -135,6 +135,7 @@ type SettingsContextType = {
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<void>;
+    updateAssetReport: (id: string, report: Partial<AssetReport>) => Promise<void>;
     deleteAssetReport: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
@@ -798,6 +799,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
     const addAssetReport = addDocFactory('asset_reports');
+    const updateAssetReport = updateDocFactory('asset_reports');
     const deleteAssetReport = deleteDocFactory('asset_reports');
     
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
@@ -967,7 +969,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         tasks, addTask, updateTask,
         todos,
         note, setNote,
-        assetReports, addAssetReport, deleteAssetReport,
+        assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
