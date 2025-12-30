@@ -998,9 +998,9 @@ export default function RequisitionsPage() {
               {editingItem && (
                   <div className="space-y-4 py-4">
                        <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource}/>
+                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
                           <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
-                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource}/>
+                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
                           <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
                       </div>
 
@@ -1278,3 +1278,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    

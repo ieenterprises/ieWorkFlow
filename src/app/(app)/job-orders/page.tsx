@@ -112,7 +112,7 @@ const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
         'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
         'Rented Out': { variant: 'secondary', icon: Truck, label: 'Rented Out' },
         'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },
-        'Billed': { variant: 'default', icon: CheckCircle, label: 'Billed' },
+        'Billed': { variant: 'default', icon: DollarSign, label: 'Billed' },
     };
     const { variant, icon: Icon, label } = variants[status] || variants['Not Started'];
     return <Badge variant={variant} className="flex items-center gap-1.5 w-fit"><Icon className="h-3 w-3" /> {label}</Badge>;
@@ -319,8 +319,8 @@ export default function JobOrdersPage() {
     }, [loggedInUser?.businessId, documentUrls]);
     
     useEffect(() => {
-        fetchDocumentUrls(allJobDocuments);
-    }, [allJobDocuments, fetchDocumentUrls]);
+        fetchDocumentUrls(allPublicDocuments);
+    }, [allPublicDocuments, fetchDocumentUrls]);
 
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
@@ -330,7 +330,7 @@ export default function JobOrdersPage() {
 
     const handleAddNewJobOrder = () => {
         const currentYear = new Date().getFullYear();
-        const nextJobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
         setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: nextJobOrderNumber });
         setIsJobOrderDialogOpen(true);
     };
@@ -1034,7 +1034,6 @@ export default function JobOrdersPage() {
             await addCustomer({ name, email, phone });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
             // The useSettings hook will update the customer list, we just need to select it.
-            // This is a bit of a workaround; a better way might be for addCustomer to return the new customer object.
             setTimeout(() => {
                 const newCustomer = customers.find(c => c.name === name);
                 if (newCustomer) {
@@ -1902,7 +1901,7 @@ export default function JobOrdersPage() {
             <DocumentUploadDialog
                 isOpen={isUploadDialogOpen}
                 onOpenChange={setIsUploadDialogOpen}
-                jobOrder={jobForUpload}
+                jobOrder={selectedJobForUpload}
                 onUploadComplete={handleUploadComplete}
             />
             
@@ -1911,7 +1910,7 @@ export default function JobOrdersPage() {
                     <DialogHeader>
                         <DialogTitle>Request Details</DialogTitle>
                         <DialogDescription>
-                            From {selectedRequest?.requester?.name} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
@@ -2225,9 +2224,9 @@ export default function JobOrdersPage() {
                                     <PopoverTrigger asChild>
                                         <Button variant="outline" role="combobox" className="w-full justify-between">
                                             <span className="truncate">
-                                                {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
-                                                ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
-                                                : "Select employees..."}
+                                                 {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
+                                                    ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                                    : "Select employees..."}
                                             </span>
                                         </Button>
                                     </PopoverTrigger>
@@ -2298,19 +2297,4 @@ export default function JobOrdersPage() {
 
     
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    

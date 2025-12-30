@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import * as React from 'react';
@@ -340,7 +341,7 @@ export default function QuickEntryPage() {
     const handleSaveJobOrder = async () => {
         if (!customerId) throw new Error("Customer must be selected for Job Orders.");
         const currentYear = new Date().getFullYear();
-        const jobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const jobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
@@ -356,8 +357,10 @@ export default function QuickEntryPage() {
 
     const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
+        const purchaseOrderNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
 
         await addRequest({
+            purchaseOrderNumber: purchaseOrderNumber,
             requestedById: loggedInUser!.id,
             vendorId: supplierId,
             vendorName: supplierName,
@@ -513,7 +516,7 @@ export default function QuickEntryPage() {
                                             </div>
                                             <div className="space-y-2">
                                                 <Label>Job Number</Label>
-                                                <Input value={`${new Date().getFullYear()}-${(jobOrders.length + 1).toString().padStart(3, '0')}`} disabled />
+                                                <Input value={`${new Date().getFullYear()}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`} disabled />
                                             </div>
                                         </div>
                                         <div className="space-y-2">
@@ -545,6 +548,10 @@ export default function QuickEntryPage() {
                                         </div>
                                         {entryType === 'requisition' && (
                                             <>
+                                                <div className="space-y-2">
+                                                    <Label>Purchase No.</Label>
+                                                    <Input value={`PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`} disabled />
+                                                </div>
                                                 <div className="space-y-2">
                                                     <Label>Job Association</Label>
                                                     <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{jobAssociationId === 'FOR_STOCK' ? 'For Stock' : jobAssociationId === 'GENERAL_EXPENSE' ? 'General Expense' : jobOrders.find(j => j.id === jobAssociationId)?.jobOrderNumber || "Select..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search jobs..."/><CommandList><CommandEmpty>No jobs found.</CommandEmpty><CommandGroup><CommandItem onSelect={() => {setJobAssociationId('FOR_STOCK'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'FOR_STOCK' ? "opacity-100":"opacity-0")}/>For Stock</CommandItem><CommandItem onSelect={() => {setJobAssociationId('GENERAL_EXPENSE'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'GENERAL_EXPENSE' ? "opacity-100":"opacity-0")}/>General Expense</CommandItem>{jobOrders.map(j => <CommandItem key={j.id} value={j.jobOrderNumber} onSelect={() => {setJobAssociationId(j.id); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === j.id ? "opacity-100":"opacity-0")}/>#{j.jobOrderNumber}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
@@ -713,3 +720,6 @@ export default function QuickEntryPage() {
         </div>
     );
 }
+
+
+    
