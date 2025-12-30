@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
@@ -15,7 +14,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
-import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { InventoryItem, Request, JobOrder, Customer, Supplier } from '@/lib/types';
@@ -44,6 +43,23 @@ const EMPTY_ITEM: Omit<QuickItem, 'id'> = {
     description: '',
     quantity: 1,
     price: 0,
+};
+
+// Helper to convert data URL to File object
+const dataURLtoFile = (dataurl: string, filename: string): File => {
+    const arr = dataurl.split(',');
+    const mimeMatch = arr[0].match(/:(.*?);/);
+    if (!mimeMatch) {
+        throw new Error('Invalid data URL');
+    }
+    const mime = mimeMatch[1];
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new File([u8arr], filename, { type: mime });
 };
 
 export default function QuickEntryPage() {
@@ -98,25 +114,24 @@ export default function QuickEntryPage() {
             streamRef.current.getTracks().forEach(track => track.stop());
             streamRef.current = null;
         }
+        if (videoRef.current) {
+            videoRef.current.srcObject = null;
+        }
     }, []);
 
     useEffect(() => {
         const isCaptureStep = step === 1 || step === 3;
     
         const getCameraPermission = async () => {
+          if (!isCaptureStep) {
+              stopCamera();
+              return;
+          }
           try {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
-            // If we already have a stream, just use it
-            if (streamRef.current) {
-                 if (videoRef.current && !videoRef.current.srcObject) {
-                    videoRef.current.srcObject = streamRef.current;
-                }
-                setHasCameraPermission(true);
-                return;
-            }
-            // Otherwise, get a new stream
+
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
             streamRef.current = stream;
             setHasCameraPermission(true);
@@ -135,18 +150,10 @@ export default function QuickEntryPage() {
           }
         };
 
-        if (isCaptureStep) {
-            getCameraPermission();
-        } else {
-            // Stop the camera when not on a capture step
-            stopCamera();
-        }
+        getCameraPermission();
 
-        // Cleanup function to stop camera when the component unmounts or step changes
         return () => {
-            if (isCaptureStep) {
-                stopCamera();
-            }
+           stopCamera();
         };
     }, [step, toast, stopCamera]);
     
@@ -206,8 +213,11 @@ export default function QuickEntryPage() {
         }
 
         setIsSaving(true);
+        setUploadProgress(0);
 
         try {
+            await createFolder(loggedInUser.businessId, 'quick-add');
+            
             if (entryType === 'stock') {
                 await handleSaveStock();
             } else if (entryType === 'job') {
@@ -222,29 +232,39 @@ export default function QuickEntryPage() {
             setIsSaving(false);
         }
     };
+
+    const uploadCapturedImage = async (dataUrl: string, prefix: string): Promise<string> => {
+        if (!loggedInUser?.businessId) throw new Error("Business not identified.");
+
+        const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
+        const file = dataURLtoFile(dataUrl, fileName);
+        const folderPath = 'quick-add';
+        const fullPath = `${folderPath}/${fileName}`;
+
+        await uploadFile(loggedInUser.businessId, folderPath, file, (p) => {
+            // Can update a more granular progress if needed
+        });
+        
+        return await getPublicUrl(loggedInUser.businessId, fullPath);
+    };
     
     const handleSaveStock = async () => {
-        if (!capturedItemImage) return;
+        if (!capturedItemImage) throw new Error("Item image is missing.");
 
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
             
-            const itemImageFile = await (await fetch(capturedItemImage)).blob().then(b => new File([b], `item-${item.name}-${Date.now()}.jpg`, {type: 'image/jpeg'}));
-            const invoiceImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `document-${item.name}-${Date.now()}.jpg`, {type: 'image/jpeg'}));
+            setUploadProgress((i / items.length) * 50);
+            const imageUrl = await uploadCapturedImage(capturedItemImage, `item-${item.name}`);
+            
+            setUploadProgress(50 + (i / items.length) * 50);
+            const invoiceUrl = await uploadCapturedImage(capturedDocumentImage!, `doc-${item.name}`);
 
             const newItemId = doc(collection(db, 'inventory')).id;
 
-            setUploadProgress((i / items.length) * 100);
-            const itemImagePath = `inventory_images/${newItemId}/${itemImageFile.name}`;
-            await uploadFile(loggedInUser!.businessId, `inventory_images/${newItemId}`, itemImageFile, () => {});
-            const imageUrl = await getPublicUrl(loggedInUser!.businessId, itemImagePath);
-
-            const invoicePath = `inventory_invoices/${newItemId}/${invoiceImageFile.name}`;
-            await uploadFile(loggedInUser!.businessId, `inventory_invoices/${newItemId}`, invoiceImageFile, () => {});
-
             const itemData: Omit<InventoryItem, 'id'> = {
-                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl, invoicePath, businessId: loggedInUser!.businessId,
+                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl, invoicePath: invoiceUrl, businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
             
@@ -254,7 +274,7 @@ export default function QuickEntryPage() {
                 items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
                 totalCost: item.price * item.quantity,
                 description: `Quick Entry: ${item.name}`,
-                requestDocuments: [{path: invoicePath, isPrivate: false}]
+                requestDocuments: [{path: invoiceUrl, isPrivate: false}]
             });
         }
         setUploadProgress(100);
@@ -265,18 +285,16 @@ export default function QuickEntryPage() {
         if (!customerId) throw new Error("Customer must be selected for Job Orders.");
         const currentYear = new Date().getFullYear();
         const jobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
-        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `delivery_note-${Date.now()}.jpg`, {type: 'image/jpeg'}));
-
+        
         setUploadProgress(50);
-        const docPath = `${customerName}/${jobOrderNumber}/delivery_note.jpg`;
-        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile, () => {});
+        const documentUrl = await uploadCapturedImage(capturedDocumentImage!, `job-${jobOrderNumber}`);
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
             description: description || `Quick job entry for ${customerName}`,
             type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
             items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description })),
-            requestDocuments: [{ path: docPath, isPrivate: false }],
+            requestDocuments: [{ path: documentUrl, isPrivate: false }],
             finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
         };
         await addJobOrder(newJobOrder);
@@ -286,12 +304,9 @@ export default function QuickEntryPage() {
 
     const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
-        const reqId = doc(collection(db, 'requests')).id;
-        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `waybill.jpg`, {type: 'image/jpeg'}));
         
         setUploadProgress(50);
-        const docPath = `requests/${reqId}/waybill.jpg`;
-        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, docImageFile, () => {});
+        const documentUrl = await uploadCapturedImage(capturedDocumentImage!, `req-${Date.now()}`);
 
         await addRequest({
             requestedById: loggedInUser!.id,
@@ -304,7 +319,7 @@ export default function QuickEntryPage() {
             items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null })),
             totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
             description: description || `Quick Entry for ${items.length} item(s)`,
-            requestDocuments: [{ path: docPath, isPrivate: false }],
+            requestDocuments: [{ path: documentUrl, isPrivate: false }],
             isStockRequisition: jobAssociationId === 'FOR_STOCK',
         });
         setUploadProgress(100);
