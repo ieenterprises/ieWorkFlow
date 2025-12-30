@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from 'lucide-react';
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from "lucide-react";
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
@@ -278,7 +278,7 @@ export default function QuickEntryPage() {
     
     const getSelectedDocuments = (): DocumentReference[] => {
         return selectedDocuments
-            .map(url => ({ path: url, isPrivate: false }))
+            .map(url => ({ path: `quick-add/${url.split('/').pop()}`, isPrivate: false }))
             .filter((doc): doc is DocumentReference => !!doc.path);
     };
 
@@ -292,7 +292,7 @@ export default function QuickEntryPage() {
             const itemData: Omit<InventoryItem, 'id'> = {
                 name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, 
                 imageUrl: selectedDocuments.includes(uploadedItemImageUrl || '') ? uploadedItemImageUrl : null, 
-                invoicePath: selectedDocuments.includes(uploadedDocumentImageUrl || '') ? uploadedDocumentImageUrl : null, 
+                invoicePath: selectedDocuments.includes(uploadedDocumentImageUrl || '') ? `quick-add/${uploadedDocumentImageUrl?.split('/').pop()}` : null, 
                 businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
@@ -559,10 +559,10 @@ export default function QuickEntryPage() {
                                 </div>
                                 <Separator/>
                                 <div className="text-sm space-y-2">
-                                    <p><span className="font-semibold">Entry Type:</span> <Badge>{entryType}</Badge></p>
-                                    {entryType === 'job' && <p><span className="font-semibold">Customer:</span> {customerName}</p>}
-                                    {(entryType === 'requisition' || entryType === 'stock') && <p><span className="font-semibold">Supplier:</span> {supplierName}</p>}
-                                    <p><span className="font-semibold">Description:</span> {description}</p>
+                                    <div><span className="font-semibold">Entry Type:</span> <Badge>{entryType}</Badge></div>
+                                    {entryType === 'job' && <div><span className="font-semibold">Customer:</span> {customerName}</div>}
+                                    {(entryType === 'requisition' || entryType === 'stock') && <div><span className="font-semibold">Supplier:</span> {supplierName}</div>}
+                                    <div><span className="font-semibold">Description:</span> {description}</div>
                                 </div>
                                 <Separator/>
                                 <div>
