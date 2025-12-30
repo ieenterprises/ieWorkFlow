@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2 } from 'lucide-react';
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from 'lucide-react';
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
@@ -19,7 +19,7 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { InventoryItem, Request, JobOrder, Customer, Supplier } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -45,7 +45,6 @@ const EMPTY_ITEM: Omit<QuickItem, 'id'> = {
     price: 0,
 };
 
-// Helper to convert data URL to File object
 const dataURLtoFile = (dataurl: string, filename: string): File => {
     const arr = dataurl.split(',');
     const mimeMatch = arr[0].match(/:(.*?);/);
@@ -63,7 +62,7 @@ const dataURLtoFile = (dataurl: string, filename: string): File => {
 };
 
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, addCustomer, currency, users } = useSettings();
+    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -76,13 +75,13 @@ export default function QuickEntryPage() {
     const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
     const [capturedItemImage, setCapturedItemImage] = useState<string | null>(null);
     const [capturedDocumentImage, setCapturedDocumentImage] = useState<string | null>(null);
+    const [uploadedItemImageUrl, setUploadedItemImageUrl] = useState<string | null>(null);
+    const [uploadedDocumentImageUrl, setUploadedDocumentImageUrl] = useState<string | null>(null);
     
-    // State for multiple items
     const [items, setItems] = useState<QuickItem[]>([]);
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<QuickItem | null>(null);
     
-    // Type-specific fields
     const [description, setDescription] = useState("");
     const [customerId, setCustomerId] = useState('');
     const [customerName, setCustomerName] = useState('');
@@ -94,9 +93,9 @@ export default function QuickEntryPage() {
     const [jobAssociationId, setJobAssociationId] = useState("FOR_STOCK");
     const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
 
-
     const [isSaving, setIsSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
+    const [isUploading, setIsUploading] = useState(false);
     
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState('');
@@ -174,8 +173,48 @@ export default function QuickEntryPage() {
     };
     
     const handleRetake = () => {
-        if (step === 1) setCapturedItemImage(null);
-        else if (step === 3) setCapturedDocumentImage(null);
+        if (step === 1) {
+            setCapturedItemImage(null);
+            setUploadedItemImageUrl(null);
+        } else if (step === 3) {
+            setCapturedDocumentImage(null);
+            setUploadedDocumentImageUrl(null);
+        }
+    };
+    
+    const handleUploadCapturedImage = async (stepToUpload: number) => {
+        const dataUrl = stepToUpload === 1 ? capturedItemImage : capturedDocumentImage;
+        const prefix = stepToUpload === 1 ? 'item' : 'doc';
+        
+        if (!dataUrl || !loggedInUser?.businessId) {
+            toast({ variant: 'destructive', title: 'Error', description: 'No image to upload.' });
+            return;
+        }
+
+        setIsUploading(true);
+        try {
+            const folderPath = 'quick-add';
+            await createFolder(loggedInUser.businessId, folderPath);
+            
+            const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
+            const file = dataURLtoFile(dataUrl, fileName);
+            const fullPath = `${folderPath}/${fileName}`;
+
+            await uploadFile(loggedInUser.businessId, folderPath, file, setUploadProgress);
+            const publicUrl = await getPublicUrl(loggedInUser.businessId, fullPath);
+
+            if (stepToUpload === 1) {
+                setUploadedItemImageUrl(publicUrl);
+            } else {
+                setUploadedDocumentImageUrl(publicUrl);
+            }
+            toast({ title: 'Upload Successful', description: `Image for step ${stepToUpload} has been saved.` });
+        } catch (error: any) {
+            toast({ variant: 'destructive', title: 'Upload Failed', description: error.message });
+        } finally {
+            setIsUploading(false);
+            setUploadProgress(0);
+        }
     };
 
     const handleOpenItemDialog = (item: QuickItem | null) => {
@@ -207,17 +246,14 @@ export default function QuickEntryPage() {
     };
 
     const handleSave = async () => {
-        if (!capturedDocumentImage || items.length === 0 || !loggedInUser?.businessId) {
-            toast({ variant: 'destructive', title: 'Missing Information', description: 'Please complete all steps and add at least one item.' });
+        if (items.length === 0 || !loggedInUser?.businessId) {
+            toast({ variant: 'destructive', title: 'Missing Information', description: 'Please add at least one item.' });
             return;
         }
 
         setIsSaving(true);
-        setUploadProgress(0);
 
         try {
-            await createFolder(loggedInUser.businessId, 'quick-add');
-            
             if (entryType === 'stock') {
                 await handleSaveStock();
             } else if (entryType === 'job') {
@@ -232,39 +268,16 @@ export default function QuickEntryPage() {
             setIsSaving(false);
         }
     };
-
-    const uploadCapturedImage = async (dataUrl: string, prefix: string): Promise<string> => {
-        if (!loggedInUser?.businessId) throw new Error("Business not identified.");
-
-        const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
-        const file = dataURLtoFile(dataUrl, fileName);
-        const folderPath = 'quick-add';
-        const fullPath = `${folderPath}/${fileName}`;
-
-        await uploadFile(loggedInUser.businessId, folderPath, file, (p) => {
-            // Can update a more granular progress if needed
-        });
-        
-        return await getPublicUrl(loggedInUser.businessId, fullPath);
-    };
     
     const handleSaveStock = async () => {
-        if (!capturedItemImage) throw new Error("Item image is missing.");
-
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
             
-            setUploadProgress((i / items.length) * 50);
-            const imageUrl = await uploadCapturedImage(capturedItemImage, `item-${item.name}`);
-            
-            setUploadProgress(50 + (i / items.length) * 50);
-            const invoiceUrl = await uploadCapturedImage(capturedDocumentImage!, `doc-${item.name}`);
-
             const newItemId = doc(collection(db, 'inventory')).id;
 
             const itemData: Omit<InventoryItem, 'id'> = {
-                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl, invoicePath: invoiceUrl, businessId: loggedInUser!.businessId,
+                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl: uploadedItemImageUrl, invoicePath: uploadedDocumentImageUrl, businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
             
@@ -274,10 +287,9 @@ export default function QuickEntryPage() {
                 items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
                 totalCost: item.price * item.quantity,
                 description: `Quick Entry: ${item.name}`,
-                requestDocuments: [{path: invoiceUrl, isPrivate: false}]
+                requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : []
             });
         }
-        setUploadProgress(100);
         toast({ title: `${items.length} Item(s) Saved to Inventory!` });
     };
 
@@ -286,27 +298,20 @@ export default function QuickEntryPage() {
         const currentYear = new Date().getFullYear();
         const jobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
         
-        setUploadProgress(50);
-        const documentUrl = await uploadCapturedImage(capturedDocumentImage!, `job-${jobOrderNumber}`);
-        
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
             description: description || `Quick job entry for ${customerName}`,
             type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
-            items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description })),
-            requestDocuments: [{ path: documentUrl, isPrivate: false }],
+            items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description, imageUrl: uploadedItemImageUrl })),
+            requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : [],
             finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
         };
         await addJobOrder(newJobOrder);
-        setUploadProgress(100);
         toast({ title: "Job Order Created!" });
     };
 
     const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
-        
-        setUploadProgress(50);
-        const documentUrl = await uploadCapturedImage(capturedDocumentImage!, `req-${Date.now()}`);
 
         await addRequest({
             requestedById: loggedInUser!.id,
@@ -316,25 +321,24 @@ export default function QuickEntryPage() {
             jobOrderId: jobAssociationId,
             date: new Date().toISOString(),
             status: 'Pending',
-            items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null })),
+            items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
             totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
             description: description || `Quick Entry for ${items.length} item(s)`,
-            requestDocuments: [{ path: documentUrl, isPrivate: false }],
+            requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : [],
             isStockRequisition: jobAssociationId === 'FOR_STOCK',
         });
-        setUploadProgress(100);
         toast({ title: "Requisition Created!" });
     };
 
     const nextStep = () => {
         if (step === 0) setStep(1);
-        else if (step === 1 && capturedItemImage) setStep(2);
+        else if (step === 1 && uploadedItemImageUrl) setStep(2);
         else if (step === 2 && items.length > 0) setStep(3);
     };
 
     const isNextDisabled = () => {
-        if (step === 0) return false;
-        if (step === 1 && !capturedItemImage) return true;
+        if (isUploading) return true;
+        if (step === 1 && !uploadedItemImageUrl) return true;
         if (step === 2) {
             if (items.length === 0) return true;
             if (entryType==='stock' && items.some(i => !i.categoryId)) return true;
@@ -357,6 +361,12 @@ export default function QuickEntryPage() {
     const getCapturedImage = () => {
         if (step === 1) return capturedItemImage;
         if (step === 3) return capturedDocumentImage;
+        return null;
+    };
+
+    const getUploadedImageUrl = () => {
+        if (step === 1) return uploadedItemImageUrl;
+        if (step === 3) return uploadedDocumentImageUrl;
         return null;
     };
 
@@ -386,7 +396,6 @@ export default function QuickEntryPage() {
                     <CardTitle className="text-xl">{getStepTitle()}</CardTitle>
                 </CardHeader>
                 <CardContent className="p-4 md:p-6 grid gap-6 md:grid-cols-2">
-                    {/* --- Camera / Selection View --- */}
                     <div className="space-y-4">
                         {step === 0 && (
                             <div className="grid grid-cols-1 gap-4">
@@ -415,12 +424,19 @@ export default function QuickEntryPage() {
                                </div>
                             </div>
                         )}
-                         {isSaving && <Progress value={uploadProgress} className="mt-2" />}
+                        {(step === 1 || step === 3) && getCapturedImage() && !getUploadedImageUrl() && (
+                            <div className="space-y-2">
+                                <Button onClick={() => handleUploadCapturedImage(step)} className="w-full" disabled={isUploading}>
+                                    {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
+                                    Confirm & Upload
+                                </Button>
+                                {isUploading && <Progress value={uploadProgress} className="w-full" />}
+                            </div>
+                        )}
                     </div>
 
-                    {/* --- Details Form --- */}
                     <div className="space-y-4">
-                         {step === 2 && (
+                         {step === 2 ? (
                              <div className="space-y-4">
                                 {entryType === 'job' && (
                                     <>
@@ -506,21 +522,20 @@ export default function QuickEntryPage() {
                                     )}
                                 </div>
                              </div>
-                         )}
-                         {(step === 0 || step === 1 || step === 3) && (
+                         ) : (
                             <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">
-                                Complete previous steps to enter details.
+                                {step === 0 ? "Select an entry type to begin." : "Complete previous steps to enter details."}
                             </div>
                          )}
                     </div>
                 </CardContent>
                 <CardFooter className="p-4 md:p-6 border-t flex flex-row justify-between items-center">
-                    <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0}>
+                    <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0 || isSaving || isUploading}>
                         <ArrowLeft className="mr-2 h-4 w-4" /> Previous
                     </Button>
                     <div>
                         {step < 3 && <Button onClick={nextStep} disabled={isNextDisabled()}>Next <ArrowRight className="ml-2 h-4 w-4" /></Button>}
-                        {step === 3 && <Button size="lg" onClick={handleSave} disabled={!capturedDocumentImage || isSaving}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
+                        {step === 3 && <Button size="lg" onClick={handleSave} disabled={!uploadedDocumentImageUrl || isSaving || isUploading}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
                     </div>
                 </CardFooter>
             </Card>
@@ -567,3 +582,5 @@ export default function QuickEntryPage() {
         </div>
     );
 }
+
+    
