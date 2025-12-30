@@ -140,6 +140,10 @@ export default function DashboardPage() {
     const [taskToReassign, setTaskToReassign] = useState<Task | null>(null);
     const [newAssigneeIds, setNewAssigneeIds] = useState<string[]>([]);
     
+    const [isResponseDialogOpen, setIsResponseDialogOpen] = useState(false);
+    const [reportToRespond, setReportToRespond] = useState<AssetReport | null>(null);
+    const [responseContent, setResponseContent] = useState("");
+
     useEffect(() => {
         const timer = setInterval(() => {
             setCurrentDateTime(new Date());
@@ -156,7 +160,6 @@ export default function DashboardPage() {
      const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
 
-        // Type 1: Standard requisitions assigned for approval
         const purchaseRequests: DashboardRequestRow[] = requests
             .filter(req => req.assignedToIds?.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review'))
             .map(req => ({
@@ -166,7 +169,6 @@ export default function DashboardPage() {
                 isAssetReport: false,
             }));
 
-        // Type 2: Asset reports requested from the logged-in user
         const pendingAssetReports: DashboardRequestRow[] = assetReports
             .filter(rep => rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Pending')
             .map(rep => ({
@@ -175,12 +177,11 @@ export default function DashboardPage() {
                 isAssetReport: true,
             }));
             
-        // Type 3: Submitted asset reports that were originally requested by the logged-in user
         const submittedForReview: DashboardRequestRow[] = assetReports
             .filter(rep => rep.requestedBy === loggedInUser.id && rep.status === 'Submitted')
             .map(rep => ({
                 ...rep,
-                requester: users.find(u => u.id === rep.reportedBy), // The person who submitted it
+                requester: users.find(u => u.id === rep.reportedBy),
                 isAssetReport: true,
             }));
             
@@ -270,17 +271,8 @@ export default function DashboardPage() {
     
     const handleAcknowledgeReport = async (reportId: string, isRequest: boolean) => {
         try {
-            if (isRequest) {
-                // This is an employee acknowledging a request from their boss
-                // We'll mark it as acknowledged and it will disappear from their queue
-                await updateAssetReport(reportId, { status: 'Acknowledged' });
-                toast({ title: 'Request Acknowledged', description: 'You can now submit your report from the Asset Inspection page.' });
-                router.push('/asset-inspection');
-            } else {
-                // This is a boss acknowledging a report SUBMITTED by an employee
-                await updateAssetReport(reportId, { status: 'Acknowledged' });
-                toast({ title: 'Report Acknowledged' });
-            }
+            await updateAssetReport(reportId, { status: 'Acknowledged' });
+            toast({ title: 'Report Acknowledged' });
         } catch (error: any) {
             toast({ title: 'Error', description: error.message, variant: 'destructive' });
         }
@@ -481,6 +473,32 @@ export default function DashboardPage() {
             toast({ title: 'Error Re-assigning Task', description: error.message, variant: 'destructive' });
         }
     };
+    
+    const handleOpenResponseDialog = (report: AssetReport) => {
+        setReportToRespond(report);
+        setResponseContent("");
+        setIsResponseDialogOpen(true);
+    };
+
+    const handleSaveResponse = async () => {
+        if (!reportToRespond || !responseContent.trim() || !loggedInUser) {
+            toast({ title: 'Response cannot be empty.', variant: 'destructive'});
+            return;
+        }
+        try {
+            await updateAssetReport(reportToRespond.id, {
+                report: responseContent,
+                status: 'Submitted',
+                submissionDate: new Date().toISOString(),
+                reportedBy: loggedInUser.id,
+            });
+            toast({ title: 'Report Submitted'});
+            setIsResponseDialogOpen(false);
+            setReportToRespond(null);
+        } catch (error: any) {
+            toast({ title: 'Error Submitting Report', description: error.message, variant: 'destructive' });
+        }
+    };
 
     const TaskCard = ({ task, now }: { task: any, now: Date }) => {
         const [timeRemaining, setTimeRemaining] = useState('');
@@ -661,7 +679,7 @@ export default function DashboardPage() {
         }
     };
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview, handleAcknowledgeReport), [loggedInUser]);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview, handleAcknowledgeReport, handleOpenResponseDialog), [loggedInUser]);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
 
 
@@ -1249,21 +1267,36 @@ export default function DashboardPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <Dialog open={isResponseDialogOpen} onOpenChange={setIsResponseDialogOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Respond to Report Request</DialogTitle>
+                        <DialogDescription>
+                            Your response for: {reportToRespond?.assetNames.join(', ')}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="response-content">Situation Report</Label>
+                            <Textarea
+                                id="response-content"
+                                value={responseContent}
+                                onChange={(e) => setResponseContent(e.target.value)}
+                                placeholder="e.g., Diesel at 40%, no issues found."
+                                rows={4}
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsResponseDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveResponse}>Submit Report</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
     
 
     
-
-
-
-
-
-
-
-
-
-
-
-

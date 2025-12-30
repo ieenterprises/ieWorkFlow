@@ -38,7 +38,8 @@ export const getAssignedRequestsColumns = (
     handleApprove: (requestId: string, type: 'request' | 'assetReport') => void,
     handleReject: (requestId: string, type: 'request' | 'assetReport') => void,
     onPreviewRequest: (request: DashboardRequestRow) => void,
-    onAcknowledgeReport: (reportId: string, isRequest: boolean) => void
+    onAcknowledgeReport: (reportId: string, isRequest: boolean) => void,
+    onRespondToReport: (report: AssetReport) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -60,7 +61,16 @@ export const getAssignedRequestsColumns = (
             if (row.original.isAssetReport) {
                 return <Badge variant="outline" className="flex items-center gap-1.5 w-fit"><Building className="h-3 w-3" /> Asset Report</Badge>;
             }
-            return row.original.jobOrder ? `#${row.original.jobOrder.jobOrderNumber}` : 'For Stock';
+            const isRequisition = (row.original as Request).items?.every(item => item.inventoryItemId !== null);
+            return isRequisition ? (
+                <Badge variant="outline" className="flex items-center gap-1.5 w-fit">
+                    <Warehouse className="h-3 w-3" /> From Stock
+                </Badge>
+            ) : (
+                <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
+                    <ShoppingCart className="h-3 w-3" /> Requisition
+                </Badge>
+            );
         },
         accessorFn: row => row.isAssetReport ? 'Asset Report' : (row.jobOrder?.jobOrderNumber || 'For Stock'),
     },
@@ -119,7 +129,7 @@ export const getAssignedRequestsColumns = (
 
                 if (isReportRequest) {
                      return (
-                        <Button size="sm" variant="secondary" onClick={() => onAcknowledgeReport(request.id, true)}>
+                        <Button size="sm" variant="secondary" onClick={() => onRespondToReport(request as AssetReport)}>
                             <Send className="mr-2 h-4 w-4" /> Respond
                         </Button>
                     );
@@ -237,5 +247,3 @@ export const getDashboardColumns = (
 ]
 
     
-
-
