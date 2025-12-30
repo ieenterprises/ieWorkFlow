@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { ChevronsUpDown, Check } from "lucide-react";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users } = useSettings();
+  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder } = useSettings();
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
@@ -35,6 +36,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
   const [assetPopoverOpen, setAssetPopoverOpen] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState("");
   const [reportContent, setReportContent] = useState("");
+  const [assigneeId, setAssigneeId] = useState<string | null>(null);
 
   const assets = useMemo(() => {
     return requests
@@ -169,6 +171,10 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         toast({ variant: 'destructive', title: 'Missing Information', description: 'Please select an asset and write a report.' });
         return;
     }
+    if (!assigneeId) {
+        toast({ variant: 'destructive', title: 'Assignee Required', description: 'Please assign the report to a user for review.' });
+        return;
+    }
     
     const asset = assets.find(a => a.id === selectedAssetId);
     if (!asset) return;
@@ -181,12 +187,28 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         status: 'Submitted',
         requestDate: new Date().toISOString(),
         submissionDate: new Date().toISOString(),
+        // We set the assignee as the person who should be notified/review this direct submission
+        requestedBy: assigneeId,
     };
     
-    await addAssetReport(reportData);
+    const newReport = await addAssetReport(reportData);
+
+    if (newReport) {
+        await addReminder({
+            assignedTo: assigneeId,
+            message: `New report submitted by ${loggedInUser.name} for ${asset.name}.`,
+            dueDate: new Date().toISOString(),
+            status: 'Pending',
+            createdBy: loggedInUser.id,
+            relatedRequestId: newReport.id,
+            createdAt: new Date().toISOString(),
+        });
+    }
+
     toast({ title: "Report Sent" });
     setReportContent("");
     setSelectedAssetId("");
+    setAssigneeId(null);
   }
   
   const recentReports = useMemo(() => {
@@ -374,6 +396,19 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                                 </Command>
                             </PopoverContent>
                         </Popover>
+                    </div>
+                     <div>
+                        <Label htmlFor="assign-to-select">Submit Report To</Label>
+                        <Select value={assigneeId || ''} onValueChange={setAssigneeId}>
+                            <SelectTrigger id="assign-to-select">
+                                <SelectValue placeholder="Select who to notify..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {users.map(user => (
+                                    <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                     <div>
                         <Label htmlFor="report-content">Situation Report</Label>

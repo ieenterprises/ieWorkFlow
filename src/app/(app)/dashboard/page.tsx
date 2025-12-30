@@ -492,6 +492,20 @@ export default function DashboardPage() {
                 submissionDate: new Date().toISOString(),
                 reportedBy: loggedInUser.id,
             });
+            
+            // Create a reminder for the original requester
+            if (reportToRespond.requestedBy) {
+                await addReminder({
+                    assignedTo: reportToRespond.requestedBy,
+                    message: `Report submitted by ${loggedInUser.name} for: ${reportToRespond.assetNames.join(', ')}.`,
+                    dueDate: new Date().toISOString(),
+                    status: 'Pending',
+                    createdBy: loggedInUser.id,
+                    relatedRequestId: reportToRespond.id,
+                    createdAt: new Date().toISOString(),
+                });
+            }
+
             toast({ title: 'Report Submitted'});
             setIsResponseDialogOpen(false);
             setReportToRespond(null);

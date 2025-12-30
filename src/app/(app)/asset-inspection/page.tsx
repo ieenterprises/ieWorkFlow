@@ -32,7 +32,7 @@ const EMPTY_ASSET: Partial<Request> = {
 };
 
 export default function AssetInspectionPage() {
-  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users, addExpenseCategory, deleteAssetReport } = useSettings();
+  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users, addExpenseCategory, deleteAssetReport, addReminder } = useSettings();
   const { toast } = useToast();
 
   const [isAssetDialogOpen, setIsAssetDialogOpen] = useState(false);
@@ -173,7 +173,22 @@ export default function AssetInspectionPage() {
     };
 
     try {
-        await addAssetReport(reportData);
+        const newReport = await addAssetReport(reportData);
+        
+        if (action === 'request' && newReport) {
+            for (const assigneeId of assignedToIds) {
+                await addReminder({
+                    assignedTo: assigneeId,
+                    message: `Report requested by ${loggedInUser.name} for: ${reportData.assetNames.join(', ')}.`,
+                    dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours from now
+                    status: 'Pending',
+                    createdBy: loggedInUser.id,
+                    relatedRequestId: newReport.id,
+                    createdAt: new Date().toISOString(),
+                });
+            }
+        }
+        
         toast({ title: `Report ${action === 'submit' ? 'Submitted' : 'Requested'}` });
         setIsReportDialogOpen(false);
     } catch (error: any) {
