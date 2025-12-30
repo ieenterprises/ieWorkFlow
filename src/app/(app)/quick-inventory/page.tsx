@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from "lucide-react";
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink } from "lucide-react";
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
@@ -30,6 +30,7 @@ import Image from "next/image";
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
+
 
 type EntryType = 'stock' | 'job' | 'requisition';
 
@@ -65,6 +66,18 @@ const dataURLtoFile = (dataurl: string, filename: string): File => {
     return new File([u8arr], filename, { type: mime });
 };
 
+const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
+    if (fileType.startsWith('image/')) {
+        return <Image src={fileUrl} alt="File preview" width={800} height={600} className="max-w-full max-h-[80vh] mx-auto object-contain" />;
+    }
+    return (
+        <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <p className="text-lg font-semibold mb-4">Preview not available for this file type.</p>
+        </div>
+    );
+};
+
+
 export default function QuickEntryPage() {
     const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users } = useSettings();
     const router = useRouter();
@@ -79,8 +92,10 @@ export default function QuickEntryPage() {
     const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
     const [capturedItemImage, setCapturedItemImage] = useState<string | null>(null);
     const [capturedDocumentImage, setCapturedDocumentImage] = useState<string | null>(null);
+    
     const [uploadedItemImageUrl, setUploadedItemImageUrl] = useState<string | null>(null);
     const [uploadedItemImagePath, setUploadedItemImagePath] = useState<string | null>(null);
+    
     const [uploadedDocumentImageUrl, setUploadedDocumentImageUrl] = useState<string | null>(null);
     const [uploadedDocumentImagePath, setUploadedDocumentImagePath] = useState<string | null>(null);
     
@@ -113,6 +128,9 @@ export default function QuickEntryPage() {
     
     const [jobOrderPopoverOpen, setJobOrderPopoverOpen] = useState(false);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
+
+    const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
+    const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
 
     const streamRef = useRef<MediaStream | null>(null);
 
@@ -301,8 +319,8 @@ export default function QuickEntryPage() {
 
             const itemData: Omit<InventoryItem, 'id'> = {
                 name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, 
-                imageUrl: selectedDocuments.includes(uploadedItemImagePath || '') ? uploadedItemImageUrl : null, 
-                invoicePath: selectedDocuments.includes(uploadedDocumentImagePath || '') ? uploadedDocumentImagePath : null, 
+                imageUrl: uploadedItemImageUrl, 
+                invoicePath: uploadedDocumentImagePath,
                 businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
@@ -354,6 +372,11 @@ export default function QuickEntryPage() {
             isStockRequisition: jobAssociationId === 'FOR_STOCK',
         });
         toast({ title: "Requisition Created!" });
+    };
+    
+    const handlePreview = (url: string, name: string) => {
+        setPreviewFile({ url, name, type: 'image/jpeg' });
+        setIsPreviewDialogOpen(true);
     };
 
     const handleToggleDocumentSelection = (path: string) => {
@@ -588,22 +611,28 @@ export default function QuickEntryPage() {
                                 <div>
                                     <h4 className="font-medium mb-2">Attached Documents</h4>
                                     <div className="space-y-2">
-                                        {uploadedItemImageUrl && (
-                                            <div className="flex items-center gap-2">
-                                                <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImagePath || '')} onCheckedChange={() => uploadedItemImagePath && handleToggleDocumentSelection(uploadedItemImagePath)} />
-                                                <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
-                                                    <Image src={uploadedItemImageUrl} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/>
-                                                    <span className="text-xs truncate">Item Image</span>
-                                                </Label>
+                                        {uploadedItemImagePath && (
+                                            <div className="flex items-center gap-2 justify-between">
+                                                <div className="flex items-center gap-2">
+                                                    <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImagePath)} onCheckedChange={() => handleToggleDocumentSelection(uploadedItemImagePath)} />
+                                                    <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
+                                                        <Image src={uploadedItemImageUrl!} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/>
+                                                        <span className="text-xs truncate">Item Image</span>
+                                                    </Label>
+                                                </div>
+                                                <Button variant="outline" size="sm" onClick={() => handlePreview(uploadedItemImageUrl!, 'Item Image')}><Eye className="mr-2 h-4 w-4"/>Preview</Button>
                                             </div>
                                         )}
-                                        {uploadedDocumentImageUrl && (
-                                             <div className="flex items-center gap-2">
-                                                <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImagePath || '')} onCheckedChange={() => uploadedDocumentImagePath && handleToggleDocumentSelection(uploadedDocumentImagePath)} />
-                                                <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
-                                                    <Image src={uploadedDocumentImageUrl} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/>
-                                                    <span className="text-xs truncate">Document Image</span>
-                                                </Label>
+                                        {uploadedDocumentImagePath && (
+                                             <div className="flex items-center gap-2 justify-between">
+                                                <div className="flex items-center gap-2">
+                                                    <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImagePath)} onCheckedChange={() => handleToggleDocumentSelection(uploadedDocumentImagePath)} />
+                                                    <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
+                                                        <Image src={uploadedDocumentImageUrl!} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/>
+                                                        <span className="text-xs truncate">Document Image</span>
+                                                    </Label>
+                                                </div>
+                                                <Button variant="outline" size="sm" onClick={() => handlePreview(uploadedDocumentImageUrl!, 'Document Image')}><Eye className="mr-2 h-4 w-4"/>Preview</Button>
                                             </div>
                                         )}
                                         {!uploadedItemImageUrl && !uploadedDocumentImageUrl && (
@@ -669,6 +698,18 @@ export default function QuickEntryPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>{previewFile?.name}</DialogTitle>
+                    </DialogHeader>
+                    <div className="my-4">
+                        {previewFile && <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />}
+                    </div>
+                </DialogContent>
+            </Dialog>
+
         </div>
     );
 }
