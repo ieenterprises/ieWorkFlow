@@ -97,10 +97,12 @@ export default function QuickEntryPage() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
+            // If stream exists, just re-assign it. Avoids asking for permission again.
             if (streamRef.current) {
                  if (videoRef.current && !videoRef.current.srcObject) {
                     videoRef.current.srcObject = streamRef.current;
                 }
+                setHasCameraPermission(true);
                 return;
             }
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
@@ -127,6 +129,8 @@ export default function QuickEntryPage() {
             stopCamera();
         }
 
+        // Cleanup function to stop the camera when the component unmounts
+        // or when moving away from a camera step.
         return () => {
             if (!isCaptureStep) {
               stopCamera();
@@ -497,5 +501,3 @@ export default function QuickEntryPage() {
         </div>
     );
 }
-
-    
