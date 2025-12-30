@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -65,14 +65,31 @@ export default function QuickEntryPage() {
     const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
     const [newVendorName, setNewVendorName] = useState('');
     const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
+    const streamRef = useRef<MediaStream | null>(null);
+
+    const stopCamera = useCallback(() => {
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach(track => track.stop());
+            streamRef.current = null;
+        }
+    }, []);
 
     useEffect(() => {
+        const isCaptureStep = step === 1 || step === 3;
+    
         const getCameraPermission = async () => {
           try {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
+            if (streamRef.current) {
+                 if (videoRef.current && !videoRef.current.srcObject) {
+                    videoRef.current.srcObject = streamRef.current;
+                }
+                return;
+            }
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            streamRef.current = stream;
             setHasCameraPermission(true);
     
             if (videoRef.current) {
@@ -84,20 +101,23 @@ export default function QuickEntryPage() {
             toast({
               variant: 'destructive',
               title: 'Camera Access Denied',
-              description: 'Please enable camera permissions in your browser settings to use this feature.',
+              description: 'Please enable camera permissions in your browser settings.',
             });
           }
         };
-    
-        getCameraPermission();
-    
+
+        if (isCaptureStep) {
+            getCameraPermission();
+        } else {
+            stopCamera();
+        }
+
         return () => {
-          if (videoRef.current && videoRef.current.srcObject) {
-            const stream = videoRef.current.srcObject as MediaStream;
-            stream.getTracks().forEach(track => track.stop());
-          }
+            if (!isCaptureStep) {
+              stopCamera();
+            }
         };
-      }, [toast]);
+      }, [step, toast, stopCamera]);
     
     const handleSnap = () => {
         if (videoRef.current && canvasRef.current) {
@@ -377,3 +397,5 @@ export default function QuickEntryPage() {
         </div>
     );
 }
+
+    
