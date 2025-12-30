@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -348,102 +347,102 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                 </div>
             </TabsContent>
              <TabsContent value="report" className="flex-1 flex flex-col min-h-0">
-                <div className="space-y-4">
-                     <div>
-                        <Label htmlFor="asset-select">Asset</Label>
-                         <Popover open={assetPopoverOpen} onOpenChange={setAssetPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={assetPopoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {selectedAssetId
-                                            ? assets.find(a => a.id === selectedAssetId)?.name
-                                            : "Select an asset..."}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search assets..." />
-                                    <CommandList>
-                                        <CommandEmpty>No assets found.</CommandEmpty>
-                                        <CommandGroup>
-                                            {assets.map(asset => (
-                                                <CommandItem
-                                                    key={asset.id}
-                                                    value={asset.name}
-                                                    onSelect={() => {
-                                                        setSelectedAssetId(asset.id)
-                                                        setAssetPopoverOpen(false)
-                                                    }}
-                                                >
-                                                    <Check
-                                                        className={cn(
-                                                            "mr-2 h-4 w-4",
-                                                            selectedAssetId === asset.id ? "opacity-100" : "opacity-0"
-                                                        )}
-                                                    />
-                                                    {asset.name}
-                                                </CommandItem>
-                                            ))}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     <div>
-                        <Label htmlFor="assign-to-select">Submit Report To</Label>
-                        <Select value={assigneeId || ''} onValueChange={setAssigneeId}>
-                            <SelectTrigger id="assign-to-select">
-                                <SelectValue placeholder="Select who to notify..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {users.map(user => (
-                                    <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div>
-                        <Label htmlFor="report-content">Situation Report</Label>
-                        <Textarea
-                            id="report-content"
-                            value={reportContent}
-                            onChange={e => setReportContent(e.target.value)}
-                            placeholder="e.g., Generator diesel level at 25%."
-                            rows={4}
-                        />
-                    </div>
-                    <Button onClick={handleSubmitReport} className="w-full">
-                        <Send className="mr-2 h-4 w-4" /> Send Report
-                    </Button>
-                </div>
-                 <div className="mt-4 pt-4 border-t">
-                    <h4 className="font-medium mb-2">Recent Reports</h4>
-                    <ScrollArea className="h-48">
-                        <div className="space-y-2">
-                        {recentReports.map(report => (
-                            <div key={report.id} className="p-2 border rounded-md text-sm">
-                                <p className="font-medium truncate">{report.assetNames.join(', ')}</p>
-                                <p className="text-xs text-muted-foreground">{report.report}</p>
-                                <p className="text-xs text-muted-foreground text-right mt-1">
-                                    - {report.reportedByName}, {format(new Date(report.requestDate), 'MMM d, h:mm a')}
-                                </p>
-                            </div>
-                        ))}
-                        {recentReports.length === 0 && (
-                            <p className="text-xs text-muted-foreground text-center py-4">No recent reports.</p>
-                        )}
+                <ScrollArea className="flex-1 -mx-6 px-6">
+                    <div className="space-y-4 py-4">
+                        <div>
+                            <Label htmlFor="asset-select">Asset</Label>
+                            <Popover open={assetPopoverOpen} onOpenChange={setAssetPopoverOpen}>
+                                <PopoverTrigger asChild>
+                                    <Button
+                                        variant="outline"
+                                        role="combobox"
+                                        aria-expanded={assetPopoverOpen}
+                                        className="w-full justify-between"
+                                    >
+                                        <span className="truncate">
+                                            {selectedAssetId
+                                                ? assets.find(a => a.id === selectedAssetId)?.name
+                                                : "Select an asset..."}
+                                        </span>
+                                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                    <Command>
+                                        <CommandInput placeholder="Search assets..." />
+                                        <CommandList>
+                                            <CommandEmpty>No assets found.</CommandEmpty>
+                                            <CommandGroup>
+                                                {assets.map(asset => (
+                                                    <CommandItem
+                                                        key={asset.id}
+                                                        value={asset.name}
+                                                        onSelect={() => {
+                                                            setSelectedAssetId(asset.id)
+                                                            setAssetPopoverOpen(false)
+                                                        }}
+                                                    >
+                                                        <Check
+                                                            className={cn(
+                                                                "mr-2 h-4 w-4",
+                                                                selectedAssetId === asset.id ? "opacity-100" : "opacity-0"
+                                                            )}
+                                                        />
+                                                        {asset.name}
+                                                    </CommandItem>
+                                                ))}
+                                            </CommandGroup>
+                                        </CommandList>
+                                    </Command>
+                                </PopoverContent>
+                            </Popover>
                         </div>
-                    </ScrollArea>
-                 </div>
-            </TabsContent>
+                        <div>
+                            <Label htmlFor="assign-to-select">Submit Report To</Label>
+                            <Select value={assigneeId || ''} onValueChange={setAssigneeId}>
+                                <SelectTrigger id="assign-to-select">
+                                    <SelectValue placeholder="Select who to notify..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {users.map(user => (
+                                        <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div>
+                            <Label htmlFor="report-content">Situation Report</Label>
+                            <Textarea
+                                id="report-content"
+                                value={reportContent}
+                                onChange={e => setReportContent(e.target.value)}
+                                placeholder="e.g., Generator diesel level at 25%."
+                                rows={4}
+                            />
+                        </div>
+                        <Button onClick={handleSubmitReport} className="w-full">
+                            <Send className="mr-2 h-4 w-4" /> Send Report
+                        </Button>
+                    </div>
+                    <div className="mt-4 pt-4 border-t">
+                        <h4 className="font-medium mb-2">Recent Reports</h4>
+                        <div className="space-y-2">
+                            {recentReports.map(report => (
+                                <div key={report.id} className="p-2 border rounded-md text-sm">
+                                    <p className="font-medium truncate">{report.assetNames.join(', ')}</p>
+                                    <p className="text-xs text-muted-foreground">{report.report}</p>
+                                    <p className="text-xs text-muted-foreground text-right mt-1">
+                                        - {report.reportedByName}, {format(new Date(report.requestDate), 'MMM d, h:mm a')}
+                                    </p>
+                                </div>
+                            ))}
+                            {recentReports.length === 0 && (
+                                <p className="text-xs text-muted-foreground text-center py-4">No recent reports.</p>
+                            )}
+                        </div>
+                    </div>
+                </ScrollArea>
+             </TabsContent>
         </Tabs>
       </SheetContent>
     </Sheet>
