@@ -4,13 +4,13 @@ import type { AnyPermission } from "./permissions";
 
 export type AssetReport = {
   id: string;
-  assetIds: string[]; // Changed from single assetId
+  assetIds: string[];
   assetNames: string[];
-  report: string; // Used for both the request and the submission content
-  reportedBy?: string; // User ID of who submitted the final report
-  requestedBy?: string; // User ID of who initiated the request
-  assignedToIds?: string[]; // User IDs this was assigned to
-  status: 'Pending' | 'Submitted' | 'Acknowledged'; // Added 'Acknowledged'
+  report: string;
+  reportedBy?: string; 
+  requestedBy?: string; // User ID of who initiated the request OR who a direct submission is for
+  assignedToIds?: string[]; // User IDs the request was assigned to
+  status: 'Pending' | 'Submitted' | 'Acknowledged';
   requestDate: string;
   submissionDate?: string;
   businessId: string;

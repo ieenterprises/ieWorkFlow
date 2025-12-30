@@ -155,8 +155,8 @@ export default function AssetInspectionPage() {
         toast({ variant: "destructive", title: "Missing Information", description: "Please select an asset and provide report details." });
         return;
     }
-    if (action === 'request' && assignedToIds.length === 0) {
-        toast({ variant: "destructive", title: "No Assignee", description: "Please select who to request the report from." });
+    if (assignedToIds.length === 0) {
+        toast({ variant: "destructive", title: "No Assignee", description: "Please select who to request the report from or submit the report to." });
         return;
     }
 
@@ -168,18 +168,27 @@ export default function AssetInspectionPage() {
         report: reportContent,
         requestDate: new Date().toISOString(),
         status: action === 'submit' ? 'Submitted' : 'Pending',
-        ...(action === 'submit' && { reportedBy: loggedInUser.id, submissionDate: new Date().toISOString() }),
-        ...(action === 'request' && { requestedBy: loggedInUser.id, assignedToIds: assignedToIds }),
+        ...(action === 'submit' && { 
+            reportedBy: loggedInUser.id, 
+            submissionDate: new Date().toISOString(),
+            requestedBy: assignedToIds[0] // In direct submission, 'requestedBy' is the recipient.
+        }),
+        ...(action === 'request' && { 
+            requestedBy: loggedInUser.id, 
+            assignedToIds: assignedToIds 
+        }),
     };
 
     try {
         const newReport = await addAssetReport(reportData);
         
-        if (action === 'request' && newReport) {
-            for (const assigneeId of assignedToIds) {
+        if (newReport) {
+            const recipientIds = action === 'request' ? assignedToIds : [assignedToIds[0]];
+            const messageAction = action === 'request' ? 'requested' : 'submitted';
+            for (const assigneeId of recipientIds) {
                 await addReminder({
                     assignedTo: assigneeId,
-                    message: `Report requested by ${loggedInUser.name} for: ${reportData.assetNames.join(', ')}.`,
+                    message: `Report ${messageAction} by ${loggedInUser.name} for: ${reportData.assetNames.join(', ')}.`,
                     dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours from now
                     status: 'Pending',
                     createdBy: loggedInUser.id,
@@ -340,7 +349,7 @@ export default function AssetInspectionPage() {
                     </Popover>
                 </div>
                  <div className="space-y-2">
-                    <Label>Assign To (for requesting reports)</Label>
+                    <Label>Assign To / Submit To</Label>
                     <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
                         <PopoverTrigger asChild>
                             <Button variant="outline" role="combobox" className="w-full justify-between">
@@ -369,6 +378,7 @@ export default function AssetInspectionPage() {
                             </Command>
                         </PopoverContent>
                     </Popover>
+                     <p className="text-xs text-muted-foreground">Select who to request a report from, or who to send a direct report to.</p>
                 </div>
                  <div className="space-y-2">
                     <Label htmlFor="report-content">Report / Request Details</Label>
