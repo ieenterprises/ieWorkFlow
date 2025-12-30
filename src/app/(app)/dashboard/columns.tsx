@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -38,7 +38,7 @@ export const getAssignedRequestsColumns = (
     handleApprove: (requestId: string, type: 'request' | 'assetReport') => void,
     handleReject: (requestId: string, type: 'request' | 'assetReport') => void,
     onPreviewRequest: (request: DashboardRequestRow) => void,
-    onAcknowledgeReport: (reportId: string) => void
+    onAcknowledgeReport: (reportId: string, isRequest: boolean) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -114,18 +114,25 @@ export const getAssignedRequestsColumns = (
             const type = request.isAssetReport ? 'assetReport' : 'request';
 
             if (type === 'assetReport') {
-                // If the logged-in user is the original requester of this submitted report
-                const isRequester = (request as AssetReport).requestedBy === (row.original as any).loggedInUserId;
+                const isReportRequest = (request as AssetReport).status === 'Pending';
+                 const isSubmittedReport = (request as AssetReport).status === 'Submitted';
 
-                if (isRequester) {
+                if (isReportRequest) {
+                     return (
+                        <Button size="sm" variant="secondary" onClick={() => onAcknowledgeReport(request.id, true)}>
+                            <Send className="mr-2 h-4 w-4" /> Respond
+                        </Button>
+                    );
+                }
+                
+                if (isSubmittedReport) {
                     return (
-                        <Button size="sm" variant="outline" onClick={() => onAcknowledgeReport(request.id)}>
+                        <Button size="sm" variant="outline" onClick={() => onAcknowledgeReport(request.id, false)}>
                             <ThumbsUp className="mr-2 h-4 w-4" /> Acknowledge
                         </Button>
-                    )
+                    );
                 }
-                // Otherwise (if they are the assignee), there's no action here, they act on it from the Asset Inspection page.
-                return <Badge variant="outline">Pending Your Submission</Badge>;
+                 return null;
             }
             
             // This is for regular requests
@@ -230,4 +237,5 @@ export const getDashboardColumns = (
 ]
 
     
+
 

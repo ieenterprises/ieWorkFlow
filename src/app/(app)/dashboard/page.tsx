@@ -3,13 +3,14 @@
 "use client";
 
 import { useMemo, useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -107,6 +108,7 @@ export default function DashboardPage() {
         updateAssetReport,
     } = useSettings();
     const { toast } = useToast();
+    const router = useRouter();
     
     const [currentDateTime, setCurrentDateTime] = useState(new Date());
     const [isReminderDialogOpen, setIsReminderDialogOpen] = useState(false);
@@ -266,12 +268,21 @@ export default function DashboardPage() {
         }
     };
     
-    const handleAcknowledgeReport = async (reportId: string) => {
+    const handleAcknowledgeReport = async (reportId: string, isRequest: boolean) => {
         try {
-            await updateAssetReport(reportId, { status: 'Acknowledged' });
-            toast({ title: 'Report Acknowledged' });
+            if (isRequest) {
+                // This is an employee acknowledging a request from their boss
+                // We'll mark it as acknowledged and it will disappear from their queue
+                await updateAssetReport(reportId, { status: 'Acknowledged' });
+                toast({ title: 'Request Acknowledged', description: 'You can now submit your report from the Asset Inspection page.' });
+                router.push('/asset-inspection');
+            } else {
+                // This is a boss acknowledging a report SUBMITTED by an employee
+                await updateAssetReport(reportId, { status: 'Acknowledged' });
+                toast({ title: 'Report Acknowledged' });
+            }
         } catch (error: any) {
-            toast({ title: 'Error acknowledging report', description: error.message, variant: 'destructive' });
+            toast({ title: 'Error', description: error.message, variant: 'destructive' });
         }
     };
     
@@ -1244,6 +1255,7 @@ export default function DashboardPage() {
     
 
     
+
 
 
 
