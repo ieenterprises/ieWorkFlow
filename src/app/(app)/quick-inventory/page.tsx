@@ -232,11 +232,11 @@ export default function QuickEntryPage() {
 
             setUploadProgress((i / items.length) * 100);
             const itemImagePath = `inventory_images/${newItemId}/${itemImageFile.name}`;
-            await uploadFile(loggedInUser!.businessId, `inventory_images/${newItemId}`, itemImageFile);
+            await uploadFile(loggedInUser!.businessId, `inventory_images/${newItemId}`, itemImageFile, () => {});
             const imageUrl = await getPublicUrl(loggedInUser!.businessId, itemImagePath);
 
             const invoicePath = `inventory_invoices/${newItemId}/${invoiceImageFile.name}`;
-            await uploadFile(loggedInUser!.businessId, `inventory_invoices/${newItemId}`, invoiceImageFile);
+            await uploadFile(loggedInUser!.businessId, `inventory_invoices/${newItemId}`, invoiceImageFile, () => {});
 
             const itemData: Omit<InventoryItem, 'id'> = {
                 name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl, invoicePath, businessId: loggedInUser!.businessId,
@@ -264,7 +264,7 @@ export default function QuickEntryPage() {
 
         setUploadProgress(50);
         const docPath = `${customerName}/${jobOrderNumber}/delivery_note.jpg`;
-        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile);
+        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile, () => {});
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
@@ -286,7 +286,7 @@ export default function QuickEntryPage() {
         
         setUploadProgress(50);
         const docPath = `requests/${reqId}/waybill.jpg`;
-        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, docImageFile);
+        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, docImageFile, () => {});
 
         await addRequest({
             requestedById: loggedInUser!.id,
@@ -340,18 +340,24 @@ export default function QuickEntryPage() {
         return null;
     };
 
+    const entryTypes = [
+        { type: 'stock', label: 'New Stock Item', icon: Warehouse },
+        { type: 'job', label: 'New Job Order', icon: Briefcase },
+        { type: 'requisition', label: 'New Purchase', icon: ShoppingCart },
+    ] as const;
+
     return (
         <div className="space-y-8">
             <PageHeader title="Quick Book-In" description="Quickly record incoming items, new jobs, or stock purchases." />
 
             <div className="flex items-center justify-center space-x-2 mb-8">
                 {[0,1,2,3].map(s => (
-                    <>
+                    <React.Fragment key={s}>
                         <div className="flex items-center gap-2">
                             <span className={`flex items-center justify-center w-8 h-8 rounded-full ${step >= s ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{s+1}</span>
                         </div>
                         {s < 3 && <div className={`flex-1 h-px ${step > s ? 'bg-primary' : 'bg-border'}`}></div>}
-                    </>
+                    </React.Fragment>
                 ))}
             </div>
 
@@ -364,14 +370,16 @@ export default function QuickEntryPage() {
                     <div className="space-y-4">
                         {step === 0 && (
                             <div className="grid grid-cols-1 gap-4">
-                                <Button variant={entryType === 'stock' ? 'default' : 'outline'} onClick={() => setEntryType('stock')} className="h-20 text-lg"><Warehouse className="mr-4 h-6 w-6"/>New Stock Item</Button>
-                                <Button variant={entryType === 'job' ? 'default' : 'outline'} onClick={() => setEntryType('job')} className="h-20 text-lg"><Briefcase className="mr-4 h-6 w-6"/>New Job Order</Button>
-                                <Button variant={entryType === 'requisition' ? 'default' : 'outline'} onClick={() => setEntryType('requisition')} className="h-20 text-lg"><ShoppingCart className="mr-4 h-6 w-6"/>New Purchase</Button>
+                                {entryTypes.map(et => (
+                                    <Button key={et.type} variant={entryType === et.type ? 'default' : 'outline'} onClick={() => setEntryType(et.type)} className="h-20 text-lg">
+                                        <et.icon className="mr-4 h-6 w-6"/>{et.label}
+                                    </Button>
+                                ))}
                             </div>
                         )}
                         {(step === 1 || step === 3) && (
                             <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
-                               {hasCameraPermission === false && (
+                                {hasCameraPermission === false && (
                                     <Alert variant="destructive">
                                         <AlertTitle>Camera Access Required</AlertTitle>
                                         <AlertDescription>
