@@ -23,9 +23,20 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { cn } from "@/lib/utils";
 import { ChevronsUpDown, Check } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder } = useSettings();
+  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
@@ -186,7 +197,6 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         status: 'Submitted',
         requestDate: new Date().toISOString(),
         submissionDate: new Date().toISOString(),
-        // We set the assignee as the person who should be notified/review this direct submission
         requestedBy: assigneeId,
     };
     
@@ -209,6 +219,15 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     setSelectedAssetId("");
     setAssigneeId(null);
   }
+
+  const handleDeleteReport = async (reportId: string) => {
+    try {
+        await deleteAssetReport(reportId);
+        toast({ title: 'Report Deleted', variant: 'destructive' });
+    } catch (error: any) {
+        toast({ title: 'Error Deleting Report', description: error.message, variant: 'destructive' });
+    }
+  };
   
   const recentReports = useMemo(() => {
     return assetReports
@@ -428,12 +447,31 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                         <h4 className="font-medium mb-2">Recent Reports</h4>
                         <div className="space-y-2">
                             {recentReports.map(report => (
-                                <div key={report.id} className="p-2 border rounded-md text-sm">
+                                <div key={report.id} className="relative group p-2 border rounded-md text-sm">
                                     <p className="font-medium truncate">{report.assetNames.join(', ')}</p>
-                                    <p className="text-xs text-muted-foreground">{report.report}</p>
+                                    <p className="text-xs text-muted-foreground pr-8">{report.report}</p>
                                     <p className="text-xs text-muted-foreground text-right mt-1">
                                         - {report.reportedByName}, {format(new Date(report.requestDate), 'MMM d, h:mm a')}
                                     </p>
+                                    <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <AlertDialog>
+                                            <AlertDialogTrigger asChild>
+                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive">
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </AlertDialogTrigger>
+                                            <AlertDialogContent>
+                                                <AlertDialogHeader>
+                                                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                                    <AlertDialogDescription>This will permanently delete this report. This action cannot be undone.</AlertDialogDescription>
+                                                </AlertDialogHeader>
+                                                <AlertDialogFooter>
+                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                    <AlertDialogAction onClick={() => handleDeleteReport(report.id)}>Delete</AlertDialogAction>
+                                                </AlertDialogFooter>
+                                            </AlertDialogContent>
+                                        </AlertDialog>
+                                    </div>
                                 </div>
                             ))}
                             {recentReports.length === 0 && (
