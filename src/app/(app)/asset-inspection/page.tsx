@@ -32,7 +32,7 @@ const EMPTY_REPORT: Partial<AssetReport> = {
 };
 
 export default function AssetInspectionPage() {
-  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users } = useSettings();
+  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users, addExpenseCategory } = useSettings();
   const { toast } = useToast();
 
   const [isAssetDialogOpen, setIsAssetDialogOpen] = useState(false);
@@ -82,10 +82,25 @@ export default function AssetInspectionPage() {
       return;
     }
     
-    const assetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
+    let assetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
+    
     if (!assetCategory) {
-        toast({ title: "Configuration Error", description: "No 'Non-Current Asset' category found in settings.", variant: "destructive"});
-        return;
+        try {
+            await addExpenseCategory({ name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)' });
+            // Re-fetch or find the newly created category. For now, we'll construct it.
+            // This is a simplification. A more robust solution might refetch categories.
+            const newCategories = await getDocs(query(collection(db, 'expense_categories'), where('businessId', '==', loggedInUser.businessId), where('type', '==', 'Non-Current Asset (for Balance Sheet)')));
+            if (!newCategories.empty) {
+                const newCatDoc = newCategories.docs[0];
+                assetCategory = { id: newCatDoc.id, ...newCatDoc.data() } as any;
+            } else {
+                 throw new Error("Failed to create and retrieve the asset category.");
+            }
+            toast({ title: "Configuration Updated", description: "A 'Non-Current Assets' category was automatically created for you in Financials settings."});
+        } catch(e: any) {
+            toast({ title: "Configuration Error", description: `Could not create required asset category: ${e.message}`, variant: "destructive"});
+            return;
+        }
     }
 
     try {
@@ -148,7 +163,7 @@ export default function AssetInspectionPage() {
     <div className="space-y-8">
       <PageHeader title="Asset Inspection & Reporting" description="Manage and report on your company's non-current assets." />
 
-      <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-8">
         <Card>
           <CardHeader>
             <div className="flex justify-between items-center">
