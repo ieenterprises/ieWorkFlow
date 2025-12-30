@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -154,6 +154,7 @@ export default function DashboardPage() {
      const assignedRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
 
+        // Type 1: Standard requisitions assigned for approval
         const purchaseRequests: DashboardRequestRow[] = requests
             .filter(req => req.assignedToIds?.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review'))
             .map(req => ({
@@ -163,15 +164,25 @@ export default function DashboardPage() {
                 isAssetReport: false,
             }));
 
-        const assetReportRequests: DashboardRequestRow[] = assetReports
-            .filter(rep => rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Submitted')
+        // Type 2: Asset reports requested from the logged-in user
+        const pendingAssetReports: DashboardRequestRow[] = assetReports
+            .filter(rep => rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Pending')
             .map(rep => ({
                 ...rep,
-                requester: users.find(u => u.id === rep.reportedBy),
+                requester: users.find(u => u.id === rep.requestedBy),
                 isAssetReport: true,
             }));
             
-        return [...purchaseRequests, ...assetReportRequests]
+        // Type 3: Submitted asset reports that were originally requested by the logged-in user
+        const submittedForReview: DashboardRequestRow[] = assetReports
+            .filter(rep => rep.requestedBy === loggedInUser.id && rep.status === 'Submitted')
+            .map(rep => ({
+                ...rep,
+                requester: users.find(u => u.id === rep.reportedBy), // The person who submitted it
+                isAssetReport: true,
+            }));
+            
+        return [...purchaseRequests, ...pendingAssetReports, ...submittedForReview]
             .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
     }, [loggedInUser, requests, assetReports, jobOrders, users]);
 
@@ -238,9 +249,6 @@ export default function DashboardPage() {
                     approvedById: loggedInUser.id 
                 });
                  toast({ title: 'Request Approved' });
-            } else { // assetReport
-                await updateAssetReport(id, { status: 'Pending' }); // 'Pending' means acknowledged, 'Submitted' is the review state
-                 toast({ title: 'Report Acknowledged' });
             }
         } catch (error: any) {
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
@@ -253,9 +261,17 @@ export default function DashboardPage() {
                 await deleteDoc(doc(db, 'requests', id));
                 toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
             }
-            // No rejection for asset reports in this flow, they are just acknowledged.
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
+        }
+    };
+    
+    const handleAcknowledgeReport = async (reportId: string) => {
+        try {
+            await updateAssetReport(reportId, { status: 'Acknowledged' });
+            toast({ title: 'Report Acknowledged' });
+        } catch (error: any) {
+            toast({ title: 'Error acknowledging report', description: error.message, variant: 'destructive' });
         }
     };
     
@@ -634,7 +650,7 @@ export default function DashboardPage() {
         }
     };
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview), []);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview, handleAcknowledgeReport), [loggedInUser]);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
 
 
@@ -890,13 +906,15 @@ export default function DashboardPage() {
                                 </div>
                                 <Separator />
                                  <div className="space-y-1">
-                                    <h4 className="font-semibold text-sm">Situation Report</h4>
+                                    <h4 className="font-semibold text-sm">Report / Request Details</h4>
                                     <p className="text-sm text-muted-foreground">{(requestToPreview as AssetReport).report}</p>
                                 </div>
                                 <Separator />
                                 <div className="grid grid-cols-2 gap-4 text-sm">
+                                    <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === (requestToPreview as AssetReport).requestedBy)?.name || 'N/A'}</div>
                                     <div><span className="font-semibold">Submitted By:</span> {users.find(u=>u.id === (requestToPreview as AssetReport).reportedBy)?.name || 'N/A'}</div>
-                                    <div><span className="font-semibold">Date:</span> {format(new Date((requestToPreview as AssetReport).requestDate), 'PPP')}</div>
+                                    <div><span className="font-semibold">Date Requested:</span> {format(new Date((requestToPreview as AssetReport).requestDate), 'PPP')}</div>
+                                     <div><span className="font-semibold">Date Submitted:</span> {(requestToPreview as AssetReport).submissionDate ? format(new Date((requestToPreview as AssetReport).submissionDate!), 'PPP') : 'N/A'}</div>
                                 </div>
                             </>
                          ) : (
@@ -1226,6 +1244,7 @@ export default function DashboardPage() {
     
 
     
+
 
 
 

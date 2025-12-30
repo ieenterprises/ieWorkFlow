@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -37,7 +37,8 @@ export type DashboardRequestRow = (Request | AssetReport) & {
 export const getAssignedRequestsColumns = (
     handleApprove: (requestId: string, type: 'request' | 'assetReport') => void,
     handleReject: (requestId: string, type: 'request' | 'assetReport') => void,
-    onPreviewRequest: (request: DashboardRequestRow) => void
+    onPreviewRequest: (request: DashboardRequestRow) => void,
+    onAcknowledgeReport: (reportId: string) => void
 ): ColumnDef<DashboardRequestRow>[] => [
     {
         accessorKey: "date",
@@ -111,16 +112,23 @@ export const getAssignedRequestsColumns = (
         cell: ({ row }) => {
             const request = row.original;
             const type = request.isAssetReport ? 'assetReport' : 'request';
-            
-            // Asset reports just need to be 'approved' (i.e., acknowledged), not rejected.
-            if (type === 'assetReport') {
-                return (
-                    <Button size="sm" variant="outline" onClick={() => handleApprove(request.id, type)}>
-                        <Check className="mr-2 h-4 w-4" /> Acknowledge
-                    </Button>
-                )
-            }
 
+            if (type === 'assetReport') {
+                // If the logged-in user is the original requester of this submitted report
+                const isRequester = (request as AssetReport).requestedBy === (row.original as any).loggedInUserId;
+
+                if (isRequester) {
+                    return (
+                        <Button size="sm" variant="outline" onClick={() => onAcknowledgeReport(request.id)}>
+                            <ThumbsUp className="mr-2 h-4 w-4" /> Acknowledge
+                        </Button>
+                    )
+                }
+                // Otherwise (if they are the assignee), there's no action here, they act on it from the Asset Inspection page.
+                return <Badge variant="outline">Pending Your Submission</Badge>;
+            }
+            
+            // This is for regular requests
             return (
                 <div className="flex gap-2">
                     <Button size="sm" variant="outline" onClick={() => handleApprove(request.id, type)}>
@@ -174,14 +182,14 @@ export const getDashboardColumns = (
         id: "type",
         header: "Type",
         cell: ({ row }) => {
-            const isRequisition = (row.original as Request).items && !(row.original as Request).items.every(item => item.inventoryItemId !== null);
+            const isRequisition = (row.original as Request).items?.every(item => item.inventoryItemId !== null);
             return isRequisition ? (
-                <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
-                    <ShoppingCart className="h-3 w-3" /> Requisition
-                </Badge>
-            ) : (
                 <Badge variant="outline" className="flex items-center gap-1.5 w-fit">
                     <Warehouse className="h-3 w-3" /> From Stock
+                </Badge>
+            ) : (
+                <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
+                    <ShoppingCart className="h-3 w-3" /> Requisition
                 </Badge>
             );
         }
@@ -222,3 +230,4 @@ export const getDashboardColumns = (
 ]
 
     
+

@@ -10,7 +10,7 @@ export type AssetReport = {
   reportedBy?: string; // User ID of who submitted the final report
   requestedBy?: string; // User ID of who initiated the request
   assignedToIds?: string[]; // User IDs this was assigned to
-  status: 'Submitted' | 'Pending';
+  status: 'Pending' | 'Submitted' | 'Acknowledged'; // Added 'Acknowledged'
   requestDate: string;
   submissionDate?: string;
   businessId: string;
