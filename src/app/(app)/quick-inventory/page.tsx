@@ -5,13 +5,13 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check } from 'lucide-react';
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2 } from 'lucide-react';
 import { doc, collection, addDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
@@ -22,12 +22,31 @@ import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { DialogContent } from '@radix-ui/react-dialog';
 
 
 type EntryType = 'stock' | 'job' | 'requisition';
 
+type QuickItem = {
+    id: string;
+    name: string;
+    description: string;
+    quantity: number;
+    price: number;
+    categoryId?: string;
+};
+
+const EMPTY_ITEM: Omit<QuickItem, 'id'> = {
+    name: '',
+    description: '',
+    quantity: 1,
+    price: 0,
+};
+
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, addCustomer } = useSettings();
+    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, addCustomer, currency } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -41,15 +60,12 @@ export default function QuickEntryPage() {
     const [capturedItemImage, setCapturedItemImage] = useState<string | null>(null);
     const [capturedDocumentImage, setCapturedDocumentImage] = useState<string | null>(null);
     
-    // Common fields
-    const [name, setName] = useState('');
-    const [description, setDescription] = useState('');
-    const [quantity, setQuantity] = useState(1);
-    const [unitPrice, setUnitPrice] = useState(0);
-    const [totalPrice, setTotalPrice] = useState(0);
-
+    // State for multiple items
+    const [items, setItems] = useState<QuickItem[]>([]);
+    const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+    const [editingItem, setEditingItem] = useState<QuickItem | null>(null);
+    
     // Type-specific fields
-    const [categoryId, setCategoryId] = useState('');
     const [customerId, setCustomerId] = useState('');
     const [customerName, setCustomerName] = useState('');
     const [supplierId, setSupplierId] = useState('');
@@ -60,11 +76,10 @@ export default function QuickEntryPage() {
     
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState('');
-    const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     
     const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
     const [newVendorName, setNewVendorName] = useState('');
-    const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
+
     const streamRef = useRef<MediaStream | null>(null);
 
     const stopCamera = useCallback(() => {
@@ -139,27 +154,50 @@ export default function QuickEntryPage() {
         if (step === 1) setCapturedItemImage(null);
         else if (step === 3) setCapturedDocumentImage(null);
     };
+
+    const handleOpenItemDialog = (item: QuickItem | null) => {
+        setEditingItem(item ? { ...item } : { id: `item_${Date.now()}`, ...EMPTY_ITEM });
+        setIsItemDialogOpen(true);
+    };
     
+    const handleSaveItem = () => {
+        if (!editingItem || !editingItem.name) {
+            toast({ variant: 'destructive', title: 'Item name is required.' });
+            return;
+        }
+
+        setItems(prev => {
+            const existingIndex = prev.findIndex(i => i.id === editingItem.id);
+            if (existingIndex > -1) {
+                const newItems = [...prev];
+                newItems[existingIndex] = editingItem;
+                return newItems;
+            } else {
+                return [...prev, editingItem];
+            }
+        });
+        setIsItemDialogOpen(false);
+    };
+    
+    const handleDeleteItem = (itemId: string) => {
+        setItems(prev => prev.filter(i => i.id !== itemId));
+    };
+
     const handleSave = async () => {
-        if (!capturedItemImage || !capturedDocumentImage || !name || !loggedInUser?.businessId) {
-            toast({ variant: 'destructive', title: 'Missing Information', description: 'Please complete all steps.' });
+        if (!capturedDocumentImage || items.length === 0 || !loggedInUser?.businessId) {
+            toast({ variant: 'destructive', title: 'Missing Information', description: 'Please complete all steps and add at least one item.' });
             return;
         }
 
         setIsSaving(true);
 
         try {
-            const docImageFile = await (await fetch(capturedDocumentImage)).blob().then(b => new File([b], `document-${Date.now()}.jpg`, {type: 'image/jpeg'}));
-            const itemImageFile = await (await fetch(capturedItemImage)).blob().then(b => new File([b], `item-${Date.now()}.jpg`, {type: 'image/jpeg'}));
-            
-            let docPath: string;
-            
             if (entryType === 'stock') {
-                await handleSaveStock(itemImageFile, docImageFile);
+                await handleSaveStock();
             } else if (entryType === 'job') {
-                await handleSaveJobOrder(itemImageFile, docImageFile);
+                await handleSaveJobOrder();
             } else if (entryType === 'requisition') {
-                await handleSaveRequisition(itemImageFile, docImageFile);
+                await handleSaveRequisition();
             }
 
             router.push(entryType === 'stock' ? '/inventory' : entryType === 'job' ? '/job-orders' : '/requisitions');
@@ -169,83 +207,74 @@ export default function QuickEntryPage() {
         }
     };
     
-    const handleSaveStock = async (itemImageFile: File, invoiceImageFile: File) => {
-        if (!categoryId) throw new Error("Category must be selected for stock items.");
-        
-        const newItemId = doc(collection(db, 'inventory')).id;
+    const handleSaveStock = async () => {
+        if (!capturedItemImage) return;
 
-        // Upload Item Image
-        setUploadProgress(10);
-        const itemImagePath = `inventory_images/${newItemId}/${itemImageFile.name}`;
-        await uploadFile(loggedInUser!.businessId, `inventory_images/${newItemId}`, itemImageFile, (p) => setUploadProgress(10 + p * 0.4));
-        const imageUrl = await getPublicUrl(loggedInUser!.businessId, itemImagePath);
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
+            
+            const itemImageFile = await (await fetch(capturedItemImage)).blob().then(b => new File([b], `item-${item.name}-${Date.now()}.jpg`, {type: 'image/jpeg'}));
+            const invoiceImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `document-${item.name}-${Date.now()}.jpg`, {type: 'image/jpeg'}));
 
-        // Upload Invoice Image
-        setUploadProgress(50);
-        const invoicePath = `inventory_invoices/${newItemId}/${invoiceImageFile.name}`;
-        await uploadFile(loggedInUser!.businessId, `inventory_invoices/${newItemId}`, invoiceImageFile, (p) => setUploadProgress(50 + p * 0.4));
+            const newItemId = doc(collection(db, 'inventory')).id;
 
-        // Save inventory item
-        setUploadProgress(90);
-        const itemData: Omit<InventoryItem, 'id'> = {
-            name, quantity, price: unitPrice, inventoryCategoryId: categoryId, imageUrl, invoicePath, businessId: loggedInUser!.businessId,
-        };
-        await addInventoryItem(itemData, newItemId);
-        toast({ title: "Item Saved to Inventory!" });
+            setUploadProgress((i / items.length) * 100);
+            const itemImagePath = `inventory_images/${newItemId}/${itemImageFile.name}`;
+            await uploadFile(loggedInUser!.businessId, `inventory_images/${newItemId}`, itemImageFile);
+            const imageUrl = await getPublicUrl(loggedInUser!.businessId, itemImagePath);
 
-        // Auto-generate a requisition for this stock purchase
-        await addRequest({
-            requestedById: loggedInUser!.id,
-            date: new Date().toISOString(), status: 'Pending',
-            items: [{ id: `item_${Date.now()}`, name, quantity, price: unitPrice, inventoryItemId: newItemId }],
-            totalCost: totalPrice,
-            description: `Auto-generated from Quick Entry for new stock: ${name}`,
-            requestDocuments: [{path: invoicePath, isPrivate: false}]
-        });
+            const invoicePath = `inventory_invoices/${newItemId}/${invoiceImageFile.name}`;
+            await uploadFile(loggedInUser!.businessId, `inventory_invoices/${newItemId}`, invoiceImageFile);
+
+            const itemData: Omit<InventoryItem, 'id'> = {
+                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl, invoicePath, businessId: loggedInUser!.businessId,
+            };
+            await addInventoryItem(itemData, newItemId);
+            
+            await addRequest({
+                requestedById: loggedInUser!.id,
+                date: new Date().toISOString(), status: 'Pending',
+                items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
+                totalCost: item.price * item.quantity,
+                description: `Quick Entry: ${item.name}`,
+                requestDocuments: [{path: invoicePath, isPrivate: false}]
+            });
+        }
         setUploadProgress(100);
-        toast({ title: "Requisition Created", description: "Purchase requisition automatically recorded." });
+        toast({ title: `${items.length} Item(s) Saved to Inventory!` });
     };
 
-    const handleSaveJobOrder = async (itemImageFile: File, docImageFile: File) => {
+    const handleSaveJobOrder = async () => {
         if (!customerId) throw new Error("Customer must be selected for Job Orders.");
         const currentYear = new Date().getFullYear();
         const jobOrderNumber = `${currentYear}-${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `delivery_note-${Date.now()}.jpg`, {type: 'image/jpeg'}));
 
-        // Upload Document
-        setUploadProgress(33);
+        setUploadProgress(50);
         const docPath = `${customerName}/${jobOrderNumber}/delivery_note.jpg`;
-        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile, (p) => setUploadProgress(33 + p * 0.33));
-        
-        // Upload Item Image as a document
-        setUploadProgress(66);
-        const itemPath = `${customerName}/${jobOrderNumber}/material_image.jpg`;
-        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, itemImageFile, (p) => setUploadProgress(66 + p * 0.33));
+        await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile);
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: new Date().toISOString(),
             type: 'Order', status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
-            items: [{ id: uid(), serialNumber: '1', description: name, quantity: quantity, price: unitPrice, remark: description }],
-            requestDocuments: [{ path: docPath, isPrivate: false }, { path: itemPath, isPrivate: false }],
-            finalCost: totalPrice,
+            items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description })),
+            requestDocuments: [{ path: docPath, isPrivate: false }],
+            finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
         };
         await addJobOrder(newJobOrder);
         setUploadProgress(100);
         toast({ title: "Job Order Created!" });
     };
 
-    const handleSaveRequisition = async (itemImageFile: File, waybillImageFile: File) => {
+    const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
         const reqId = doc(collection(db, 'requests')).id;
+        const docImageFile = await (await fetch(capturedDocumentImage!)).blob().then(b => new File([b], `waybill-${Date.now()}.jpg`, {type: 'image/jpeg'}));
         
-        // Upload Waybill
-        setUploadProgress(33);
+        setUploadProgress(50);
         const docPath = `requests/${reqId}/waybill.jpg`;
-        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, waybillImageFile, (p) => setUploadProgress(33 + p * 0.33));
-
-        // Upload Item Image as a document
-        setUploadProgress(66);
-        const itemPath = `requests/${reqId}/item_image.jpg`;
-        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, itemImageFile, (p) => setUploadProgress(66 + p * 0.33));
+        await uploadFile(loggedInUser!.businessId, `requests/${reqId}`, docImageFile);
 
         await addRequest({
             requestedById: loggedInUser!.id,
@@ -253,10 +282,10 @@ export default function QuickEntryPage() {
             vendorName: supplierName,
             date: new Date().toISOString(),
             status: 'Pending',
-            items: [{ id: uid(), name, quantity, price: unitPrice, inventoryItemId: null }],
-            totalCost: totalPrice,
-            description: `Quick Entry: ${name}. ${description}`,
-            requestDocuments: [{ path: docPath, isPrivate: false }, { path: itemPath, isPrivate: false }],
+            items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null })),
+            totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
+            description: `Quick Entry for ${items.length} item(s)`,
+            requestDocuments: [{ path: docPath, isPrivate: false }],
             isStockRequisition: true,
         });
         setUploadProgress(100);
@@ -266,21 +295,26 @@ export default function QuickEntryPage() {
     const nextStep = () => {
         if (step === 0) setStep(1);
         else if (step === 1 && capturedItemImage) setStep(2);
-        else if (step === 2) setStep(3);
+        else if (step === 2 && items.length > 0) setStep(3);
     };
 
     const isNextDisabled = () => {
         if (step === 0) return false;
         if (step === 1 && !capturedItemImage) return true;
-        if (step === 2 && (!name || (entryType==='stock' && !categoryId) || (entryType==='job' && !customerId) || (entryType==='requisition' && !supplierId))) return true;
+        if (step === 2) {
+            if (items.length === 0) return true;
+            if (entryType==='stock' && items.some(i => !i.categoryId)) return true;
+            if (entryType==='job' && !customerId) return true;
+            if (entryType==='requisition' && !supplierId) return true;
+        }
         return false;
     };
     
     const getStepTitle = () => {
       switch(step) {
         case 0: return "Step 1: Select Entry Type";
-        case 1: return "Step 2: Capture Material/Item";
-        case 2: return "Step 3: Enter Details";
+        case 1: return "Step 2: Capture Main Item/Material Image";
+        case 2: return "Step 3: Enter Item Details";
         case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'}`;
         default: return "";
       }
@@ -343,57 +377,123 @@ export default function QuickEntryPage() {
                     </div>
 
                     {/* --- Details Form --- */}
-                    <div className="space-y-4" style={{ opacity: step >= 2 ? 1 : 0.5, pointerEvents: step >= 2 ? 'auto' : 'none' }}>
-                         <div className="space-y-2">
-                            <Label>{entryType === 'job' ? 'Job Name / Material' : 'Item Name'}</Label>
-                            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={entryType === 'job' ? 'e.g., Drill Pipe Refacing' : 'e.g., Stainless Steel Pipe'} />
-                        </div>
-
-                         <div className="space-y-2">
-                            <Label>Description / Remarks</Label>
-                            <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add any relevant details..." />
-                        </div>
-                        
-                        {entryType === 'stock' && (
-                            <div className="space-y-2">
-                                <Label>Category</Label>
-                                <Select value={categoryId} onValueChange={setCategoryId}><SelectTrigger><SelectValue placeholder="Select a category..." /></SelectTrigger><SelectContent>{inventoryCategories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+                    <div className="space-y-4">
+                         {step === 2 && (
+                             <>
+                                {entryType === 'job' && (
+                                    <div className="space-y-2">
+                                        <Label>Customer</Label>
+                                        <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                                            <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
+                                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
+                                        </Popover>
+                                    </div>
+                                )}
+                                {entryType === 'requisition' && (
+                                    <div className="space-y-2">
+                                        <Label>Vendor / Supplier</Label>
+                                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                                            <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
+                                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
+                                        </Popover>
+                                    </div>
+                                )}
+                                <div className="flex justify-between items-center">
+                                    <h3 className="font-semibold">Items List</h3>
+                                    <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
+                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                    </Button>
+                                </div>
+                                <div className="rounded-md border p-2 min-h-[200px] max-h-[400px] overflow-y-auto">
+                                    {items.length > 0 ? (
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Item</TableHead>
+                                                    <TableHead className="text-right">Qty</TableHead>
+                                                    <TableHead className="text-right">Total</TableHead>
+                                                    <TableHead className="w-20"></TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {items.map(item => (
+                                                    <TableRow key={item.id}>
+                                                        <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
+                                                        <TableCell className="text-right">{item.quantity}</TableCell>
+                                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                                        <TableCell className="text-right">
+                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ))}
+                                            </TableBody>
+                                        </Table>
+                                    ) : (
+                                        <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+                                            Click "Add Item" to start.
+                                        </div>
+                                    )}
+                                </div>
+                             </>
+                         )}
+                         {(step === 0 || step === 1 || step === 3) && (
+                            <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">
+                                Complete previous steps to enter details.
                             </div>
-                        )}
-                        {entryType === 'job' && (
-                            <div className="space-y-2">
-                                <Label>Customer</Label>
-                                <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
-                                    <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
-                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
-                                </Popover>
-                            </div>
-                        )}
-                        {entryType === 'requisition' && (
-                            <div className="space-y-2">
-                                <Label>Vendor / Supplier</Label>
-                                <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                                    <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
-                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
-                                </Popover>
-                            </div>
-                        )}
-
-                        <div className="grid grid-cols-3 gap-4">
-                            <div className="space-y-2"><Label>Quantity</Label><Input type="number" value={quantity} onChange={e => {setQuantity(parseInt(e.target.value, 10) || 0); setTotalPrice((parseInt(e.target.value, 10) || 0) * unitPrice);}} /></div>
-                            <div className="space-y-2"><Label>Unit Price</Label><Input type="number" step="0.01" value={unitPrice} onChange={e => {setUnitPrice(parseFloat(e.target.value) || 0); setTotalPrice(quantity * (parseFloat(e.target.value) || 0));}} /></div>
-                            <div className="space-y-2"><Label>Total Price</Label><Input type="number" step="0.01" value={totalPrice} onChange={e => {setTotalPrice(parseFloat(e.target.value) || 0); if(quantity>0)setUnitPrice(parseFloat(((parseFloat(e.target.value) || 0)/quantity).toFixed(2)));}} /></div>
-                        </div>
+                         )}
                     </div>
                 </CardContent>
-                <CardHeader className="p-4 md:p-6 border-t flex flex-row justify-between items-center">
-                    <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0}><ArrowLeft className="mr-2 h-4 w-4" /> Previous</Button>
+                <CardFooter className="p-4 md:p-6 border-t flex flex-row justify-between items-center">
+                    <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0}>
+                        <ArrowLeft className="mr-2 h-4 w-4" /> Previous
+                    </Button>
                     <div>
                         {step < 3 && <Button onClick={nextStep} disabled={isNextDisabled()}>Next <ArrowRight className="ml-2 h-4 w-4" /></Button>}
                         {step === 3 && <Button size="lg" onClick={handleSave} disabled={!capturedDocumentImage || isSaving}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
                     </div>
-                </CardHeader>
+                </CardFooter>
             </Card>
+
+            <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{editingItem?.id.startsWith('item_') ? 'Add New Item' : 'Edit Item'}</DialogTitle>
+                    </DialogHeader>
+                    {editingItem && (
+                        <div className="py-4 space-y-4">
+                             <div className="space-y-2">
+                                <Label>Item Name</Label>
+                                <Input value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} placeholder="e.g., Flange, Bolt" />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Description / Remarks</Label>
+                                <Textarea value={editingItem.description} onChange={(e) => setEditingItem(p => p ? {...p, description: e.target.value} : null)} placeholder="Add any relevant details..." />
+                            </div>
+                            {entryType === 'stock' && (
+                                <div className="space-y-2">
+                                    <Label>Category</Label>
+                                    <Select value={editingItem.categoryId} onValueChange={(val) => setEditingItem(p => p ? {...p, categoryId: val} : null)}><SelectTrigger><SelectValue placeholder="Select a category..." /></SelectTrigger><SelectContent>{inventoryCategories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>
+                                </div>
+                            )}
+                             <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <Label>Quantity</Label>
+                                    <Input type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value, 10) || 0} : null)} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Unit Price</Label>
+                                    <Input type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value) || 0} : null)} />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveItem}>Save Item</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
