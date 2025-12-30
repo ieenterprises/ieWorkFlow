@@ -135,7 +135,7 @@ export default function AssetInspectionPage() {
     <div className="space-y-8">
       <PageHeader title="Asset Inspection & Reporting" description="Manage and report on your company's non-current assets." />
 
-      <div className="grid md:grid-cols-2 gap-8">
+      <div className="space-y-8">
         <Card>
           <CardHeader>
             <div className="flex justify-between items-center">
