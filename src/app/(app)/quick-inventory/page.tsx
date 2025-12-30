@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -138,12 +138,7 @@ export default function QuickEntryPage() {
             stopCamera();
         }
 
-        return () => {
-            if (!isCaptureStep) {
-              stopCamera();
-            }
-        };
-      }, [step, toast, stopCamera]);
+    }, [step, toast, stopCamera]);
     
     const handleSnap = () => {
         if (videoRef.current && canvasRef.current) {
