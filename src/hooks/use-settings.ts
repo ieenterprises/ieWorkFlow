@@ -1,11 +1,12 @@
 
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
 import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport } from "@/lib/types";
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -116,7 +117,7 @@ type SettingsContextType = {
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
-    addExpenseCategory: (category: Omit<ExpenseCategory, 'id' | 'businessId'>) => Promise<void>;
+    addExpenseCategory: (category: Omit<ExpenseCategory, 'id' | 'businessId'>) => Promise<any>;
     updateExpenseCategory: (id: string, category: Partial<ExpenseCategory>) => Promise<void>;
     deleteExpenseCategory: (id: string) => Promise<boolean>;
     addRequest: (request: Omit<Request, 'id' | 'businessId'>) => Promise<void>;
@@ -134,6 +135,7 @@ type SettingsContextType = {
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<void>;
+    deleteAssetReport: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
     updateUserTempAccess: (userId: string, hasAccess: boolean) => Promise<void>;
@@ -628,7 +630,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const addDocFactory = (collectionName: string) => async (data: any) => { 
         if (!loggedInUser?.businessId) return;
-        await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
+        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
+        return docRef;
     };
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
         await updateDoc(doc(db, collectionName, id), data); 
@@ -795,6 +798,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
     const addAssetReport = addDocFactory('asset_reports');
+    const deleteAssetReport = deleteDocFactory('asset_reports');
     
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
         (value: React.SetStateAction<T[]>) => {
@@ -930,11 +934,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         await batch.commit();
     };
     
-    const addCertificateStatusOption = addDocFactory('certificate_status_options');
-    const updateCertificateStatusOption = updateDocFactory('certificate_status_options');
-    const deleteCertificateStatusOption = deleteDocFactory('certificate_status_options');
-
-
     const value: SettingsContextType = {
         zoomLevel, modalZoomLevel, zoomIn, zoomOut, resetZoom, modalZoomIn, modalZoomOut, resetModalZoom,
         platformSettings, setPlatformSettings,
@@ -968,7 +967,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         tasks, addTask, updateTask,
         todos,
         note, setNote,
-        assetReports, addAssetReport,
+        assetReports, addAssetReport, deleteAssetReport,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
@@ -981,9 +980,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,
-        addCertificateStatusOption,
-        updateCertificateStatusOption,
-        deleteCertificateStatusOption,
         loggedInUser,
         loadingUser,
         logout,

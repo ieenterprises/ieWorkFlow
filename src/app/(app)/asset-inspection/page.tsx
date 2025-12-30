@@ -32,7 +32,7 @@ const EMPTY_ASSET: Partial<Request> = {
 };
 
 export default function AssetInspectionPage() {
-  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users, addExpenseCategory } = useSettings();
+  const { requests, expenseCategories, currency, loggedInUser, assetReports, addAssetReport, users, addExpenseCategory, deleteAssetReport } = useSettings();
   const { toast } = useToast();
 
   const [isAssetDialogOpen, setIsAssetDialogOpen] = useState(false);
@@ -92,13 +92,19 @@ export default function AssetInspectionPage() {
     let assetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
     
     if (!assetCategory) {
-        try {
-            const newCatRef = await addExpenseCategory({ name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)' });
-            assetCategory = { id: newCatRef.id, name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)', businessId: loggedInUser.businessId };
-            toast({ title: "Configuration Updated", description: "A 'Non-Current Assets' category was automatically created for you in Financials settings."});
-        } catch(e: any) {
-            toast({ title: "Configuration Error", description: `Could not create required asset category: ${e.message}`, variant: "destructive"});
-            return;
+        const q = query(collection(db, 'expense_categories'), where('businessId', '==', loggedInUser.businessId), where('type', '==', 'Non-Current Asset (for Balance Sheet)'));
+        const querySnapshot = await getDocs(q);
+        if (querySnapshot.empty) {
+            try {
+                const newCatRef = await addExpenseCategory({ name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)' });
+                assetCategory = { id: newCatRef.id, name: 'Non-Current Assets', type: 'Non-Current Asset (for Balance Sheet)', businessId: loggedInUser.businessId };
+                toast({ title: "Configuration Updated", description: "A 'Non-Current Assets' category was automatically created for you."});
+            } catch(e: any) {
+                toast({ title: "Configuration Error", description: `Could not create required asset category: ${e.message}`, variant: "destructive"});
+                return;
+            }
+        } else {
+            assetCategory = { id: querySnapshot.docs[0].id, ...querySnapshot.docs[0].data() } as any;
         }
     }
 
@@ -175,13 +181,37 @@ export default function AssetInspectionPage() {
     }
   };
 
+  const handleDeleteReport = async (reportId: string) => {
+    try {
+        await deleteAssetReport(reportId);
+        toast({ title: 'Report Deleted', variant: 'destructive' });
+    } catch (error: any) {
+        toast({ title: 'Error Deleting Report', description: error.message, variant: 'destructive' });
+    }
+  };
+
+  const handleBulkDeleteReports = async (selectedIds: string[]) => {
+    const batch = writeBatch(db);
+    selectedIds.forEach(id => {
+      batch.delete(doc(db, "asset_reports", id));
+    });
+    try {
+      await batch.commit();
+      toast({ title: `${selectedIds.length} report(s) deleted`, variant: "destructive" });
+    } catch (error: any) {
+      toast({ title: "Error deleting reports", description: error.message, variant: "destructive" });
+    }
+  };
+
 
   const assetColumns = useMemo(() => getAssetColumns(currency), [currency]);
-  const reportColumns = useMemo(() => getReportColumns(), []);
+  const reportColumns = useMemo(() => getReportColumns(handleDeleteReport), []);
   
   const handleRowClick = (row: any) => {
     setActiveAssetId(row.original.id);
   };
+  
+  const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
 
   return (
@@ -223,7 +253,7 @@ export default function AssetInspectionPage() {
             </CardHeader>
             <CardContent>
                  <DataTable columns={reportColumns} data={assetReportsForSelectedAsset}>
-                    <DataTableToolbar />
+                    <DataTableToolbar filterColumn="report" onDelete={canBulkDelete ? handleBulkDeleteReports : undefined} />
                 </DataTable>
             </CardContent>
         </Card>
@@ -349,4 +379,3 @@ export default function AssetInspectionPage() {
     </div>
   );
 }
-

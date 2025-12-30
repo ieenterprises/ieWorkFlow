@@ -7,6 +7,10 @@ import { format } from "date-fns"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { AssetReport } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { MoreHorizontal, Edit, Trash2 } from "lucide-react"
 
 export type AssetRow = {
     id: string;
@@ -52,7 +56,31 @@ export type ReportRow = AssetReport & {
     assignedToNames?: string;
 }
 
-export const getReportColumns = (): ColumnDef<ReportRow>[] => [
+export const getReportColumns = (
+    onDelete: (id: string) => void
+): ColumnDef<ReportRow>[] => [
+    {
+        id: "select",
+        header: ({ table }) => (
+          <Checkbox
+            checked={
+              table.getIsAllPageRowsSelected() ||
+              (table.getIsSomePageRowsSelected() && "indeterminate")
+            }
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label="Select all"
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label="Select row"
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+      },
     {
         accessorKey: "requestDate",
         header: "Date",
@@ -90,5 +118,28 @@ export const getReportColumns = (): ColumnDef<ReportRow>[] => [
         accessorKey: "report",
         header: "Report/Request Details",
         cell: ({ row }) => <p className="truncate max-w-sm">{row.original.report}</p>
-    }
+    },
+    {
+        id: "actions",
+        cell: ({ row }) => {
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="h-8 w-8 p-0">
+                  <span className="sr-only">Open menu</span>
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  className="text-destructive"
+                  onClick={() => onDelete(row.original.id)}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" /> Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+      },
 ]
