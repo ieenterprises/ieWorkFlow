@@ -319,8 +319,8 @@ export default function JobOrdersPage() {
     }, [loggedInUser?.businessId, documentUrls]);
     
     useEffect(() => {
-        fetchDocumentUrls(allPublicDocuments);
-    }, [allPublicDocuments, fetchDocumentUrls]);
+        fetchDocumentUrls(allJobDocuments);
+    }, [allJobDocuments, fetchDocumentUrls]);
 
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
@@ -806,11 +806,7 @@ export default function JobOrdersPage() {
       
         } catch (error: any) {
             console.error("PDF Generation/Upload Error: ", error);
-            toast({
-                title: "Error Processing PDF",
-                description: `An unexpected error occurred: ${error.message}`,
-                variant: "destructive"
-            });
+            toast({ title: "Error Processing PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
         } finally {
             setIsGeneratingPdf(false);
             setIsPrintDialogOpen(false);
@@ -2294,6 +2290,8 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
+    
 
     
 
