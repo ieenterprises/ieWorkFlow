@@ -1,4 +1,5 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -86,6 +87,10 @@ export const getColumns = ({
               toDate.setHours(23, 59, 59, 999);
               return isWithinInterval(rowDate, { start: startDate, end: toDate });
             },
+        },
+        {
+            accessorKey: "purchaseOrderNumber",
+            header: ({ column }) => <DataTableColumnHeader column={column} title="PO No." />,
         },
         {
             accessorKey: "jobOrderNumber",

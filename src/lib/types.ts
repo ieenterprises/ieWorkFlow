@@ -257,6 +257,7 @@ export type SaleDetails = {
 
 export type Request = {
     id: string;
+    purchaseOrderNumber?: string;
     jobOrderId?: string;
     requestedById: string;
     assignedToIds?: string[];
@@ -964,5 +965,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
-    

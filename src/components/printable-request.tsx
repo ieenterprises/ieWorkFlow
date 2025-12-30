@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React from "react";
@@ -52,7 +53,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
           </div>
           <div className="text-right">
             <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-sm">Ref ID: {data.id.substring(0, 8)}...</p>
+            <p className="text-sm">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
             <p className="text-sm">Date: {format(new Date(data.date), "PPP")}</p>
           </div>
         </header>
@@ -174,4 +175,3 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   }
 );
 PrintableRequest.displayName = "PrintableRequest";
-

@@ -64,6 +64,7 @@ import { Badge } from "@/components/ui/badge";
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
+  purchaseOrderNumber: '',
   jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
@@ -197,11 +198,12 @@ export default function RequisitionsPage() {
           approvedByName,
         }
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
-    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id };
+    const nextPoNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
+    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
   };
@@ -227,6 +229,7 @@ export default function RequisitionsPage() {
     }
     
     const requisitionData: Omit<Request, 'id'> = {
+        purchaseOrderNumber: editingRequisition.purchaseOrderNumber || `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`,
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
         assignedToIds: editingRequisition.assignedToIds || [],
@@ -682,6 +685,10 @@ export default function RequisitionsPage() {
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
+                        <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
@@ -1271,4 +1278,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
