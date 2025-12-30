@@ -29,7 +29,7 @@ export default function UsageInspectionPage() {
     const usageData = useMemo<UsageRow[]>(() => {
         return requests.flatMap(req => {
             const approver = users.find(u => (req.assignedToIds || []).includes(u.id));
-            return req.items
+            return (req.items || []) // Add a fallback for the items array
                 .filter(item => typeof item.utilizedQuantity === 'number')
                 .map(item => ({
                     id: `${req.id}-${item.id}`,
