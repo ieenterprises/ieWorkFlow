@@ -11,13 +11,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, FileScan, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from 'lucide-react';
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud } from 'lucide-react';
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, getPublicUrl, createFolder } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { InventoryItem, Request, JobOrder, Customer, Supplier } from '@/lib/types';
+import { InventoryItem, Request, JobOrder, Customer, Supplier, DocumentReference } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
@@ -25,6 +25,9 @@ import { cn } from '@/lib/utils';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { DialogContent } from '@radix-ui/react-dialog';
+import Image from "next/image";
+import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
 
 
 type EntryType = 'stock' | 'job' | 'requisition';
@@ -92,6 +95,8 @@ export default function QuickEntryPage() {
     const [supplierName, setSupplierName] = useState('');
     const [jobAssociationId, setJobAssociationId] = useState("FOR_STOCK");
     const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+    const [selectedDocuments, setSelectedDocuments] = useState<string[]>([]);
+
 
     const [isSaving, setIsSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
@@ -269,6 +274,12 @@ export default function QuickEntryPage() {
         }
     };
     
+    const getSelectedDocuments = (): DocumentReference[] => {
+        return selectedDocuments
+            .map(url => ({ path: url, isPrivate: false }))
+            .filter((doc): doc is DocumentReference => !!doc.path);
+    };
+
     const handleSaveStock = async () => {
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
@@ -277,7 +288,10 @@ export default function QuickEntryPage() {
             const newItemId = doc(collection(db, 'inventory')).id;
 
             const itemData: Omit<InventoryItem, 'id'> = {
-                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, imageUrl: uploadedItemImageUrl, invoicePath: uploadedDocumentImageUrl, businessId: loggedInUser!.businessId,
+                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, 
+                imageUrl: selectedDocuments.includes(uploadedItemImageUrl || '') ? uploadedItemImageUrl : null, 
+                invoicePath: selectedDocuments.includes(uploadedDocumentImageUrl || '') ? uploadedDocumentImageUrl : null, 
+                businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
             
@@ -287,7 +301,7 @@ export default function QuickEntryPage() {
                 items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
                 totalCost: item.price * item.quantity,
                 description: `Quick Entry: ${item.name}`,
-                requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : []
+                requestDocuments: getSelectedDocuments(),
             });
         }
         toast({ title: `${items.length} Item(s) Saved to Inventory!` });
@@ -303,7 +317,7 @@ export default function QuickEntryPage() {
             description: description || `Quick job entry for ${customerName}`,
             type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
             items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description, imageUrl: uploadedItemImageUrl })),
-            requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : [],
+            requestDocuments: getSelectedDocuments(),
             finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
         };
         await addJobOrder(newJobOrder);
@@ -324,18 +338,25 @@ export default function QuickEntryPage() {
             items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
             totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
             description: description || `Quick Entry for ${items.length} item(s)`,
-            requestDocuments: uploadedDocumentImageUrl ? [{ path: uploadedDocumentImageUrl, isPrivate: false }] : [],
+            requestDocuments: getSelectedDocuments(),
             isStockRequisition: jobAssociationId === 'FOR_STOCK',
         });
         toast({ title: "Requisition Created!" });
     };
 
-    const nextStep = () => {
-        if (step === 0) setStep(1);
-        else if (step === 1 && uploadedItemImageUrl) setStep(2);
-        else if (step === 2 && items.length > 0) setStep(3);
+    const handleToggleDocumentSelection = (url: string) => {
+        setSelectedDocuments(prev => 
+            prev.includes(url) ? prev.filter(u => u !== url) : [...prev, url]
+        );
     };
 
+    const nextStep = () => {
+        if (step === 3) setStep(4);
+        else if (step === 2 && items.length > 0) setStep(3);
+        else if (step === 1 && uploadedItemImageUrl) setStep(2);
+        else if (step === 0) setStep(1);
+    };
+    
     const isNextDisabled = () => {
         if (isUploading) return true;
         if (step === 1 && !uploadedItemImageUrl) return true;
@@ -345,6 +366,7 @@ export default function QuickEntryPage() {
             if (entryType==='job' && !customerId) return true;
             if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
         }
+        if (step === 3 && !uploadedDocumentImageUrl) return true;
         return false;
     };
     
@@ -354,6 +376,7 @@ export default function QuickEntryPage() {
         case 1: return "Step 2: Capture Main Item/Material Image";
         case 2: return "Step 3: Enter Details";
         case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'}`;
+        case 4: return "Step 5: Review and Confirm";
         default: return "";
       }
     };
@@ -381,12 +404,12 @@ export default function QuickEntryPage() {
             <PageHeader title="Quick Book-In" description="Quickly record incoming items, new jobs, or stock purchases." />
 
             <div className="flex items-center justify-center space-x-2 mb-8">
-                {[0,1,2,3].map(s => (
+                {[0,1,2,3,4].map(s => (
                     <React.Fragment key={s}>
                         <div className="flex items-center gap-2">
                             <span className={`flex items-center justify-center w-8 h-8 rounded-full ${step >= s ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{s+1}</span>
                         </div>
-                        {s < 3 && <div className={`flex-1 h-px ${step > s ? 'bg-primary' : 'bg-border'}`}></div>}
+                        {s < 4 && <div className={`flex-1 h-px ${step > s ? 'bg-primary' : 'bg-border'}`}></div>}
                     </React.Fragment>
                 ))}
             </div>
@@ -416,9 +439,9 @@ export default function QuickEntryPage() {
                                         </AlertDescription>
                                     </Alert>
                                 )}
-                               <video ref={videoRef} className={`w-full h-full object-cover ${getCapturedImage() || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
+                               <video ref={videoRef} className={`w-full h-full object-cover ${getUploadedImageUrl() || getCapturedImage() || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
                                <canvas ref={canvasRef} className="hidden" />
-                               {getCapturedImage() && <img src={getCapturedImage()!} alt="Captured" className="w-full h-full object-cover" />}
+                               {getUploadedImageUrl() ? <Image src={getUploadedImageUrl()!} alt="Uploaded" fill className="object-contain" /> : getCapturedImage() && <img src={getCapturedImage()!} alt="Captured" className="w-full h-full object-cover" />}
                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-4">
                                    {!getCapturedImage() ? <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button> : <Button onClick={handleRetake} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>}
                                </div>
@@ -485,14 +508,18 @@ export default function QuickEntryPage() {
                                             <Label>Vendor / Supplier</Label>
                                             <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
                                         </div>
-                                         <div className="space-y-2">
-                                            <Label>Job Association</Label>
-                                            <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{jobAssociationId === 'FOR_STOCK' ? 'For Stock' : jobAssociationId === 'GENERAL_EXPENSE' ? 'General Expense' : jobOrders.find(j => j.id === jobAssociationId)?.jobOrderNumber || "Select..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search jobs..."/><CommandList><CommandEmpty>No jobs found.</CommandEmpty><CommandGroup><CommandItem onSelect={() => {setJobAssociationId('FOR_STOCK'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'FOR_STOCK' ? "opacity-100":"opacity-0")}/>For Stock</CommandItem><CommandItem onSelect={() => {setJobAssociationId('GENERAL_EXPENSE'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'GENERAL_EXPENSE' ? "opacity-100":"opacity-0")}/>General Expense</CommandItem>{jobOrders.map(j => <CommandItem key={j.id} value={j.jobOrderNumber} onSelect={() => {setJobAssociationId(j.id); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === j.id ? "opacity-100":"opacity-0")}/>#{j.jobOrderNumber}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label>Assign To</Label>
-                                            <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{assigneeIds.length > 0 ? `${assigneeIds.length} user(s) selected` : "Select users for approval..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u => <CommandItem key={u.id} onSelect={() => setAssigneeIds(p => p.includes(u.id) ? p.filter(id => id !== u.id) : [...p, u.id])}><Check className={cn("mr-2 h-4 w-4", assigneeIds.includes(u.id) ? "opacity-100":"opacity-0")}/>{u.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
-                                        </div>
+                                        {entryType === 'requisition' && (
+                                            <>
+                                                <div className="space-y-2">
+                                                    <Label>Job Association</Label>
+                                                    <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{jobAssociationId === 'FOR_STOCK' ? 'For Stock' : jobAssociationId === 'GENERAL_EXPENSE' ? 'General Expense' : jobOrders.find(j => j.id === jobAssociationId)?.jobOrderNumber || "Select..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search jobs..."/><CommandList><CommandEmpty>No jobs found.</CommandEmpty><CommandGroup><CommandItem onSelect={() => {setJobAssociationId('FOR_STOCK'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'FOR_STOCK' ? "opacity-100":"opacity-0")}/>For Stock</CommandItem><CommandItem onSelect={() => {setJobAssociationId('GENERAL_EXPENSE'); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === 'GENERAL_EXPENSE' ? "opacity-100":"opacity-0")}/>General Expense</CommandItem>{jobOrders.map(j => <CommandItem key={j.id} value={j.jobOrderNumber} onSelect={() => {setJobAssociationId(j.id); setJobOrderPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", jobAssociationId === j.id ? "opacity-100":"opacity-0")}/>#{j.jobOrderNumber}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <Label>Assign To</Label>
+                                                    <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{assigneeIds.length > 0 ? `${assigneeIds.length} user(s) selected` : "Select users for approval..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u => <CommandItem key={u.id} onSelect={() => setAssigneeIds(p => p.includes(u.id) ? p.filter(id => id !== u.id) : [...p, u.id])}><Check className={cn("mr-2 h-4 w-4", assigneeIds.includes(u.id) ? "opacity-100":"opacity-0")}/>{u.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                                </div>
+                                            </>
+                                        )}
                                         <div className="space-y-2">
                                             <Label>Description</Label>
                                             <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Enter a brief purchase description..."/>
@@ -522,9 +549,60 @@ export default function QuickEntryPage() {
                                     )}
                                 </div>
                              </div>
+                         ) : step === 4 ? (
+                            <div className="space-y-6">
+                                <div>
+                                    <h3 className="font-semibold text-lg">Summary</h3>
+                                    <p className="text-sm text-muted-foreground">Review the details before saving.</p>
+                                </div>
+                                <Separator/>
+                                <div className="text-sm space-y-2">
+                                    <p><span className="font-semibold">Entry Type:</span> <Badge>{entryType}</Badge></p>
+                                    {entryType === 'job' && <p><span className="font-semibold">Customer:</span> {customerName}</p>}
+                                    {(entryType === 'requisition' || entryType === 'stock') && <p><span className="font-semibold">Supplier:</span> {supplierName}</p>}
+                                    <p><span className="font-semibold">Description:</span> {description}</p>
+                                </div>
+                                <Separator/>
+                                <div>
+                                    <h4 className="font-medium mb-2">Items</h4>
+                                    <div className="border rounded-md max-h-48 overflow-y-auto">
+                                        <Table>
+                                            {items.map(item => (<TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity} x {currency}{item.price.toFixed(2)}</TableCell></TableRow>))}
+                                        </Table>
+                                    </div>
+                                    <p className="text-right font-bold mt-2">Total: {currency}{items.reduce((acc, item) => acc + item.quantity * item.price, 0).toFixed(2)}</p>
+                                </div>
+                                <Separator/>
+                                <div>
+                                    <h4 className="font-medium mb-2">Attached Documents</h4>
+                                    <div className="space-y-2">
+                                        {uploadedItemImageUrl && (
+                                            <div className="flex items-center gap-2">
+                                                <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImageUrl)} onCheckedChange={() => handleToggleDocumentSelection(uploadedItemImageUrl)} />
+                                                <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
+                                                    <Image src={uploadedItemImageUrl} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/>
+                                                    <span className="text-xs truncate">Item Image</span>
+                                                </Label>
+                                            </div>
+                                        )}
+                                        {uploadedDocumentImageUrl && (
+                                             <div className="flex items-center gap-2">
+                                                <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImageUrl)} onCheckedChange={() => handleToggleDocumentSelection(uploadedDocumentImageUrl)} />
+                                                <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
+                                                    <Image src={uploadedDocumentImageUrl} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/>
+                                                    <span className="text-xs truncate">Document Image</span>
+                                                </Label>
+                                            </div>
+                                        )}
+                                        {!uploadedItemImageUrl && !uploadedDocumentImageUrl && (
+                                            <p className="text-sm text-muted-foreground">No documents were uploaded.</p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
                          ) : (
                             <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">
-                                {step === 0 ? "Select an entry type to begin." : "Complete previous steps to enter details."}
+                                {step === 0 ? "Select an entry type to begin." : "Complete previous steps to continue."}
                             </div>
                          )}
                     </div>
@@ -534,8 +612,8 @@ export default function QuickEntryPage() {
                         <ArrowLeft className="mr-2 h-4 w-4" /> Previous
                     </Button>
                     <div>
-                        {step < 3 && <Button onClick={nextStep} disabled={isNextDisabled()}>Next <ArrowRight className="ml-2 h-4 w-4" /></Button>}
-                        {step === 3 && <Button size="lg" onClick={handleSave} disabled={!uploadedDocumentImageUrl || isSaving || isUploading}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
+                        {step < 4 && <Button onClick={nextStep} disabled={isNextDisabled()}>Next <ArrowRight className="ml-2 h-4 w-4" /></Button>}
+                        {step === 4 && <Button size="lg" onClick={handleSave} disabled={isSaving || isUploading}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
                     </div>
                 </CardFooter>
             </Card>
@@ -582,5 +660,3 @@ export default function QuickEntryPage() {
         </div>
     );
 }
-
-    
