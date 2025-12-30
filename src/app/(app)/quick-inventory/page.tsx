@@ -31,7 +31,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 
-
 type EntryType = 'stock' | 'job' | 'requisition';
 
 type QuickItem = {
@@ -81,7 +80,9 @@ export default function QuickEntryPage() {
     const [capturedItemImage, setCapturedItemImage] = useState<string | null>(null);
     const [capturedDocumentImage, setCapturedDocumentImage] = useState<string | null>(null);
     const [uploadedItemImageUrl, setUploadedItemImageUrl] = useState<string | null>(null);
+    const [uploadedItemImagePath, setUploadedItemImagePath] = useState<string | null>(null);
     const [uploadedDocumentImageUrl, setUploadedDocumentImageUrl] = useState<string | null>(null);
+    const [uploadedDocumentImagePath, setUploadedDocumentImagePath] = useState<string | null>(null);
     
     const [items, setItems] = useState<QuickItem[]>([]);
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
@@ -183,9 +184,11 @@ export default function QuickEntryPage() {
         if (step === 1) {
             setCapturedItemImage(null);
             setUploadedItemImageUrl(null);
+            setUploadedItemImagePath(null);
         } else if (step === 3) {
             setCapturedDocumentImage(null);
             setUploadedDocumentImageUrl(null);
+            setUploadedDocumentImagePath(null);
         }
     };
     
@@ -205,15 +208,17 @@ export default function QuickEntryPage() {
             
             const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
             const file = dataURLtoFile(dataUrl, fileName);
-            const fullPath = `${folderPath}/${fileName}`;
+            const relativePath = `${folderPath}/${fileName}`;
 
             await uploadFile(loggedInUser.businessId, folderPath, file, setUploadProgress);
-            const publicUrl = await getPublicUrl(loggedInUser.businessId, fullPath);
+            const publicUrl = await getPublicUrl(loggedInUser.businessId, relativePath);
 
             if (stepToUpload === 1) {
                 setUploadedItemImageUrl(publicUrl);
+                setUploadedItemImagePath(relativePath);
             } else {
                 setUploadedDocumentImageUrl(publicUrl);
+                setUploadedDocumentImagePath(relativePath);
             }
             toast({ title: 'Upload Successful', description: `Image for step ${stepToUpload} has been saved.` });
         } catch (error: any) {
@@ -277,9 +282,14 @@ export default function QuickEntryPage() {
     };
     
     const getSelectedDocuments = (): DocumentReference[] => {
-        return selectedDocuments
-            .map(url => ({ path: `quick-add/${url.split('/').pop()}`, isPrivate: false }))
-            .filter((doc): doc is DocumentReference => !!doc.path);
+        const docs: DocumentReference[] = [];
+        if (uploadedItemImagePath && selectedDocuments.includes(uploadedItemImagePath)) {
+            docs.push({ path: uploadedItemImagePath, isPrivate: false });
+        }
+        if (uploadedDocumentImagePath && selectedDocuments.includes(uploadedDocumentImagePath)) {
+            docs.push({ path: uploadedDocumentImagePath, isPrivate: false });
+        }
+        return docs;
     };
 
     const handleSaveStock = async () => {
@@ -291,8 +301,8 @@ export default function QuickEntryPage() {
 
             const itemData: Omit<InventoryItem, 'id'> = {
                 name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, 
-                imageUrl: selectedDocuments.includes(uploadedItemImageUrl || '') ? uploadedItemImageUrl : null, 
-                invoicePath: selectedDocuments.includes(uploadedDocumentImageUrl || '') ? `quick-add/${uploadedDocumentImageUrl?.split('/').pop()}` : null, 
+                imageUrl: selectedDocuments.includes(uploadedItemImagePath || '') ? uploadedItemImageUrl : null, 
+                invoicePath: selectedDocuments.includes(uploadedDocumentImagePath || '') ? uploadedDocumentImagePath : null, 
                 businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
@@ -346,9 +356,9 @@ export default function QuickEntryPage() {
         toast({ title: "Requisition Created!" });
     };
 
-    const handleToggleDocumentSelection = (url: string) => {
+    const handleToggleDocumentSelection = (path: string) => {
         setSelectedDocuments(prev => 
-            prev.includes(url) ? prev.filter(u => u !== url) : [...prev, url]
+            prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
         );
     };
 
@@ -580,7 +590,7 @@ export default function QuickEntryPage() {
                                     <div className="space-y-2">
                                         {uploadedItemImageUrl && (
                                             <div className="flex items-center gap-2">
-                                                <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImageUrl)} onCheckedChange={() => handleToggleDocumentSelection(uploadedItemImageUrl)} />
+                                                <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImagePath || '')} onCheckedChange={() => uploadedItemImagePath && handleToggleDocumentSelection(uploadedItemImagePath)} />
                                                 <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
                                                     <Image src={uploadedItemImageUrl} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/>
                                                     <span className="text-xs truncate">Item Image</span>
@@ -589,7 +599,7 @@ export default function QuickEntryPage() {
                                         )}
                                         {uploadedDocumentImageUrl && (
                                              <div className="flex items-center gap-2">
-                                                <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImageUrl)} onCheckedChange={() => handleToggleDocumentSelection(uploadedDocumentImageUrl)} />
+                                                <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImagePath || '')} onCheckedChange={() => uploadedDocumentImagePath && handleToggleDocumentSelection(uploadedDocumentImagePath)} />
                                                 <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
                                                     <Image src={uploadedDocumentImageUrl} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/>
                                                     <span className="text-xs truncate">Document Image</span>
