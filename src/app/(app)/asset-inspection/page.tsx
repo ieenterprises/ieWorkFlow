@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { PlusCircle } from "lucide-react";
-import { collection, addDoc, doc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, addDoc, doc, updateDoc, writeBatch, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 const EMPTY_ASSET: Partial<Request> = {
