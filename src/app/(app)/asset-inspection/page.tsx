@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo } from "react";
@@ -28,7 +27,7 @@ const EMPTY_ASSET: Partial<Request> = {
     description: "",
     totalCost: 0,
     date: new Date().toISOString(),
-    status: 'Completed', // Mark as completed since it's a direct entry
+    status: 'For Review', // Default to For Review
 };
 
 export default function AssetInspectionPage() {
@@ -88,6 +87,10 @@ export default function AssetInspectionPage() {
       toast({ title: "Missing Information", description: "Please provide a name and cost for the asset.", variant: "destructive" });
       return;
     }
+    if (!editingAsset.assignedToIds || editingAsset.assignedToIds.length === 0) {
+        toast({ title: "Assignee Required", description: "Please assign this asset to a user for review.", variant: "destructive"});
+        return;
+    }
     
     let assetCategory = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
     
@@ -117,9 +120,10 @@ export default function AssetInspectionPage() {
         expenditureType: 'CAPEX',
         businessId: loggedInUser.businessId,
         requestedById: loggedInUser.id,
+        status: 'For Review', // Set to for review
       };
       await addDoc(collection(db, 'requests'), assetData);
-      toast({ title: "Asset Added", description: "The new asset has been added and will reflect in your financials." });
+      toast({ title: "Asset Submitted for Review", description: "The new asset has been sent for approval." });
       setIsAssetDialogOpen(false);
     } catch (error: any) {
       toast({ title: "Error Saving Asset", description: error.message, variant: "destructive" });
@@ -156,7 +160,7 @@ export default function AssetInspectionPage() {
         return;
     }
     if (assignedToIds.length === 0) {
-        toast({ variant: "destructive", title: "No Assignee", description: "Please select who to request the report from or submit the report to." });
+        toast({ variant: "destructive", title: "No Assignee", description: "Please select who to request a report from or submit the report to." });
         return;
     }
 
@@ -301,6 +305,44 @@ export default function AssetInspectionPage() {
                  <div className="space-y-2">
                     <Label htmlFor="asset-date">Purchase Date</Label>
                     <Input id="asset-date" type="date" value={editingAsset?.date ? editingAsset.date.split('T')[0] : ''} onChange={(e) => setEditingAsset(p => ({...p!, date: e.target.value}))} />
+                </div>
+                <div className="space-y-2">
+                    <Label>Assign For Review</Label>
+                    <Popover>
+                        <PopoverTrigger asChild>
+                             <Button variant="outline" role="combobox" className="w-full justify-between">
+                                <span className="truncate">
+                                     {(editingAsset?.assignedToIds && editingAsset.assignedToIds.length > 0)
+                                        ? `${editingAsset.assignedToIds.length} employee(s) selected`
+                                        : "Select employee(s)..."}
+                                </span>
+                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                             <Command>
+                                <CommandInput placeholder="Search employees..." />
+                                <CommandList>
+                                    <CommandEmpty>No users found.</CommandEmpty>
+                                    <CommandGroup>
+                                        {users.map(user => (
+                                            <CommandItem key={user.id} onSelect={() => setEditingAsset(prev => {
+                                                if (!prev) return null;
+                                                const currentIds = prev.assignedToIds || [];
+                                                const newIds = currentIds.includes(user.id)
+                                                    ? currentIds.filter(id => id !== user.id)
+                                                    : [...currentIds, user.id];
+                                                return { ...prev, assignedToIds: newIds };
+                                            })}>
+                                                <Check className={cn("mr-2 h-4 w-4", editingAsset?.assignedToIds?.includes(user.id) ? "opacity-100" : "opacity-0")} />
+                                                {user.name}
+                                            </CommandItem>
+                                        ))}
+                                    </CommandGroup>
+                                </CommandList>
+                            </Command>
+                        </PopoverContent>
+                    </Popover>
                 </div>
             </div>
             <DialogFooter>
