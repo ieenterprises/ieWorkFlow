@@ -152,7 +152,7 @@ export const getDashboardColumns = (
         id: "type",
         header: "Type",
         cell: ({ row }) => {
-            const isRequisition = !row.original.items.every(item => item.inventoryItemId !== null);
+            const isRequisition = row.original.items && !row.original.items.every(item => item.inventoryItemId !== null);
             return isRequisition ? (
                 <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
                     <ShoppingCart className="h-3 w-3" /> Requisition
