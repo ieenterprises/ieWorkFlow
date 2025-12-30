@@ -114,6 +114,7 @@ type SettingsContextType = {
     addSupplier: (supplier: Omit<Supplier, 'id' | 'businessId' | 'created_at'>) => Promise<void>;
     updateSupplier: (id: string, supplier: Partial<Omit<Supplier, 'id' | 'businessId' | 'created_at'>>) => Promise<void>;
     deleteSupplier: (id: string) => Promise<void>;
+    addInventoryItem: (item: Omit<InventoryItem, 'id'>, id: string) => Promise<void>;
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
@@ -125,6 +126,7 @@ type SettingsContextType = {
     addGeneralJournalLedgerEntry: (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
     updateGeneralJournalLedgerEntry: (id: string, entry: Partial<GeneralJournalLedgerEntry>) => Promise<void>;
     deleteGeneralJournalLedgerEntry: (id: string) => Promise<void>;
+    addJobOrder: (jobOrder: Omit<JobOrder, 'id' | 'businessId'>) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
@@ -674,6 +676,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateSupplier = updateDocFactory('suppliers');
     const deleteSupplier = deleteDocFactory('suppliers');
+    const addInventoryItem = async (item: Omit<InventoryItem, 'id'>, id: string) => {
+        await setDoc(doc(db, 'inventory', id), item);
+    };
     const addInventoryCategory = addDocFactory('inventory_categories');
     const updateInventoryCategory = updateDocFactory('inventory_categories');
     const deleteInventoryCategory = async (id: string): Promise<boolean> => {
@@ -694,6 +699,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const addRequest = addDocFactory('requests');
     const deleteRequest = deleteDocFactory('requests');
+    const addJobOrder = addDocFactory('job_orders');
     
     const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
@@ -961,6 +967,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         addRequest,
         deleteRequest,
         addGeneralJournalLedgerEntry, updateGeneralJournalLedgerEntry, deleteGeneralJournalLedgerEntry,
+        addJobOrder,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         suppliers, addSupplier, updateSupplier, deleteSupplier,
         jobOrders, setJobOrders: setJobOrdersState,
@@ -979,6 +986,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         accessCodes,
         workshopSettings, setWorkshopSettings,
         moveRequisitionToInventory,
+        addInventoryItem,
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,

@@ -69,6 +69,9 @@ export default function QuickEntryPage() {
     const [description, setDescription] = useState("");
     const [customerId, setCustomerId] = useState('');
     const [customerName, setCustomerName] = useState('');
+    const [jobType, setJobType] = useState<'Order' | 'Quote' | 'Rental'>('Order');
+    const [jobDate, setJobDate] = useState(new Date().toISOString().split('T')[0]);
+    const [jobDeadline, setJobDeadline] = useState(new Date(new Date().setDate(new Date().getDate() + 7)).toISOString().split('T')[0]);
     const [supplierId, setSupplierId] = useState('');
     const [supplierName, setSupplierName] = useState('');
     const [jobAssociationId, setJobAssociationId] = useState("FOR_STOCK");
@@ -264,9 +267,9 @@ export default function QuickEntryPage() {
         await uploadFile(loggedInUser!.businessId, `${customerName}/${jobOrderNumber}`, docImageFile);
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
-            jobOrderNumber, customerId, customerName, date: new Date().toISOString(),
+            jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
             description: description || `Quick job entry for ${customerName}`,
-            type: 'Order', status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
+            type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
             items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description })),
             requestDocuments: [{ path: docPath, isPrivate: false }],
             finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
@@ -394,6 +397,23 @@ export default function QuickEntryPage() {
                                 {entryType === 'job' && (
                                     <>
                                         <h3 className="font-semibold text-lg">New Job Order Details</h3>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <Label>Job Type</Label>
+                                                <Select value={jobType} onValueChange={(v) => setJobType(v as any)}>
+                                                    <SelectTrigger><SelectValue/></SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="Order">Order</SelectItem>
+                                                        <SelectItem value="Quote">Quote</SelectItem>
+                                                        <SelectItem value="Rental">Rental</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Job Number</Label>
+                                                <Input value={`${new Date().getFullYear()}-${(jobOrders.length + 1).toString().padStart(3, '0')}`} disabled />
+                                            </div>
+                                        </div>
                                         <div className="space-y-2">
                                             <Label>Customer</Label>
                                             <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
@@ -401,6 +421,16 @@ export default function QuickEntryPage() {
                                          <div className="space-y-2">
                                             <Label>Description</Label>
                                             <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Enter a brief job description..."/>
+                                        </div>
+                                         <div className="grid grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <Label>Job Date</Label>
+                                                <Input type="date" value={jobDate} onChange={(e) => setJobDate(e.target.value)} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Deadline</Label>
+                                                <Input type="date" value={jobDeadline} onChange={(e) => setJobDeadline(e.target.value)} />
+                                            </div>
                                         </div>
                                     </>
                                 )}
