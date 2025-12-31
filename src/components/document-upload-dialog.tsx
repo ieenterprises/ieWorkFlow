@@ -57,7 +57,9 @@ export function DocumentUploadDialog({
       if (jobOrder) {
           path = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
       } else if (requisition) {
-          path = `requests/${requisition.id}`;
+          const vendorName = requisition.vendorName || 'Unknown_Vendor';
+          const poNumber = requisition.purchaseOrderNumber || `REQ-${requisition.id.substring(0,5)}`;
+          path = `${vendorName}/${poNumber}`;
       } else if (assetSale) {
           path = `asset_sales/${assetSale.assetId}_${assetSale.buyerName.replace(/\s+/g, '_')}`;
       }
