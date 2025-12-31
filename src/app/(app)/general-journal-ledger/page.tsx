@@ -30,7 +30,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request as GeneralJournalLedgerEntry, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send, RefreshCw } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type GeneralJournalLedgerRow } from "./columns";
@@ -52,6 +52,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_ENTRY: Partial<GeneralJournalLedgerEntry> = {
+  purchaseOrderNumber: '',
   requestedById: "",
   assignedToIds: [],
   date: new Date().toISOString(),
@@ -163,7 +164,12 @@ export default function GeneralJournalLedgerPage() {
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [jobOrderPopover, setJobOrderPopover] = useState(false);
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
   const [inventoryPopover, setInventoryPopover] = useState(false);
+
+  const [newVendorName, setNewVendorName] = useState('');
+  const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   const [entryToPreview, setEntryToPreview] = useState<GeneralJournalLedgerEntry | null>(null);
@@ -194,19 +200,25 @@ export default function GeneralJournalLedgerPage() {
         return;
     }
 
+    const isStandardEntry = editingEntry.manualEntryCategory === 'none';
     const isDirectAmountEntry = editingEntry.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
     let finalItems = editingEntry.items || [];
-    let finalTotalCost = editingEntry.totalCost || 0;
+    let finalTotalCost = 0;
 
     if (isDirectAmountEntry) {
+        finalTotalCost = editingEntry.totalCost || 0;
         finalItems = [{ id: uid(), name: editingEntry.description, quantity: 1, price: finalTotalCost, inventoryItemId: null }];
     } else {
         finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
     }
     
     const entryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
+        purchaseOrderNumber: editingEntry.purchaseOrderNumber,
         requestedById: editingEntry.requestedById || loggedInUser.id,
         assignedToIds: editingEntry.assignedToIds || [],
+        vendorId: editingEntry.vendorId,
+        vendorName: editingEntry.vendorName,
+        jobOrderId: editingEntry.jobOrderId,
         date: editingEntry.date || new Date().toISOString(),
         status: editingEntry.status || "Pending",
         items: finalItems,
@@ -222,7 +234,12 @@ export default function GeneralJournalLedgerPage() {
     };
     
     try {
-      if (editingEntry.id) {
+      if (isStandardEntry) {
+        // Create in both collections
+        await addDoc(collection(db, 'general_journal_ledger'), entryData);
+        await addDoc(collection(db, 'requests'), entryData);
+        toast({ title: "Entry and Requisition Created" });
+      } else if (editingEntry.id) {
         const { businessId, ...updateData } = entryData;
         await updateDoc(doc(db, 'general_journal_ledger', editingEntry.id), updateData);
         toast({ title: "Entry Updated" });
@@ -583,6 +600,47 @@ export default function GeneralJournalLedgerPage() {
       const updatedPayments = (editingEntry.payments || []).filter(p => p.id !== paymentId);
       setEditingEntry(prev => ({ ...prev, payments: updatedPayments }));
   };
+
+  const handleSelectVendor = (vendorId: string) => {
+    const vendor = suppliers.find(s => s.id === vendorId);
+    if (vendor) {
+        setEditingEntry(prev => {
+            if (!prev) return null;
+            const currentIds = (prev.vendorId?.split(',') || []).filter(Boolean);
+            const currentNames = (prev.vendorName?.split(', ') || []).filter(Boolean);
+            const isSelected = currentIds.includes(vendorId);
+            const newIds = isSelected ? currentIds.filter(id => id !== vendorId) : [...currentIds, vendorId];
+            const newNames = isSelected ? currentNames.filter(name => name !== vendor.name) : [...currentNames, vendor.name];
+            return { ...prev, vendorId: newIds.join(','), vendorName: newNames.join(', ') };
+        });
+    }
+  };
+
+  const handleCreateNewVendor = (name: string) => {
+    setNewVendorName(name);
+    setIsNewVendorDialogOpen(true);
+  };
+  
+  const handleSaveNewVendor = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const name = formData.get("name") as string;
+    const email = formData.get("email") as string;
+    const phone = formData.get("phone") as string;
+  
+    if (!name) { toast({ title: "Name is required", variant: "destructive" }); return; }
+    try {
+      await addSupplier({ name, email, phone });
+      toast({ title: "Supplier Created", description: `"${name}" has been added.` });
+      setIsNewVendorDialogOpen(false);
+      setVendorPopoverOpen(false);
+      const newSupplier = suppliers.find(s => s.name === name);
+      if (newSupplier) { handleSelectVendor(newSupplier.id); }
+      setNewVendorName('');
+    } catch (error: any) {
+      toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
+    }
+  };
   
   const { isInventorySource, isManualSource } = useMemo(() => {
     if (!editingEntry?.items || editingEntry.items.length === 0) {
@@ -616,6 +674,7 @@ export default function GeneralJournalLedgerPage() {
   const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry, handleMoveToRequisitions }), [currency, loggedInUser]);
 
   const showDirectAmountInput = editingEntry?.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
+  const showStandardRequisition = editingEntry?.manualEntryCategory === 'none';
   
   return (
     <div className="space-y-8">
@@ -646,72 +705,6 @@ export default function GeneralJournalLedgerPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                      <div className="space-y-2">
-                        <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={popoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingEntry.assignedToIds && editingEntry.assignedToIds.length > 0
-                                            ? editingEntry.assignedToIds
-                                                .map(id => users.find(u => u.id === id)?.name)
-                                                .filter(Boolean)
-                                                .join(', ')
-                                            : "Select employees..."}
-                                    </span>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search employees..." />
-                                    <CommandList>
-                                        <CommandEmpty>No employees found.</CommandEmpty>
-                                        <CommandGroup>
-                                            {users.map(user => {
-                                                const isSelected = editingEntry.assignedToIds?.includes(user.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={user.id}
-                                                        onSelect={() => {
-                                                            setEditingEntry(prev => {
-                                                                const newAssignedToIds = isSelected
-                                                                    ? prev?.assignedToIds?.filter(id => id !== user.id)
-                                                                    : [...(prev?.assignedToIds || []), user.id];
-                                                                return { ...prev, assignedToIds: newAssignedToIds };
-                                                            });
-                                                        }}
-                                                    >
-                                                        <Check
-                                                            className={cn(
-                                                                "mr-2 h-4 w-4",
-                                                                isSelected ? "opacity-100" : "opacity-0"
-                                                            )}
-                                                        />
-                                                        {user.name}
-                                                    </CommandItem>
-                                                )
-                                            })}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="description">Description</Label>
-                        <Textarea 
-                            id="description"
-                            placeholder="Provide a brief description for this entry..."
-                            value={editingEntry.description || ""}
-                            onChange={(e) => setEditingEntry(prev => ({...prev, description: e.target.value}))}
-                            required
-                        />
-                    </div>
-                     <div className="space-y-2">
                         <Label htmlFor="manualEntryCategory">Accounting Category</Label>
                         <Select
                             value={editingEntry.manualEntryCategory || 'none'}
@@ -740,50 +733,48 @@ export default function GeneralJournalLedgerPage() {
                             </SelectContent>
                         </Select>
                     </div>
+
+                    {showStandardRequisition && (
+                      <>
+                        <div className="space-y-2">
+                            <Label htmlFor="job-order">Job Association (Optional)</Label>
+                            <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
+                                <PopoverTrigger asChild>
+                                    <Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingEntry.jobOrderId ? `#${jobOrders.find(jo => jo.id === editingEntry.jobOrderId)?.jobOrderNumber}`: "Select a job order..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search..."/><CommandList><CommandEmpty>No results.</CommandEmpty><CommandGroup>{jobOrders.map(jo=><CommandItem key={jo.id} value={`${jo.jobOrderNumber} ${jo.customerName}`} onSelect={()=>{setEditingEntry(p=>({...p, jobOrderId: jo.id}));setJobOrderPopover(false);}}><Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId===jo.id ? "opacity-100":"opacity-0")}/>#{jo.jobOrderNumber} - {jo.customerName}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
+                            </Popover>
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="assign-to">Assign To</Label>
+                            <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingEntry.assignedToIds && editingEntry.assignedToIds.length>0 ? editingEntry.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingEntry.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingEntry(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                        </div>
+                      </>
+                    )}
                     
+                     <div className="space-y-2">
+                        <Label htmlFor="description">Description</Label>
+                        <Textarea 
+                            id="description"
+                            placeholder="Provide a brief description for this entry..."
+                            value={editingEntry.description || ""}
+                            onChange={(e) => setEditingEntry(prev => ({...prev, description: e.target.value}))}
+                            required
+                        />
+                    </div>
+
                     {!showDirectAmountInput && (
                         <>
                             <div className="space-y-2">
                                 <Label htmlFor="payment-status">Payment Status</Label>
-                                <Select
-                                    value={editingEntry.paymentStatus}
-                                    onValueChange={(value: PaymentStatus) =>
-                                        setEditingEntry((prev) => ({ ...prev, paymentStatus: value }))
-                                    }
-                                >
-                                    <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                        <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                        <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                <Select value={editingEntry.paymentStatus} onValueChange={(value: PaymentStatus) => setEditingEntry((prev) => ({ ...prev, paymentStatus: value }))}><SelectTrigger id="payment-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent></Select>
                             </div>
                             
                             <Separator />
                             <div className="space-y-2">
-                                <div className="flex justify-between items-center">
-                                    <Label>Payment History</Label>
-                                    <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                        <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                                    </Button>
-                                </div>
+                                <div className="flex justify-between items-center"><Label>Payment History</Label><Button size="sm" variant="outline" type="button" onClick={handleAddPayment}><PlusCircle className="mr-2 h-4 w-4"/> Add Payment</Button></div>
                                 <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                                    {(editingEntry.payments || []).length > 0 ? (
-                                        (editingEntry.payments || []).map(p => (
-                                            <div key={p.id} className="flex items-center gap-2">
-                                                <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                                <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                                <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                                    <SelectContent>
-                                                        {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                                    </SelectContent>
-                                                </Select>
-                                                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                            </div>
-                                        ))
-                                    ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                    {(editingEntry.payments || []).length > 0 ? ((editingEntry.payments || []).map(p => (<div key={p.id} className="flex items-center gap-2"><Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" /><Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" /><Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button></div>))) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                                 </div>
                             </div>
                         </>
@@ -791,28 +782,9 @@ export default function GeneralJournalLedgerPage() {
                      
                      <Separator />
                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Supporting Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
+                        <div className="flex justify-between items-center"><Label>Supporting Documents</Label><Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}><UploadCloud className="mr-2 h-4 w-4"/> Upload Document</Button></div>
                         <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingEntry.requestDocuments || []).length > 0 ? (
-                                (editingEntry.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
+                            {(editingEntry.requestDocuments || []).length > 0 ? ((editingEntry.requestDocuments || []).map(doc => { const docPath = typeof doc === 'string' ? doc : doc.path; return (<div key={docPath} className="flex items-center justify-between text-sm p-1"><div className="flex items-center gap-2 overflow-hidden"><Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" /><span className="truncate flex-1">{docPath.split('/').pop()}</span></div></div>)})) : (<p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>)}
                         </div>
                     </div>
                 </div>
@@ -821,46 +793,28 @@ export default function GeneralJournalLedgerPage() {
                         <>
                             <div className="space-y-2">
                                 <Label htmlFor="direct-amount">Amount</Label>
-                                <Input
-                                    id="direct-amount"
-                                    type="number"
-                                    step="0.01"
-                                    value={editingEntry.totalCost}
-                                    onChange={(e) => setEditingEntry(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0 }))}
-                                    placeholder="Enter positive or negative amount"
-                                />
+                                <Input id="direct-amount" type="number" step="0.01" value={editingEntry.totalCost} onChange={(e) => setEditingEntry(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0 }))} placeholder="Enter positive or negative amount"/>
                                 <p className="text-xs text-muted-foreground">For loans, use a positive amount for proceeds received and a negative amount for principal repaid.</p>
                             </div>
                         </>
                     ) : (
                         <>
-                           <div className="flex justify-between items-center">
-                                <Label>Items</Label>
-                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                </Button>
-                            </div>
+                           <div className="flex justify-between items-center"><Label>Items</Label><Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> Add Item</Button></div>
                             <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                                {editingEntry.items?.map(item => (
-                                    <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                        <div>
-                                            <p className="font-medium">{item.name}</p>
-                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                        </div>
-                                        <div>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                        </div>
-                                    </div>
-                                ))}
-                                {(!editingEntry.items || editingEntry.items.length === 0) && (
-                                    <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                                )}
+                                {editingEntry.items?.map(item => (<div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md"><div><p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p></div><div><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button></div></div>))}
+                                {(!editingEntry.items || editingEntry.items.length === 0) && (<p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>)}
                             </div>
-                             <div className="flex justify-end font-bold text-lg pr-2">
-                                Total: {currency}{(editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                            </div>
+                             <div className="flex justify-end font-bold text-lg pr-2">Total: {currency}{(editingEntry.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</div>
                         </>
+                    )}
+                    {showStandardRequisition && (
+                        <div className="space-y-2 pt-4">
+                            <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
+                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                                <PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingEntry.vendorName || "Select or create a supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}><CommandInput placeholder="Search or type to create..." onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => { const isSelected = (editingEntry.vendorId?.split(',') || []).includes(s.id); return (<CommandItem key={s.id} value={s.name} onSelect={() => handleSelectVendor(s.id)}><Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>{s.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent>
+                            </Popover>
+                        </div>
                     )}
                 </div>
             </div>
@@ -1136,6 +1090,36 @@ export default function GeneralJournalLedgerPage() {
             )}
         </DialogContent>
       </Dialog>
+
+        {/* Add New Vendor Dialog */}
+        <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
+            <DialogContent>
+            <form onSubmit={handleSaveNewVendor}>
+                <DialogHeader>
+                <DialogTitle>Create New Supplier</DialogTitle>
+                <DialogDescription>Add a new supplier to your client base.</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-name">Name</Label>
+                    <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-email">Email</Label>
+                    <Input id="new-vendor-email" name="email" type="email" />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-phone">Phone</Label>
+                    <Input id="new-vendor-phone" name="phone" />
+                </div>
+                </div>
+                <DialogFooter>
+                <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
+                <Button type="submit">Save Supplier</Button>
+                </DialogFooter>
+            </form>
+            </DialogContent>
+        </Dialog>
     </div>
   );
 }
