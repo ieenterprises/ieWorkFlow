@@ -212,8 +212,8 @@ export default function QuickEntryPage() {
     
     const handleUploadCapturedImage = async (stepToUpload: number) => {
         const dataUrl = stepToUpload === 1 ? capturedItemImage : capturedDocumentImage;
-        const prefix = stepToUpload === 1 ? 'item' : 'doc';
-        
+        const prefix = stepToUpload === 1 ? 'item_image' : 'document_image';
+
         if (!dataUrl || !loggedInUser?.businessId) {
             toast({ variant: 'destructive', title: 'Error', description: 'No image to upload.' });
             return;
@@ -224,16 +224,20 @@ export default function QuickEntryPage() {
             let finalPath = '';
             
             if (entryType === 'job') {
+                if (!customerName) throw new Error("Customer name must be set for job orders.");
                 const customerFolderName = customerName.replace(/[^a-zA-Z0-9]/g, '_');
                 const jobOrderNumber = `${new Date().getFullYear()}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
                 finalPath = `${customerFolderName}/${jobOrderNumber}`;
-            } else {
-                finalPath = `quick-add`;
+            } else if (entryType === 'requisition' || entryType === 'stock') {
+                 if (!supplierName) throw new Error("Supplier name must be set for purchases.");
+                const vendorFolderName = supplierName.replace(/[^a-zA-Z0-9]/g, '_');
+                const purchaseOrderNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
+                finalPath = `${vendorFolderName}/${purchaseOrderNumber}`;
             }
 
             await createFolder(loggedInUser.businessId, finalPath);
             
-            const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
+            const fileName = `${prefix}-${Date.now()}.jpg`;
             const file = dataURLtoFile(dataUrl, fileName);
             const relativePath = `${finalPath}/${fileName}`;
 
@@ -247,7 +251,7 @@ export default function QuickEntryPage() {
                 setUploadedDocumentImageUrl(publicUrl);
                 setUploadedDocumentImagePath(relativePath);
             }
-            toast({ title: 'Upload Successful', description: `Image for step ${stepToUpload} has been saved.` });
+            toast({ title: 'Upload Successful' });
         } catch (error: any) {
             toast({ variant: 'destructive', title: 'Upload Failed', description: error.message });
         } finally {
@@ -756,3 +760,4 @@ export default function QuickEntryPage() {
         </div>
     );
 }
+
