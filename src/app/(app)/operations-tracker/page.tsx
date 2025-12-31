@@ -34,7 +34,8 @@ import { db } from "@/lib/firebase";
 import { DocumentUploadDialog } from "@/components/document-upload-dialog";
 import { JobOrder, Payment, PaymentStatus, Request, DocumentReference } from "@/lib/types";
 import { format } from "date-fns";
-import { PlusCircle, XCircle, UploadCloud, Loader2 } from "lucide-react";
+import { PlusCircle, XCircle, UploadCloud, Loader2, Paperclip, Eye, ExternalLink } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -45,8 +46,39 @@ const EMPTY_PAYMENT: Payment = {
     method: 'Cash',
 };
 
+const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
+    const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
+
+    if (fileType.startsWith('image/')) {
+        return <img src={fileUrl} alt="File preview" className="max-w-full max-h-[80vh] mx-auto" />;
+    }
+    if (fileType.startsWith('video/')) {
+        return <video controls src={fileUrl} className="w-full max-h-[80vh]" />;
+    }
+    if (fileType.startsWith('audio/')) {
+        return <audio controls src={fileUrl} className="w-full" />;
+    }
+    if (isOfficeDoc) {
+        const googleDocsUrl = `https://docs.google.com/gview?url=${encodeURIComponent(fileUrl)}&embedded=true`;
+        return <iframe src={googleDocsUrl} className="w-full h-full border-0" title="Document Preview" />;
+    }
+
+    return (
+        <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <p className="text-lg font-semibold mb-4">Preview not available</p>
+            <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
+            <Button asChild>
+                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                </a>
+            </Button>
+        </div>
+    );
+};
+
+
 export default function OperationsTrackerPage() {
-  const { jobOrders, requests, users, currency, paymentTypes, loggedInUser, setJobOrders, setRequests } = useSettings();
+  const { jobOrders, requests, users, currency, paymentTypes, loggedInUser, setJobOrders, setRequests, getPublicUrl } = useSettings();
   const { toast } = useToast();
   
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
@@ -59,6 +91,13 @@ export default function OperationsTrackerPage() {
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: JobOrder, requisition?: Request } | null>(null);
   
   const [isSaving, setIsSaving] = useState(false);
+
+  const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
+  const [itemToReview, setItemToReview] = useState<TrackerRow | null>(null);
+  
+  const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+  const [documentToPreview, setDocumentToPreview] = useState<{ url: string; name: string; type: string } | null>(null);
+
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
@@ -129,7 +168,7 @@ export default function OperationsTrackerPage() {
   const usageData = useMemo<UsageRow[]>(() => {
     return requests.flatMap(req => {
         const approver = users.find(u => (req.assignedToIds || []).includes(u.id));
-        return req.items
+        return (req.items || []) // Add a fallback for the items array
             .filter(item => typeof item.utilizedQuantity === 'number')
             .map(item => ({
                 id: `${req.id}-${item.id}`,
@@ -280,15 +319,45 @@ export default function OperationsTrackerPage() {
     }
   };
   
-  const handleMarkAsTreated = async (id: string, type: 'Job Order' | 'Requisition') => {
+  const handleOpenReviewDialog = (item: TrackerRow) => {
+    setItemToReview(item);
+    setIsReviewDialogOpen(true);
+  };
+  
+  const handleConfirmTreated = async () => {
+    if (!itemToReview) return;
+    const { id, type } = itemToReview;
     const collectionName = type === 'Job Order' ? 'job_orders' : 'requests';
     const docRef = doc(db, collectionName, id);
 
     try {
         await updateDoc(docRef, { isTreated: true });
         toast({ title: 'Item Marked as Treated' });
+        setIsReviewDialogOpen(false);
+        setItemToReview(null);
     } catch (error: any) {
         toast({ title: "Error", description: `Could not mark item as treated: ${error.message}`, variant: "destructive" });
+    }
+  };
+
+  const handlePreviewDocument = async (doc: DocumentReference) => {
+    if (!loggedInUser?.businessId) return;
+    try {
+        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
+        const extension = doc.path.split('.').pop()?.toLowerCase();
+        let fileType = 'application/octet-stream';
+        if (extension === 'pdf') fileType = 'application/pdf';
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
+        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        
+        setDocumentToPreview({
+            url,
+            name: doc.path.split('/').pop() || 'Document',
+            type: fileType, 
+        });
+        setIsPreviewDialogOpen(true);
+    } catch (error: any) {
+        toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
   };
 
@@ -296,7 +365,7 @@ export default function OperationsTrackerPage() {
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
-  const trackerColumns = useMemo(() => getTrackerColumns(currency, handleMarkAsTreated), [currency]);
+  const trackerColumns = useMemo(() => getTrackerColumns(currency, handleOpenReviewDialog), [currency]);
   
   const unpaidJobsTable = useReactTable({ data: unpaidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const unpaidExpensesTable = useReactTable({ data: unpaidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
@@ -875,7 +944,7 @@ export default function OperationsTrackerPage() {
             <Card>
                 <CardHeader>
                     <CardTitle>Tracker</CardTitle>
-                    <CardDescription>A combined view of all job orders and requisitions.</CardDescription>
+                    <CardDescription>A combined view of all job orders and requisitions that have not been marked as treated.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <DataTable columns={trackerColumns} data={allTrackableItems}>
@@ -965,6 +1034,95 @@ export default function OperationsTrackerPage() {
             onUploadComplete={handleUploadComplete}
         />
       )}
+
+      <Dialog open={isReviewDialogOpen} onOpenChange={setIsReviewDialogOpen}>
+        <DialogContent className="max-w-2xl">
+            <DialogHeader>
+                <DialogTitle>Review &amp; Treat: {itemToReview?.type} #{itemToReview?.number}</DialogTitle>
+                <DialogDescription>Please review all details before marking this item as treated.</DialogDescription>
+            </DialogHeader>
+            <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto pr-4">
+                {itemToReview && (
+                    <>
+                        <div className="space-y-1">
+                            <h4 className="font-semibold text-sm">Description</h4>
+                            <p className="text-sm text-muted-foreground">{itemToReview.description || "N/A"}</p>
+                        </div>
+                        <Separator />
+                        <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div><span className="font-semibold">{itemToReview.type === 'Job Order' ? 'Customer:' : 'Vendor:'}</span> {itemToReview.customerOrVendor}</div>
+                            <div><span className="font-semibold">Date:</span> {format(new Date(itemToReview.date), 'PPP')}</div>
+                            <div><span className="font-semibold">Status:</span> <Badge variant={'outline'}>{itemToReview.status}</Badge></div>
+                            <div><span className="font-semibold">Total:</span> {currency}{itemToReview.total.toFixed(2)}</div>
+                        </div>
+                        <Separator />
+                        <div>
+                            <h4 className="font-semibold text-sm mb-2">Items</h4>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Item</TableHead>
+                                        <TableHead className="text-right">Qty</TableHead>
+                                        <TableHead className="text-right">Price</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {((itemToReview.originalData as Request).items || []).map(item => (
+                                        <TableRow key={item.id}>
+                                            <TableCell>{item.name}</TableCell>
+                                            <TableCell className="text-right">{item.quantity}</TableCell>
+                                            <TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                        {(itemToReview.originalData.requestDocuments && itemToReview.originalData.requestDocuments.length > 0) && (
+                            <>
+                            <Separator />
+                            <div>
+                                <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
+                                <div className="space-y-2">
+                                    {(itemToReview.originalData.requestDocuments || []).map((doc: DocumentReference | string) => {
+                                        const docPath = typeof doc === 'string' ? doc : doc.path;
+                                        return (
+                                            <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                                <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
+                                            </Button>
+                                        )
+                                    })}
+                                </div>
+                            </div>
+                            </>
+                        )}
+                    </>
+                )}
+            </div>
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsReviewDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleConfirmTreated}>Confirm &amp; Treat</Button>
+            </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      
+      {/* Document Preview Dialog */}
+      <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+            {documentToPreview && (
+                <>
+                    <DialogHeader>
+                        <DialogTitle>{documentToPreview.name}</DialogTitle>
+                    </DialogHeader>
+                    <div className="mt-4 flex-1 overflow-auto">
+                        <PreviewContent fileUrl={documentToPreview.url} fileType={documentToPreview.type} />
+                    </div>
+                    <DialogFooter className="mt-4 flex-shrink-0">
+                        <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
+                    </DialogFooter>
+                </>
+            )}
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

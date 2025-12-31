@@ -60,7 +60,7 @@ const currencyFormatter = (amount: number, currency: string) => {
     }
 };
 
-export const getTrackerColumns = (currency: string, onMarkAsTreated: (id: string, type: 'Job Order' | 'Requisition') => void): ColumnDef<TrackerRow>[] => [
+export const getTrackerColumns = (currency: string, onReviewAndTreat: (item: TrackerRow) => void): ColumnDef<TrackerRow>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -138,14 +138,14 @@ export const getTrackerColumns = (currency: string, onMarkAsTreated: (id: string
     id: "actions",
     header: "Action",
     cell: ({ row }) => {
-        const { id, type } = row.original;
+        const item = row.original;
       return (
         <Button
           variant="outline"
           size="sm"
-          onClick={() => onMarkAsTreated(id, type)}
+          onClick={() => onReviewAndTreat(item)}
         >
-          Mark as Treated
+          Review & Treat
         </Button>
       );
     },
