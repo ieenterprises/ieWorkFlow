@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -735,9 +736,47 @@ export default function GeneralJournalLedgerPage() {
                             <Label htmlFor="job-order">Job Association (Optional)</Label>
                             <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                                 <PopoverTrigger asChild>
-                                    <Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingEntry.jobOrderId ? `#${jobOrders.find(jo => jo.id === editingEntry.jobOrderId)?.jobOrderNumber}`: "Select a job order..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button>
+                                    <Button variant="outline" role="combobox" className="w-full justify-between">
+                                        <span className="truncate">
+                                            {(() => {
+                                                const id = editingEntry.jobOrderId;
+                                                if (id === 'FOR_STOCK') return "For Stock";
+                                                if (id === 'GENERAL_EXPENSE') return "General Expense";
+                                                if (id) {
+                                                    const jo = jobOrders.find(jo => jo.id === id);
+                                                    return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
+                                                }
+                                                return "Select...";
+                                            })()}
+                                        </span>
+                                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                    </Button>
                                 </PopoverTrigger>
-                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput placeholder="Search..."/><CommandList><CommandEmpty>No results.</CommandEmpty><CommandGroup>{jobOrders.map(jo=><CommandItem key={jo.id} value={`${jo.jobOrderNumber} ${jo.customerName}`} onSelect={()=>{setEditingEntry(p=>({...p, jobOrderId: jo.id}));setJobOrderPopover(false);}}><Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId===jo.id ? "opacity-100":"opacity-0")}/>#{jo.jobOrderNumber} - {jo.customerName}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                    <Command>
+                                        <CommandInput placeholder="Search jobs..." />
+                                        <CommandList>
+                                            <CommandEmpty>No jobs found.</CommandEmpty>
+                                            <CommandGroup>
+                                                <CommandItem onSelect={() => { setEditingEntry(p => ({...p, jobOrderId: 'FOR_STOCK'})); setJobOrderPopover(false); }}>
+                                                    <Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")} />
+                                                    For Stock
+                                                </CommandItem>
+                                                <CommandItem onSelect={() => { setEditingEntry(p => ({...p, jobOrderId: 'GENERAL_EXPENSE'})); setJobOrderPopover(false); }}>
+                                                    <Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")} />
+                                                    General Expense
+                                                </CommandItem>
+                                                <Separator className="my-1"/>
+                                                {jobOrders.map(jo => (
+                                                    <CommandItem key={jo.id} value={`${jo.jobOrderNumber} ${jo.customerName}`} onSelect={() => { setEditingEntry(p => ({...p, jobOrderId: jo.id})); setJobOrderPopover(false); }}>
+                                                        <Check className={cn("mr-2 h-4 w-4", editingEntry.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
+                                                        #{jo.jobOrderNumber} - {jo.customerName}
+                                                    </CommandItem>
+                                                ))}
+                                            </CommandGroup>
+                                        </CommandList>
+                                    </Command>
+                                </PopoverContent>
                             </Popover>
                         </div>
                         <div className="space-y-2">
@@ -1134,3 +1173,4 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
+

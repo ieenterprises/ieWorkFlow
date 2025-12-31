@@ -1,7 +1,8 @@
 
+
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { format } from "date-fns";
 import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
@@ -14,13 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
@@ -30,7 +24,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, RefreshCw } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type RequestRow } from "./columns";
@@ -103,7 +97,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequestsPage() {
-  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes, setRequests: setRequisitions } = useSettings();
+  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes } = useSettings();
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState<Partial<Request> | null>(null);
   
@@ -312,7 +306,7 @@ export default function RequestsPage() {
         setItemTotalPrice(0);
     }
   };
-
+  
   const handleOpenUploadDialog = () => {
     if (!editingRequest) return;
     const job = jobOrders.find(jo => jo.id === editingRequest.jobOrderId);
@@ -555,9 +549,16 @@ export default function RequestsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {editingRequest.jobOrderId
-                                            ? `#${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.jobOrderNumber}`
-                                            : "Select a job order..."}
+                                      {(() => {
+                                          const id = editingRequest.jobOrderId;
+                                          if (id === 'FOR_STOCK') return "For Stock";
+                                          if (id === 'GENERAL_EXPENSE') return "General Expense";
+                                          if (id) {
+                                              const jo = jobOrders.find(jo => jo.id === id);
+                                              return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
+                                          }
+                                          return "Select...";
+                                      })()}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -568,6 +569,15 @@ export default function RequestsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
+                                            <CommandItem onSelect={() => { setEditingRequest(prev => ({ ...prev, jobOrderId: 'FOR_STOCK' })); setJobOrderPopover(false); }}>
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")} />
+                                                For Stock
+                                            </CommandItem>
+                                            <CommandItem onSelect={() => { setEditingRequest(prev => ({ ...prev, jobOrderId: 'GENERAL_EXPENSE' })); setJobOrderPopover(false); }}>
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")} />
+                                                General Expense
+                                            </CommandItem>
+                                            <Separator className="my-1"/>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}
@@ -807,28 +817,28 @@ export default function RequestsPage() {
         onUploadComplete={handleUploadComplete}
       />
       
-      {/* Print Dialog */}
-      <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
-        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-          <DialogHeader>
-              <DialogTitle>Print Preview</DialogTitle>
-              <DialogDescription>Review the document before printing or downloading.</DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 min-h-0">
-              <ScrollArea className="h-full bg-secondary rounded-md p-4">
-              <div className="flex justify-center">
-                  {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Request" />}
-              </div>
-              </ScrollArea>
-          </div>
-          <DialogFooter>
-              <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-              <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-              </Button>
-          </DialogFooter>
-        </DialogContent>
+        {/* Print Dialog */}
+        <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+            <DialogHeader>
+                <DialogTitle>Print Preview</DialogTitle>
+                <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+            </DialogHeader>
+            <div className="flex-1 min-h-0">
+                <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                <div className="flex justify-center">
+                    {requestToPrint && <PrintableRequest ref={printRef} data={requestToPrint} type="Request" />}
+                </div>
+                </ScrollArea>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                    {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                    {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                </Button>
+            </DialogFooter>
+            </DialogContent>
       </Dialog>
       
        {/* Request Preview Dialog */}
