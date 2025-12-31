@@ -201,31 +201,31 @@ export default function RequisitionsPage() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
 
-  const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
+  const generateNewPurchaseNumber = useCallback(() => {
+    const currentYear = new Date().getFullYear();
+    const yearPrefix = `PO-${currentYear}-`;
+    
+    const currentYearNumbers = requests
+        .map(req => req.purchaseOrderNumber)
+        .filter(num => num && num.startsWith(yearPrefix))
+        .map(num => parseInt(num.substring(yearPrefix.length), 10))
+        .filter(num => !isNaN(num));
+
+    const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+    const nextNumber = maxNumber + 1;
+    return `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
+  }, [requests]);
+
+  const handleGeneratePurchaseNumber = useCallback(() => {
+      setEditingRequisition(prev => ({...prev, purchaseOrderNumber: generateNewPurchaseNumber()}));
+  }, [generateNewPurchaseNumber]);
+
+  const handleOpenRequisitionDialog = useCallback((requisition: Partial<Request> | null) => {
     const nextPoNumber = generateNewPurchaseNumber();
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
-  };
-  
-    const generateNewPurchaseNumber = () => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `PO-${currentYear}-`;
-        
-        const currentYearNumbers = requests
-            .map(req => req.purchaseOrderNumber)
-            .filter(num => num && num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
-            .filter(num => !isNaN(num));
-
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        return `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
-    };
-
-    const handleGeneratePurchaseNumber = () => {
-        setEditingRequisition(prev => ({...prev, purchaseOrderNumber: generateNewPurchaseNumber()}));
-    };
+  }, [loggedInUser?.id, generateNewPurchaseNumber]);
   
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) return;
@@ -619,6 +619,7 @@ export default function RequisitionsPage() {
     if (vendor) {
         setEditingRequisition(prev => {
             if (!prev) return null;
+            
             const currentIds = (prev.vendorId?.split(',') || []).filter(Boolean);
             const currentNames = (prev.vendorName?.split(', ') || []).filter(Boolean);
             
@@ -938,6 +939,32 @@ export default function RequisitionsPage() {
                             ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                         </div>
                      </div>
+                     <Separator />
+                     <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Supporting Documents</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
+                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.requestDocuments || []).length > 0 ? (
+                                (editingRequisition.requestDocuments || []).map(doc => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    return (
+                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                            <div className="flex items-center gap-2 overflow-hidden">
+                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                            </div>
+                                        </div>
+                                    )
+                                })
+                            ) : (
+                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
+                            )}
+                        </div>
+                    </div>
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
@@ -1273,4 +1300,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
 
