@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink } from "lucide-react";
+import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink, Download, Import } from "lucide-react";
 import { doc, collection, addDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
@@ -30,6 +30,7 @@ import Image from "next/image";
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
+import Papa from "papaparse";
 
 
 type EntryType = 'stock' | 'job' | 'requisition';
@@ -85,6 +86,7 @@ export default function QuickEntryPage() {
 
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const [step, setStep] = useState(0);
     const [entryType, setEntryType] = useState<EntryType>('stock');
@@ -115,6 +117,9 @@ export default function QuickEntryPage() {
     const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
     const [selectedDocuments, setSelectedDocuments] = useState<string[]>([]);
 
+    const [jobOrderNumber, setJobOrderNumber] = useState('');
+    const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
+
 
     const [isSaving, setIsSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
@@ -133,6 +138,12 @@ export default function QuickEntryPage() {
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
 
     const streamRef = useRef<MediaStream | null>(null);
+
+    useEffect(() => {
+        const currentYear = new Date().getFullYear();
+        setJobOrderNumber(`${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`);
+        setPurchaseOrderNumber(`PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`);
+    }, [jobOrders.length, requests.length]);
 
     const stopCamera = useCallback(() => {
         if (streamRef.current) {
@@ -226,12 +237,10 @@ export default function QuickEntryPage() {
             if (entryType === 'job') {
                 if (!customerName) throw new Error("Customer name must be set for job orders.");
                 const customerFolderName = customerName.replace(/[^a-zA-Z0-9]/g, '_');
-                const jobOrderNumber = `${new Date().getFullYear()}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
                 finalPath = `${customerFolderName}/${jobOrderNumber}`;
             } else if (entryType === 'requisition' || entryType === 'stock') {
                  if (!supplierName) throw new Error("Supplier name must be set for purchases.");
                 const vendorFolderName = supplierName.replace(/[^a-zA-Z0-9]/g, '_');
-                const purchaseOrderNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
                 finalPath = `${vendorFolderName}/${purchaseOrderNumber}`;
             }
 
@@ -345,6 +354,9 @@ export default function QuickEntryPage() {
                 totalCost: item.price * item.quantity,
                 description: `Quick Entry: ${item.name}`,
                 requestDocuments: getSelectedDocuments(),
+                vendorName: supplierName,
+                vendorId: supplierId,
+                purchaseOrderNumber: purchaseOrderNumber,
             });
         }
         toast({ title: `${items.length} Item(s) Saved to Inventory!` });
@@ -352,8 +364,6 @@ export default function QuickEntryPage() {
 
     const handleSaveJobOrder = async () => {
         if (!customerId) throw new Error("Customer must be selected for Job Orders.");
-        const currentYear = new Date().getFullYear();
-        const jobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
         
         const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
             jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
@@ -369,7 +379,6 @@ export default function QuickEntryPage() {
 
     const handleSaveRequisition = async () => {
         if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
-        const purchaseOrderNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
 
         await addRequest({
             purchaseOrderNumber: purchaseOrderNumber,
@@ -411,7 +420,7 @@ export default function QuickEntryPage() {
         if (isUploading) return true;
         if (step === 1) {
             if (items.length === 0) return true;
-            if (entryType==='stock' && items.some(i => !i.categoryId)) return true;
+            if (entryType==='stock' && (!supplierId || items.some(i => !i.categoryId))) return true;
             if (entryType==='job' && !customerId) return true;
             if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
         }
@@ -448,6 +457,60 @@ export default function QuickEntryPage() {
         { type: 'job', label: 'New Job Order', icon: Briefcase },
         { type: 'requisition', label: 'New Purchase', icon: ShoppingCart },
     ] as const;
+
+    const handleExportTemplate = () => {
+        const headers = ["Item Name", "Description", "Quantity", "Price"];
+        const csv = Papa.unparse([headers]);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "quick_add_items_template.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+
+        Papa.parse(file, {
+            header: true,
+            skipEmptyLines: true,
+            complete: (results) => {
+                try {
+                    const newItems: QuickItem[] = results.data.map((row: any, index: number) => {
+                        const name = row["Item Name"];
+                        const description = row["Description"] || '';
+                        const quantity = parseInt(row["Quantity"], 10);
+                        const price = parseFloat(row["Price"]);
+
+                        if (!name || isNaN(quantity) || isNaN(price)) {
+                            throw new Error(`Row ${index + 2}: 'Item Name', 'Quantity', and 'Price' are required.`);
+                        }
+
+                        return { id: `item_${Date.now()}_${index}`, name, description, quantity, price };
+                    });
+
+                    setItems(prev => [...prev, ...newItems]);
+                    toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
+                    setIsItemDialogOpen(false);
+
+                } catch (error: any) {
+                    toast({ title: "Import Error", description: error.message, variant: "destructive" });
+                }
+            },
+            error: (error: any) => {
+                toast({ title: "Import Error", description: error.message, variant: "destructive" });
+            }
+        });
+
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+    };
+
 
     return (
         <div className="space-y-8">
@@ -528,7 +591,7 @@ export default function QuickEntryPage() {
                                             </div>
                                             <div className="space-y-2">
                                                 <Label>Job Number</Label>
-                                                <Input value={`${new Date().getFullYear()}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`} disabled />
+                                                <Input value={jobOrderNumber} onChange={e => setJobOrderNumber(e.target.value)} />
                                             </div>
                                         </div>
                                         <div className="space-y-2">
@@ -562,7 +625,7 @@ export default function QuickEntryPage() {
                                             <>
                                                 <div className="space-y-2">
                                                     <Label>Purchase No.</Label>
-                                                    <Input value={`PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`} disabled />
+                                                    <Input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} />
                                                 </div>
                                                 <div className="space-y-2">
                                                     <Label>Job Association</Label>
@@ -709,7 +772,14 @@ export default function QuickEntryPage() {
             <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{editingItem?.id.startsWith('item_') ? 'Add New Item' : 'Edit Item'}</DialogTitle>
+                        <div className="flex justify-between items-center">
+                            <DialogTitle>{editingItem?.id.startsWith('item_') ? 'Add New Item' : 'Edit Item'}</DialogTitle>
+                            <div className="flex items-center gap-2">
+                                <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
+                                <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
+                                <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
+                            </div>
+                        </div>
                     </DialogHeader>
                     {editingItem && (
                         <div className="py-4 space-y-4">
