@@ -162,7 +162,6 @@ export default function GeneralJournalLedgerPage() {
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any, folder?: string } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -212,7 +211,7 @@ export default function GeneralJournalLedgerPage() {
         finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
     }
     
-    const entryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
+    const baseEntryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
         purchaseOrderNumber: editingEntry.purchaseOrderNumber,
         requestedById: editingEntry.requestedById || loggedInUser.id,
         assignedToIds: editingEntry.assignedToIds || [],
@@ -230,8 +229,13 @@ export default function GeneralJournalLedgerPage() {
         payments: [],
         isStockRequisition: editingEntry.isStockRequisition || false,
         isMovedToInventory: editingEntry.isMovedToInventory || false,
-        manualEntryCategory: editingEntry.manualEntryCategory === 'none' ? undefined : editingEntry.manualEntryCategory,
     };
+
+    const entryData: any = { ...baseEntryData };
+
+    if (editingEntry.manualEntryCategory && editingEntry.manualEntryCategory !== 'none') {
+        entryData.manualEntryCategory = editingEntry.manualEntryCategory;
+    }
     
     try {
       if (editingEntry.id) {
@@ -245,6 +249,7 @@ export default function GeneralJournalLedgerPage() {
       setIsEntryDialogOpen(false);
       setEditingEntry(null);
     } catch (error: any) {
+      console.error("Error saving entry:", error);
       toast({ title: "Error saving entry", description: error.message, variant: "destructive" });
     }
   };
@@ -408,7 +413,6 @@ export default function GeneralJournalLedgerPage() {
 
   const handleOpenUploadDialog = () => {
     if (!editingEntry) return;
-    setUploadContext({ folder: "General Journal Ledger" });
     setIsUploadDialogOpen(true);
   };
   
@@ -431,7 +435,7 @@ export default function GeneralJournalLedgerPage() {
     if (!loggedInUser?.businessId) return;
     try {
         const url = await getPublicUrl(loggedInUser.businessId, doc.path);
-        const extension = doc.path.split('.').pop()?.toLowerCase();
+        const extension = doc.path.split('/').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
         else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
@@ -975,9 +979,7 @@ export default function GeneralJournalLedgerPage() {
       <DocumentUploadDialog
         isOpen={isUploadDialogOpen}
         onOpenChange={setIsUploadDialogOpen}
-        jobOrder={uploadContext?.jobOrder}
-        requisition={uploadContext?.requisition}
-        folder={uploadContext?.folder}
+        folder="General Journal Ledger"
         onUploadComplete={handleUploadComplete}
       />
       
