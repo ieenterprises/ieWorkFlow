@@ -202,17 +202,30 @@ export default function RequisitionsPage() {
   }, [requests, jobOrders, users]);
 
   const handleOpenRequisitionDialog = (requisition: Partial<Request> | null) => {
-    const nextPoNumber = `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`;
+    const nextPoNumber = generateNewPurchaseNumber();
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
   };
+  
+    const generateNewPurchaseNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const yearPrefix = `PO-${currentYear}-`;
+        
+        const currentYearNumbers = requests
+            .map(req => req.purchaseOrderNumber)
+            .filter(num => num && num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
 
-  const handleGeneratePurchaseNumber = () => {
-    const currentYear = new Date().getFullYear();
-    const nextPoNumber = `PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`;
-    setEditingRequisition(prev => ({...prev, purchaseOrderNumber: nextPoNumber}));
-  };
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        return `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
+    };
+
+    const handleGeneratePurchaseNumber = () => {
+        setEditingRequisition(prev => ({...prev, purchaseOrderNumber: generateNewPurchaseNumber()}));
+    };
   
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) return;
@@ -235,7 +248,7 @@ export default function RequisitionsPage() {
     }
     
     const requisitionData: Omit<Request, 'id'> = {
-        purchaseOrderNumber: editingRequisition.purchaseOrderNumber || `PO-${new Date().getFullYear()}-${(requests.length + 1).toString().padStart(4, '0')}`,
+        purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
         assignedToIds: editingRequisition.assignedToIds || [],
@@ -568,7 +581,11 @@ export default function RequisitionsPage() {
         else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
         else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         
-        setPreviewFile({ url, name: doc.path.split('/').pop() || 'Document', type: fileType });
+        setPreviewFile({
+            url,
+            name: doc.path.split('/').pop() || 'Document',
+            type: fileType, 
+        });
         setIsDocPreviewOpen(true);
     } catch (error: any) {
         toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });

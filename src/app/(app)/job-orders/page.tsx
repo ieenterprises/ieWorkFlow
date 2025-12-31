@@ -320,17 +320,17 @@ export default function JobOrdersPage() {
     }, [loggedInUser?.businessId, documentUrls]);
     
     useEffect(() => {
-        fetchDocumentUrls(allJobDocuments);
-    }, [allJobDocuments, fetchDocumentUrls]);
+        fetchDocumentUrls(allPublicDocuments);
+    }, [allPublicDocuments, fetchDocumentUrls]);
 
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
         setSelectedJobOrder(jobOrder);
     };
 
-    const handleGenerateJobNumber = () => {
+    const generateNewJobNumber = () => {
         const currentYear = new Date().getFullYear();
-        const yearPrefix = `${currentYear}-JO`;
+        const yearPrefix = `${currentYear}-JO-`;
         
         const currentYearNumbers = jobOrders
             .map(jo => jo.jobOrderNumber)
@@ -341,23 +341,15 @@ export default function JobOrdersPage() {
         const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
         const nextNumber = maxNumber + 1;
         
-        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
-        setEditingJobOrder(prev => ({...prev, jobOrderNumber: nextJobOrderNumber}));
+        return `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
+    };
+
+    const handleGenerateJobNumber = () => {
+        setEditingJobOrder(prev => ({...prev, jobOrderNumber: generateNewJobNumber()}));
     };
 
     const handleAddNewJobOrder = () => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `${currentYear}-JO`;
-        const currentYearNumbers = jobOrders
-            .map(jo => jo.jobOrderNumber)
-            .filter(num => num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
-            .filter(num => !isNaN(num));
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
-
-        setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: nextJobOrderNumber });
+        setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: generateNewJobNumber() });
         setIsJobOrderDialogOpen(true);
     };
 
@@ -396,7 +388,7 @@ export default function JobOrdersPage() {
         }
 
         const jobOrderData: Omit<JobOrder, 'id'> = {
-            jobOrderNumber: editingJobOrder.jobOrderNumber || '',
+            jobOrderNumber: editingJobOrder.jobOrderNumber || generateNewJobNumber(),
             customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
             description: editingJobOrder.description || '',
@@ -1380,7 +1372,7 @@ export default function JobOrdersPage() {
                                         <div>
                                             <CardTitle className="text-2xl">{selectedJobOrder.type} #{selectedJobOrder.jobOrderNumber}</CardTitle>
                                             <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
-                                            {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')}</CardDescription>}
+                                            {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNowStrict(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <JobStatusBadge status={selectedJobOrder.status} />
@@ -2247,7 +2239,11 @@ export default function JobOrdersPage() {
                                 <Label htmlFor="task-assignee">Assign To</Label>
                                 <Popover open={assigneePopoverOpen} onOpenChange={setAssigneePopoverOpen}>
                                     <PopoverTrigger asChild>
-                                        <Button variant="outline" role="combobox" className="w-full justify-between">
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            className="w-full justify-between"
+                                        >
                                             <span className="truncate">
                                                  {editingTask.assignedToIds && editingTask.assignedToIds.length > 0
                                                     ? editingTask.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
@@ -2319,11 +2315,4 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-    
-
-    
-
-    
-
 

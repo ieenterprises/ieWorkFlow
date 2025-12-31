@@ -139,6 +139,39 @@ export default function QuickEntryPage() {
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
 
     const streamRef = useRef<MediaStream | null>(null);
+    
+    const handleGenerateJobNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const yearPrefix = `${currentYear}-JO-`;
+        
+        const currentYearNumbers = jobOrders
+            .map(jo => jo.jobOrderNumber)
+            .filter(num => num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        
+        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
+        setJobOrderNumber(nextJobOrderNumber);
+    };
+
+    const handleGeneratePurchaseNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const yearPrefix = `PO-${currentYear}-`;
+        
+        const currentYearNumbers = requests
+            .map(req => req.purchaseOrderNumber)
+            .filter(num => num && num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        const nextPoNumber = `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
+        setPurchaseOrderNumber(nextPoNumber);
+    };
 
     useEffect(() => {
         handleGenerateJobNumber();
@@ -409,41 +442,21 @@ export default function QuickEntryPage() {
         );
     };
     
-    const handleGeneratePurchaseNumber = () => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `PO-${currentYear}-`;
-        const currentYearNumbers = requests
-            .map(req => req.purchaseOrderNumber)
-            .filter(num => num && num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
-            .filter(num => !isNaN(num));
-
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        const nextPoNumber = `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
-        setPurchaseOrderNumber(nextPoNumber);
-    };
-
-    const handleGenerateJobNumber = () => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `${currentYear}-JO`;
-        const currentYearNumbers = jobOrders
-            .map(jo => jo.jobOrderNumber)
-            .filter(num => num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
-            .filter(num => !isNaN(num));
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
-        setJobOrderNumber(nextJobOrderNumber);
-    };
-
 
     const nextStep = () => {
-        if (step === 0) setStep(1);
-        else if (step === 1) setStep(2);
-        else if (step === 2) setStep(3);
-        else if (step === 3) setStep(4);
+        const newStep = step + 1;
+        // The business logic is now: 1 -> 3 -> 2 -> 4
+        if (step === 0) setStep(1); // Type selection to Details
+        else if (step === 1) setStep(2); // Details to Item Image
+        else if (step === 2) setStep(3); // Item Image to Document Image
+        else if (step === 3) setStep(4); // Document Image to Review
+    };
+
+    const prevStep = () => {
+        const newStep = step - 1;
+        if (step > 0) {
+            setStep(newStep);
+        }
     };
 
     const isNextDisabled = () => {
@@ -795,7 +808,7 @@ export default function QuickEntryPage() {
                     </div>
                 </CardContent>
                 <CardFooter className="p-4 md:p-6 border-t flex flex-row justify-between items-center">
-                    <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0 || isSaving || isUploading}>
+                    <Button variant="outline" onClick={prevStep} disabled={step === 0 || isSaving || isUploading}>
                         <ArrowLeft className="mr-2 h-4 w-4" /> Previous
                     </Button>
                     <div>
