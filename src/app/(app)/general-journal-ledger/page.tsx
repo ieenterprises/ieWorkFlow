@@ -201,7 +201,6 @@ export default function GeneralJournalLedgerPage() {
         return;
     }
 
-    const isStandardEntry = editingEntry.manualEntryCategory === 'none';
     const isDirectAmountEntry = editingEntry.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
     let finalItems = editingEntry.items || [];
     let finalTotalCost = 0;
@@ -235,12 +234,7 @@ export default function GeneralJournalLedgerPage() {
     };
     
     try {
-      if (isStandardEntry) {
-        // Create in both collections
-        await addDoc(collection(db, 'general_journal_ledger'), entryData);
-        await addDoc(collection(db, 'requests'), entryData);
-        toast({ title: "Entry and Requisition Created" });
-      } else if (editingEntry.id) {
+      if (editingEntry.id) {
         const { businessId, ...updateData } = entryData;
         await updateDoc(doc(db, 'general_journal_ledger', editingEntry.id), updateData);
         toast({ title: "Entry Updated" });
@@ -1174,3 +1168,6 @@ export default function GeneralJournalLedgerPage() {
   );
 }
 
+
+
+    
