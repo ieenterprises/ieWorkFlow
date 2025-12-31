@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
-import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl as getStoragePublicUrl } from '@/lib/firebase-storage';
 import { useToast } from './use-toast';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption } from '@/lib/types';
@@ -142,6 +142,7 @@ type SettingsContextType = {
     generateAccessCode: () => Promise<AccessCode | null>;
     validateAndUseAccessCode: (code: string) => Promise<boolean>;
     updateUserTempAccess: (userId: string, hasAccess: boolean) => Promise<void>;
+    getPublicUrl: (businessId: string, path: string) => Promise<string>;
     
     // Auth and session state
     loggedInUser: User | null;
@@ -573,7 +574,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const proofOfPaymentName = `${Date.now()}_${proofOfPayment.name}`;
         const proofOfPaymentPath = `subscription_proofs/${proofOfPaymentName}`;
         await uploadFile(loggedInUser.businessId, 'subscription_proofs', new File([proofOfPayment], proofOfPaymentName, { type: proofOfPayment.type }), () => {});
-        const proofOfPaymentUrl = await getPublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
+        const proofOfPaymentUrl = await getStoragePublicUrl(loggedInUser.businessId, `subscription_proofs/${proofOfPaymentName}`);
 
         const fullRequestData: Omit<SubscriptionRequest, 'id'> = {
             ...requestData,
@@ -744,7 +745,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                  try {
                     const filePath = `inventory_images/${targetItemId}/${item.imageFile.name}`;
                     await uploadFile(businessId, `inventory_images/${targetItemId}`, item.imageFile, () => {});
-                    finalImageUrl = await getPublicUrl(businessId, filePath);
+                    finalImageUrl = await getStoragePublicUrl(businessId, filePath);
                 } catch(e) { console.error("Image upload failed:", e); }
             }
 
@@ -990,6 +991,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,
+        getPublicUrl: getStoragePublicUrl,
         loggedInUser,
         loadingUser,
         logout,
