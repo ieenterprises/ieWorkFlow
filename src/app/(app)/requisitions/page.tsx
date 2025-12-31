@@ -689,7 +689,7 @@ export default function RequisitionsPage() {
                     <div className="space-y-2">
                         <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
                         <div className="flex items-center gap-2">
-                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
                             <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
                         </div>
                     </div>
@@ -1257,4 +1257,3 @@ export default function RequisitionsPage() {
   );
 }
 
-    
