@@ -141,9 +141,8 @@ export default function QuickEntryPage() {
     const streamRef = useRef<MediaStream | null>(null);
 
     useEffect(() => {
-        const currentYear = new Date().getFullYear();
-        setJobOrderNumber(`${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`);
-        setPurchaseOrderNumber(`PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`);
+        handleGenerateJobNumber();
+        handleGeneratePurchaseNumber();
     }, [jobOrders.length, requests.length]);
 
     const stopCamera = useCallback(() => {
@@ -412,13 +411,30 @@ export default function QuickEntryPage() {
     
     const handleGeneratePurchaseNumber = () => {
         const currentYear = new Date().getFullYear();
-        const nextPoNumber = `PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`;
+        const yearPrefix = `PO-${currentYear}-`;
+        const currentYearNumbers = requests
+            .map(req => req.purchaseOrderNumber)
+            .filter(num => num && num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        const nextPoNumber = `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
         setPurchaseOrderNumber(nextPoNumber);
     };
 
     const handleGenerateJobNumber = () => {
         const currentYear = new Date().getFullYear();
-        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const yearPrefix = `${currentYear}-JO`;
+        const currentYearNumbers = jobOrders
+            .map(jo => jo.jobOrderNumber)
+            .filter(num => num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
         setJobOrderNumber(nextJobOrderNumber);
     };
 
@@ -644,7 +660,7 @@ export default function QuickEntryPage() {
                                                     <Label>Purchase No.</Label>
                                                     <div className="flex items-center gap-2">
                                                         <Input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} />
-                                                        <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
+                                                        <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCcw className="h-4 w-4" /></Button>
                                                     </div>
                                                 </div>
                                                 <div className="space-y-2">
@@ -850,3 +866,4 @@ export default function QuickEntryPage() {
         </div>
     );
 }
+

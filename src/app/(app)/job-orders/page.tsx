@@ -330,13 +330,33 @@ export default function JobOrdersPage() {
 
     const handleGenerateJobNumber = () => {
         const currentYear = new Date().getFullYear();
-        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const yearPrefix = `${currentYear}-JO`;
+        
+        const currentYearNumbers = jobOrders
+            .map(jo => jo.jobOrderNumber)
+            .filter(num => num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        
+        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
         setEditingJobOrder(prev => ({...prev, jobOrderNumber: nextJobOrderNumber}));
     };
 
     const handleAddNewJobOrder = () => {
         const currentYear = new Date().getFullYear();
-        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        const yearPrefix = `${currentYear}-JO`;
+        const currentYearNumbers = jobOrders
+            .map(jo => jo.jobOrderNumber)
+            .filter(num => num.startsWith(yearPrefix))
+            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+            .filter(num => !isNaN(num));
+        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+        const nextNumber = maxNumber + 1;
+        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
+
         setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: nextJobOrderNumber });
         setIsJobOrderDialogOpen(true);
     };
@@ -2305,4 +2325,5 @@ export default function JobOrdersPage() {
     
 
     
+
 
