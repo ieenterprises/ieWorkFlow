@@ -145,7 +145,7 @@ export default function QuickEntryPage() {
     }, []);
 
     useEffect(() => {
-        const isCaptureStep = step === 1 || step === 3;
+        const isCaptureStep = step === 2 || step === 3;
     
         const getCameraPermission = async () => {
           if (!isCaptureStep) {
@@ -192,14 +192,14 @@ export default function QuickEntryPage() {
                 canvas.height = video.videoHeight;
                 context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
                 const dataUrl = canvas.toDataURL('image/jpeg');
-                if (step === 1) setCapturedItemImage(dataUrl);
+                if (step === 2) setCapturedItemImage(dataUrl);
                 else if (step === 3) setCapturedDocumentImage(dataUrl);
             }
         }
     };
     
     const handleRetake = () => {
-        if (step === 1) {
+        if (step === 2) {
             setCapturedItemImage(null);
             setUploadedItemImageUrl(null);
             setUploadedItemImagePath(null);
@@ -211,8 +211,8 @@ export default function QuickEntryPage() {
     };
     
     const handleUploadCapturedImage = async (stepToUpload: number) => {
-        const dataUrl = stepToUpload === 1 ? capturedItemImage : capturedDocumentImage;
-        const prefix = stepToUpload === 1 ? 'item_image' : 'document_image';
+        const dataUrl = stepToUpload === 2 ? capturedItemImage : capturedDocumentImage;
+        const prefix = stepToUpload === 2 ? 'item_image' : 'document_image';
 
         if (!dataUrl || !loggedInUser?.businessId) {
             toast({ variant: 'destructive', title: 'Error', description: 'No image to upload.' });
@@ -244,7 +244,7 @@ export default function QuickEntryPage() {
             await uploadFile(loggedInUser.businessId, finalPath, file, setUploadProgress);
             const publicUrl = await getPublicUrl(loggedInUser.businessId, relativePath);
 
-            if (stepToUpload === 1) {
+            if (stepToUpload === 2) {
                 setUploadedItemImageUrl(publicUrl);
                 setUploadedItemImagePath(relativePath);
             } else {
@@ -401,21 +401,21 @@ export default function QuickEntryPage() {
     };
 
     const nextStep = () => {
-        if (step === 3) setStep(4);
-        else if (step === 2 && items.length > 0) setStep(3);
-        else if (step === 1 && uploadedItemImageUrl) setStep(2);
-        else if (step === 0) setStep(1);
+        if (step === 0) setStep(1);
+        else if (step === 1) setStep(2);
+        else if (step === 2 && uploadedItemImageUrl) setStep(3);
+        else if (step === 3) setStep(4);
     };
-    
+
     const isNextDisabled = () => {
         if (isUploading) return true;
-        if (step === 1 && !uploadedItemImageUrl) return true;
-        if (step === 2) {
+        if (step === 1) {
             if (items.length === 0) return true;
             if (entryType==='stock' && items.some(i => !i.categoryId)) return true;
             if (entryType==='job' && !customerId) return true;
             if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
         }
+        if (step === 2 && !uploadedItemImageUrl) return true;
         if (step === 3 && !uploadedDocumentImageUrl) return true;
         return false;
     };
@@ -423,8 +423,8 @@ export default function QuickEntryPage() {
     const getStepTitle = () => {
       switch(step) {
         case 0: return "Step 1: Select Entry Type";
-        case 1: return "Step 2: Capture Main Item/Material Image";
-        case 2: return "Step 3: Enter Details";
+        case 1: return "Step 2: Enter Details";
+        case 2: return "Step 3: Capture Main Item/Material Image";
         case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'}`;
         case 4: return "Step 5: Review and Confirm";
         default: return "";
@@ -432,13 +432,13 @@ export default function QuickEntryPage() {
     };
     
     const getCapturedImage = () => {
-        if (step === 1) return capturedItemImage;
+        if (step === 2) return capturedItemImage;
         if (step === 3) return capturedDocumentImage;
         return null;
     };
 
     const getUploadedImageUrl = () => {
-        if (step === 1) return uploadedItemImageUrl;
+        if (step === 2) return uploadedItemImageUrl;
         if (step === 3) return uploadedDocumentImageUrl;
         return null;
     };
@@ -479,7 +479,7 @@ export default function QuickEntryPage() {
                                 ))}
                             </div>
                         )}
-                        {(step === 1 || step === 3) && (
+                        {(step === 2 || step === 3) && (
                             <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
                                {hasCameraPermission === false && (
                                     <Alert variant="destructive">
@@ -497,7 +497,7 @@ export default function QuickEntryPage() {
                                </div>
                             </div>
                         )}
-                        {(step === 1 || step === 3) && getCapturedImage() && !getUploadedImageUrl() && (
+                        {(step === 2 || step === 3) && getCapturedImage() && !getUploadedImageUrl() && (
                             <div className="space-y-2">
                                 <Button onClick={() => handleUploadCapturedImage(step)} className="w-full" disabled={isUploading}>
                                     {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
@@ -509,7 +509,7 @@ export default function QuickEntryPage() {
                     </div>
 
                     <div className="space-y-4">
-                         {step === 2 ? (
+                         {step === 1 ? (
                              <div className="space-y-4">
                                 {entryType === 'job' && (
                                     <>
@@ -760,4 +760,3 @@ export default function QuickEntryPage() {
         </div>
     );
 }
-
