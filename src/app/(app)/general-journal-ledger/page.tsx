@@ -161,7 +161,7 @@ export default function GeneralJournalLedgerPage() {
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any, folder?: string } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -226,8 +226,8 @@ export default function GeneralJournalLedgerPage() {
         requestDocuments: editingEntry.requestDocuments || [],
         description: editingEntry.description || "",
         businessId: loggedInUser.businessId,
-        paymentStatus: isDirectAmountEntry ? 'Fully Paid' : (editingEntry.paymentStatus || 'Unpaid'),
-        payments: isDirectAmountEntry ? [{ id: uid(), amount: Math.abs(finalTotalCost), date: editingEntry.date || new Date().toISOString(), method: 'Journal' }] : (editingEntry.payments || []),
+        paymentStatus: 'Unpaid',
+        payments: [],
         isStockRequisition: editingEntry.isStockRequisition || false,
         isMovedToInventory: editingEntry.isMovedToInventory || false,
         manualEntryCategory: editingEntry.manualEntryCategory === 'none' ? undefined : editingEntry.manualEntryCategory,
@@ -413,12 +413,7 @@ export default function GeneralJournalLedgerPage() {
 
   const handleOpenUploadDialog = () => {
     if (!editingEntry) return;
-    const job = jobOrders.find(jo => jo.id === editingEntry.jobOrderId);
-    if (job) {
-      setUploadContext({ jobOrder: job });
-    } else {
-      setUploadContext({ requisition: { id: editingEntry.id || `temp-${Date.now()}` } });
-    }
+    setUploadContext({ folder: "General Journal Ledger" });
     setIsUploadDialogOpen(true);
   };
   
@@ -771,6 +766,28 @@ export default function GeneralJournalLedgerPage() {
                                 <Input id="direct-amount" type="number" step="0.01" value={editingEntry.totalCost} onChange={(e) => setEditingEntry(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0 }))} placeholder="Enter positive or negative amount"/>
                                 <p className="text-xs text-muted-foreground">For loans, use a positive amount for proceeds received and a negative amount for principal repaid.</p>
                             </div>
+                            <Separator className="my-4"/>
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Supporting Documents</Label>
+                                    <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
+                                        <UploadCloud className="mr-2 h-4 w-4"/> Upload
+                                    </Button>
+                                </div>
+                                <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                                     {(editingEntry.requestDocuments || []).length > 0 ? (
+                                         (editingEntry.requestDocuments || []).map(doc => {
+                                             const docPath = typeof doc === 'string' ? doc : doc.path;
+                                             return (
+                                                 <div key={docPath} className="flex items-center gap-2 text-sm p-1">
+                                                     <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                     <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                                 </div>
+                                             )
+                                         })
+                                     ) : <p className="text-xs text-center text-muted-foreground p-2">No documents attached.</p>}
+                                </div>
+                            </div>
                         </>
                     ) : (
                         <>
@@ -927,6 +944,7 @@ export default function GeneralJournalLedgerPage() {
         onOpenChange={setIsUploadDialogOpen}
         jobOrder={uploadContext?.jobOrder}
         requisition={uploadContext?.requisition}
+        folder={uploadContext?.folder}
         onUploadComplete={handleUploadComplete}
       />
       
