@@ -185,7 +185,7 @@ export function AppSidebar() {
     }
     
     if (loggedInUser?.department === 'Staff') {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/quick-inventory'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
