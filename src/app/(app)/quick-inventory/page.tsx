@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import * as React from 'react';
@@ -80,7 +79,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users } = useSettings();
+    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -222,14 +221,23 @@ export default function QuickEntryPage() {
 
         setIsUploading(true);
         try {
-            const folderPath = 'quick-add';
-            await createFolder(loggedInUser.businessId, folderPath);
+            let finalPath = '';
+            
+            if (entryType === 'job') {
+                const customerFolderName = customerName.replace(/[^a-zA-Z0-9]/g, '_');
+                const jobOrderNumber = `${new Date().getFullYear()}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+                finalPath = `${customerFolderName}/${jobOrderNumber}`;
+            } else {
+                finalPath = `quick-add`;
+            }
+
+            await createFolder(loggedInUser.businessId, finalPath);
             
             const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
             const file = dataURLtoFile(dataUrl, fileName);
-            const relativePath = `${folderPath}/${fileName}`;
+            const relativePath = `${finalPath}/${fileName}`;
 
-            await uploadFile(loggedInUser.businessId, folderPath, file, setUploadProgress);
+            await uploadFile(loggedInUser.businessId, finalPath, file, setUploadProgress);
             const publicUrl = await getPublicUrl(loggedInUser.businessId, relativePath);
 
             if (stepToUpload === 1) {
@@ -577,10 +585,25 @@ export default function QuickEntryPage() {
                                 <div className="rounded-md border p-2 min-h-[150px] max-h-[250px] overflow-y-auto">
                                     {items.length > 0 ? (
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="w-20"></TableHead></TableRow></TableHeader>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Item</TableHead>
+                                                    <TableHead className="text-right">Qty</TableHead>
+                                                    <TableHead className="text-right">Total</TableHead>
+                                                    <TableHead className="w-20"></TableHead>
+                                                </TableRow>
+                                            </TableHeader>
                                             <TableBody>
                                                 {items.map(item => (
-                                                    <TableRow key={item.id}><TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell><TableCell className="text-right"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell></TableRow>
+                                                    <TableRow key={item.id}>
+                                                        <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
+                                                        <TableCell className="text-right">{item.quantity}</TableCell>
+                                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                                        <TableCell className="text-right">
+                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                        </TableCell>
+                                                    </TableRow>
                                                 ))}
                                             </TableBody>
                                         </Table>
@@ -609,7 +632,20 @@ export default function QuickEntryPage() {
                                     <h4 className="font-medium mb-2">Items</h4>
                                     <div className="border rounded-md max-h-48 overflow-y-auto">
                                         <Table>
-                                            {items.map(item => (<TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity} x {currency}{item.price.toFixed(2)}</TableCell></TableRow>))}
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>Item</TableHead>
+                                                    <TableHead className="text-right">Details</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {items.map(item => (
+                                                    <TableRow key={item.id}>
+                                                        <TableCell>{item.name}</TableCell>
+                                                        <TableCell className="text-right">{item.quantity} x {currency}{item.price.toFixed(2)}</TableCell>
+                                                    </TableRow>
+                                                ))}
+                                            </TableBody>
                                         </Table>
                                     </div>
                                     <p className="text-right font-bold mt-2">Total: {currency}{items.reduce((acc, item) => acc + item.quantity * item.price, 0).toFixed(2)}</p>
@@ -720,6 +756,3 @@ export default function QuickEntryPage() {
         </div>
     );
 }
-
-
-    
