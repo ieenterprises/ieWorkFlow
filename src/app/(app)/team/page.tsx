@@ -59,7 +59,7 @@ import Papa from "papaparse";
 import { db, auth } from "@/lib/firebase";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import { collection, doc, setDoc, updateDoc, deleteDoc, writeBatch, query, where, getDocs, addDoc } from "firebase/firestore";
-import { updateUserPassword, updateUserEmail } from './actions';
+import { updateUserPassword, updateUserEmail, deleteUserAuth } from './actions';
 
 
 const EMPTY_USER: Partial<User> = {
@@ -251,17 +251,23 @@ export default function TeamPage() {
 
 
   const handleDeleteUser = async (userId: string) => {
-    // Note: This only deletes the Firestore record, not the Firebase Auth user.
-    // Proper deletion would require a server-side function.
     try {
-        await deleteDoc(doc(db, 'users', userId));
-        toast({
-            title: "User Deleted",
-            description: "The user has been removed from the team's database.",
-            variant: "destructive"
-        });
+      // Step 1: Delete user from Firebase Authentication
+      const authDeleteResult = await deleteUserAuth(userId);
+      if (!authDeleteResult.success) {
+        throw new Error(authDeleteResult.error || "Failed to delete user's authentication record.");
+      }
+      
+      // Step 2: Delete user from Firestore database
+      await deleteDoc(doc(db, 'users', userId));
+
+      toast({
+          title: "User Deleted",
+          description: "The user has been permanently removed from the system.",
+          variant: "destructive"
+      });
     } catch (error: any) {
-        toast({ title: "Error deleting user", description: error.message, variant: "destructive" });
+        toast({ title: "Error Deleting User", description: error.message, variant: "destructive" });
     }
   }
 
@@ -642,4 +648,3 @@ export default function TeamPage() {
     </div>
   );
 }
-

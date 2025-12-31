@@ -56,3 +56,27 @@ export async function updateUserEmail(uid: string, newEmail: string): Promise<{ 
     return { success: false, error: errorMessage };
   }
 }
+
+
+/**
+ * Deletes a user from Firebase Authentication.
+ * This is a server-side action and requires admin privileges.
+ * @param uid The UID of the user to delete.
+ * @returns An object indicating success or an error message.
+ */
+export async function deleteUserAuth(uid: string): Promise<{ success: boolean; error?: string }> {
+    try {
+        await initFirebaseAdminApp();
+        await getAuth().deleteUser(uid);
+        return { success: true };
+    } catch (error: any) {
+        console.error('Error deleting user from Auth:', error);
+        if (error.code === 'auth/user-not-found') {
+            // If user is not in Auth, we can consider this a "success" for our purposes,
+            // as the end state (user doesn't have auth access) is achieved.
+            console.warn(`User with UID ${uid} not found in Firebase Authentication, but proceeding with Firestore deletion.`);
+            return { success: true };
+        }
+        return { success: false, error: 'An error occurred while deleting the user\'s authentication record.' };
+    }
+}
