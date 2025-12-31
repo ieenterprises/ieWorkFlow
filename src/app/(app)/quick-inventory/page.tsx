@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import * as React from 'react';
@@ -408,11 +409,24 @@ export default function QuickEntryPage() {
             prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
         );
     };
+    
+    const handleGeneratePurchaseNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const nextPoNumber = `PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`;
+        setPurchaseOrderNumber(nextPoNumber);
+    };
+
+    const handleGenerateJobNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        setJobOrderNumber(nextJobOrderNumber);
+    };
+
 
     const nextStep = () => {
         if (step === 0) setStep(1);
         else if (step === 1) setStep(2);
-        else if (step === 2 && uploadedItemImageUrl) setStep(3);
+        else if (step === 2) setStep(3);
         else if (step === 3) setStep(4);
     };
 
@@ -591,7 +605,10 @@ export default function QuickEntryPage() {
                                             </div>
                                             <div className="space-y-2">
                                                 <Label>Job Number</Label>
-                                                <Input value={jobOrderNumber} onChange={e => setJobOrderNumber(e.target.value)} />
+                                                <div className="flex items-center gap-2">
+                                                    <Input value={jobOrderNumber} onChange={e => setJobOrderNumber(e.target.value)} />
+                                                    <Button type="button" variant="outline" size="icon" onClick={handleGenerateJobNumber}><RefreshCcw className="h-4 w-4" /></Button>
+                                                </div>
                                             </div>
                                         </div>
                                         <div className="space-y-2">
@@ -625,7 +642,10 @@ export default function QuickEntryPage() {
                                             <>
                                                 <div className="space-y-2">
                                                     <Label>Purchase No.</Label>
-                                                    <Input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} />
+                                                    <div className="flex items-center gap-2">
+                                                        <Input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} />
+                                                        <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
+                                                    </div>
                                                 </div>
                                                 <div className="space-y-2">
                                                     <Label>Job Association</Label>

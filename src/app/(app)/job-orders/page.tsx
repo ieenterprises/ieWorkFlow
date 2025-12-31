@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -328,6 +328,11 @@ export default function JobOrdersPage() {
         setSelectedJobOrder(jobOrder);
     };
 
+    const handleGenerateJobNumber = () => {
+        const currentYear = new Date().getFullYear();
+        const nextJobOrderNumber = `${currentYear}-JO${(jobOrders.length + 1).toString().padStart(3, '0')}`;
+        setEditingJobOrder(prev => ({...prev, jobOrderNumber: nextJobOrderNumber}));
+    };
 
     const handleAddNewJobOrder = () => {
         const currentYear = new Date().getFullYear();
@@ -1633,7 +1638,10 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-number" className="text-right">Job #</Label>
-                                    <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} className="col-span-3" />
+                                    <div className="col-span-3 flex items-center gap-2">
+                                        <Input id="job-number" value={editingJobOrder?.jobOrderNumber || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, jobOrderNumber: e.target.value}))} />
+                                        <Button type="button" variant="outline" size="icon" onClick={handleGenerateJobNumber}><RefreshCw className="h-4 w-4" /></Button>
+                                    </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="customer-name" className="text-right">Customer</Label>
@@ -2261,18 +2269,18 @@ export default function JobOrdersPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="due-date">Due Date</Label>
+                                    <Label htmlFor="task-due-date">Due Date</Label>
                                     <Input
-                                        id="due-date"
+                                        id="task-due-date"
                                         type="date"
                                         value={editingTask.dueDate ? format(new Date(editingTask.dueDate), 'yyyy-MM-dd') : ''}
                                         onChange={(e) => setEditingTask(prev => prev ? { ...prev, dueDate: e.target.value } : null)}
                                     />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="due-time">Due Time</Label>
+                                    <Label htmlFor="task-due-time">Due Time</Label>
                                     <Input
-                                        id="due-time"
+                                        id="task-due-time"
                                         type="time"
                                         value={dueTime}
                                         onChange={(e) => setDueTime(e.target.value)}
@@ -2297,3 +2305,4 @@ export default function JobOrdersPage() {
     
 
     
+

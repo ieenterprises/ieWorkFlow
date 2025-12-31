@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -41,7 +42,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -205,6 +206,12 @@ export default function RequisitionsPage() {
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
+  };
+
+  const handleGeneratePurchaseNumber = () => {
+    const currentYear = new Date().getFullYear();
+    const nextPoNumber = `PO-${currentYear}-${(requests.length + 1).toString().padStart(4, '0')}`;
+    setEditingRequisition(prev => ({...prev, purchaseOrderNumber: nextPoNumber}));
   };
   
   const handleSaveRequisition = async () => {
@@ -681,7 +688,10 @@ export default function RequisitionsPage() {
                 <div className="space-y-4">
                     <div className="space-y-2">
                         <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
-                        <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                        <div className="flex items-center gap-2">
+                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                            <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
+                        </div>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
@@ -911,32 +921,6 @@ export default function RequisitionsPage() {
                             ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                         </div>
                      </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Requisition Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.requestDocuments || []).length > 0 ? (
-                                (editingRequisition.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
-                        </div>
-                    </div>
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
@@ -1272,3 +1256,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    
