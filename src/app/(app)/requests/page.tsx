@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -556,15 +555,9 @@ export default function RequestsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {(() => {
-                                            const id = editingRequest.jobOrderId;
-                                            if (id === 'GENERAL_EXPENSE') return "General Expense";
-                                            if (id) {
-                                                const jo = jobOrders.find(jo => jo.id === id);
-                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
-                                            }
-                                            return "Select...";
-                                        })()}
+                                        {editingRequest.jobOrderId
+                                            ? `#${jobOrders.find(jo => jo.id === editingRequest.jobOrderId)?.jobOrderNumber}`
+                                            : "Select a job order..."}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -575,16 +568,6 @@ export default function RequestsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setEditingRequest(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
-                                                    setJobOrderPopover(false);
-                                                }}
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequest.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
-                                                General Expense
-                                            </CommandItem>
-                                            <Separator className="my-1"/>
                                             {jobOrders.map(jo => (
                                                 <CommandItem
                                                     key={jo.id}
@@ -674,32 +657,6 @@ export default function RequestsPage() {
                             onChange={(e) => setEditingRequest(prev => ({...prev, description: e.target.value}))}
                             required
                         />
-                    </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Request Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequest.requestDocuments || []).length > 0 ? (
-                                (editingRequest.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
-                        </div>
                     </div>
                 </div>
                 <div className="space-y-2">
@@ -1006,3 +963,5 @@ export default function RequestsPage() {
     </div>
   );
 }
+
+    
