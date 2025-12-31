@@ -3,7 +3,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
-import { format, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
+import { format, isWithinInterval, startOfMonth, endOfMonth, differenceInDays, formatDistanceToNow } from "date-fns";
 import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, Payment, PaymentStatus } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -208,6 +208,41 @@ export default function JobOrdersPage() {
     
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
+    const jobOrderRequests = useMemo(() => {
+        if (!selectedJobOrder) return [];
+        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => {
+            const usedCost = req.items.reduce((acc, item) => {
+                const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : 0;
+                return acc + (item.price * quantityToUse);
+            }, 0);
+
+            return {
+                ...req,
+                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+                usedCost: usedCost,
+            };
+        });
+    }, [selectedJobOrder, requests, users]);
+    
+    const allPublicDocuments = useMemo(() => {
+        if (!selectedJobOrder) return [];
+        
+        const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
+            typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
+
+        const directDocs = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct' }));
+        
+        const requestDocs = jobOrderRequests.flatMap(req => 
+            (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...` }))
+        );
+        
+        const returnDocs = selectedJobOrder.items.filter(i => i.returnDocumentPath).map(i => ({
+            path: i.returnDocumentPath!, isPrivate: false, source: `Return: ${i.description.substring(0,20)}...`
+        }));
+        
+        return [...directDocs, ...requestDocs, ...returnDocs].filter(doc => !doc.isPrivate);
+    }, [selectedJobOrder, jobOrderRequests]);
+
     useEffect(() => {
         const newTotal = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
         setTotalCost(newTotal);
@@ -234,22 +269,6 @@ export default function JobOrdersPage() {
             })
             .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders, date, searchQuery]);
-    
-    const jobOrderRequests = useMemo(() => {
-        if (!selectedJobOrder) return [];
-        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => {
-            const usedCost = req.items.reduce((acc, item) => {
-                const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : 0;
-                return acc + (item.price * quantityToUse);
-            }, 0);
-
-            return {
-                ...req,
-                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-                usedCost: usedCost,
-            };
-        });
-    }, [selectedJobOrder, requests, users]);
 
     const jobComplaints = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -276,25 +295,6 @@ export default function JobOrdersPage() {
         return finalBilledCost - totalPaid;
     }, [finalBilledCost, totalPaid]);
 
-    const allJobDocuments = useMemo(() => {
-        if (!selectedJobOrder) return [];
-        
-        const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
-            typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
-
-        const directDocs = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct' }));
-        
-        const requestDocs = jobOrderRequests.flatMap(req => 
-            (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...` }))
-        );
-        
-        const returnDocs = selectedJobOrder.items.filter(i => i.returnDocumentPath).map(i => ({
-            path: i.returnDocumentPath!, isPrivate: false, source: `Return: ${i.description.substring(0,20)}...`
-        }));
-        
-        return [...directDocs, ...requestDocs, ...returnDocs];
-    }, [selectedJobOrder, jobOrderRequests]);
-    
     const fetchDocumentUrls = useCallback(async (documents: {path: string}[]) => {
         if (!documents || !loggedInUser?.businessId) return;
         
@@ -328,30 +328,28 @@ export default function JobOrdersPage() {
         setSelectedJobOrder(jobOrder);
     };
 
-    const generateNewJobNumber = () => {
+    const generateNewJobNumber = useCallback(() => {
         const currentYear = new Date().getFullYear();
         const yearPrefix = `${currentYear}-JO-`;
-        
-        const currentYearNumbers = jobOrders
+
+        const jobNumbersForYear = jobOrders
             .map(jo => jo.jobOrderNumber)
-            .filter(num => num.startsWith(yearPrefix))
+            .filter(num => num && num.startsWith(yearPrefix))
             .map(num => parseInt(num.substring(yearPrefix.length), 10))
             .filter(num => !isNaN(num));
 
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        
-        return `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
-    };
+        const maxNumber = jobNumbersForYear.length > 0 ? Math.max(...jobNumbersForYear) : 0;
+        return `${yearPrefix}${(maxNumber + 1).toString().padStart(3, '0')}`;
+    }, [jobOrders]);
 
-    const handleGenerateJobNumber = () => {
+    const handleGenerateJobNumber = useCallback(() => {
         setEditingJobOrder(prev => ({...prev, jobOrderNumber: generateNewJobNumber()}));
-    };
+    }, [generateNewJobNumber]);
 
-    const handleAddNewJobOrder = () => {
+    const handleAddNewJobOrder = useCallback(() => {
         setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: generateNewJobNumber() });
         setIsJobOrderDialogOpen(true);
-    };
+    }, [generateNewJobNumber]);
 
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
@@ -518,7 +516,7 @@ export default function JobOrdersPage() {
             // Delete from Firestore
             await deleteDoc(doc(db, 'job_orders', jobOrder.id));
             
-            // Delete corresponding folder in Storage
+            // Delete corresponding folder in storage
             const folderPath = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
             // await deleteFolderRecursive(loggedInUser.businessId, folderPath);
 
@@ -1372,7 +1370,7 @@ export default function JobOrdersPage() {
                                         <div>
                                             <CardTitle className="text-2xl">{selectedJobOrder.type} #{selectedJobOrder.jobOrderNumber}</CardTitle>
                                             <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
-                                            {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNowStrict(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
+                                            {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <JobStatusBadge status={selectedJobOrder.status} />
@@ -1539,9 +1537,9 @@ export default function JobOrdersPage() {
                                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                         <div>
                                             <h3 className="text-lg font-semibold mb-2">All Documents</h3>
-                                            {allJobDocuments.length > 0 ? (
+                                            {allPublicDocuments.length > 0 ? (
                                                 <div className="space-y-2">
-                                                    {allJobDocuments.map(doc => {
+                                                    {allPublicDocuments.map(doc => {
                                                         const docPath = typeof doc === 'string' ? doc : doc.path;
                                                         const isPrivate = typeof doc === 'string' ? false : (doc.isPrivate || false);
                                                         return (
@@ -1675,7 +1673,7 @@ export default function JobOrdersPage() {
                                                 <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
                                                     <CommandInput 
                                                         placeholder="Search or type to create..." 
-                                                        onValueChange={(search) => setNewCustomerName(search)}
+                                                        onValueChange={setNewCustomerName}
                                                     />
                                                     <CommandList>
                                                         <CommandEmpty>
@@ -2315,4 +2313,5 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
