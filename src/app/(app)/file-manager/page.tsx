@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -21,6 +21,22 @@ import FileIcon from '@/components/file-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+
+
+const dataURLtoFile = (dataurl: string, filename: string): File => {
+    const arr = dataurl.split(',');
+    const mimeMatch = arr[0].match(/:(.*?);/);
+    if (!mimeMatch) throw new Error('Invalid data URL');
+    const mime = mimeMatch[1];
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new File([u8arr], filename, { type: mime });
+};
 
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -62,7 +78,7 @@ export default function FileManagerPage() {
     const [error, setError] = useState<string | null>(null);
 
     const [createFolderName, setCreateFolderName] = useState('');
-    const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
+    const [uploadFiles, setUploadFiles] = useState<File[]>([]);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
     const [currentFileIndex, setCurrentFileIndex] = useState(0);
@@ -78,6 +94,15 @@ export default function FileManagerPage() {
     const router = useRouter();
     const pathname = usePathname();
     const businessId = loggedInUser?.businessId;
+    
+    // Camera states
+    const [isCameraOpen, setIsCameraOpen] = useState(false);
+    const [capturedImage, setCapturedImage] = useState<string | null>(null);
+    const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const streamRef = useRef<MediaStream | null>(null);
+
     
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
@@ -96,11 +121,50 @@ export default function FileManagerPage() {
         }
     }, [path, toast, businessId]);
 
+    const stopCamera = useCallback(() => {
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach(track => track.stop());
+            streamRef.current = null;
+        }
+        if (videoRef.current) {
+            videoRef.current.srcObject = null;
+        }
+    }, []);
+
+    useEffect(() => {
+        const startCamera = async () => {
+            if (isCameraOpen) {
+                try {
+                    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                        throw new Error('Camera not supported');
+                    }
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                    streamRef.current = stream;
+                    setHasCameraPermission(true);
+                    if (videoRef.current) {
+                        videoRef.current.srcObject = stream;
+                    }
+                } catch (error) {
+                    console.error("Camera access error:", error);
+                    setHasCameraPermission(false);
+                    toast({ title: "Camera Error", description: "Could not access camera. Please check permissions.", variant: 'destructive'});
+                }
+            } else {
+                stopCamera();
+            }
+        };
+        startCamera();
+    }, [isCameraOpen, stopCamera, toast]);
+
     useEffect(() => {
         if (!loadingUser && businessId) {
             fetchItems();
         }
-    }, [fetchItems, loadingUser, businessId]);
+        return () => {
+            stopCamera();
+        };
+    }, [fetchItems, loadingUser, businessId, stopCamera]);
+    
 
     const handleCreateFolder = async () => {
         if (!createFolderName || !businessId) return;
@@ -139,7 +203,7 @@ export default function FileManagerPage() {
         }
 
         setIsUploading(false);
-        setUploadFiles(null);
+        setUploadFiles([]);
         setDialogOpen({ ...dialogOpen, upload: false });
         fetchItems();
     };
@@ -220,6 +284,35 @@ export default function FileManagerPage() {
             setSelectedItems(new Set(filteredAndSortedItems.map(item => item.name)));
         } else {
             setSelectedItems(new Set());
+        }
+    };
+
+    const handleOpenCapture = () => {
+        setIsCameraOpen(true);
+        setCapturedImage(null);
+    };
+
+    const handleSnap = () => {
+        if (videoRef.current && canvasRef.current) {
+            const video = videoRef.current;
+            const canvas = canvasRef.current;
+            const context = canvas.getContext('2d');
+            if (context) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+                setCapturedImage(canvas.toDataURL('image/jpeg'));
+                stopCamera();
+            }
+        }
+    };
+
+    const handleUseImage = () => {
+        if (capturedImage) {
+            const file = dataURLtoFile(capturedImage, `capture-${Date.now()}.jpg`);
+            setUploadFiles(prev => [...prev, file]);
+            setIsCameraOpen(false);
+            setCapturedImage(null);
         }
     };
 
@@ -369,26 +462,69 @@ export default function FileManagerPage() {
 
             <Dialog open={dialogOpen.upload} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, upload: open })}>
                 <DialogContent>
-                    <DialogHeader><DialogTitle>Upload Files</DialogTitle><DialogDescription>Select one or more files to upload to the current folder.</DialogDescription></DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <Label htmlFor="file-upload">Files</Label>
-                        <Input id="file-upload" type="file" multiple onChange={(e) => setUploadFiles(e.target.files)} />
-                        {isUploading && uploadFiles && (
-                            <div className="space-y-2">
-                                <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                                <Progress value={uploadProgress} />
+                    <DialogHeader>
+                        <DialogTitle>{isCameraOpen ? "Capture Document" : "Upload Files"}</DialogTitle>
+                        {!isCameraOpen && <DialogDescription>Select one or more files to upload to the current folder.</DialogDescription>}
+                    </DialogHeader>
+                    {isCameraOpen ? (
+                        <div className="py-4 space-y-4">
+                            <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
+                                {hasCameraPermission === false && (
+                                    <Alert variant="destructive">
+                                        <AlertTitle>Camera Access Required</AlertTitle>
+                                        <AlertDescription>Please allow camera access in your browser settings.</AlertDescription>
+                                    </Alert>
+                                )}
+                                <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
+                                <canvas ref={canvasRef} className="hidden" />
+                                {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
                             </div>
-                        )}
-                         {uploadFiles && Array.from(uploadFiles).length > 0 && !isUploading && (
-                            <div className="space-y-2 text-sm text-muted-foreground">
-                                <p>Selected files:</p>
-                                <ul className="list-disc pl-5">
-                                    {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                                </ul>
+                            <div className="flex justify-center gap-4">
+                                {!capturedImage ? (
+                                    <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button>
+                                ) : (
+                                    <>
+                                        <Button onClick={() => setCapturedImage(null)} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>
+                                        <Button onClick={handleUseImage}>Use Image</Button>
+                                    </>
+                                )}
                             </div>
+                        </div>
+                    ) : (
+                        <div className="grid gap-4 py-4">
+                            <Label htmlFor="file-upload">Files</Label>
+                            <Input id="file-upload" type="file" multiple onChange={(e) => setUploadFiles(Array.from(e.target.files || []))} />
+                            {isUploading && uploadFiles && (
+                                <div className="space-y-2">
+                                    <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
+                                    <Progress value={uploadProgress} />
+                                </div>
+                            )}
+                            {uploadFiles && uploadFiles.length > 0 && !isUploading && (
+                                <div className="space-y-2 text-sm text-muted-foreground">
+                                    <p>Selected files:</p>
+                                    <ul className="list-disc pl-5">
+                                        {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    <DialogFooter>
+                         {isCameraOpen ? (
+                            <Button variant="outline" onClick={() => setIsCameraOpen(false)}>Back to Upload</Button>
+                        ) : (
+                            <>
+                                <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, upload: false })}>Cancel</Button>
+                                <Button variant="secondary" onClick={handleOpenCapture} disabled={isUploading}>
+                                    <Camera className="mr-2 h-4 w-4" /> Quick Capture
+                                </Button>
+                                <Button onClick={handleUploadFiles} disabled={uploadFiles.length === 0 || isUploading}>
+                                    {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
+                                </Button>
+                            </>
                         )}
-                    </div>
-                    <DialogFooter><Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, upload: false })}>Cancel</Button><Button onClick={handleUploadFiles} disabled={!uploadFiles || isUploading}>{isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}</Button></DialogFooter>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 
@@ -409,5 +545,3 @@ export default function FileManagerPage() {
         </div>
     );
 }
-
-    
