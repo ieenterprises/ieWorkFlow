@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +11,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, Request, DocumentReference, FileItem } from "@/lib/types";
 import { uploadFile, createFolder, listItems } from "@/lib/firebase-storage";
-import { Loader2, FolderPlus } from "lucide-react";
+import { Loader2, FolderPlus, Camera, RefreshCcw } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "./ui/scroll-area";
+import { Alert, AlertTitle, AlertDescription } from "./ui/alert";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
@@ -28,6 +29,20 @@ type DocumentUploadDialogProps = {
   onUploadComplete: (uploadedPaths: DocumentReference[]) => void;
 };
 
+const dataURLtoFile = (dataurl: string, filename: string): File => {
+    const arr = dataurl.split(',');
+    const mimeMatch = arr[0].match(/:(.*?);/);
+    if (!mimeMatch) throw new Error('Invalid data URL');
+    const mime = mimeMatch[1];
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new File([u8arr], filename, { type: mime });
+};
+
 export function DocumentUploadDialog({
   isOpen,
   onOpenChange,
@@ -40,7 +55,7 @@ export function DocumentUploadDialog({
   const { loggedInUser } = useSettings();
   const { toast } = useToast();
 
-  const [files, setFiles] = useState<FileList | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [targetFolder, setTargetFolder] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [uploadMode, setUploadMode] = useState<'existing' | 'new'>('existing');
@@ -51,6 +66,15 @@ export function DocumentUploadDialog({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
+
+  // Camera states
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
 
   const basePath = useMemo(() => {
       let path = '';
@@ -95,24 +119,94 @@ export function DocumentUploadDialog({
     }
   }, [basePath, loggedInUser?.businessId, targetFolder]);
 
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+    }
+    if (videoRef.current) {
+        videoRef.current.srcObject = null;
+    }
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
       fetchFolders();
+    } else {
+        stopCamera();
+        setIsCameraOpen(false);
     }
-  }, [isOpen, fetchFolders]);
+  }, [isOpen, fetchFolders, stopCamera]);
+
+  useEffect(() => {
+    const startCamera = async () => {
+        if (isCameraOpen) {
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Camera not supported');
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                streamRef.current = stream;
+                setHasCameraPermission(true);
+                if (videoRef.current) {
+                    videoRef.current.srcObject = stream;
+                }
+            } catch (error) {
+                console.error("Camera access error:", error);
+                setHasCameraPermission(false);
+                toast({ title: "Camera Error", description: "Could not access camera. Please check permissions.", variant: 'destructive'});
+            }
+        } else {
+            stopCamera();
+        }
+    };
+    startCamera();
+  }, [isCameraOpen, stopCamera, toast]);
+  
 
   const resetState = () => {
-      setFiles(null);
+      setFiles([]);
       setNewFolderName('');
       setIsUploading(false);
       setUploadProgress(0);
       setCurrentFileIndex(0);
+      setCapturedImage(null);
+      setIsCameraOpen(false);
+  };
+  
+  const handleOpenCapture = () => {
+      setIsCameraOpen(true);
+      setCapturedImage(null);
+  };
+
+  const handleSnap = () => {
+    if (videoRef.current && canvasRef.current) {
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        const context = canvas.getContext('2d');
+        if (context) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+            setCapturedImage(canvas.toDataURL('image/jpeg'));
+            stopCamera();
+        }
+    }
+  };
+
+  const handleUseImage = () => {
+    if (capturedImage) {
+        const file = dataURLtoFile(capturedImage, `capture-${Date.now()}.jpg`);
+        setFiles(prev => [...prev, file]);
+        setIsCameraOpen(false);
+        setCapturedImage(null);
+    }
   };
 
   const finalFolderName = uploadMode === 'new' ? newFolderName : targetFolder;
 
   const handleUpload = async () => {
-    if (!files || files.length === 0 || !loggedInUser?.businessId || !basePath) {
+    if (files.length === 0 || !loggedInUser?.businessId || !basePath) {
       toast({ variant: 'destructive', title: 'Upload Error', description: 'Please select files.' });
       return;
     }
@@ -126,7 +220,6 @@ export function DocumentUploadDialog({
     const fullFolderPath = `${basePath}/${finalFolderName}`;
     const uploadedPaths: DocumentReference[] = [];
 
-    // Create the folder first (idempotent)
     await createFolder(loggedInUser.businessId, fullFolderPath);
 
     for (let i = 0; i < files.length; i++) {
@@ -145,7 +238,6 @@ export function DocumentUploadDialog({
     onUploadComplete(uploadedPaths);
     toast({ title: 'Upload Complete', description: `${files.length} file(s) uploaded to "${finalFolderName}".`});
     
-    // Reset form and refresh folder list for next upload
     resetState();
     await fetchFolders(); 
   };
@@ -157,87 +249,130 @@ export function DocumentUploadDialog({
     }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Upload Documents</DialogTitle>
-          <DialogDescription>
+          <DialogTitle>{isCameraOpen ? "Capture Document" : "Upload Documents"}</DialogTitle>
+          {!isCameraOpen && <DialogDescription>
             {`Select an existing folder or create a new one for your files.`}
-          </DialogDescription>
+          </DialogDescription>}
         </DialogHeader>
-        <div className="grid gap-6 py-4">
-            <RadioGroup value={uploadMode} onValueChange={(value) => setUploadMode(value as 'existing' | 'new')}>
-              {existingFolders.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="existing" id="existing" />
-                    <Label htmlFor="existing">Upload to Existing Folder</Label>
-                  </div>
-                  {uploadMode === 'existing' && (
-                    <div className="pl-6">
-                      <ScrollArea className="h-24 rounded-md border p-2">
-                        {isLoadingFolders ? <p className="text-sm text-muted-foreground">Loading folders...</p> :
-                          existingFolders.map(folder => (
-                          <div key={folder.name} className="flex items-center p-1">
-                            <input
-                              type="radio"
-                              id={`folder-${folder.name}`}
-                              name="folder-selection"
-                              value={folder.name}
-                              checked={targetFolder === folder.name}
-                              onChange={(e) => setTargetFolder(e.target.value)}
-                              className="mr-2"
-                            />
-                            <Label htmlFor={`folder-${folder.name}`} className="font-normal">{folder.name}</Label>
-                          </div>
-                        ))}
-                      </ScrollArea>
+
+        {isCameraOpen ? (
+            <div className="py-4 space-y-4">
+                <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
+                    {hasCameraPermission === false && (
+                        <Alert variant="destructive">
+                            <AlertTitle>Camera Access Required</AlertTitle>
+                            <AlertDescription>Please allow camera access in your browser settings.</AlertDescription>
+                        </Alert>
+                    )}
+                    <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
+                    <canvas ref={canvasRef} className="hidden" />
+                    {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
+                </div>
+                 <div className="flex justify-center gap-4">
+                    {!capturedImage ? (
+                        <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button>
+                    ) : (
+                        <>
+                            <Button onClick={() => setCapturedImage(null)} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>
+                            <Button onClick={handleUseImage}>Use Image</Button>
+                        </>
+                    )}
+                </div>
+            </div>
+        ) : (
+            <div className="grid gap-6 py-4">
+                <RadioGroup value={uploadMode} onValueChange={(value) => setUploadMode(value as 'existing' | 'new')}>
+                  {existingFolders.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="existing" id="existing" />
+                        <Label htmlFor="existing">Upload to Existing Folder</Label>
+                      </div>
+                      {uploadMode === 'existing' && (
+                        <div className="pl-6">
+                          <ScrollArea className="h-24 rounded-md border p-2">
+                            {isLoadingFolders ? <p className="text-sm text-muted-foreground">Loading folders...</p> :
+                              existingFolders.map(folder => (
+                              <div key={folder.name} className="flex items-center p-1">
+                                <input
+                                  type="radio"
+                                  id={`folder-${folder.name}`}
+                                  name="folder-selection"
+                                  value={folder.name}
+                                  checked={targetFolder === folder.name}
+                                  onChange={(e) => setTargetFolder(e.target.value)}
+                                  className="mr-2"
+                                />
+                                <Label htmlFor={`folder-${folder.name}`} className="font-normal">{folder.name}</Label>
+                              </div>
+                            ))}
+                          </ScrollArea>
+                        </div>
+                      )}
                     </div>
                   )}
+
+                  <div className="space-y-3">
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="new" id="new" />
+                      <Label htmlFor="new">Create New Folder</Label>
+                    </div>
+                    {uploadMode === 'new' && (
+                      <div className="pl-6">
+                        <Input
+                            id="folder-name"
+                            value={newFolderName}
+                            onChange={(e) => setNewFolderName(e.target.value)}
+                            placeholder="e.g., Invoices, Drawings"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </RadioGroup>
+              
+              <div className="space-y-2">
+                <Label htmlFor="file-upload">Files</Label>
+                <Input
+                  id="file-upload"
+                  type="file"
+                  multiple
+                  onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                />
+              </div>
+              {files.length > 0 && (
+                <div className="space-y-2 text-sm text-muted-foreground">
+                    <p>Selected files:</p>
+                    <ul className="list-disc pl-5">
+                        {files.map(file => <li key={file.name} className="truncate">{file.name}</li>)}
+                    </ul>
                 </div>
               )}
-
-              <div className="space-y-3">
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="new" id="new" />
-                  <Label htmlFor="new">Create New Folder</Label>
+              {isUploading && files.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground">
+                    Uploading file {currentFileIndex + 1} of {files.length}: "{files[currentFileIndex].name}"
+                  </p>
+                  <Progress value={uploadProgress} />
                 </div>
-                {uploadMode === 'new' && (
-                  <div className="pl-6">
-                    <Input
-                        id="folder-name"
-                        value={newFolderName}
-                        onChange={(e) => setNewFolderName(e.target.value)}
-                        placeholder="e.g., Invoices, Drawings"
-                    />
-                  </div>
-                )}
-              </div>
-            </RadioGroup>
-          
-          <div className="space-y-2">
-            <Label htmlFor="file-upload">Files</Label>
-            <Input
-              id="file-upload"
-              type="file"
-              multiple
-              onChange={(e) => setFiles(e.target.files)}
-            />
-          </div>
-          {isUploading && files && (
-            <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                Uploading file {currentFileIndex + 1} of {files.length}: "{files[currentFileIndex].name}"
-              </p>
-              <Progress value={uploadProgress} />
+              )}
             </div>
-          )}
-        </div>
+        )}
+        
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-          <Button onClick={handleUpload} disabled={!files || !finalFolderName || isUploading}>
-            {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Upload
-          </Button>
+            {isCameraOpen ? (
+                <Button variant="outline" onClick={() => setIsCameraOpen(false)}>Back to Upload</Button>
+            ) : (
+                <>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
+                    <Button variant="secondary" onClick={handleOpenCapture} disabled={isUploading}>
+                        <Camera className="mr-2 h-4 w-4" /> Quick Capture
+                    </Button>
+                    <Button onClick={handleUpload} disabled={files.length === 0 || !finalFolderName || isUploading}>
+                        {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                        Upload
+                    </Button>
+                </>
+            )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
