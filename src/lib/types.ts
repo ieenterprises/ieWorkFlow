@@ -2,6 +2,34 @@
 
 import type { AnyPermission } from "./permissions";
 
+export type ChatMessage = {
+  id: string;
+  businessId: string;
+  senderId: string;
+  receiverId?: string; // For individual chats
+  groupId?: string; // For group chats
+  content: string;
+  timestamp: string;
+  isRead?: boolean; // For individual chats
+  readBy?: { [userId: string]: boolean }; // For group chats
+  attachments?: Attachment[];
+  replyTo?: {
+    messageId: string;
+    senderName: string;
+    content: string;
+  };
+};
+
+export type Group = {
+    id: string;
+    name: string;
+    members: { id: string; name: string; avatar_url: string | null }[];
+    creatorId: string;
+    businessId: string;
+    createdAt: string;
+};
+
+
 export type AssetReport = {
   id: string;
   assetIds: string[];
@@ -262,6 +290,9 @@ export type Request = {
     requestedById: string;
     assignedToIds?: string[];
     approvedById?: string;
+    approvals?: { userId: string; date: string }[];
+    approvalHierarchy?: { level: number; userIds: string[] }[];
+    currentApprovalLevel?: number;
     vendorName?: string;
     vendorId?: string;
     vendorAddress?: string | null;
@@ -529,6 +560,12 @@ export type VoidedLog = {
   }>;
   users: { name: string | null } | null;
   businessId: string;
+};
+
+export type Attachment = {
+  name: string;
+  url: string;
+  contentType?: string;
 };
 
 

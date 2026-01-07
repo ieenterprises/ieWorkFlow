@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -41,6 +42,7 @@ import {
   BookUser,
   ClipboardCheck,
   Building2,
+  MessageSquare,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -77,6 +79,7 @@ type NavItem = {
 
 const allNavItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
+  { href: "/chat", icon: MessageSquare, label: "Chat", featureFlag: 'chat' },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
   { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle', featureFlag: 'workshop' },
   { href: "/tasks", icon: ClipboardList, label: "Tasks", featureFlag: 'tasks' },
@@ -185,7 +188,7 @@ export function AppSidebar() {
     }
     
     if (loggedInUser?.department === 'Staff') {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/quick-inventory'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/quick-inventory', '/chat'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));

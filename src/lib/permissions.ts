@@ -1,6 +1,6 @@
 
 
-import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings, Wrench } from 'lucide-react';
+import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings, Wrench, MessageSquare } from 'lucide-react';
 
 export const fileManagementPermissions = {
     VIEW_FILES: { label: "View all files and folders" },
@@ -49,6 +49,8 @@ export type InventoryPermission = keyof typeof inventoryPermissions;
 export type AnyPermission = FileManagementPermission | TeamManagementPermission | SettingsPermission | PageAccessPermission | InventoryPermission;
     
 export const allFeatures = [
+    { id: 'dashboard', label: 'Dashboard', icon: Briefcase, description: 'Get an overview of your business operations.' },
+    { id: 'chat', label: 'Chat', icon: MessageSquare, description: 'Real-time team communication.' },
     { id: 'job-orders', label: 'Job Orders', icon: Briefcase, description: 'Manage and track all customer job orders.' },
     { id: 'workshop', label: 'WorkFlow', icon: Wrench, description: 'Visualize and manage your production or repair process.' },
     { id: 'complaints', label: 'Complaints', icon: MessageSquareWarning, description: 'Log and track customer complaints and callbacks.' },
