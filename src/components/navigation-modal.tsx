@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2 } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
 
 type NavItem = {
@@ -22,6 +22,7 @@ type NavItem = {
 
 const allNavItems: NavItem[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
+  { href: "/chat", icon: MessageSquare, label: "Chat", featureFlag: 'chat' },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
   { href: "/workshop", icon: Wrench, label: "WorkFlow", dynamicLabelKey: 'workshopPageTitle', featureFlag: 'workshop' },
   { href: "/tasks", icon: ClipboardList, label: "Tasks", featureFlag: 'tasks' },
@@ -37,7 +38,7 @@ const allNavItems: NavItem[] = [
   { href: "/asset-inspection", icon: Building2, label: "Asset Inspection", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/usage-inspection", icon: ClipboardCheck, label: "Usage Inspection", permission: "PERFORM_USAGE_INSPECTION", featureFlag: 'usage-inspection' },
   { href: "/inventory", icon: Warehouse, label: "Inventory", permission: "MANAGE_INVENTORY", featureFlag: 'inventory' },
-  { href: "/quick-inventory", icon: Camera, label: "Quick Add", permission: "MANAGE_INVENTORY", featureFlag: 'quick-inventory' },
+  { href: "/quick-inventory", icon: Camera, label: "Quick Add", featureFlag: 'quick-inventory' },
   { href: "/file-manager", icon: Folder, label: "File Manager", featureFlag: 'file-manager' },
   { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE", featureFlag: 'client-base' },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", featureFlag: 'team' },
@@ -81,7 +82,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     }
     
     if (loggedInUser?.department === 'Staff') {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
