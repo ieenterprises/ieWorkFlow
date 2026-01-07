@@ -74,7 +74,10 @@ export function ChatClient() {
       return users.filter(u => u.id !== loggedInUser?.id && u.name.toLowerCase().includes(userSearch.toLowerCase()));
     }, [users, userSearch, loggedInUser]);
 
-    const myGroups = useMemo(() => groups.filter(g => g.members.some(m => m.id === loggedInUser?.id)), [groups, loggedInUser]);
+    const myGroups = useMemo(() => {
+        if (!groups) return [];
+        return groups.filter(g => g.members.some(m => m.id === loggedInUser?.id));
+    }, [groups, loggedInUser]);
 
     useEffect(() => {
         if (!loggedInUser) return;
