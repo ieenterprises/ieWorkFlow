@@ -1,15 +1,17 @@
 
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2 } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
+import { useToast } from "./ui/use-toast";
+import { useOnlineStatus } from "@/hooks/use-online-status";
 
 type NavItem = {
   href: string;
@@ -47,9 +49,26 @@ const allNavItems: NavItem[] = [
 export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
   const pathname = usePathname();
   const { loggedInUser, featureSettings, workshopSettings, businessProfile } = useSettings();
+  const [isSyncing, setIsSyncing] = useState(false);
+  const { toast } = useToast();
+  const isOnline = useOnlineStatus();
 
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
+
+  const handleSync = () => {
+      if (!isOnline) {
+        toast({ title: "Offline", description: "You must be online to sync data.", variant: "destructive" });
+        return;
+      }
+      setIsSyncing(true);
+      toast({
+        title: "Syncing Data...",
+        description: "Refreshing the application with the latest data.",
+      });
+
+      window.location.reload();
+  };
 
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
@@ -134,6 +153,12 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
             </div>
           </ScrollArea>
         </div>
+        <DialogFooter>
+            <Button onClick={handleSync} variant="outline" size="sm" className="w-full" disabled={isSyncing}>
+                {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                Sync Data
+            </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
