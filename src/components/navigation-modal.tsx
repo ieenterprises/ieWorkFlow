@@ -10,7 +10,7 @@ import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
 import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2 } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
-import { useToast } from "./ui/use-toast";
+import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 
 type NavItem = {
@@ -101,7 +101,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     }
     
     if (loggedInUser?.department === 'Staff') {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
