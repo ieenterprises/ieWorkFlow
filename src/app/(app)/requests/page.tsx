@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -71,6 +72,8 @@ const EMPTY_REQUEST: Partial<Request> = {
   vendorId: "",
   date: new Date().toISOString(),
   status: "Pending",
+  paymentStatus: "Unpaid",
+  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
@@ -190,7 +193,10 @@ export default function RequisitionsPage() {
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean);
 
-        const fullAssigneeName = [...approvalNames, ...currentAssigneeNames].join(' -> ');
+        let fullAssigneeName = approvalNames.join(' -> ');
+        if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
+            fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+        }
         
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
         return {
@@ -243,6 +249,16 @@ export default function RequisitionsPage() {
     }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
+
+    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (totalCost > 0 && totalPaid >= totalCost) {
+        paymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        paymentStatus = 'Partially Paid';
+    } else {
+        paymentStatus = 'Unpaid';
+    }
     
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
@@ -253,7 +269,7 @@ export default function RequisitionsPage() {
         vendorId: editingRequisition.vendorId || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
-        paymentStatus: editingRequisition.paymentStatus || 'Unpaid',
+        paymentStatus,
         payments: editingRequisition.payments || [],
         items: editingRequisition.items || [],
         totalCost,
@@ -609,7 +625,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -677,7 +693,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requests" description="Manage all purchasing requisitions for inventory stock." />
+      <PageHeader title="Requests" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -685,7 +701,7 @@ export default function RequisitionsPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -695,12 +711,19 @@ export default function RequisitionsPage() {
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingRequisition?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
-             <DialogDescription>Create a request to replenish inventory stock.</DialogDescription>
+             <DialogDescription>Create a request for items or services.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
+                        <div className="flex items-center gap-2">
+                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                            <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
+                        </div>
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
@@ -776,67 +799,10 @@ export default function RequisitionsPage() {
                         </Popover>
                     </div>
                      <div className="space-y-2">
-                        <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={popoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
-                                            ? editingRequisition.assignedToIds
-                                                .map(id => users.find(u => u.id === id)?.name)
-                                                .filter(Boolean)
-                                                .join(', ')
-                                            : "Select employees..."}
-                                    </span>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search employees..." />
-                                    <CommandList>
-                                        <CommandEmpty>No employees found.</CommandEmpty>
-                                        <CommandGroup>
-                                            {users.map(user => {
-                                                const isSelected = editingRequisition.assignedToIds?.includes(user.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={user.id}
-                                                        onSelect={() => {
-                                                            setEditingRequisition(prev => {
-                                                                if (!prev) return null;
-                                                                const newAssignedToIds = isSelected
-                                                                    ? prev.assignedToIds?.filter(id => id !== user.id)
-                                                                    : [...(prev.assignedToIds || []), user.id];
-                                                                return { ...prev, assignedToIds: newAssignedToIds };
-                                                            });
-                                                        }}
-                                                    >
-                                                        <Check
-                                                            className={cn(
-                                                                "mr-2 h-4 w-4",
-                                                                isSelected ? "opacity-100" : "opacity-0"
-                                                            )}
-                                                        />
-                                                        {user.name}
-                                                    </CommandItem>
-                                                )
-                                            })}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     <div className="space-y-2">
                         <Label htmlFor="description">Description</Label>
                         <Textarea 
                             id="description"
-                            placeholder="Provide a brief description for this requisition..."
+                            placeholder="Provide a brief description for this request..."
                             value={editingRequisition.description || ""}
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                             required
@@ -845,7 +811,7 @@ export default function RequisitionsPage() {
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Requisitioned Items</Label>
+                        <Label>Requested Items</Label>
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                             <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                         </Button>
@@ -886,7 +852,7 @@ export default function RequisitionsPage() {
           <DialogContent>
               <DialogHeader>
                 <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
+                    <DialogTitle>Add/Edit Request Item</DialogTitle>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
@@ -1019,7 +985,7 @@ export default function RequisitionsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Requisition Details</DialogTitle>
+                  <DialogTitle>Request Details</DialogTitle>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
@@ -1036,7 +1002,10 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
                           <span className="font-semibold">Assigned To:</span> {
-                            tableData.find(d => d.id === requestToPreview.id)?.assigneeName || 'N/A'
+                            (requestToPreview.assignedToIds || [])
+                              .map(id => users.find(u => u.id === id)?.name)
+                              .filter(Boolean)
+                              .join(', ') || 'N/A'
                           }
                       </div>
                       <div>
@@ -1174,3 +1143,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
