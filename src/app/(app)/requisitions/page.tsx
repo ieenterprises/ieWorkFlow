@@ -41,7 +41,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -696,7 +696,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Manage all purchasing requisitions for inventory stock." />
+      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -714,7 +714,7 @@ export default function RequisitionsPage() {
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
-             <DialogDescription>Create a requisition to replenish inventory stock.</DialogDescription>
+             <DialogDescription>Create a requisition for items or services.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
@@ -1122,13 +1122,18 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.assignedToIds || [])
-                              .map(id => users.find(u => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(', ') || 'N/A'
-                          }
-                      </div>
+                        <span className="font-semibold">Assigned To:</span> {(() => {
+                            const approvalNames = (requestToPreview.approvals || []).map(approval => approval.userName).filter(Boolean);
+                            const currentAssigneeNames = (requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
+                            let fullAssigneeName = approvalNames.join(' -> ');
+                            if (requestToPreview.status !== 'Approved' && requestToPreview.status !== 'Rejected' && requestToPreview.status !== 'Completed' && currentAssigneeNames.length > 0) {
+                                if (!approvalNames.includes(currentAssigneeNames[0])) {
+                                  fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+                                }
+                            }
+                            return fullAssigneeName || 'N/A';
+                        })()}
+                    </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                         </div>
