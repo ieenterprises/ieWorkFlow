@@ -27,7 +27,7 @@ import { db } from "@/lib/firebase";
 import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, RefreshCw } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { getColumns, type RequestRow } from "./columns";
+import { getColumns, type RequisitionRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { PrintableRequest } from "@/components/printable-request";
@@ -98,7 +98,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes } = useSettings();
+  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
   
@@ -134,11 +134,67 @@ export default function RequisitionsPage() {
   const router = useRouter();
   const pathname = usePathname();
 
-  const handleOpenRequisitionDialog = (request: Partial<Request> | null) => {
-    const initialRequest = request ? { ...request } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id };
-    setEditingRequisition(initialRequest);
+  const isPrivilegedUser = useMemo(() => {
+    if (!loggedInUser) return false;
+    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+    return privilegedRoles.includes(loggedInUser.department);
+  }, [loggedInUser]);
+
+  const tableData = useMemo<RequisitionRow[]>(() => {
+    return requests.map(req => {
+        let jobOrderNumber = 'For Stock';
+        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
+            jobOrderNumber = 'General Expense';
+        } else if (req.jobOrderId) {
+            const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
+            if (jobOrder) {
+                jobOrderNumber = `#${jobOrder.jobOrderNumber}`;
+            }
+        }
+
+        const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const assigneeNames = (req.assignedToIds || [])
+            .map(id => users.find(u => u.id === id)?.name)
+            .filter(Boolean)
+            .join(', ');
+        const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
+        return {
+          ...req,
+          amountPaid,
+          jobOrderNumber: jobOrderNumber,
+          requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+          assigneeName: assigneeNames || 'Unassigned',
+          approvedByName,
+        }
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [requests, jobOrders, users]);
+
+  const generateNewPurchaseNumber = useCallback(() => {
+    const currentYear = new Date().getFullYear();
+    const yearPrefix = `PO-${currentYear}-`;
+    
+    const currentYearNumbers = requests
+        .map(req => req.purchaseOrderNumber)
+        .filter(num => num && num.startsWith(yearPrefix))
+        .map(num => parseInt(num.substring(yearPrefix.length), 10))
+        .filter(num => !isNaN(num));
+
+    const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
+    const nextNumber = maxNumber + 1;
+    return `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
+  }, [requests]);
+
+  const handleGeneratePurchaseNumber = useCallback(() => {
+      setEditingRequisition(prev => ({...prev, purchaseOrderNumber: generateNewPurchaseNumber()}));
+  }, [generateNewPurchaseNumber]);
+
+  const handleOpenRequisitionDialog = useCallback((requisition: Partial<Request> | null) => {
+    const nextPoNumber = generateNewPurchaseNumber();
+    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
+    setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
-  };
+  }, [loggedInUser?.id, generateNewPurchaseNumber]);
   
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) {
@@ -147,44 +203,58 @@ export default function RequisitionsPage() {
     }
     
     if (!editingRequisition.description) {
-        toast({ title: "Description Required", description: "Please provide a description for this request.", variant: "destructive" });
+        toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
         return;
     }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
 
-    const requestData: Omit<Request, 'id' | 'businessId'> & { businessId: string } = {
+    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (totalCost > 0 && totalPaid >= totalCost) {
+        paymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        paymentStatus = 'Partially Paid';
+    } else {
+        paymentStatus = 'Unpaid';
+    }
+    
+    const requisitionData: Omit<Request, 'id' | 'businessId'> & { businessId: string } = {
+        purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
         assignedToIds: editingRequisition.assignedToIds || [],
+        vendorName: editingRequisition.vendorName || "",
+        vendorId: editingRequisition.vendorId || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
+        paymentStatus,
+        payments: editingRequisition.payments || [],
         items: editingRequisition.items || [],
         totalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
-        businessId: loggedInUser.businessId,
-        vendorName: editingRequisition.vendorName || "",
-        vendorId: editingRequisition.vendorId || "",
-        paymentStatus: editingRequisition.paymentStatus || 'Unpaid',
-        payments: editingRequisition.payments || [],
         isStockRequisition: editingRequisition.isStockRequisition || false,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
+        businessId: loggedInUser.businessId,
+        approvals: editingRequisition.approvals || [],
+        approvalHierarchy: editingRequisition.approvalHierarchy || [],
+        currentApprovalLevel: editingRequisition.currentApprovalLevel || 0,
     };
     
     try {
       if (editingRequisition.id) {
-        const { businessId, ...updateData } = requestData;
+        const { businessId, ...updateData } = requisitionData;
         await updateDoc(doc(db, 'requests', editingRequisition.id), updateData);
-        toast({ title: "Request Updated" });
+        toast({ title: "Requisition Updated" });
       } else {
-        await addDoc(collection(db, 'requests'), requestData);
-        toast({ title: "Request Created" });
+        await addDoc(collection(db, 'requests'), requisitionData);
+        toast({ title: "Requisition Created" });
       }
       setIsRequisitionDialogOpen(false);
       setEditingRequisition(null);
     } catch (error: any) {
-      toast({ title: "Error saving request", description: error.message, variant: "destructive" });
+      toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
@@ -196,7 +266,7 @@ export default function RequisitionsPage() {
         toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
     }
   };
-
+  
   const handleBulkDelete = async (selectedIds: string[]) => {
     const batch = writeBatch(db);
     selectedIds.forEach(id => {
@@ -206,7 +276,7 @@ export default function RequisitionsPage() {
     try {
       await batch.commit();
       toast({
-        title: `${selectedIds.length} request(s) deleted`,
+        title: `${selectedIds.length} requisition(s) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
@@ -219,7 +289,7 @@ export default function RequisitionsPage() {
   };
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
-    const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
+    const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
 
     let initialIsManual = true;
     // Default to 'From Inventory' if there are items and ALL are from inventory.
@@ -315,13 +385,8 @@ export default function RequisitionsPage() {
   
   const handleOpenUploadDialog = () => {
     if (!editingRequisition) return;
-    const job = jobOrders.find(jo => jo.id === editingRequisition.jobOrderId);
-    if (job) {
-      setUploadContext({ jobOrder: job });
-    } else {
-      // Create a minimal requisition object for the context if ID exists
-      setUploadContext({ requisition: { id: editingRequisition.id || `temp-${Date.now()}` } });
-    }
+    // Always pass the requisition object to the dialog from this page
+    setUploadContext({ requisition: editingRequisition });
     setIsUploadDialogOpen(true);
   };
   
@@ -523,7 +588,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser, isPrivilegedUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -600,6 +665,14 @@ export default function RequisitionsPage() {
         <DataTableToolbar
           filterColumn="description"
           onDelete={handleBulkDelete}
+          statuses={[
+            { value: "Pending", label: "Pending" },
+            { value: "For Review", label: "For Review" },
+            { value: "Approved", label: "Approved" },
+            { value: "Rejected", label: "Rejected" },
+            { value: "Completed", label: "Completed" },
+          ]}
+          statusesFilterColumn="status"
         >
             <div className="flex items-center gap-2">
                 <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
@@ -1073,7 +1146,7 @@ export default function RequisitionsPage() {
                       {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
                       <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
                   </div>
-                   {(requestToPreview.approvals && requestToPreview.approvals.length > 0) && (
+                    {(requestToPreview.approvals && requestToPreview.approvals.length > 0) && (
                         <>
                             <Separator />
                             <div>
