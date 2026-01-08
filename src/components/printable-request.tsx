@@ -20,14 +20,24 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     
     const requester = users.find(u => u.id === data.requestedById);
     
-    const assigneeNames = (data.approvals || [])
-      .map(approval => approval.userName)
-      .join(' -> ');
+    const approvalNames = (data.approvals || [])
+        .map(approval => approval.userName)
+        .filter(Boolean);
 
-    const currentAssignee = (data.assignedToIds || [])
-      .map(id => users.find(u => u.id === id)?.name)
-      .filter(Boolean)
-      .join(', ');
+    const currentAssigneeNames = (data.assignedToIds || [])
+        .map(id => users.find(u => u.id === id)?.name)
+        .filter(Boolean);
+    
+    let fullAssigneeName = approvalNames.join(' -> ');
+    if (data.status !== 'Approved' && data.status !== 'Rejected' && data.status !== 'Completed' && currentAssigneeNames.length > 0) {
+        if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+          fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+        } else if (currentAssigneeNames.length > 1) {
+          fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
+        }
+    }
+    
+    const approvedByName = data.approvedById ? (users.find(u => u.id === data.approvedById)?.name || 'N/A') : 'N/A';
 
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
@@ -69,7 +79,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span className="font-medium text-gray-600">Requested By:</span>
                     <span>{requester?.name || 'N/A'}</span>
                     <span className="font-medium text-gray-600">Assigned To:</span>
-                    <span className="whitespace-pre-wrap">{assigneeNames || 'Unassigned'}</span>
+                    <span className="whitespace-pre-wrap">{fullAssigneeName || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
                     {type === 'Requisition' && data.vendorName && (
@@ -167,7 +177,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 
                 <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{(data.approvals && data.approvals.length > 0) ? data.approvals.map(a => a.userName).join(', ') : '____________________'}</p>
+                    <p className="font-semibold text-sm text-black">{approvedByName !== 'N/A' ? approvedByName : '____________________'}</p>
                     <p>Approved By</p>
                 </div>
 
