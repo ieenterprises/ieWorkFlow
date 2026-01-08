@@ -15,6 +15,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
     Select,
     SelectContent,
     SelectItem,
@@ -269,15 +280,15 @@ export default function RequisitionsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
-            toast({ title: "Request Updated" });
+            toast({ title: "Requisition Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requisitionData);
-            toast({ title: "Request Created" });
+            toast({ title: "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
-       toast({ title: "Error saving request", description: error.message, variant: "destructive" });
+       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
@@ -299,7 +310,7 @@ export default function RequisitionsPage() {
     try {
       await batch.commit();
       toast({
-        title: `${selectedIds.length} request(s) deleted`,
+        title: `${selectedIds.length} requisition(s) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
@@ -611,7 +622,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
