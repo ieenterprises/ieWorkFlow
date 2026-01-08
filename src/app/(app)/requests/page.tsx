@@ -71,8 +71,6 @@ const EMPTY_REQUEST: Partial<Request> = {
   vendorId: "",
   date: new Date().toISOString(),
   status: "Pending",
-  paymentStatus: "Unpaid",
-  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
@@ -245,28 +243,17 @@ export default function RequisitionsPage() {
     }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
-    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
-        paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-        paymentStatus = 'Partially Paid';
-    } else {
-        paymentStatus = 'Unpaid';
-    }
     
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
         assignedToIds: editingRequisition.assignedToIds || [],
-        approvals: editingRequisition.approvals || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
-        paymentStatus,
+        paymentStatus: editingRequisition.paymentStatus || 'Unpaid',
         payments: editingRequisition.payments || [],
         items: editingRequisition.items || [],
         totalCost,
@@ -280,15 +267,15 @@ export default function RequisitionsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
-            toast({ title: "Requisition Updated" });
+            toast({ title: "Request Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requisitionData);
-            toast({ title: "Requisition Created" });
+            toast({ title: "Request Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
-       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
+       toast({ title: "Error saving request", description: error.message, variant: "destructive" });
     }
   };
 
@@ -622,7 +609,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);

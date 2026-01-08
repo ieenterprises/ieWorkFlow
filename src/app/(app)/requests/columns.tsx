@@ -1,5 +1,4 @@
 
-
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -176,12 +175,6 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
-                            </DropdownMenuItem>
-                             <DropdownMenuItem
-                                onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={requisition.isMovedToInventory}
-                            >
-                                <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
