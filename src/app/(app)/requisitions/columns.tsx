@@ -28,6 +28,7 @@ export type RequisitionRow = Request & {
   assigneeName?: string;
   approvedByName?: string;
   amountPaid: number;
+  currentAssigneeNames?: string[];
 }
 
 type GetColumnsProps = {
@@ -146,9 +147,15 @@ export const getColumns = ({
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
                 const status = row.original.status;
+                const assignees = row.original.currentAssigneeNames;
                 let variant: "outline" | "secondary" | "default" = "outline";
                 if (status === 'Approved') variant = 'default';
                 else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
+                
+                if ((status === 'Pending' || status === 'For Review') && assignees && assignees.length > 0) {
+                    return <Badge variant={variant}>{status} with {assignees.join(', ')}</Badge>
+                }
+
                 return <Badge variant={variant}>{status}</Badge>
             },
              filterFn: (row, id, value) => {

@@ -209,6 +209,7 @@ export default function RequisitionsPage() {
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: fullAssigneeName || 'Unassigned',
           approvedByName,
+          currentAssigneeNames,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -332,6 +333,7 @@ export default function RequisitionsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
 
     let initialIsManual = true;
+    // Default to 'From Inventory' if there are items and ALL are from inventory.
     if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
     }
@@ -411,6 +413,7 @@ export default function RequisitionsPage() {
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
     if (manual && editingItem) {
+        // Give a clean slate
         setEditingItem(prev => ({
             ...prev!,
             name: '',
@@ -423,6 +426,7 @@ export default function RequisitionsPage() {
   
   const handleOpenUploadDialog = () => {
     if (!editingRequisition) return;
+    // Always pass the requisition object to the dialog from this page
     setUploadContext({ requisition: editingRequisition });
     setIsUploadDialogOpen(true);
   };
