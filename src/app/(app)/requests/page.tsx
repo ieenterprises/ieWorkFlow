@@ -15,17 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
     Select,
     SelectContent,
     SelectItem,
@@ -41,7 +30,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -604,7 +593,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handlePreviewRequest, handleMoveToInventory]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -729,7 +718,7 @@ export default function RequisitionsPage() {
                                         <CommandGroup>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequisition(prev => ({ ...prev, jobOrderId: 'FOR_STOCK' }));
+                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
@@ -738,7 +727,7 @@ export default function RequisitionsPage() {
                                             </CommandItem>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequisition(prev => ({ ...prev, jobOrderId: 'GENERAL_EXPENSE' }));
+                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
@@ -868,7 +857,7 @@ export default function RequisitionsPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Request</Button>
+                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
             </DialogFooter>
             </>
           )}
@@ -1030,7 +1019,9 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
                           <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.approvals || []).map(a => a.userName).join(' -> ') || 'N/A'
+                            (requestToPreview.approvals || [])
+                              .map(a => a.userName)
+                              .join(' -> ') || 'N/A'
                           }
                           {(requestToPreview.approvals && requestToPreview.approvals.length > 0 && requestToPreview.assignedToIds && requestToPreview.assignedToIds.length > 0) ? ' -> ' : ''}
                           {(requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).join(', ') || ''}
