@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
@@ -648,10 +647,22 @@ export default function GeneralJournalLedgerPage() {
 
   const tableData = useMemo<GeneralJournalLedgerRow[]>(() => {
     return generalJournalLedgerEntries.map(req => {
-        const assigneeNames = (req.assignedToIds || [])
+        const approvalNames = (req.approvals || [])
+            .map(approval => approval.userName)
+            .filter(Boolean);
+
+        const currentAssigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean)
-            .join(', ');
+            .filter(Boolean);
+        
+        let fullAssigneeName = approvalNames.join(' -> ');
+        if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
+            if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+            } else if (currentAssigneeNames.length > 1) {
+              fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
+            }
+        }
         
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
 
@@ -659,7 +670,7 @@ export default function GeneralJournalLedgerPage() {
             ...req,
             jobOrderNumber: jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber,
             requesterName: users.find(u => u.id === req.requestedById)?.name,
-            assigneeName: assigneeNames,
+            assigneeName: fullAssigneeName || 'Unassigned',
             approvedByName,
         }
     });
@@ -1169,7 +1180,3 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
-
-
-
-    

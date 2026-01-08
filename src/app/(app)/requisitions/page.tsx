@@ -183,17 +183,31 @@ export default function RequisitionsPage() {
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.assignedToIds || [])
+        
+        const approvalNames = (req.approvals || [])
+            .map(approval => approval.userName)
+            .filter(Boolean);
+
+        const currentAssigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean)
-            .join(', ');
+            .filter(Boolean);
+        
+        let fullAssigneeName = approvalNames.join(' -> ');
+        if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
+            if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+            } else if (currentAssigneeNames.length > 1) {
+              fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
+            }
+        }
+        
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-          assigneeName: assigneeNames || 'Unassigned',
+          assigneeName: fullAssigneeName || 'Unassigned',
           approvedByName,
         }
       })
@@ -227,8 +241,11 @@ export default function RequisitionsPage() {
   }, [loggedInUser?.id, generateNewPurchaseNumber]);
   
   const handleSaveRequisition = async () => {
-    if (!editingRequisition || !loggedInUser?.businessId) return;
-
+    if (!editingRequisition || !loggedInUser?.businessId) {
+      toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
+      return;
+    }
+    
     if (!editingRequisition.description) {
         toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
         return;
@@ -721,16 +738,16 @@ export default function RequisitionsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                        {(() => {
-                                            const id = editingRequisition.jobOrderId;
-                                            if (id === 'FOR_STOCK') return "For Stock";
-                                            if (id === 'GENERAL_EXPENSE') return "General Expense";
-                                            if (id) {
-                                                const jo = jobOrders.find(jo => jo.id === id);
-                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
-                                            }
-                                            return "Select...";
-                                        })()}
+                                      {(() => {
+                                          const id = editingRequisition.jobOrderId;
+                                          if (id === 'FOR_STOCK') return "For Stock";
+                                          if (id === 'GENERAL_EXPENSE') return "General Expense";
+                                          if (id) {
+                                              const jo = jobOrders.find(jo => jo.id === id);
+                                              return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
+                                          }
+                                          return "Select...";
+                                      })()}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -832,59 +849,7 @@ export default function RequisitionsPage() {
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={popoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
-                                            ? editingRequisition.assignedToIds
-                                                .map(id => users.find(u => u.id === id)?.name)
-                                                .filter(Boolean)
-                                                .join(', ')
-                                            : "Select employees..."}
-                                    </span>
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search employees..." />
-                                    <CommandList>
-                                        <CommandEmpty>No employees found.</CommandEmpty>
-                                        <CommandGroup>
-                                            {users.map(user => {
-                                                const isSelected = editingRequisition.assignedToIds?.includes(user.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={user.id}
-                                                        onSelect={() => {
-                                                            setEditingRequisition(prev => {
-                                                                const newAssignedToIds = isSelected
-                                                                    ? prev?.assignedToIds?.filter(id => id !== user.id)
-                                                                    : [...(prev?.assignedToIds || []), user.id];
-                                                                return { ...prev, assignedToIds: newAssignedToIds };
-                                                            });
-                                                        }}
-                                                    >
-                                                        <Check
-                                                            className={cn(
-                                                                "mr-2 h-4 w-4",
-                                                                isSelected ? "opacity-100" : "opacity-0"
-                                                            )}
-                                                        />
-                                                        {user.name}
-                                                    </CommandItem>
-                                                )
-                                            })}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
+                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingRequisition.assignedToIds && editingRequisition.assignedToIds.length>0 ? editingRequisition.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingRequisition.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingRequisition(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="description">Description</Label>
