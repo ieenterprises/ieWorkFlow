@@ -23,7 +23,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, RefreshCw } from "lucide-react";
+import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, RefreshCw, ShoppingCart } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type RequisitionRow } from "./columns";
@@ -595,7 +595,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -735,12 +735,22 @@ export default function RequisitionsPage() {
                                     <CommandList>
                                         <CommandEmpty>No job orders found.</CommandEmpty>
                                         <CommandGroup>
-                                            <CommandItem onSelect={() => { setEditingRequisition(prev => ({ ...prev, jobOrderId: 'FOR_STOCK' })); setJobOrderPopover(false); }}>
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")} />
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequisition(prev => ({ ...prev, jobOrderId: 'FOR_STOCK' }));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
                                                 For Stock
                                             </CommandItem>
-                                            <CommandItem onSelect={() => { setEditingRequisition(prev => ({ ...prev, jobOrderId: 'GENERAL_EXPENSE' })); setJobOrderPopover(false); }}>
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")} />
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setEditingRequisition(prev => ({ ...prev, jobOrderId: 'GENERAL_EXPENSE' }));
+                                                    setJobOrderPopover(false);
+                                                }}
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
                                                 General Expense
                                             </CommandItem>
                                             <Separator className="my-1"/>
@@ -1141,37 +1151,20 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Currently Assigned To:</span> {
+                          <span className="font-semibold">Assigned To:</span> {
                             (requestToPreview.assignedToIds || [])
                               .map(id => users.find(u => u.id === id)?.name)
                               .filter(Boolean)
                               .join(', ') || 'N/A'
                           }
                       </div>
+                      <div>
+                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
+                        </div>
                       <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
                       {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
                       <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
                   </div>
-                    {(requestToPreview.approvals && requestToPreview.approvals.length > 0) && (
-                        <>
-                            <Separator />
-                            <div>
-                                <h4 className="font-semibold text-sm mb-2">Approval History</h4>
-                                <div className="space-y-2">
-                                    {requestToPreview.approvals.map((approval, index) => (
-                                        <div key={index} className="flex items-center gap-2 text-sm">
-                                            <Check className="h-4 w-4 text-green-600" />
-                                            <div>
-                                                <span className="font-medium">{approval.userName}</span>
-                                                <span className="text-muted-foreground"> approved on </span>
-                                                <span>{format(new Date(approval.date), 'PP')}</span>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </>
-                    )}
                   <Separator />
                   <div>
                       <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
