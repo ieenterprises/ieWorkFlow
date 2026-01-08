@@ -172,17 +172,17 @@ export default function RequisitionsPage() {
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.approvals || [])
+        
+        const approvalNames = (req.approvals || [])
             .map(approval => approval.userName)
-            .join(' -> ');
+            .filter(Boolean);
 
-        const currentAssignee = (req.assignedToIds || [])
+        const currentAssigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean)
-            .join(', ');
-            
-        const fullAssigneeName = [assigneeNames, currentAssignee].filter(Boolean).join(' -> ');
+            .filter(Boolean);
 
+        const fullAssigneeName = [...approvalNames, ...currentAssigneeNames].join(' -> ');
+        
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
         return {
           ...req,
@@ -234,18 +234,29 @@ export default function RequisitionsPage() {
     }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
+
+    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (totalCost > 0 && totalPaid >= totalCost) {
+        paymentStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+        paymentStatus = 'Partially Paid';
+    } else {
+        paymentStatus = 'Unpaid';
+    }
     
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
         assignedToIds: editingRequisition.assignedToIds || [],
+        approvals: editingRequisition.approvals || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
-        paymentStatus: 'Unpaid',
-        payments: [],
+        paymentStatus,
+        payments: editingRequisition.payments || [],
         items: editingRequisition.items || [],
         totalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
@@ -584,9 +595,9 @@ export default function RequisitionsPage() {
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
         await updateDoc(doc(db, 'requests', requisitionId), { isStockRequisition: true });
-        toast({ title: "Request Marked for Stocking", description: "This will now appear in the inventory page." });
+        toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
     } catch (error: any) {
-        toast({ title: "Error", description: "Could not mark request for stocking.", variant: "destructive" });
+        toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
     }
   };
 
@@ -600,7 +611,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequestDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -799,9 +810,10 @@ export default function RequisitionsPage() {
                                                         key={user.id}
                                                         onSelect={() => {
                                                             setEditingRequisition(prev => {
+                                                                if (!prev) return null;
                                                                 const newAssignedToIds = isSelected
-                                                                    ? prev?.assignedToIds?.filter(id => id !== user.id)
-                                                                    : [...(prev?.assignedToIds || []), user.id];
+                                                                    ? prev.assignedToIds?.filter(id => id !== user.id)
+                                                                    : [...(prev.assignedToIds || []), user.id];
                                                                 return { ...prev, assignedToIds: newAssignedToIds };
                                                             });
                                                         }}
@@ -835,7 +847,7 @@ export default function RequisitionsPage() {
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Items</Label>
+                        <Label>Requisitioned Items</Label>
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                             <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                         </Button>
@@ -876,7 +888,7 @@ export default function RequisitionsPage() {
           <DialogContent>
               <DialogHeader>
                 <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Item</DialogTitle>
+                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
@@ -1025,7 +1037,9 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {tableData.find(d => d.id === requestToPreview.id)?.assigneeName || 'N/A'}
+                          <span className="font-semibold">Assigned To:</span> {
+                            tableData.find(d => d.id === requestToPreview.id)?.assigneeName || 'N/A'
+                          }
                       </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
