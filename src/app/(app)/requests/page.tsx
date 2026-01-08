@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -64,6 +63,13 @@ const EMPTY_REQUEST_ITEM: RequestItem = {
   quantity: 1,
   price: 0,
   inventoryItemId: null,
+};
+
+const EMPTY_PAYMENT: Payment = {
+    id: uid(),
+    amount: 0,
+    date: new Date().toISOString(),
+    method: 'Cash',
 };
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -141,7 +147,8 @@ export default function RequisitionsPage() {
   }, [loggedInUser]);
 
   const tableData = useMemo<RequisitionRow[]>(() => {
-    return requests.map(req => {
+    return requests
+      .map(req => {
         let jobOrderNumber = 'For Stock';
         if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
             jobOrderNumber = 'General Expense';
@@ -289,7 +296,7 @@ export default function RequisitionsPage() {
   };
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
-    const newItem = item ? { ...item } : { ...EMPTY_REQUEST_ITEM, id: uid() };
+    const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
 
     let initialIsManual = true;
     // Default to 'From Inventory' if there are items and ALL are from inventory.
@@ -588,7 +595,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, isPrivilegedUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser, isPrivilegedUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -1134,7 +1141,7 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {
+                          <span className="font-semibold">Currently Assigned To:</span> {
                             (requestToPreview.assignedToIds || [])
                               .map(id => users.find(u => u.id === id)?.name)
                               .filter(Boolean)

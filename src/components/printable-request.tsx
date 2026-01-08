@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React from "react";
@@ -20,10 +19,16 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const { users, jobOrders, currency, businessProfile } = useSettings();
     
     const requester = users.find(u => u.id === data.requestedById);
-    const assigneeNames = (data.assignedToIds || [])
-        .map(id => users.find(u => u.id === id)?.name)
-        .filter(Boolean)
-        .join(', ');
+    
+    const assigneeNames = (data.approvals || [])
+      .map(approval => approval.userName)
+      .join(' -> ');
+
+    const currentAssignee = (data.assignedToIds || [])
+      .map(id => users.find(u => u.id === id)?.name)
+      .filter(Boolean)
+      .join(', ');
+
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
@@ -64,7 +69,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span className="font-medium text-gray-600">Requested By:</span>
                     <span>{requester?.name || 'N/A'}</span>
                     <span className="font-medium text-gray-600">Assigned To:</span>
-                    <span>{assigneeNames || 'Unassigned'}</span>
+                    <span className="whitespace-pre-wrap">{assigneeNames || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
                     {type === 'Requisition' && data.vendorName && (
@@ -88,7 +93,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                         <span>{jobOrder.customerName}</span>
                     </div>
                 ) : (
-                    <p className="text-gray-600">This requisition is for general stock.</p>
+                    <p className="text-gray-600">{data.jobOrderId === 'GENERAL_EXPENSE' ? 'This is a general expense.' : 'This requisition is for general stock.'}</p>
                 )}
             </div>
         </section>
@@ -159,21 +164,13 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <p className="font-semibold text-sm text-black">{requester?.name || '____________________'}</p>
                     <p>Requested By</p>
                 </div>
-                {(data.approvals && data.approvals.length > 0) ? (
-                    data.approvals.map((approval, index) => (
-                        <div key={index} className="text-center">
-                            <Separator className="bg-black h-[1px] mb-2"/>
-                            <p className="font-semibold text-sm text-black">{approval.userName}</p>
-                            <p>Approved By</p>
-                        </div>
-                    ))
-                ) : (
-                    <div className="text-center">
-                        <Separator className="bg-black h-[1px] mb-2"/>
-                        <p className="font-semibold text-sm text-black">____________________</p>
-                        <p>Approved By</p>
-                    </div>
-                )}
+                
+                <div className="text-center">
+                    <Separator className="bg-black h-[1px] mb-2"/>
+                    <p className="font-semibold text-sm text-black">{(data.approvals && data.approvals.length > 0) ? data.approvals.map(a => a.userName).join(', ') : '____________________'}</p>
+                    <p>Approved By</p>
+                </div>
+
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
                     <p>Received By</p>
