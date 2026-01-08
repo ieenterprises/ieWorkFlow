@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -192,10 +191,16 @@ export default function RequisitionsPage() {
         const currentAssigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean);
-
+        
         let fullAssigneeName = approvalNames.join(' -> ');
         if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
-            fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+            // Check if the last approver is the same as the first current assignee to avoid duplication
+            if (approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+            } else if (currentAssigneeNames.length > 1) {
+              // Handle cases where there are multiple current assignees and the first one is a duplicate
+              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.slice(1).join(', ');
+            }
         }
         
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
@@ -275,7 +280,7 @@ export default function RequisitionsPage() {
         totalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
-        isStockRequisition: editingRequisition.jobOrderId === 'FOR_STOCK',
+        isStockRequisition: editingRequisition.isStockRequisition || false,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
     };
@@ -283,15 +288,15 @@ export default function RequisitionsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
-            toast({ title: "Request Updated" });
+            toast({ title: "Requisition Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requisitionData);
-            toast({ title: "Request Created" });
+            toast({ title: "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
-       toast({ title: "Error saving request", description: error.message, variant: "destructive" });
+       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
@@ -625,7 +630,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition, handlePreviewRequest]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -701,7 +706,7 @@ export default function RequisitionsPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Request</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -718,13 +723,6 @@ export default function RequisitionsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
-                        <div className="flex items-center gap-2">
-                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
-                            <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
-                        </div>
-                    </div>
-                     <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
@@ -797,6 +795,10 @@ export default function RequisitionsPage() {
                                 </Command>
                             </PopoverContent>
                         </Popover>
+                    </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="assign-to">Assign To</Label>
+                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingRequisition.assignedToIds && editingRequisition.assignedToIds.length>0 ? editingRequisition.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingRequisition.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingRequisition(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="description">Description</Label>
@@ -1001,13 +1003,20 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.assignedToIds || [])
-                              .map(id => users.find(u => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(', ') || 'N/A'
-                          }
-                      </div>
+                        <span className="font-semibold">Assigned To:</span> {(() => {
+                            const approvalNames = (requestToPreview.approvals || []).map(approval => approval.userName).filter(Boolean);
+                            const currentAssigneeNames = (requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
+                            let fullAssigneeName = approvalNames.join(' -> ');
+                            if (requestToPreview.status !== 'Approved' && requestToPreview.status !== 'Rejected' && requestToPreview.status !== 'Completed' && currentAssigneeNames.length > 0) {
+                                if (approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+                                    fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+                                } else if (currentAssigneeNames.length > 1) {
+                                    fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.slice(1).join(', ');
+                                }
+                            }
+                            return fullAssigneeName || 'N/A';
+                        })()}
+                    </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
                         </div>
