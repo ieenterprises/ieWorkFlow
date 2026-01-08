@@ -216,7 +216,7 @@ export default function GeneralJournalLedgerPage() {
         assignedToIds: editingEntry.assignedToIds || [],
         vendorId: editingEntry.vendorId || "",
         vendorName: editingEntry.vendorName || "",
-        jobOrderId: editingEntry.jobOrderId,
+        jobOrderId: editingEntry.jobOrderId || "",
         date: editingEntry.date || new Date().toISOString(),
         status: editingEntry.status || "Pending",
         items: finalItems,
@@ -1180,3 +1180,5 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
+
+    
