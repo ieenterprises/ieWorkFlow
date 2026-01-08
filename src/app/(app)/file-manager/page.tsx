@@ -22,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { PageHeader } from '@/components/page-header';
 
 
 const dataURLtoFile = (dataurl: string, filename: string): File => {
@@ -337,15 +338,35 @@ export default function FileManagerPage() {
     const showLoading = isLoading || loadingUser;
 
     return (
-        <div className="p-4 sm:p-6 lg:p-8 h-full flex flex-col">
-            <Card className="w-full max-w-7xl mx-auto shadow-lg flex-1 flex flex-col">
-                <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div>
-                        <CardTitle className="text-2xl font-bold flex items-center gap-2">File Manager</CardTitle>
-                        <CardDescription>Your organization's cloud storage powered by Firebase.</CardDescription>
-                    </div>
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                         <div className="relative flex-1 sm:flex-auto">
+        <div className="space-y-8">
+            <PageHeader 
+                title="File Manager" 
+                description="Your organization's cloud storage powered by Firebase."
+            >
+                <div className="flex items-center gap-2">
+                    {canBulkDelete && selectedItems.size > 0 && (
+                        <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                            <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                        </Button>
+                    )}
+                    <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading} size="sm"><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
+                    <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading} size="sm"><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
+                </div>
+            </PageHeader>
+            <Card className="w-full shadow-lg flex-1 flex flex-col">
+                <CardContent className="flex-1 flex flex-col pt-6">
+                    <div className="flex items-center justify-between gap-4 mb-4">
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground overflow-x-auto whitespace-nowrap">
+                            <button onClick={() => setPath('')} className="flex items-center gap-1 hover:text-primary" disabled={showLoading}><Home className="h-4 w-4" /></button>
+                            {pathSegments.length > 0 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
+                            {pathSegments.map((segment, index) => (
+                                <div key={segment.path} className="flex items-center gap-2">
+                                    <button onClick={() => setPath(segment.path)} className="hover:text-primary" disabled={showLoading}>{segment.name}</button>
+                                    {index < pathSegments.length - 1 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
+                                </div>
+                            ))}
+                        </div>
+                        <div className="relative flex-1 sm:flex-auto max-w-sm">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <Input
                                 placeholder="Search in folder..."
@@ -354,25 +375,6 @@ export default function FileManagerPage() {
                                 onChange={(e) => setSearchTerm(e.target.value)}
                             />
                         </div>
-                         {canBulkDelete && selectedItems.size > 0 && (
-                            <Button onClick={handleBulkDelete} variant="destructive" size="sm">
-                                <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
-                            </Button>
-                        )}
-                        <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading}><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
-                        <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading}><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
-                    </div>
-                </CardHeader>
-                <CardContent className="flex-1 flex flex-col">
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4 overflow-x-auto whitespace-nowrap">
-                        <button onClick={() => setPath('')} className="flex items-center gap-1 hover:text-primary" disabled={showLoading}><Home className="h-4 w-4" /></button>
-                        {pathSegments.length > 0 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
-                        {pathSegments.map((segment, index) => (
-                            <div key={segment.path} className="flex items-center gap-2">
-                                <button onClick={() => setPath(segment.path)} className="hover:text-primary" disabled={showLoading}>{segment.name}</button>
-                                {index < pathSegments.length - 1 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
-                            </div>
-                        ))}
                     </div>
 
                     <div className="rounded-lg border flex-1 overflow-auto">
