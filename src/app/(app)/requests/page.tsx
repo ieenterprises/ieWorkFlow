@@ -238,16 +238,6 @@ export default function RequisitionsPage() {
     }
 
     const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
-    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
-    let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
-        paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-        paymentStatus = 'Partially Paid';
-    } else {
-        paymentStatus = 'Unpaid';
-    }
     
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
@@ -258,13 +248,13 @@ export default function RequisitionsPage() {
         vendorId: editingRequisition.vendorId || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
-        paymentStatus,
-        payments: editingRequisition.payments || [],
+        paymentStatus: 'Unpaid',
+        payments: [],
         items: editingRequisition.items || [],
         totalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
-        isStockRequisition: editingRequisition.isStockRequisition || false,
+        isStockRequisition: editingRequisition.jobOrderId === 'FOR_STOCK',
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
     };
@@ -614,7 +604,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, handlePreviewRequest, handleMoveToInventory]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -682,7 +672,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requests" description="Manage all purchasing requests for inventory stock." />
+      <PageHeader title="Requests" description="Manage all purchasing requisitions for inventory stock." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -1023,7 +1013,7 @@ export default function RequisitionsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Request Details</DialogTitle>
+                  <DialogTitle>Requisition Details</DialogTitle>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
