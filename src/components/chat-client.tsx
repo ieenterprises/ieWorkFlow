@@ -190,9 +190,18 @@ export function ChatClient() {
                 })
             );
             const finalAttachments = [...attachments.filter(a => !(a as any).source), ...uploadedAttachments];
+            
+            const content = newMessage.trim() === '' && finalAttachments.length > 0 
+                ? finalAttachments[0].name 
+                : newMessage;
 
             const messageData: Omit<ChatMessage, 'id'> & { readBy?: {[key: string]: boolean} } = {
-                senderId: loggedInUser.id, content: newMessage, timestamp: new Date().toISOString(), isRead: false, businessId: loggedInUser.businessId, attachments: finalAttachments,
+                senderId: loggedInUser.id,
+                content: content,
+                timestamp: new Date().toISOString(),
+                isRead: false,
+                businessId: loggedInUser.businessId,
+                attachments: finalAttachments,
             };
             if (activeChatMode === 'group') {
                 messageData.groupId = targetId;
@@ -396,13 +405,10 @@ export function ChatClient() {
                                         {activeChatMode === 'group' && msg.senderId !== loggedInUser?.id && (<p className="text-xs text-muted-foreground mb-1 ml-1">{users.find(u => u.id === msg.senderId)?.name}</p>)}
                                         {msg.replyTo && (<div className="mb-1 rounded-md bg-black/5 dark:bg-white/5 px-2 py-1 text-xs text-muted-foreground w-full"><p className="font-semibold">{msg.replyTo.senderName}</p><p className="truncate">{msg.replyTo.content}</p></div>)}
                                         
-                                        {msg.attachments && msg.attachments.length > 0 && (msg.attachments[0].contentType?.startsWith('video/') || msg.attachments[0].contentType?.startsWith('audio/')) ? (
-                                            <video src={msg.attachments[0].url} controls className="rounded-lg max-w-full" />
-                                        ) : msg.attachments && msg.attachments.length > 0 ? (
-                                            <div className="mt-2 w-full"><AttachmentPreviewer attachments={msg.attachments} /></div>
-                                        ) : null}
-
-                                        {msg.content && (<div className={`rounded-lg px-3 py-2 break-words ${msg.senderId === loggedInUser?.id ? 'bg-primary text-primary-foreground' : 'bg-muted'}`} dangerouslySetInnerHTML={{ __html: msg.content.replace(/<a /g, '<a target="_blank" rel="noopener noreferrer" ') }} />)}
+                                        <div className="space-y-2">
+                                            {msg.attachments && msg.attachments.length > 0 && <AttachmentPreviewer attachments={msg.attachments} inMessage={true} />}
+                                            {msg.content && (<div className={`rounded-lg px-3 py-2 break-words ${msg.senderId === loggedInUser?.id ? 'bg-primary text-primary-foreground' : 'bg-muted'}`} dangerouslySetInnerHTML={{ __html: msg.content.replace(/<a /g, '<a target="_blank" rel="noopener noreferrer" ') }} />)}
+                                        </div>
                                         <p className="text-xs text-muted-foreground mt-1">{formatDistanceToNowStrict(new Date(msg.timestamp), { addSuffix: true })}</p>
                                     </div>
                                     {msg.senderId === loggedInUser?.id && (<Avatar className="h-8 w-8"><AvatarImage src={loggedInUser?.avatar_url || ''} /><AvatarFallback>{loggedInUser?.name?.charAt(0)}</AvatarFallback></Avatar>)}
