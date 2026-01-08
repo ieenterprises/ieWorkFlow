@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +30,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { doc, updateDoc, deleteDoc, runTransaction, collection, query, where, getDocs, limit, Transaction } from 'firebase/firestore';
+import { doc, updateDoc, deleteDoc, runTransaction, collection, query, where, getDocs, limit, Transaction, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { getPublicUrl } from '@/lib/firebase-storage';
 import { useToast } from '@/hooks/use-toast';
@@ -38,7 +38,7 @@ import { Separator } from '@/components/ui/separator';
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getDashboardColumns, getAssignedRequestsColumns, type DashboardRequestRow } from "./columns";
-import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task, AssetReport } from "@/lib/types";
+import { Reminder, Request, InventoryItem, RequestItem, DocumentReference, Task, AssetReport, User } from "@/lib/types";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -120,6 +120,13 @@ export default function DashboardPage() {
     
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
     const [requestToPreview, setRequestToPreview] = useState<DashboardRequestRow | null>(null);
+    
+    const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
+    const [reviewingRequest, setReviewingRequest] = useState<DashboardRequestRow | null>(null);
+    const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
+    const [reassigningTo, setReassigningTo] = useState<string | null>(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
@@ -136,7 +143,7 @@ export default function DashboardPage() {
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
     
-    const [isReassignDialogOpen, setIsReassignDialogOpen] = useState(false);
+    const [isTaskReassignDialogOpen, setIsTaskReassignDialogOpen] = useState(false);
     const [taskToReassign, setTaskToReassign] = useState<Task | null>(null);
     const [newAssigneeIds, setNewAssigneeIds] = useState<string[]>([]);
     
@@ -186,7 +193,7 @@ export default function DashboardPage() {
             }));
             
         return [...purchaseRequests, ...pendingAssetReports, ...submittedForReview]
-            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
+            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
     }, [loggedInUser, requests, assetReports, jobOrders, users]);
 
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
@@ -243,33 +250,69 @@ export default function DashboardPage() {
             .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
     }, [tasks, loggedInUser, jobOrders, users]);
 
-    const handleApprove = async (id: string, type: 'request' | 'assetReport') => {
+    const handleOpenReviewDialog = (request: DashboardRequestRow) => {
+        setReviewingRequest(request);
+        setIsReviewDialogOpen(true);
+    };
+
+    const handleApprove = async (request: DashboardRequestRow) => {
         if (!loggedInUser) return;
+        setIsSubmitting(true);
         try {
-            if (type === 'request') {
-                await updateDoc(doc(db, 'requests', id), { 
+            if (request.isAssetReport) {
+                // Asset report approval logic doesn't exist yet, handle later
+            } else {
+                await updateDoc(doc(db, 'requests', request.id), { 
                     status: 'Approved',
                     approvedById: loggedInUser.id 
                 });
-                 toast({ title: 'Request Approved' });
+                toast({ title: 'Request Approved' });
             }
         } catch (error: any) {
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsSubmitting(false);
+            setIsReviewDialogOpen(false);
         }
     };
-    
-    const handleReject = async (id: string, type: 'request' | 'assetReport') => {
+
+    const handleReject = async (request: DashboardRequestRow) => {
+        if (!loggedInUser) return;
+        setIsSubmitting(true);
          try {
-            if (type === 'request') {
-                await deleteDoc(doc(db, 'requests', id));
+            if (request.isAssetReport) {
+                // Asset report rejection logic
+            } else {
+                await deleteDoc(doc(db, 'requests', request.id));
                 toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
             }
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsSubmitting(false);
+            setIsReviewDialogOpen(false);
         }
     };
     
-    const handleAcknowledgeReport = async (reportId: string, isRequest: boolean) => {
+    const handleReassign = async () => {
+        if (!reviewingRequest || !reassigningTo || reviewingRequest.isAssetReport) return;
+        
+        setIsSubmitting(true);
+        try {
+            await updateDoc(doc(db, 'requests', reviewingRequest.id), {
+                assignedToIds: [reassigningTo]
+            });
+            toast({ title: 'Request Re-assigned' });
+        } catch (error: any) {
+            toast({ title: 'Error re-assigning request', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsSubmitting(false);
+            setIsReassignDialogOpen(false);
+            setIsReviewDialogOpen(false);
+        }
+    };
+    
+    const handleAcknowledgeReport = async (reportId: string) => {
         try {
             await updateAssetReport(reportId, { status: 'Acknowledged' });
             toast({ title: 'Report Acknowledged' });
@@ -456,7 +499,7 @@ export default function DashboardPage() {
     const handleOpenReassignDialog = (task: Task) => {
         setTaskToReassign(task);
         setNewAssigneeIds(task.assignedToIds); // Pre-fill with current assignees
-        setIsReassignDialogOpen(true);
+        setIsTaskReassignDialogOpen(true);
     };
     
     const handleConfirmReassign = async () => {
@@ -467,7 +510,7 @@ export default function DashboardPage() {
         try {
             await updateTask(taskToReassign.id, { assignedToIds: newAssigneeIds });
             toast({ title: 'Task Re-assigned' });
-            setIsReassignDialogOpen(false);
+            setIsTaskReassignDialogOpen(false);
             setTaskToReassign(null);
         } catch (error: any) {
             toast({ title: 'Error Re-assigning Task', description: error.message, variant: 'destructive' });
@@ -693,7 +736,7 @@ export default function DashboardPage() {
         }
     };
 
-    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleApprove, handleReject, handleOpenRequestPreview, handleAcknowledgeReport, handleOpenResponseDialog), [loggedInUser]);
+    const assignedRequestsColumns = useMemo(() => getAssignedRequestsColumns(handleOpenReviewDialog, handleAcknowledgeReport, handleOpenResponseDialog), [loggedInUser]);
     const dashboardColumns = useMemo(() => getDashboardColumns(handleOpenRequestDetails), []);
 
 
@@ -927,119 +970,112 @@ export default function DashboardPage() {
                 </DialogContent>
             </Dialog>
             
-            {/* Request Preview Dialog */}
-            <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
+            {/* Request Review Dialog */}
+            <Dialog open={isReviewDialogOpen} onOpenChange={setIsReviewDialogOpen}>
                  <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogTitle>Review Request</DialogTitle>
                         <DialogDescription>
-                            {requestToPreview?.isAssetReport 
-                                ? `Asset Report #${requestToPreview?.id.substring(0, 5)}...`
-                                : `Requisition #${requestToPreview?.id.substring(0, 5)}...`
+                            {reviewingRequest?.isAssetReport 
+                                ? `Asset Report #${reviewingRequest?.id.substring(0, 5)}...`
+                                : `Requisition #${reviewingRequest?.id.substring(0, 5)}...`
                             }
                         </DialogDescription>
                     </DialogHeader>
-                    {requestToPreview && (
-                    <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
-                         {requestToPreview.isAssetReport ? (
-                            <>
-                                <div className="space-y-1">
-                                    <h4 className="font-semibold text-sm">Asset(s)</h4>
-                                    <p className="text-sm text-muted-foreground">{(requestToPreview as AssetReport).assetNames.join(', ')}</p>
-                                </div>
-                                <Separator />
-                                 <div className="space-y-1">
-                                    <h4 className="font-semibold text-sm">Report / Request Details</h4>
-                                    <p className="text-sm text-muted-foreground">{(requestToPreview as AssetReport).report}</p>
-                                </div>
-                                <Separator />
-                                <div className="grid grid-cols-2 gap-4 text-sm">
-                                    <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === (requestToPreview as AssetReport).requestedBy)?.name || 'N/A'}</div>
-                                    <div><span className="font-semibold">Submitted By:</span> {users.find(u=>u.id === (requestToPreview as AssetReport).reportedBy)?.name || 'N/A'}</div>
-                                    <div><span className="font-semibold">Date Requested:</span> {format(new Date((requestToPreview as AssetReport).requestDate), 'PPP')}</div>
-                                     <div><span className="font-semibold">Date Submitted:</span> {(requestToPreview as AssetReport).submissionDate ? format(new Date((requestToPreview as AssetReport).submissionDate!), 'PPP') : 'N/A'}</div>
-                                </div>
-                            </>
-                         ) : (
-                            <>
-                                <div className="space-y-1">
-                                    <h4 className="font-semibold text-sm">Description</h4>
-                                    <p className="text-sm text-muted-foreground">{(requestToPreview as Request).description || "N/A"}</p>
-                                </div>
-                                <Separator />
-                                <div className="grid grid-cols-2 gap-4 text-sm">
-                                    <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === (requestToPreview as Request).requestedById)?.name || 'N/A'}</div>
-                                    <div><span className="font-semibold">Date:</span> {format(new Date((requestToPreview as Request).date), 'PPP')}</div>
-                                    <div>
-                                        <span className="font-semibold">Assigned To:</span> {
-                                            ((requestToPreview as Request).assignedToIds || [])
-                                            .map(id => users.find(u => u.id === id)?.name)
-                                            .filter(Boolean)
-                                            .join(', ') || 'N/A'
-                                        }
-                                    </div>
-                                    <div>
-                                        <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === (requestToPreview as Request).approvedById)?.name || 'N/A'}
-                                    </div>
-                                     <div><span className="font-semibold">Vendor:</span> {(requestToPreview as Request).vendorName || 'N/A'}</div>
-                                    <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                                    <div><span className="font-semibold">Total Cost:</span> {currency}{(requestToPreview as Request).totalCost.toFixed(2)}</div>
-                                </div>
-                                <Separator />
-                                <div>
-                                    <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
-                                    <Table>
-                                        <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Price</TableHead></TableRow></TableHeader>
-                                        <TableBody>
-                                            {(requestToPreview as Request).items.map(item => (
-                                                <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell></TableRow>
-                                            ))}
-                                        </TableBody>
-                                    </Table>
-                                </div>
-                                {((requestToPreview as Request).payments && (requestToPreview as Request).payments.length > 0) && (
+                    {reviewingRequest && (
+                        <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                            {reviewingRequest.isAssetReport ? (
                                 <>
+                                    <div className="space-y-1">
+                                        <h4 className="font-semibold text-sm">Asset(s)</h4>
+                                        <p className="text-sm text-muted-foreground">{(reviewingRequest as AssetReport).assetNames.join(', ')}</p>
+                                    </div>
+                                    <Separator />
+                                    <div className="space-y-1">
+                                        <h4 className="font-semibold text-sm">Report / Request Details</h4>
+                                        <p className="text-sm text-muted-foreground">{(reviewingRequest as AssetReport).report}</p>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="space-y-1">
+                                        <h4 className="font-semibold text-sm">Description</h4>
+                                        <p className="text-sm text-muted-foreground">{(reviewingRequest as Request).description || "N/A"}</p>
+                                    </div>
                                     <Separator />
                                     <div>
-                                        <h4 className="font-semibold text-sm mb-2">Payment History</h4>
+                                        <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+                                            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Price</TableHead></TableRow></TableHeader>
                                             <TableBody>
-                                                {(requestToPreview as Request).payments.map(p => (
-                                                    <TableRow key={p.id}><TableCell>{format(new Date(p.date), 'PPP')}</TableCell><TableCell>{p.method}</TableCell><TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell></TableRow>
+                                                {(reviewingRequest as Request).items.map(item => (
+                                                    <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell></TableRow>
                                                 ))}
                                             </TableBody>
-                                            <TableFooter>
-                                                <TableRow><TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell><TableCell className="text-right font-semibold">{currency}{((requestToPreview as Request).payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell></TableRow>
-                                            </TableFooter>
                                         </Table>
                                     </div>
                                 </>
-                                )}
-                                 <Separator />
-                                 <div>
-                                    <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
-                                     {((requestToPreview as Request).requestDocuments && (requestToPreview as Request).requestDocuments.length > 0) ? (
-                                        <div className="space-y-2">
-                                            {(requestToPreview as Request).requestDocuments.map((doc: DocumentReference | string) => {
-                                                const docPath = typeof doc === 'string' ? doc : doc.path;
-                                                return (
-                                                    <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
-                                                        <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
-                                                    </Button>
-                                                )
-                                            })}
-                                        </div>
-                                    ) : (
-                                        <p className="text-sm text-muted-foreground">No documents attached.</p>
-                                    )}
-                                 </div>
-                             </>
-                         )}
-                    </div>
+                            )}
+                        </div>
                     )}
+                     <DialogFooter className="gap-2 sm:justify-end">
+                        <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                                <Button variant="destructive" disabled={isSubmitting}>
+                                    {isSubmitting ? <Loader2 className="animate-spin" /> : <X className="mr-2 h-4 w-4" />} Reject
+                                </Button>
+                            </AlertDialogTrigger>
+                             <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                    <AlertDialogDescription>This action will reject and delete the request permanently.</AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => reviewingRequest && handleReject(reviewingRequest)}>Confirm Reject</AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
+                         <Button variant="outline" onClick={() => setIsReassignDialogOpen(true)} disabled={isSubmitting}>
+                            <UserPlus className="mr-2 h-4 w-4" /> Move/Re-assign
+                        </Button>
+                        <Button onClick={() => reviewingRequest && handleApprove(reviewingRequest)} disabled={isSubmitting}>
+                            {isSubmitting ? <Loader2 className="animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />} Approve
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+             {/* Re-assign Dialog */}
+            <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Move / Re-assign Request</DialogTitle>
+                        <DialogDescription>Select a new user to assign this request to for approval.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <Label htmlFor="reassign-to">Assign To</Label>
+                        <Select onValueChange={setReassigningTo}>
+                            <SelectTrigger id="reassign-to">
+                                <SelectValue placeholder="Select a user..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {users.filter(u => u.id !== loggedInUser.id).map(user => (
+                                    <SelectItem key={user.id} value={user.id}>{user.name} ({user.department})</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsReassignDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleReassign} disabled={!reassigningTo || isSubmitting}>
+                            {isSubmitting ? <Loader2 className="animate-spin mr-2 h-4 w-4" /> : null}
+                            Confirm & Re-assign
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
 
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
@@ -1227,7 +1263,7 @@ export default function DashboardPage() {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
+            <Dialog open={isTaskReassignDialogOpen} onOpenChange={setIsTaskReassignDialogOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>Re-assign Task</DialogTitle>
@@ -1276,7 +1312,7 @@ export default function DashboardPage() {
                         </Popover>
                     </div>
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsReassignDialogOpen(false)}>Cancel</Button>
+                        <Button variant="outline" onClick={() => setIsTaskReassignDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleConfirmReassign}>Confirm Re-assignment</Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1314,3 +1350,4 @@ export default function DashboardPage() {
     
 
     
+

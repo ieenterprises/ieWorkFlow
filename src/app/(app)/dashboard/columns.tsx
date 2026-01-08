@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -35,9 +35,7 @@ export type DashboardRequestRow = (Request | AssetReport) & {
 }
 
 export const getAssignedRequestsColumns = (
-    handleApprove: (requestId: string, type: 'request' | 'assetReport') => void,
-    handleReject: (requestId: string, type: 'request' | 'assetReport') => void,
-    onPreviewRequest: (request: DashboardRequestRow) => void,
+    handleOpenReviewDialog: (request: DashboardRequestRow) => void,
     onAcknowledgeReport: (reportId: string, isRequest: boolean) => void,
     onRespondToReport: (report: AssetReport) => void
 ): ColumnDef<DashboardRequestRow>[] => [
@@ -86,7 +84,7 @@ export const getAssignedRequestsColumns = (
         cell: ({ row }) => {
             const request = row.original;
             return (
-                <Button variant="outline" size="sm" onClick={() => onPreviewRequest(request)}>
+                <Button variant="outline" size="sm" onClick={() => handleOpenReviewDialog(request)}>
                     <Eye className="mr-2 h-4 w-4" /> Preview
                 </Button>
             );
@@ -121,9 +119,8 @@ export const getAssignedRequestsColumns = (
         header: "Actions",
         cell: ({ row }) => {
             const request = row.original;
-            const type = request.isAssetReport ? 'assetReport' : 'request';
 
-            if (type === 'assetReport') {
+            if (request.isAssetReport) {
                 const isReportRequest = (request as AssetReport).status === 'Pending';
                  const isSubmittedReport = (request as AssetReport).status === 'Submitted';
 
@@ -147,28 +144,9 @@ export const getAssignedRequestsColumns = (
             
             // This is for regular requests
             return (
-                <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => handleApprove(request.id, type)}>
-                        <Check className="mr-2 h-4 w-4" /> Approve
-                    </Button>
-                    <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                            <Button size="sm" variant="destructive">
-                                <X className="mr-2 h-4 w-4" /> Reject
-                            </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                            <AlertDialogHeader>
-                                <AlertDialogTitle>Are you sure you want to reject?</AlertDialogTitle>
-                                <AlertDialogDescription>This will permanently delete the request. This action cannot be undone.</AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleReject(request.id, type)} className="bg-destructive hover:bg-destructive/90">Confirm Reject</AlertDialogAction>
-                            </AlertDialogFooter>
-                        </AlertDialogContent>
-                    </AlertDialog>
-                </div>
+                 <Button size="sm" variant="outline" onClick={() => handleOpenReviewDialog(request)}>
+                    <Edit className="mr-2 h-4 w-4" /> Review
+                </Button>
             )
         },
     },
