@@ -14,32 +14,50 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
-import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
+import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, RefreshCw, ShoppingCart } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { getColumns, type RequisitionRow } from "./columns";
-import { DataTable } from "@/components/data-table";
-import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { PrintableRequest } from "@/components/printable-request";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
-import { Progress } from "@/components/ui/progress";
+import { DataTable } from "@/components/data-table";
+import { DataTableToolbar } from "@/components/data-table-toolbar";
+import { getColumns, type RequisitionRow } from "./columns";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
-import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -49,15 +67,20 @@ const EMPTY_REQUEST: Partial<Request> = {
   jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
+  vendorName: "",
+  vendorId: "",
   date: new Date().toISOString(),
   status: "Pending",
+  paymentStatus: "Unpaid",
+  payments: [],
   items: [],
   totalCost: 0,
   requestDocuments: [],
   description: "",
+  isStockRequisition: false,
 };
 
-const EMPTY_REQUEST_ITEM: RequestItem = {
+const EMPTY_REQUISITION_ITEM: RequestItem = {
   id: uid(),
   name: "",
   quantity: 1,
@@ -198,7 +221,7 @@ export default function RequisitionsPage() {
 
   const handleOpenRequisitionDialog = useCallback((requisition: Partial<Request> | null) => {
     const nextPoNumber = generateNewPurchaseNumber();
-    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
+    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
   }, [loggedInUser?.id, generateNewPurchaseNumber]);
@@ -226,7 +249,7 @@ export default function RequisitionsPage() {
         paymentStatus = 'Unpaid';
     }
     
-    const requisitionData: Omit<Request, 'id' | 'businessId'> & { businessId: string } = {
+    const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
@@ -244,24 +267,20 @@ export default function RequisitionsPage() {
         isStockRequisition: editingRequisition.isStockRequisition || false,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
-        approvals: editingRequisition.approvals || [],
-        approvalHierarchy: editingRequisition.approvalHierarchy || [],
-        currentApprovalLevel: editingRequisition.currentApprovalLevel || 0,
     };
-    
+
     try {
-      if (editingRequisition.id) {
-        const { businessId, ...updateData } = requisitionData;
-        await updateDoc(doc(db, 'requests', editingRequisition.id), updateData);
-        toast({ title: "Requisition Updated" });
-      } else {
-        await addDoc(collection(db, 'requests'), requisitionData);
-        toast({ title: "Requisition Created" });
-      }
-      setIsRequisitionDialogOpen(false);
-      setEditingRequisition(null);
-    } catch (error: any) {
-      toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
+        if (editingRequisition.id) {
+            await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
+            toast({ title: "Requisition Updated" });
+        } else {
+            await addDoc(collection(db, 'requests'), requisitionData);
+            toast({ title: "Requisition Created" });
+        }
+        setIsRequisitionDialogOpen(false);
+        setEditingRequisition(null);
+    } catch(error: any) {
+       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
@@ -665,10 +684,7 @@ export default function RequisitionsPage() {
     <div className="space-y-8">
       <PageHeader title="Requests" description="Manage all purchasing requisitions for inventory stock." />
       
-      <DataTable
-        columns={columns}
-        data={tableData}
-      >
+      <DataTable columns={columns} data={tableData}>
         <DataTableToolbar
           filterColumn="description"
           onDelete={handleBulkDelete}
