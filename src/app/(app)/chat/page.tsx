@@ -35,7 +35,7 @@ const EMOJIS = [
 ];
 
 
-export function ChatClient() {
+export default function ChatPage() {
     const { loggedInUser, users, groups, addGroup } = useSettings();
     const { toast } = useToast();
 
@@ -397,7 +397,7 @@ export function ChatClient() {
                                         {msg.replyTo && (<div className="mb-1 rounded-md bg-black/5 dark:bg-white/5 px-2 py-1 text-xs text-muted-foreground w-full"><p className="font-semibold">{msg.replyTo.senderName}</p><p className="truncate">{msg.replyTo.content}</p></div>)}
                                         
                                         <div className="space-y-2">
-                                            {msg.attachments && msg.attachments.length > 0 && <AttachmentPreviewer attachments={msg.attachments} />}
+                                            {msg.attachments && msg.attachments.length > 0 && <AttachmentPreviewer attachments={msg.attachments} inMessage={true} />}
                                             {msg.content && (<div className={`rounded-lg px-3 py-2 break-words ${msg.senderId === loggedInUser?.id ? 'bg-primary text-primary-foreground' : 'bg-muted'}`} dangerouslySetInnerHTML={{ __html: msg.content.replace(/<a /g, '<a target="_blank" rel="noopener noreferrer" ') }} />)}
                                         </div>
                                         <p className="text-xs text-muted-foreground mt-1">{formatDistanceToNowStrict(new Date(msg.timestamp), { addSuffix: true })}</p>
