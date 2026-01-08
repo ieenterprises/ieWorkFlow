@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { CameraCaptureDialog } from '@/components/camera-capture-dialog';
 import { RecordingDialog } from '@/components/recording-dialog';
-import { PageHeader } from '../page-header';
+import { PageHeader } from '@/components/page-header';
 
 type ChatMode = 'individual' | 'group';
 
@@ -269,7 +269,7 @@ export function ChatClient() {
         const batch = writeBatch(db);
         const originalSender = users.find(u => u.id === forwardingMessage.senderId);
         forwardRecipients.forEach(recipientId => {
-            constnewMessageRef = doc(collection(db, 'chatMessages'));
+            const newMessageRef = doc(collection(db, 'chatMessages'));
             const messageData: Omit<ChatMessage, 'id'> = { senderId: loggedInUser.id, receiverId: recipientId, content: `Fwd from ${originalSender?.name || 'Unknown'}: ${forwardingMessage.content}`, timestamp: new Date().toISOString(), isRead: false, businessId: loggedInUser.businessId, attachments: forwardingMessage.attachments };
             batch.set(newMessageRef, messageData);
         });
