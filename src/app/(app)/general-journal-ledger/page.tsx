@@ -672,6 +672,7 @@ export default function GeneralJournalLedgerPage() {
             requesterName: users.find(u => u.id === req.requestedById)?.name,
             assigneeName: fullAssigneeName || 'Unassigned',
             approvedByName,
+            currentAssigneeNames,
         }
     });
   }, [generalJournalLedgerEntries, jobOrders, users]);
@@ -1038,12 +1039,19 @@ export default function GeneralJournalLedgerPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === entryToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(entryToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {
-                            (entryToPreview.assignedToIds || [])
-                              .map(id => users.find(u => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(', ') || 'N/A'
-                          }
+                          <span className="font-semibold">Assigned To:</span> {(() => {
+                            const approvalNames = (entryToPreview.approvals || []).map(approval => approval.userName).filter(Boolean);
+                            const currentAssigneeNames = (entryToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
+                            let fullAssigneeName = approvalNames.join(' -> ');
+                            if (entryToPreview.status !== 'Approved' && entryToPreview.status !== 'Rejected' && entryToPreview.status !== 'Completed' && currentAssigneeNames.length > 0) {
+                                if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+                                  fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+                                } else if (currentAssigneeNames.length > 1) {
+                                  fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
+                                }
+                            }
+                            return fullAssigneeName || 'N/A';
+                        })()}
                       </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === entryToPreview.approvedById)?.name || 'N/A'}
@@ -1180,5 +1188,3 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
-
-    

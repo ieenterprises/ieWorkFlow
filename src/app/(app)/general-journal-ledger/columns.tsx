@@ -23,6 +23,7 @@ export type GeneralJournalLedgerRow = GeneralJournalLedgerEntry & {
   requesterName?: string;
   assigneeName?: string;
   approvedByName?: string;
+  currentAssigneeNames?: string[];
 }
 
 type GetColumnsProps = {
@@ -102,8 +103,15 @@ export const getColumns = ({
     accessorKey: "status",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
     cell: ({ row }) => {
-      const status = row.original.status;
-      const variant = status === 'Approved' ? 'default' : status === 'Completed' ? 'secondary' : 'outline';
+      const { status, currentAssigneeNames = [] } = row.original;
+      let variant: "outline" | "secondary" | "default" = "outline";
+      if (status === 'Approved') variant = 'default';
+      else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
+      
+      if ((status === 'Pending' || status === 'For Review') && currentAssigneeNames.length > 0) {
+          return <Badge variant={variant}>{status} with {currentAssigneeNames.join(', ')}</Badge>
+      }
+
       return <Badge variant={variant}>{status}</Badge>
     },
     filterFn: (row, id, value) => {

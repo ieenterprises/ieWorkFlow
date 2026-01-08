@@ -28,6 +28,7 @@ export type RequisitionRow = Request & {
   assigneeName?: string;
   approvedByName?: string;
   amountPaid: number;
+  currentAssigneeNames?: string[];
 }
 
 type GetColumnsProps = {
@@ -38,6 +39,7 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     onPreviewRequest: (request: Request) => void;
+    onMoveToInventory: (requisitionId: string) => void;
 }
 
 export const getColumns = ({
@@ -48,6 +50,7 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteRequisition,
     onPreviewRequest,
+    onMoveToInventory,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -143,10 +146,15 @@ export const getColumns = ({
             accessorKey: "status",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
-                const status = row.original.status;
+                const { status, currentAssigneeNames = [] } = row.original;
                 let variant: "outline" | "secondary" | "default" = "outline";
                 if (status === 'Approved') variant = 'default';
                 else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
+                
+                if ((status === 'Pending' || status === 'For Review') && currentAssigneeNames.length > 0) {
+                    return <Badge variant={variant}>{status} with {currentAssigneeNames.join(', ')}</Badge>
+                }
+
                 return <Badge variant={variant}>{status}</Badge>
             },
              filterFn: (row, id, value) => {
@@ -173,6 +181,17 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
+                            </DropdownMenuItem>
+                             <DropdownMenuItem
+                                onClick={() => onMoveToInventory(requisition.id)}
+                                disabled={requisition.isMovedToInventory}
+                            >
+                                <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
+                            >
+                                <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {canEditOrDelete && (
                                 <>

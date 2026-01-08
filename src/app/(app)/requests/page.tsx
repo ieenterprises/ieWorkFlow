@@ -62,7 +62,7 @@ import { Badge } from "@/components/ui/badge";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-const EMPTY_REQUEST: Partial<Request> = {
+const EMPTY_REQUISITION: Partial<Request> = {
   purchaseOrderNumber: '',
   jobOrderId: "",
   requestedById: "",
@@ -195,11 +195,11 @@ export default function RequisitionsPage() {
         let fullAssigneeName = approvalNames.join(' -> ');
         if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
             // Check if the last approver is the same as the first current assignee to avoid duplication
-            if (approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+            if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
               fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
             } else if (currentAssigneeNames.length > 1) {
               // Handle cases where there are multiple current assignees and the first one is a duplicate
-              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.slice(1).join(', ');
+              fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
             }
         }
         
@@ -211,6 +211,7 @@ export default function RequisitionsPage() {
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
           assigneeName: fullAssigneeName || 'Unassigned',
           approvedByName,
+          currentAssigneeNames,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -237,7 +238,7 @@ export default function RequisitionsPage() {
 
   const handleOpenRequisitionDialog = useCallback((requisition: Partial<Request> | null) => {
     const nextPoNumber = generateNewPurchaseNumber();
-    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUEST, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
+    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
     setIsRequisitionDialogOpen(true);
   }, [loggedInUser?.id, generateNewPurchaseNumber]);
@@ -723,6 +724,13 @@ export default function RequisitionsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
                     <div className="space-y-2">
+                        <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
+                        <div className="flex items-center gap-2">
+                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
+                            <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
+                        </div>
+                    </div>
+                     <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
@@ -796,6 +804,52 @@ export default function RequisitionsPage() {
                             </PopoverContent>
                         </Popover>
                     </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
+                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {editingRequisition.vendorName || "Select or create a supplier..."}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                    <CommandInput
+                                        placeholder="Search or type to create..."
+                                        onValueChange={(search) => setNewVendorName(search)}
+                                    />
+                                    <CommandList>
+                                        <CommandEmpty>
+                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
+                                                Create "{newVendorName}"
+                                            </Button>
+                                        </CommandEmpty>
+                                        <CommandGroup>
+                                            {suppliers.map(s => {
+                                                const isSelected = (editingRequisition.vendorId?.split(',') || []).includes(s.id);
+                                                return (
+                                                    <CommandItem
+                                                        key={s.id}
+                                                        value={s.name}
+                                                        onSelect={() => handleSelectVendor(s.id)}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
+                                                        {s.name}
+                                                    </CommandItem>
+                                            )})}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingRequisition.assignedToIds && editingRequisition.assignedToIds.length>0 ? editingRequisition.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingRequisition.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingRequisition(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
@@ -804,16 +858,84 @@ export default function RequisitionsPage() {
                         <Label htmlFor="description">Description</Label>
                         <Textarea 
                             id="description"
-                            placeholder="Provide a brief description for this request..."
+                            placeholder="Provide a brief description for this requisition..."
                             value={editingRequisition.description || ""}
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                             required
                         />
                     </div>
+                     <div className="space-y-2">
+                        <Label htmlFor="payment-status">Payment Status</Label>
+                        <Select
+                            value={editingRequisition.paymentStatus}
+                            onValueChange={(value: PaymentStatus) =>
+                                setEditingRequisition((prev) => ({ ...prev, paymentStatus: value }))
+                            }
+                        >
+                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                     <Separator />
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Payment History</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
+                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.payments || []).length > 0 ? (
+                                (editingRequisition.payments || []).map(p => (
+                                    <div key={p.id} className="flex items-center gap-2">
+                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
+                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                    </div>
+                                ))
+                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                        </div>
+                     </div>
+                     <Separator />
+                     <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Supporting Documents</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
+                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
+                            </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.requestDocuments || []).length > 0 ? (
+                                (editingRequisition.requestDocuments || []).map(doc => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    return (
+                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
+                                            <div className="flex items-center gap-2 overflow-hidden">
+                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                            </div>
+                                        </div>
+                                    )
+                                })
+                            ) : (
+                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
+                            )}
+                        </div>
+                    </div>
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Requested Items</Label>
+                        <Label>Requisitioned Items</Label>
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                             <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                         </Button>
@@ -842,7 +964,7 @@ export default function RequisitionsPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Request</Button>
+                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
             </DialogFooter>
             </>
           )}
@@ -854,7 +976,7 @@ export default function RequisitionsPage() {
           <DialogContent>
               <DialogHeader>
                 <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Request Item</DialogTitle>
+                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
@@ -987,7 +1109,7 @@ export default function RequisitionsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Request Details</DialogTitle>
+                  <DialogTitle>Requisition Details</DialogTitle>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
@@ -1008,10 +1130,10 @@ export default function RequisitionsPage() {
                             const currentAssigneeNames = (requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
                             let fullAssigneeName = approvalNames.join(' -> ');
                             if (requestToPreview.status !== 'Approved' && requestToPreview.status !== 'Rejected' && requestToPreview.status !== 'Completed' && currentAssigneeNames.length > 0) {
-                                if (approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
-                                    fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
+                                if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
+                                  fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
                                 } else if (currentAssigneeNames.length > 1) {
-                                    fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.slice(1).join(', ');
+                                  fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
                                 }
                             }
                             return fullAssigneeName || 'N/A';
@@ -1152,4 +1274,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
