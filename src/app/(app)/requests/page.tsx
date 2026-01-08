@@ -183,17 +183,23 @@ export default function RequisitionsPage() {
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.assignedToIds || [])
+        const assigneeNames = (req.approvals || [])
+            .map(approval => approval.userName)
+            .join(' -> ');
+
+        const currentAssignee = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
             .join(', ');
+
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
+        
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-          assigneeName: assigneeNames || 'Unassigned',
+          assigneeName: assigneeNames ? `${assigneeNames} -> ${currentAssignee}` : currentAssignee || 'Unassigned',
           approvedByName,
         }
       })
@@ -688,16 +694,9 @@ export default function RequisitionsPage() {
         <DataTableToolbar
           filterColumn="description"
           onDelete={handleBulkDelete}
-          statuses={[
-            { value: "Pending", label: "Pending" },
-            { value: "For Review", label: "For Review" },
-            { value: "Approved", label: "Approved" },
-            { value: "Rejected", label: "Rejected" },
-            { value: "Completed", label: "Completed" },
-          ]}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -1168,11 +1167,10 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
                           <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.assignedToIds || [])
-                              .map(id => users.find(u => u.id === id)?.name)
-                              .filter(Boolean)
-                              .join(', ') || 'N/A'
+                            (requestToPreview.approvals || []).map(a => a.userName).join(' -> ') || 'N/A'
                           }
+                          {(requestToPreview.approvals && requestToPreview.approvals.length > 0 && requestToPreview.assignedToIds && requestToPreview.assignedToIds.length > 0) ? ' -> ' : ''}
+                          {(requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).join(', ') || ''}
                       </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
@@ -1309,3 +1307,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
