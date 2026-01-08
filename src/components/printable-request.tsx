@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React from "react";
@@ -23,7 +24,6 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         .map(id => users.find(u => u.id === id)?.name)
         .filter(Boolean)
         .join(', ');
-    const approvedBy = data.approvedById ? users.find(u => u.id === data.approvedById)?.name : 'N/A';
     const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";

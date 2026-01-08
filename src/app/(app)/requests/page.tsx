@@ -98,7 +98,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, jobOrders, users, inventory, loggedInUser, currency, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
   
@@ -672,7 +672,6 @@ export default function RequisitionsPage() {
             { value: "Rejected", label: "Rejected" },
             { value: "Completed", label: "Completed" },
           ]}
-          statusesFilterColumn="status"
         >
             <div className="flex items-center gap-2">
                 <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
