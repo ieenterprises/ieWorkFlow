@@ -287,9 +287,9 @@ export default function RequisitionsPage() {
   const handleDeleteRequisition = async (requisitionId: string) => {
     try {
         await deleteDoc(doc(db, 'requests', requisitionId));
-        toast({ title: "Request Deleted", variant: "destructive" });
+        toast({ title: "Requisition Deleted", variant: "destructive" });
     } catch (error: any) {
-        toast({ title: "Error deleting request", description: error.message, variant: "destructive" });
+        toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
     }
   };
   
@@ -307,7 +307,7 @@ export default function RequisitionsPage() {
       });
     } catch (error: any) {
       toast({
-        title: "Error deleting requests",
+        title: "Error deleting requisitions",
         description: error.message,
         variant: "destructive",
       });
@@ -614,7 +614,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -685,7 +685,7 @@ export default function RequisitionsPage() {
       <PageHeader title="Requests" description="Manage all purchasing requests for inventory stock." />
       
       <DataTable columns={columns} data={tableData}>
-        <DataTableToolbar
+        <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
         >
@@ -706,13 +706,6 @@ export default function RequisitionsPage() {
             <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                 <div className="space-y-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
-                        <div className="flex items-center gap-2">
-                            <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
-                            <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
-                        </div>
-                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
@@ -787,52 +780,6 @@ export default function RequisitionsPage() {
                             </PopoverContent>
                         </Popover>
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
-                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.vendorName || "Select or create a supplier..."}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
-                                    <CommandInput
-                                        placeholder="Search or type to create..."
-                                        onValueChange={(search) => setNewVendorName(search)}
-                                    />
-                                    <CommandList>
-                                        <CommandEmpty>
-                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
-                                                Create "{newVendorName}"
-                                            </Button>
-                                        </CommandEmpty>
-                                        <CommandGroup>
-                                            {suppliers.map(s => {
-                                                const isSelected = (editingRequisition.vendorId?.split(',') || []).includes(s.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={s.id}
-                                                        value={s.name}
-                                                        onSelect={() => handleSelectVendor(s.id)}
-                                                    >
-                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
-                                                        {s.name}
-                                                    </CommandItem>
-                                            )})}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
@@ -898,74 +845,6 @@ export default function RequisitionsPage() {
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                             required
                         />
-                    </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="payment-status">Payment Status</Label>
-                        <Select
-                            value={editingRequisition.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingRequisition((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                     <Separator />
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.payments || []).length > 0 ? (
-                                (editingRequisition.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Supporting Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.requestDocuments || []).length > 0 ? (
-                                (editingRequisition.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
-                        </div>
                     </div>
                 </div>
                 <div className="space-y-2">
