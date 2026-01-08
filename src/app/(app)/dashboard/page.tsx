@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect } from 'react';
@@ -10,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { format, formatDistanceToNowStrict, intervalToDuration, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus } from 'lucide-react';
+import { ArrowRight, Check, X, CheckCircle, ArrowRightLeft, PlusCircle, Trash2, ExternalLink, Edit2, FileText, Edit, Eye, Paperclip, Bell, ListChecks, Play, Square, ThumbsDown, UserCheck, Search, ThumbsUp, Send, UserPlus, Loader2 } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -193,7 +192,7 @@ export default function DashboardPage() {
             }));
             
         return [...purchaseRequests, ...pendingAssetReports, ...submittedForReview]
-            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
+            .sort((a, b) => new Date(b.isAssetReport ? (b as AssetReport).requestDate : (b as Request).date).getTime() - new Date(a.isAssetReport ? (a as AssetReport).requestDate : (a as Request).date).getTime());
     }, [loggedInUser, requests, assetReports, jobOrders, users]);
 
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
@@ -211,7 +210,7 @@ export default function DashboardPage() {
                     assignee: { name: approverName },
                 }
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [loggedInUser, requests, jobOrders, users]);
     
     const myReminders = useMemo(() => {
@@ -1351,3 +1350,5 @@ export default function DashboardPage() {
 
     
 
+
+    
