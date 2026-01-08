@@ -172,17 +172,24 @@ export default function RequisitionsPage() {
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.assignedToIds || [])
+        const assigneeNames = (req.approvals || [])
+            .map(approval => approval.userName)
+            .join(' -> ');
+
+        const currentAssignee = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
             .join(', ');
+            
+        const fullAssigneeName = [assigneeNames, currentAssignee].filter(Boolean).join(' -> ');
+
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-          assigneeName: assigneeNames || 'Unassigned',
+          assigneeName: fullAssigneeName || 'Unassigned',
           approvedByName,
         }
       })
@@ -828,7 +835,7 @@ export default function RequisitionsPage() {
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Requisitioned Items</Label>
+                        <Label>Items</Label>
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                             <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                         </Button>
@@ -857,7 +864,7 @@ export default function RequisitionsPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
+                <Button onClick={handleSaveRequisition}>Save Request</Button>
             </DialogFooter>
             </>
           )}
@@ -869,7 +876,7 @@ export default function RequisitionsPage() {
           <DialogContent>
               <DialogHeader>
                 <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
+                    <DialogTitle>Add/Edit Item</DialogTitle>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
@@ -1018,13 +1025,7 @@ export default function RequisitionsPage() {
                       <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
-                          <span className="font-semibold">Assigned To:</span> {
-                            (requestToPreview.approvals || [])
-                              .map(a => a.userName)
-                              .join(' -> ') || 'N/A'
-                          }
-                          {(requestToPreview.approvals && requestToPreview.approvals.length > 0 && requestToPreview.assignedToIds && requestToPreview.assignedToIds.length > 0) ? ' -> ' : ''}
-                          {(requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).join(', ') || ''}
+                          <span className="font-semibold">Assigned To:</span> {tableData.find(d => d.id === requestToPreview.id)?.assigneeName || 'N/A'}
                       </div>
                       <div>
                             <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
