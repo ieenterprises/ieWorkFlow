@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React from "react";
@@ -156,15 +155,29 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         </section>
 
         <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
-            <div className="grid grid-cols-2 gap-16">
-                <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{approvedBy !== 'N/A' ? approvedBy : '____________________'}</p>
-                    <p>Approved By</p>
-                </div>
+            <div className="grid grid-cols-3 gap-8">
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
                     <p className="font-semibold text-sm text-black">{requester?.name || '____________________'}</p>
+                    <p>Requested By</p>
+                </div>
+                {(data.approvals && data.approvals.length > 0) ? (
+                    data.approvals.map((approval, index) => (
+                        <div key={index} className="text-center">
+                            <Separator className="bg-black h-[1px] mb-2"/>
+                            <p className="font-semibold text-sm text-black">{approval.userName}</p>
+                            <p>Approved By</p>
+                        </div>
+                    ))
+                ) : (
+                    <div className="text-center">
+                        <Separator className="bg-black h-[1px] mb-2"/>
+                        <p className="font-semibold text-sm text-black">____________________</p>
+                        <p>Approved By</p>
+                    </div>
+                )}
+                 <div className="text-center">
+                    <Separator className="bg-black h-[1px] mb-2"/>
                     <p>Received By</p>
                 </div>
             </div>
