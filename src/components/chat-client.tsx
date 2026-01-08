@@ -182,12 +182,9 @@ export function ChatClient() {
         try {
             const uploadedAttachments = await Promise.all(
                 (attachments.filter(a => (a as any).source === 'local') as (Attachment & {file: File})[]).map(async (attachment) => {
-                    const folder = `chat_attachments`;
-                    // The creatorId is always the logged in user.
-                    await uploadFile(loggedInUser!.businessId!, folder, attachment.file, (progress) => {
-                        //console.log('uploading...', progress);
-                    });
-                    const fullPath = `${loggedInUser!.businessId}/${folder}/${attachment.file.name}`;
+                    const folder = 'chat_attachments';
+                    await uploadFile(loggedInUser!.businessId!, folder, attachment.file, () => {});
+                    const fullPath = `${folder}/${attachment.file.name}`;
                     const url = await getPublicUrl(loggedInUser!.businessId!, fullPath);
                     return { name: attachment.name, url, contentType: attachment.file.type };
                 })
@@ -276,7 +273,7 @@ export function ChatClient() {
     const handleCreateGroupChat = async () => {
         if (!loggedInUser || groupRecipients.length < 1 || !groupName.trim()) return;
         const allMembers = [loggedInUser, ...groupRecipients];
-        const newGroup: Omit<Group, 'id' | 'businessId'> = { name: groupName.trim(), members: allMembers.map(u => ({ id: u.id, name: u.name, avatar_url: u.avatar_url })), creatorId: loggedInUser.id, businessId: loggedInUser.businessId, createdAt: new Date().toISOString() };
+        const newGroup: Omit<Group, 'id' | 'businessId'> = { name: groupName.trim(), members: allMembers.map(u => ({ id: u.id, name: u.name, avatar_url: u.avatar_url })), creatorId: loggedInUser.id, createdAt: new Date().toISOString() };
         try {
             await addGroup(newGroup);
             setIsGroupChatDialogOpen(false); setGroupRecipients([]); setGroupUserSearch(''); setGroupName('');
@@ -456,4 +453,3 @@ export function ChatClient() {
         </Card>
     );
 }
-
