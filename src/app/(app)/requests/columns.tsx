@@ -38,7 +38,6 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     onPreviewRequest: (request: Request) => void;
-    onMoveToInventory: (requisitionId: string) => void;
 }
 
 export const getColumns = ({
@@ -49,7 +48,6 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteRequisition,
     onPreviewRequest,
-    onMoveToInventory,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -175,11 +173,6 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
-                            >
-                                <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {canEditOrDelete && (
                                 <>
