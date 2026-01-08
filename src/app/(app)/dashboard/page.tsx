@@ -44,7 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
-import { Progress } from '@/components/ui/progress';
+import { Progress } from "@/components/ui/progress";
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
@@ -167,7 +167,11 @@ export default function DashboardPage() {
         if (!loggedInUser) return [];
 
         const purchaseRequests: DashboardRequestRow[] = requests
-            .filter(req => req.assignedToIds?.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review'))
+            .filter(req => {
+                const currentLevel = req.currentApprovalLevel ?? 0;
+                const requiredApprovers = req.approvalHierarchy?.[currentLevel]?.userIds || req.assignedToIds || [];
+                return requiredApprovers.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review');
+            })
             .map(req => ({
                 ...req,
                 jobOrder: jobOrders.find(jo => jo.id === req.jobOrderId),
@@ -261,10 +265,30 @@ export default function DashboardPage() {
             if (request.isAssetReport) {
                 // Asset report approval logic doesn't exist yet, handle later
             } else {
-                await updateDoc(doc(db, 'requests', request.id), { 
-                    status: 'Approved',
-                    approvedById: loggedInUser.id 
-                });
+                const req = request as Request;
+                const currentLevel = req.currentApprovalLevel ?? 0;
+                const nextLevel = currentLevel + 1;
+
+                const newApproval = {
+                    userId: loggedInUser.id,
+                    userName: loggedInUser.name,
+                    date: new Date().toISOString(),
+                };
+                const updatedApprovals = [...(req.approvals || []), newApproval];
+                
+                let updateData: Partial<Request> = {
+                    approvals: updatedApprovals,
+                    currentApprovalLevel: nextLevel,
+                };
+                
+                if (!req.approvalHierarchy || nextLevel >= req.approvalHierarchy.length) {
+                    updateData.status = 'Approved';
+                    updateData.approvedById = loggedInUser.id; // final approver
+                } else {
+                    updateData.assignedToIds = req.approvalHierarchy[nextLevel].userIds;
+                }
+
+                await updateDoc(doc(db, 'requests', request.id), updateData);
                 toast({ title: 'Request Approved' });
             }
         } catch (error: any) {
@@ -282,8 +306,8 @@ export default function DashboardPage() {
             if (request.isAssetReport) {
                 // Asset report rejection logic
             } else {
-                await deleteDoc(doc(db, 'requests', request.id));
-                toast({ title: 'Request Rejected & Deleted', variant: 'destructive' });
+                await updateDoc(doc(db, 'requests', request.id), { status: 'Rejected' });
+                toast({ title: 'Request Rejected', variant: 'destructive' });
             }
         } catch (error: any) {
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
@@ -294,14 +318,30 @@ export default function DashboardPage() {
     };
     
     const handleReassign = async () => {
-        if (!reviewingRequest || !reassigningTo || reviewingRequest.isAssetReport) return;
+        if (!reviewingRequest || !reassigningTo || !loggedInUser) return;
         
         setIsSubmitting(true);
         try {
-            await updateDoc(doc(db, 'requests', reviewingRequest.id), {
-                assignedToIds: [reassigningTo]
-            });
-            toast({ title: 'Request Re-assigned' });
+            if (reviewingRequest.isAssetReport) {
+                 await updateDoc(doc(db, 'asset_reports', reviewingRequest.id), {
+                    assignedToIds: [reassigningTo]
+                });
+            } else {
+                const req = reviewingRequest as Request;
+                const newApproval = {
+                    userId: loggedInUser.id,
+                    userName: loggedInUser.name,
+                    date: new Date().toISOString(),
+                };
+                const updatedApprovals = [...(req.approvals || []), newApproval];
+                
+                await updateDoc(doc(db, 'requests', reviewingRequest.id), {
+                    approvals: updatedApprovals,
+                    assignedToIds: [reassigningTo],
+                    status: 'For Review', // Ensure it stays in review
+                });
+            }
+            toast({ title: 'Request Approved & Re-assigned' });
         } catch (error: any) {
             toast({ title: 'Error re-assigning request', description: error.message, variant: 'destructive' });
         } finally {
@@ -1027,7 +1067,7 @@ export default function DashboardPage() {
                              <AlertDialogContent>
                                 <AlertDialogHeader>
                                     <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                                    <AlertDialogDescription>This action will reject and delete the request permanently.</AlertDialogDescription>
+                                    <AlertDialogDescription>This action will reject the request.</AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                     <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -1049,11 +1089,11 @@ export default function DashboardPage() {
             <Dialog open={isReassignDialogOpen} onOpenChange={setIsReassignDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Move / Re-assign Request</DialogTitle>
-                        <DialogDescription>Select a new user to assign this request to for approval.</DialogDescription>
+                        <DialogTitle>Approve & Re-assign Request</DialogTitle>
+                        <DialogDescription>Your approval will be recorded. Select the next user to review this request.</DialogDescription>
                     </DialogHeader>
                     <div className="py-4 space-y-4">
-                        <Label htmlFor="reassign-to">Assign To</Label>
+                        <Label htmlFor="reassign-to">Next Approver</Label>
                         <Select onValueChange={setReassigningTo}>
                             <SelectTrigger id="reassign-to">
                                 <SelectValue placeholder="Select a user..." />
@@ -1350,5 +1390,7 @@ export default function DashboardPage() {
 
     
 
+
+    
 
     
