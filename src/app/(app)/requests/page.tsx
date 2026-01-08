@@ -183,23 +183,17 @@ export default function RequisitionsPage() {
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const assigneeNames = (req.approvals || [])
-            .map(approval => approval.userName)
-            .join(' -> ');
-
-        const currentAssignee = (req.assignedToIds || [])
+        const assigneeNames = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
             .filter(Boolean)
             .join(', ');
-
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
-        
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-          assigneeName: assigneeNames ? `${assigneeNames} -> ${currentAssignee}` : currentAssignee || 'Unassigned',
+          assigneeName: assigneeNames || 'Unassigned',
           approvedByName,
         }
       })
@@ -278,24 +272,24 @@ export default function RequisitionsPage() {
     try {
         if (editingRequisition.id) {
             await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
-            toast({ title: "Requisition Updated" });
+            toast({ title: "Request Updated" });
         } else {
             await addDoc(collection(db, 'requests'), requisitionData);
-            toast({ title: "Requisition Created" });
+            toast({ title: "Request Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
-       toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
+       toast({ title: "Error saving request", description: error.message, variant: "destructive" });
     }
   };
 
   const handleDeleteRequisition = async (requisitionId: string) => {
     try {
         await deleteDoc(doc(db, 'requests', requisitionId));
-        toast({ title: "Requisition Deleted", variant: "destructive" });
+        toast({ title: "Request Deleted", variant: "destructive" });
     } catch (error: any) {
-        toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
+        toast({ title: "Error deleting request", description: error.message, variant: "destructive" });
     }
   };
   
@@ -308,12 +302,12 @@ export default function RequisitionsPage() {
     try {
       await batch.commit();
       toast({
-        title: `${selectedIds.length} requisition(s) deleted`,
+        title: `${selectedIds.length} request(s) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
       toast({
-        title: "Error deleting requisitions",
+        title: "Error deleting requests",
         description: error.message,
         variant: "destructive",
       });
@@ -604,9 +598,9 @@ export default function RequisitionsPage() {
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
         await updateDoc(doc(db, 'requests', requisitionId), { isStockRequisition: true });
-        toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
+        toast({ title: "Request Marked for Stocking", description: "This will now appear in the inventory page." });
     } catch (error: any) {
-        toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
+        toast({ title: "Error", description: "Could not mark request for stocking.", variant: "destructive" });
     }
   };
 
@@ -620,7 +614,7 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, loggedInUser]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -688,7 +682,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requests" description="Manage all purchasing requisitions for inventory stock." />
+      <PageHeader title="Requests" description="Manage all purchasing requests for inventory stock." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar
@@ -705,8 +699,8 @@ export default function RequisitionsPage() {
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
-             <DialogDescription>Create a requisition to replenish inventory stock.</DialogDescription>
+            <DialogTitle>{editingRequisition?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
+             <DialogDescription>Create a request to replenish inventory stock.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
@@ -1005,7 +999,7 @@ export default function RequisitionsPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
+                <Button onClick={handleSaveRequisition}>Save Request</Button>
             </DialogFooter>
             </>
           )}
@@ -1150,7 +1144,7 @@ export default function RequisitionsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Requisition Details</DialogTitle>
+                  <DialogTitle>Request Details</DialogTitle>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
@@ -1307,4 +1301,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
