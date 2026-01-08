@@ -663,7 +663,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Manage all purchasing requisitions for inventory stock." />
+      <PageHeader title="Requests" description="Manage all purchasing requisitions for inventory stock." />
       
       <DataTable
         columns={columns}
