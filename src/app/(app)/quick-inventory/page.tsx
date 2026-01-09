@@ -137,6 +137,7 @@ export default function QuickEntryPage() {
 
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
+    const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
 
     const streamRef = useRef<MediaStream | null>(null);
     
@@ -201,7 +202,7 @@ export default function QuickEntryPage() {
                 throw new Error('Camera not supported');
             }
 
-            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
             streamRef.current = stream;
             setHasCameraPermission(true);
     
@@ -224,7 +225,7 @@ export default function QuickEntryPage() {
         return () => {
            stopCamera();
         };
-    }, [step, toast, stopCamera]);
+    }, [step, toast, stopCamera, facingMode]);
     
     const handleSnap = () => {
         if (videoRef.current && canvasRef.current) {
@@ -423,7 +424,7 @@ export default function QuickEntryPage() {
             date: new Date().toISOString(),
             status: 'Pending',
             items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
-            totalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
+            totalCost: items.reduce((acc, item) => acc + item.quantity * item.price, 0),
             description: description || `Quick Entry for ${items.length} item(s)`,
             requestDocuments: getSelectedDocuments(),
             isStockRequisition: jobAssociationId === 'FOR_STOCK',
@@ -601,6 +602,14 @@ export default function QuickEntryPage() {
                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-4">
                                    {!getCapturedImage() ? <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button> : <Button onClick={handleRetake} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>}
                                </div>
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    className="absolute top-2 right-2"
+                                    onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                                >
+                                    <RefreshCcw className="h-4 w-4" />
+                                </Button>
                             </div>
                         )}
                         {(step === 2 || step === 3) && getCapturedImage() && !getUploadedImageUrl() && (

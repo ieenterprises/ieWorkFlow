@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -71,6 +72,7 @@ export function DocumentUploadDialog({
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -145,7 +147,7 @@ export function DocumentUploadDialog({
                 if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                     throw new Error('Camera not supported');
                 }
-                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
                 streamRef.current = stream;
                 setHasCameraPermission(true);
                 if (videoRef.current) {
@@ -161,7 +163,7 @@ export function DocumentUploadDialog({
         }
     };
     startCamera();
-  }, [isCameraOpen, stopCamera, toast]);
+  }, [isCameraOpen, stopCamera, toast, facingMode]);
   
 
   const resetState = () => {
@@ -267,6 +269,14 @@ export function DocumentUploadDialog({
                     <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
                     <canvas ref={canvasRef} className="hidden" />
                     {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        className="absolute top-2 right-2"
+                        onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                    >
+                        <RefreshCcw className="h-4 w-4" />
+                    </Button>
                 </div>
                  <div className="flex justify-center gap-4">
                     {!capturedImage ? (
