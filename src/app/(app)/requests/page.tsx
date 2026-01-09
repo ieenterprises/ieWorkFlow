@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -698,7 +697,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions" description="Create and manage all material and service requests." />
+      <PageHeader title="Requests" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -706,7 +705,7 @@ export default function RequisitionsPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -715,8 +714,8 @@ export default function RequisitionsPage() {
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
-             <DialogDescription>Create a requisition for items or services.</DialogDescription>
+            <DialogTitle>{editingRequisition?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
+             <DialogDescription>Create a request for items or services.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
@@ -863,35 +862,7 @@ export default function RequisitionsPage() {
                             required
                         />
                     </div>
-                </div>
-                <div className="space-y-2">
-                   <div className="flex justify-between items-center">
-                        <Label>Requisitioned Items</Label>
-                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                        </Button>
-                    </div>
-                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingRequisition.items?.map(item => (
-                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                <div>
-                                    <p className="font-medium">{item.name}</p>
-                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                </div>
-                                <div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                </div>
-                            </div>
-                        ))}
-                         {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                        )}
-                    </div>
-                     <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                    </div>
-                    {editingRequisition.id && (
+                     {editingRequisition.id && (
                         <>
                             <Separator className="my-4" />
                             <div className="space-y-2">
@@ -933,7 +904,7 @@ export default function RequisitionsPage() {
                                     ))}
                                 </div>
                             </div>
-                            <div className="space-y-2">
+                             <div className="space-y-2">
                                 <div className="flex justify-between items-center">
                                     <Label>Supporting Documents</Label>
                                     <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
@@ -953,6 +924,34 @@ export default function RequisitionsPage() {
                             </div>
                         </>
                     )}
+                </div>
+                <div className="space-y-2">
+                   <div className="flex justify-between items-center">
+                        <Label>Requisitioned Items</Label>
+                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                        </Button>
+                    </div>
+                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                        {editingRequisition.items?.map(item => (
+                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                <div>
+                                    <p className="font-medium">{item.name}</p>
+                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                </div>
+                                <div>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                </div>
+                            </div>
+                        ))}
+                         {(!editingRequisition.items || editingRequisition.items.length === 0) && (
+                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                        )}
+                    </div>
+                     <div className="flex justify-end font-bold text-lg pr-2">
+                        Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                    </div>
                 </div>
             </div>
             <DialogFooter>
@@ -1267,3 +1266,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    
