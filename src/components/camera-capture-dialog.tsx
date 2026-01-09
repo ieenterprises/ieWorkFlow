@@ -30,6 +30,7 @@ interface CameraCaptureDialogProps {
 export function CameraCaptureDialog({ open, onOpenChange, onCapture }: CameraCaptureDialogProps) {
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -48,11 +49,12 @@ export function CameraCaptureDialog({ open, onOpenChange, onCapture }: CameraCap
     const startCamera = async () => {
         if (open) {
             setCapturedImage(null); // Reset on open
+            stopCamera();
             try {
                 if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                     throw new Error('Camera not supported');
                 }
-                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
                 streamRef.current = stream;
                 setHasCameraPermission(true);
                 if (videoRef.current) {
@@ -68,7 +70,7 @@ export function CameraCaptureDialog({ open, onOpenChange, onCapture }: CameraCap
     startCamera();
 
     return () => stopCamera();
-  }, [open, stopCamera]);
+  }, [open, facingMode, stopCamera]);
   
   const handleSnap = () => {
     if (videoRef.current && canvasRef.current) {
@@ -99,7 +101,7 @@ export function CameraCaptureDialog({ open, onOpenChange, onCapture }: CameraCap
        if (open) {
             const startCamera = async () => {
                 try {
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
                     streamRef.current = stream;
                     setHasCameraPermission(true);
                     if (videoRef.current) {
@@ -129,6 +131,14 @@ export function CameraCaptureDialog({ open, onOpenChange, onCapture }: CameraCap
                 <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
                 <canvas ref={canvasRef} className="hidden" />
                 {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
+                <Button
+                    variant="outline"
+                    size="icon"
+                    className="absolute top-2 right-2"
+                    onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                >
+                    <RefreshCcw className="h-4 w-4" />
+                </Button>
             </div>
         </div>
         <DialogFooter>

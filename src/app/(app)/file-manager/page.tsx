@@ -100,6 +100,7 @@ export default function FileManagerPage() {
     const [isCameraOpen, setIsCameraOpen] = useState(false);
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
     const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
+    const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
@@ -135,11 +136,12 @@ export default function FileManagerPage() {
     useEffect(() => {
         const startCamera = async () => {
             if (isCameraOpen) {
+                stopCamera(); // Ensure previous stream is stopped before starting a new one
                 try {
                     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                         throw new Error('Camera not supported');
                     }
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
                     streamRef.current = stream;
                     setHasCameraPermission(true);
                     if (videoRef.current) {
@@ -155,7 +157,7 @@ export default function FileManagerPage() {
             }
         };
         startCamera();
-    }, [isCameraOpen, stopCamera, toast]);
+    }, [isCameraOpen, facingMode, stopCamera, toast]);
 
     useEffect(() => {
         if (!loadingUser && businessId) {
@@ -480,6 +482,14 @@ export default function FileManagerPage() {
                                 <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
                                 <canvas ref={canvasRef} className="hidden" />
                                 {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    className="absolute top-2 right-2"
+                                    onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                                >
+                                    <RefreshCcw className="h-4 w-4" />
+                                </Button>
                             </div>
                             <div className="flex justify-center gap-4">
                                 {!capturedImage ? (
@@ -547,3 +557,4 @@ export default function FileManagerPage() {
         </div>
     );
 }
+

@@ -5,7 +5,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import { Mic, Video, Square, Circle, Send } from "lucide-react";
+import { Mic, Video, Square, Circle, Send, RefreshCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface RecordingDialogProps {
@@ -26,6 +26,7 @@ export function RecordingDialog({ open, onOpenChange, onSend }: RecordingDialogP
     const [recordingTime, setRecordingTime] = useState(0);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
     const [recordType, setRecordType] = useState<'audio' | 'video'>('audio');
+    const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
 
     const cleanupStream = useCallback(() => {
         if (streamRef.current) {
@@ -55,7 +56,7 @@ export function RecordingDialog({ open, onOpenChange, onSend }: RecordingDialogP
         cleanupRecording();
         try {
             const constraints = type === 'video' 
-                ? { video: true, audio: true } 
+                ? { video: { facingMode }, audio: true } 
                 : { audio: true, video: false };
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
             streamRef.current = stream;
@@ -67,7 +68,7 @@ export function RecordingDialog({ open, onOpenChange, onSend }: RecordingDialogP
             console.error("Error accessing media devices:", error);
             setHasPermission(false);
         }
-    }, [cleanupStream, cleanupRecording]);
+    }, [cleanupStream, cleanupRecording, facingMode]);
 
     useEffect(() => {
         if (open) {
@@ -175,13 +176,23 @@ export function RecordingDialog({ open, onOpenChange, onSend }: RecordingDialogP
                              <div className="w-full px-4">
                                 <audio src={URL.createObjectURL(recordedBlob)} controls className="w-full" />
                             </div>
-                        )}
+                         )}
 
                         {isRecording && (
                             <div className="absolute top-2 left-2 flex items-center gap-2 bg-black/50 text-white px-2 py-1 rounded-md text-xs">
                                 <Circle className="h-3 w-3 fill-red-500 text-red-500" />
                                 {new Date(recordingTime * 1000).toISOString().substr(14, 5)}
                             </div>
+                        )}
+                         {recordType === 'video' && !isRecording && (
+                             <Button
+                                variant="outline"
+                                size="icon"
+                                className="absolute top-2 right-2"
+                                onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                            >
+                                <RefreshCcw className="h-4 w-4" />
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -214,4 +225,3 @@ export function RecordingDialog({ open, onOpenChange, onSend }: RecordingDialogP
         </Dialog>
     );
 }
-
