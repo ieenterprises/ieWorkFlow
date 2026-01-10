@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -101,6 +100,9 @@ type SettingsContextType = {
     addWorkshopStage: (stage: Omit<WorkshopStage, 'id' | 'businessId'>) => Promise<void>;
     updateWorkshopStage: (id: string, stage: Partial<WorkshopStage>) => Promise<void>;
     deleteWorkshopStage: (id: string) => Promise<boolean>;
+    addCertificateStatusOption: (option: Omit<CertificateStatusOption, 'id'>) => Promise<void>;
+    updateCertificateStatusOption: (id: string, option: Partial<CertificateStatusOption>) => Promise<void>;
+    deleteCertificateStatusOption: (id: string) => Promise<void>;
     setReceiptSettings: (value: React.SetStateAction<Record<string, ReceiptSettings>>) => void;
     addPaymentType: (pt: Omit<PaymentType, 'id' | 'businessId'>) => Promise<void>;
     updatePaymentType: (id: string, pt: Partial<PaymentType>) => Promise<void>;
@@ -136,7 +138,10 @@ type SettingsContextType = {
     deleteReminder: (id: string) => Promise<void>;
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
-    addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<void>;
+    addTodo: (todo: Omit<Todo, 'id' | 'businessId' | 'userId'>) => Promise<void>;
+    updateTodo: (id: string, todo: Partial<Todo>) => Promise<void>;
+    deleteTodo: (id: string) => Promise<void>;
+    addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<any>;
     updateAssetReport: (id: string, report: Partial<AssetReport>) => Promise<void>;
     deleteAssetReport: (id: string) => Promise<void>;
     generateAccessCode: () => Promise<AccessCode | null>;
@@ -713,6 +718,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
     const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
 
+    const addTodo = async (todoData: Omit<Todo, 'id' | 'businessId' | 'userId'>) => {
+        if (!loggedInUser) return;
+        await addDoc(collection(db, 'todos'), { 
+            ...todoData, 
+            userId: loggedInUser.id, 
+            businessId: loggedInUser.businessId 
+        });
+    };
+    const updateTodo = updateDocFactory('todos');
+    const deleteTodo = deleteDocFactory('todos');
     
     const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
@@ -815,6 +830,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addAssetReport = addDocFactory('asset_reports');
     const updateAssetReport = updateDocFactory('asset_reports');
     const deleteAssetReport = deleteDocFactory('asset_reports');
+    const addCertificateStatusOption = addDocFactory('certificate_status_options');
+    const updateCertificateStatusOption = updateDocFactory('certificate_status_options');
+    const deleteCertificateStatusOption = deleteDocFactory('certificate_status_options');
     
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
         (value: React.SetStateAction<T[]>) => {
@@ -982,7 +1000,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         complaints, addComplaint, updateComplaint, deleteComplaint,
         reminders, addReminder, updateReminder, deleteReminder,
         tasks, addTask, updateTask,
-        todos,
+        todos, addTodo, updateTodo, deleteTodo,
         note, setNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         sales, setSales,
@@ -993,6 +1011,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         shifts,
         accessCodes,
         workshopSettings, setWorkshopSettings,
+        addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem,
         generateAccessCode,
@@ -1028,5 +1047,7 @@ export function useSettings() {
     }
     return context;
 }
+
+    
 
     
