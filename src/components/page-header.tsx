@@ -7,7 +7,6 @@ import { RefreshCw, Loader2, Menu } from "lucide-react";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { NavigationModal } from "./navigation-modal";
 
 type PageHeaderProps = {
   title: string;
@@ -18,7 +17,6 @@ type PageHeaderProps = {
 
 export function PageHeader({ title, description, className, children }: PageHeaderProps) {
     const [isSyncing, setIsSyncing] = useState(false);
-    const [isNavModalOpen, setIsNavModalOpen] = useState(false);
     const { toast } = useToast();
     const isOnline = useOnlineStatus();
 
@@ -45,17 +43,12 @@ export function PageHeader({ title, description, className, children }: PageHead
         </div>
         <div className="flex items-center gap-2">
             {children}
-            <Button onClick={() => setIsNavModalOpen(true)} variant="outline" size="sm">
-                <Menu className="mr-2 h-4 w-4" />
-                Menu
-            </Button>
             <Button onClick={handleSync} variant="outline" size="sm" disabled={isSyncing}>
                 {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Sync Data
             </Button>
         </div>
     </div>
-    <NavigationModal open={isNavModalOpen} onOpenChange={setIsNavModalOpen} />
     </>
   );
 }
