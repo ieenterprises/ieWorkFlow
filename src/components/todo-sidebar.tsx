@@ -40,8 +40,13 @@ import { formatDistanceToNow } from "date-fns";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
   const { 
-    todos, 
+    todos,
+    addTodo,
+    updateTodo,
+    deleteTodo,
     notes,
+    addNote,
+    deleteNote,
     loggedInUser,
     assetReports,
     addAssetReport, 
@@ -50,12 +55,6 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     users, 
     addReminder,
     deleteAssetReport,
-    addTodo,
-    updateTodo,
-    deleteTodo,
-    addNote,
-    deleteNote,
-    setNotes
   } = useSettings();
   
   const [newTodoTitle, setNewTodoTitle] = useState("");
@@ -505,5 +504,3 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     </Sheet>
   );
 }
-
-    
