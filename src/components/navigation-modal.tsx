@@ -8,10 +8,22 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star, LogOut } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+
 
 type NavItem = {
   href: string;
@@ -55,7 +67,7 @@ const allNavItems: NavItem[] = [
 
 export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
   const pathname = usePathname();
-  const { loggedInUser, featureSettings, workshopSettings, businessProfile } = useSettings();
+  const { loggedInUser, featureSettings, workshopSettings, businessProfile, logout } = useSettings();
   const [isSyncing, setIsSyncing] = useState(false);
   const { toast } = useToast();
   const isOnline = useOnlineStatus();
@@ -75,6 +87,11 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
       });
 
       window.location.reload();
+  };
+  
+  const handleLogout = async () => {
+    await logout();
+    onOpenChange(false);
   };
 
   const hasPermission = (item: NavItem) => {
@@ -159,7 +176,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
                   </Link>
                 </Button>
               ))}
-              {canAccessSettings && !loggedInUser?.isSuperAdmin && (
+              {canAccessSettings && (
                  <Button
                   variant={pathname === "/settings" ? "secondary" : "ghost"}
                   className="justify-start"
@@ -174,11 +191,31 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
             </div>
           </ScrollArea>
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex-col gap-2">
             <Button onClick={handleSync} variant="outline" size="sm" className="w-full" disabled={isSyncing}>
                 {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Sync Data
             </Button>
+            <AlertDialog>
+                <AlertDialogTrigger asChild>
+                    <Button variant="destructive" size="sm" className="w-full">
+                        <LogOut className="mr-2 h-4 w-4" />
+                        Log Out
+                    </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This will end your current session and you will be returned to the sign-in screen.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleLogout}>Log Out</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </DialogFooter>
       </DialogContent>
     </Dialog>
