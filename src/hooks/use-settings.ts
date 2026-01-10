@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Todo, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport } from "@/lib/types";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -76,7 +76,6 @@ type SettingsContextType = {
     complaints: Complaint[];
     reminders: Reminder[];
     tasks: Task[];
-    todos: Todo[];
     notes: Note[];
     assetReports: AssetReport[];
     sales: Sale[];
@@ -90,7 +89,7 @@ type SettingsContextType = {
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
-    setNotes: React.Dispatch<React.SetStateAction<Note[]>>;
+    setNotes: (value: React.SetStateAction<Note[]>) => void;
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
@@ -139,9 +138,6 @@ type SettingsContextType = {
     deleteReminder: (id: string) => Promise<void>;
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
-    addTodo: (todo: Omit<Todo, 'id' | 'businessId' | 'userId'>) => Promise<void>;
-    updateTodo: (id: string, todo: Partial<Todo>) => Promise<void>;
-    deleteTodo: (id: string) => Promise<void>;
     addNote: (note: Omit<Note, 'id' | 'businessId' | 'userId'>) => Promise<void>;
     deleteNote: (id: string) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<any>;
@@ -266,7 +262,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [complaints, setComplaintsState] = useState<Complaint[]>([]);
     const [reminders, setRemindersState] = useState<Reminder[]>([]);
     const [tasks, setTasksState] = useState<Task[]>([]);
-    const [todos, setTodosState] = useState<Todo[]>([]);
     const [notes, setNotesState] = useState<Note[]>([]);
     const [assetReports, setAssetReportsState] = useState<AssetReport[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
@@ -483,14 +478,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     subscriptions.push(settingsUnsub);
                     
                     // Todos & Note (user-specific)
-                    const todosQuery = query(collection(db, 'todos'), where("userId", "==", user.uid));
-                    const todosUnsub = onSnapshot(todosQuery, (snapshot) => {
-                        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Todo));
-                        data.sort((a,b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-                        setTodosState(data);
-                    }, (error) => console.error("Error fetching todos:", error));
-                    subscriptions.push(todosUnsub);
-
                     const noteQuery = query(collection(db, 'notes'), where("userId", "==", user.uid));
                     const noteUnsub = onSnapshot(noteQuery, (snapshot) => {
                         const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Note));
@@ -508,7 +495,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setGeneralJournalLedgerEntriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
-                    setTodosState, setNotesState, setAssetReportsState,
+                    setNotesState, setAssetReportsState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
@@ -718,16 +705,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
     const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
 
-    const addTodo = async (todoData: Omit<Todo, 'id' | 'businessId' | 'userId'>) => {
-        if (!loggedInUser) return;
-        await addDoc(collection(db, 'todos'), { 
-            ...todoData, 
-            userId: loggedInUser.id, 
-            businessId: loggedInUser.businessId 
-        });
-    };
-    const updateTodo = updateDocFactory('todos');
-    const deleteTodo = deleteDocFactory('todos');
     const addNote = async (noteData: Omit<Note, 'id' | 'businessId' | 'userId'>) => {
         if (!loggedInUser) return;
         await addDoc(collection(db, 'notes'), {
@@ -1009,7 +986,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         complaints, addComplaint, updateComplaint, deleteComplaint,
         reminders, addReminder, updateReminder, deleteReminder,
         tasks, addTask, updateTask,
-        todos, addTodo, updateTodo, deleteTodo,
         notes, setNotes: setNotesState, addNote, deleteNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         sales, setSales,
@@ -1062,3 +1038,4 @@ export function useSettings() {
     
 
     
+

@@ -962,7 +962,7 @@ export type TablesInsert<
     ? I
     : never
   : PublicTableNameOrOptions extends keyof Database["public"]["Tables"]
-  ? Database["public"]["Tables"][PublicTableNameOrOptions] extends {
+  ? Database[PublicTableNameOrOptions] extends {
       Insert: infer I
     }
     ? I

@@ -1,23 +1,24 @@
 
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { useState, useMemo } from "react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PlusCircle, Trash2, Save } from "lucide-react";
+import { Trash2, Save } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { type Todo, type Subtask, type Note, AssetReport, Request } from "@/lib/types";
-import { db } from "@/lib/firebase";
-import { collection, addDoc, updateDoc, doc, deleteDoc, setDoc } from "firebase/firestore";
+import { type Note, AssetReport, Request } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Card, CardContent } from "./ui/card";
 import { Textarea } from "./ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Card, CardContent } from "./ui/card";
+import { ChevronsUpDown, Check, Send } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,21 +30,10 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { ChevronsUpDown, Check } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { cn } from "@/lib/utils";
-import { Send } from "lucide-react";
-import { Separator } from "./ui/separator";
-import { formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
   const { 
-    todos,
-    addTodo,
-    updateTodo,
-    deleteTodo,
     notes,
     addNote,
     deleteNote,
@@ -57,9 +47,6 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     deleteAssetReport,
   } = useSettings();
   
-  const [newTodoTitle, setNewTodoTitle] = useState("");
-  const [newTodoDescription, setNewTodoDescription] = useState("");
-  const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
   const [newNoteContent, setNewNoteContent] = useState("");
   const { toast } = useToast();
 
@@ -80,60 +67,6 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         name: req.description || 'Unnamed Asset',
       }));
   }, [requests, expenseCategories]);
-
-  const handleAddTodoSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newTodoTitle.trim() === "") return;
-    try {
-        await addTodo({
-            title: newTodoTitle,
-            description: newTodoDescription,
-            subtasks: [],
-            createdAt: new Date().toISOString()
-        });
-        setNewTodoTitle("");
-        setNewTodoDescription("");
-    } catch(error) {
-        toast({ title: "Error", description: "Could not add task.", variant: "destructive" });
-    }
-  };
-
-  const handleAddSubtaskSubmit = async (todoId: string) => {
-    const text = newSubtaskText[todoId];
-    if (!text || text.trim() === "") return;
-
-    const todo = todos.find(t => t.id === todoId);
-    if (!todo) return;
-
-    const newSubtask: Subtask = {
-        id: `sub_${Date.now()}`,
-        text: text,
-        completed: false
-    };
-
-    try {
-        await updateTodo(todoId, { subtasks: [...todo.subtasks, newSubtask] });
-        setNewSubtaskText(prev => ({...prev, [todoId]: ''}));
-    } catch (error) {
-        toast({ title: "Error", description: "Could not add subtask.", variant: "destructive" });
-    }
-  };
-
-  const handleToggleSubtask = async (todoId: string, subtaskId: string) => {
-    const todo = todos.find(t => t.id === todoId);
-    if (!todo) return;
-    const updatedSubtasks = todo.subtasks.map(sub => 
-        sub.id === subtaskId ? { ...sub, completed: !sub.completed } : sub
-    );
-    await updateTodo(todoId, { subtasks: updatedSubtasks });
-  };
-  
-  const handleDeleteSubtask = async (todoId: string, subtaskId: string) => {
-      const todo = todos.find(t => t.id === todoId);
-      if (!todo) return;
-      const updatedSubtasks = todo.subtasks.filter(sub => sub.id !== subtaskId);
-      await updateTodo(todoId, { subtasks: updatedSubtasks });
-  };
 
   const handleAddNoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,145 +150,45 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex flex-col sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Notes & Tasks</SheetTitle>
+          <SheetTitle>Notes & Reports</SheetTitle>
           <SheetDescription>
-            Jot down notes and manage your to-do list.
+            Jot down notes or create quick situation reports.
           </SheetDescription>
         </SheetHeader>
-        <Tabs defaultValue="todo" className="flex-1 flex flex-col min-h-0">
-            <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="todo">To-Do</TabsTrigger>
+        <Tabs defaultValue="notepad" className="flex-1 flex flex-col min-h-0">
+            <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="notepad">Notepad</TabsTrigger>
                 <TabsTrigger value="report">Report</TabsTrigger>
             </TabsList>
-            <TabsContent value="todo" className="flex-1 flex flex-col min-h-0 pt-4">
-                 <div className="flex-1 min-h-0 -mx-6 px-6">
-                    <ScrollArea className="h-full">
-                        <Accordion type="multiple" className="w-full">
-                        {todos.map((todo) => {
-                            const completedCount = todo.subtasks.filter(s => s.completed).length;
-                            const totalCount = todo.subtasks.length;
-                            const allCompleted = totalCount > 0 && completedCount === totalCount;
-
-                            return (
-                                <AccordionItem value={todo.id} key={todo.id}>
-                                    <div className="flex items-center gap-2">
-                                        <AccordionTrigger className="flex-1">
-                                            <div className="flex flex-col text-left">
-                                                <span className={allCompleted ? "text-muted-foreground line-through" : ""}>{todo.title}</span>
-                                                <span className="text-xs text-muted-foreground">
-                                                    {totalCount > 0 ? `${completedCount} / ${totalCount} completed` : 'No sub-tasks'}
-                                                </span>
-                                            </div>
-                                        </AccordionTrigger>
-                                        <AlertDialog>
-                                            <AlertDialogTrigger asChild>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            </AlertDialogTrigger>
-                                            <AlertDialogContent>
-                                                <AlertDialogHeader>
-                                                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                                                    <AlertDialogDescription>This will permanently delete the task "{todo.title}".</AlertDialogDescription>
-                                                </AlertDialogHeader>
-                                                <AlertDialogFooter>
-                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                    <AlertDialogAction onClick={() => deleteTodo(todo.id)}>Delete</AlertDialogAction>
-                                                </AlertDialogFooter>
-                                            </AlertDialogContent>
-                                        </AlertDialog>
-                                    </div>
-                                    <AccordionContent>
-                                        {todo.description && <p className="text-sm text-muted-foreground pb-4">{todo.description}</p>}
-                                        <div className="space-y-2">
-                                            {todo.subtasks.map(subtask => (
-                                                <div key={subtask.id} className="flex items-center gap-4">
-                                                    <Checkbox
-                                                        id={subtask.id}
-                                                        checked={subtask.completed}
-                                                        onCheckedChange={() => handleToggleSubtask(todo.id, subtask.id)}
-                                                    />
-                                                    <Label htmlFor={subtask.id} className={`flex-1 text-sm ${subtask.completed ? "text-muted-foreground line-through" : ""}`}>
-                                                        {subtask.text}
-                                                    </Label>
-                                                    <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleDeleteSubtask(todo.id, subtask.id)}>
-                                                        <Trash2 className="h-3 w-3 text-destructive/70"/>
-                                                    </Button>
-                                                </div>
-                                            ))}
-                                            <form onSubmit={(e) => { e.preventDefault(); handleAddSubtaskSubmit(todo.id); }} className="flex gap-2 pt-2">
-                                                <Input 
-                                                    placeholder="New sub-task..."
-                                                    value={newSubtaskText[todo.id] || ""}
-                                                    onChange={(e) => setNewSubtaskText(prev => ({...prev, [todo.id]: e.target.value}))}
-                                                    className="h-8"
-                                                />
-                                                <Button type="submit" size="icon" className="h-8 w-8"><PlusCircle className="h-4 w-4"/></Button>
-                                            </form>
-                                        </div>
-                                    </AccordionContent>
-                                </AccordionItem>
-                            );
-                        })}
-                        {todos.length === 0 && (
-                            <div className="text-center text-muted-foreground py-10">
-                                <p>No tasks yet. Add one below!</p>
-                            </div>
-                        )}
-                        </Accordion>
-                    </ScrollArea>
-                </div>
-                <div className="mt-auto pt-4 border-t">
-                    <form onSubmit={handleAddTodoSubmit} className="space-y-4">
-                        <h4 className="font-medium">Add New Task</h4>
-                        <div className="space-y-2">
-                            <Label htmlFor="new-todo-title">Title</Label>
-                            <Input
-                                id="new-todo-title"
-                                value={newTodoTitle}
-                                onChange={(e) => setNewTodoTitle(e.target.value)}
-                                placeholder="e.g., Follow up with client"
-                                required
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="new-todo-description">Description (Optional)</Label>
-                            <Textarea
-                                id="new-todo-description"
-                                value={newTodoDescription}
-                                onChange={(e) => setNewTodoDescription(e.target.value)}
-                                placeholder="Add more details about the task..."
-                                rows={2}
-                            />
-                        </div>
-                        <Button type="submit" className="w-full">
-                            <PlusCircle className="mr-2 h-4 w-4" />
-                            Add Task
-                        </Button>
-                    </form>
-                </div>
-            </TabsContent>
-            <TabsContent value="notepad" className="flex-1 flex flex-col min-h-0">
-                <ScrollArea className="flex-1 -mx-6 px-6 py-4">
+            <TabsContent value="notepad" className="flex-1 flex flex-col min-h-0 pt-4">
+                <ScrollArea className="flex-1 -mx-6 px-6">
                     <div className="space-y-3">
                         {notes.map(note => (
                             <Card key={note.id} className="relative group">
                                 <CardContent className="p-4 whitespace-pre-wrap text-sm">
                                     {note.content}
                                 </CardContent>
-                                <Button 
-                                    variant="ghost" 
-                                    size="icon" 
-                                    className="absolute top-2 right-2 h-7 w-7 text-muted-foreground opacity-0 group-hover:opacity-100"
-                                    onClick={() => deleteNote(note.id)}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
+                                <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                        <Button 
+                                            variant="ghost" 
+                                            size="icon" 
+                                            className="absolute top-2 right-2 h-7 w-7 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive"
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                            <AlertDialogTitle>Delete Note?</AlertDialogTitle>
+                                            <AlertDialogDescription>This will permanently delete this note. This action cannot be undone.</AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                            <AlertDialogAction onClick={() => deleteNote(note.id)}>Delete</AlertDialogAction>
+                                        </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                </AlertDialog>
                             </Card>
                         ))}
                          {notes.length === 0 && (
