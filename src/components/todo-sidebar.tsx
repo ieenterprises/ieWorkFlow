@@ -229,93 +229,88 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                 <TabsTrigger value="notepad">Notepad</TabsTrigger>
                 <TabsTrigger value="report">Report</TabsTrigger>
             </TabsList>
-            <TabsContent value="todo" className="flex-1 flex flex-col min-h-0">
-                 <ScrollArea className="flex-1 -mx-6 px-6 py-4">
-                    <Accordion type="multiple" className="w-full">
-                    {todos.map((todo) => {
-                        const completedCount = todo.subtasks.filter(s => s.completed).length;
-                        const totalCount = todo.subtasks.length;
-                        const allCompleted = totalCount > 0 && completedCount === totalCount;
+            <TabsContent value="todo" className="flex-1 flex flex-col min-h-0 pt-4">
+                 <div className="flex-1 min-h-0 -mx-6 px-6">
+                    <ScrollArea className="h-full">
+                        <Accordion type="multiple" className="w-full">
+                        {todos.map((todo) => {
+                            const completedCount = todo.subtasks.filter(s => s.completed).length;
+                            const totalCount = todo.subtasks.length;
+                            const allCompleted = totalCount > 0 && completedCount === totalCount;
 
-                        return (
-                            <AccordionItem value={todo.id} key={todo.id}>
-                                <div className="flex items-center gap-2">
-                                    <AccordionTrigger className="flex-1">
-                                        <div className="flex flex-col text-left">
-                                            <span className={allCompleted ? "text-muted-foreground line-through" : ""}>{todo.title}</span>
-                                            <span className="text-xs text-muted-foreground">
-                                                {totalCount > 0 ? `${completedCount} / ${totalCount} completed` : 'No sub-tasks'}
-                                            </span>
-                                        </div>
-                                    </AccordionTrigger>
-                                    <AlertDialog>
-                                        <AlertDialogTrigger asChild>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </AlertDialogTrigger>
-                                        <AlertDialogContent>
-                                            <AlertDialogHeader>
-                                                <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                                                <AlertDialogDescription>This will permanently delete the task "{todo.title}".</AlertDialogDescription>
-                                            </AlertDialogHeader>
-                                            <AlertDialogFooter>
-                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                <AlertDialogAction onClick={() => deleteTodo(todo.id)}>Delete</AlertDialogAction>
-                                            </AlertDialogFooter>
-                                        </AlertDialogContent>
-                                    </AlertDialog>
-                                </div>
-                                <AccordionContent>
-                                    {todo.description && <p className="text-sm text-muted-foreground pb-4">{todo.description}</p>}
-                                    <div className="space-y-2">
-                                        {todo.subtasks.map(subtask => (
-                                            <div key={subtask.id} className="flex items-center gap-4">
-                                                <Checkbox
-                                                    id={subtask.id}
-                                                    checked={subtask.completed}
-                                                    onCheckedChange={() => handleToggleSubtask(todo.id, subtask.id)}
-                                                />
-                                                <Label htmlFor={subtask.id} className={`flex-1 text-sm ${subtask.completed ? "text-muted-foreground line-through" : ""}`}>
-                                                    {subtask.text}
-                                                </Label>
-                                                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleDeleteSubtask(todo.id, subtask.id)}>
-                                                    <Trash2 className="h-3 w-3 text-destructive/70"/>
-                                                </Button>
+                            return (
+                                <AccordionItem value={todo.id} key={todo.id}>
+                                    <div className="flex items-center gap-2">
+                                        <AccordionTrigger className="flex-1">
+                                            <div className="flex flex-col text-left">
+                                                <span className={allCompleted ? "text-muted-foreground line-through" : ""}>{todo.title}</span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    {totalCount > 0 ? `${completedCount} / ${totalCount} completed` : 'No sub-tasks'}
+                                                </span>
                                             </div>
-                                        ))}
-                                        <form onSubmit={(e) => { e.preventDefault(); handleAddSubtaskSubmit(todo.id); }} className="flex gap-2 pt-2">
-                                            <Input 
-                                                placeholder="New sub-task..."
-                                                value={newSubtaskText[todo.id] || ""}
-                                                onChange={(e) => setNewSubtaskText(prev => ({...prev, [todo.id]: e.target.value}))}
-                                                className="h-8"
-                                            />
-                                            <Button type="submit" size="icon" className="h-8 w-8"><PlusCircle className="h-4 w-4"/></Button>
-                                        </form>
+                                        </AccordionTrigger>
+                                        <AlertDialog>
+                                            <AlertDialogTrigger asChild>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </AlertDialogTrigger>
+                                            <AlertDialogContent>
+                                                <AlertDialogHeader>
+                                                    <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                                    <AlertDialogDescription>This will permanently delete the task "{todo.title}".</AlertDialogDescription>
+                                                </AlertDialogHeader>
+                                                <AlertDialogFooter>
+                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                    <AlertDialogAction onClick={() => deleteTodo(todo.id)}>Delete</AlertDialogAction>
+                                                </AlertDialogFooter>
+                                            </AlertDialogContent>
+                                        </AlertDialog>
                                     </div>
-                                </AccordionContent>
-                            </AccordionItem>
-                        );
-                    })}
-                    </Accordion>
-                     <div className="mt-6 pt-4 border-t">
-                        <h4 className="font-medium mb-2 text-sm text-muted-foreground">Recent Tasks</h4>
-                        <div className="space-y-2">
-                             {todos.slice(0, 5).map(todo => (
-                                <div key={`recent-${todo.id}`} className="p-2 border rounded-md text-sm">
-                                    <p className="font-medium truncate">{todo.title}</p>
-                                    <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(todo.createdAt), { addSuffix: true })}</p>
-                                </div>
-                            ))}
-                            {todos.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No tasks yet.</p>}
-                        </div>
-                    </div>
-                </ScrollArea>
+                                    <AccordionContent>
+                                        {todo.description && <p className="text-sm text-muted-foreground pb-4">{todo.description}</p>}
+                                        <div className="space-y-2">
+                                            {todo.subtasks.map(subtask => (
+                                                <div key={subtask.id} className="flex items-center gap-4">
+                                                    <Checkbox
+                                                        id={subtask.id}
+                                                        checked={subtask.completed}
+                                                        onCheckedChange={() => handleToggleSubtask(todo.id, subtask.id)}
+                                                    />
+                                                    <Label htmlFor={subtask.id} className={`flex-1 text-sm ${subtask.completed ? "text-muted-foreground line-through" : ""}`}>
+                                                        {subtask.text}
+                                                    </Label>
+                                                    <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleDeleteSubtask(todo.id, subtask.id)}>
+                                                        <Trash2 className="h-3 w-3 text-destructive/70"/>
+                                                    </Button>
+                                                </div>
+                                            ))}
+                                            <form onSubmit={(e) => { e.preventDefault(); handleAddSubtaskSubmit(todo.id); }} className="flex gap-2 pt-2">
+                                                <Input 
+                                                    placeholder="New sub-task..."
+                                                    value={newSubtaskText[todo.id] || ""}
+                                                    onChange={(e) => setNewSubtaskText(prev => ({...prev, [todo.id]: e.target.value}))}
+                                                    className="h-8"
+                                                />
+                                                <Button type="submit" size="icon" className="h-8 w-8"><PlusCircle className="h-4 w-4"/></Button>
+                                            </form>
+                                        </div>
+                                    </AccordionContent>
+                                </AccordionItem>
+                            );
+                        })}
+                        {todos.length === 0 && (
+                            <div className="text-center text-muted-foreground py-10">
+                                <p>No tasks yet. Add one below!</p>
+                            </div>
+                        )}
+                        </Accordion>
+                    </ScrollArea>
+                </div>
                 <div className="mt-auto pt-4 border-t">
                     <form onSubmit={handleAddTodoSubmit} className="space-y-4">
                         <h4 className="font-medium">Add New Task</h4>
@@ -510,3 +505,5 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     </Sheet>
   );
 }
+
+    
