@@ -141,6 +141,7 @@ type SettingsContextType = {
     addTodo: (todo: Omit<Todo, 'id' | 'businessId' | 'userId'>) => Promise<void>;
     updateTodo: (id: string, todo: Partial<Todo>) => Promise<void>;
     deleteTodo: (id: string) => Promise<void>;
+    updateNote: (id: string, note: Partial<Note>) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<any>;
     updateAssetReport: (id: string, report: Partial<AssetReport>) => Promise<void>;
     deleteAssetReport: (id: string) => Promise<void>;
@@ -728,6 +729,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateTodo = updateDocFactory('todos');
     const deleteTodo = deleteDocFactory('todos');
+    const updateNote = updateDocFactory('notes');
     
     const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
@@ -1002,6 +1004,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         tasks, addTask, updateTask,
         todos, addTodo, updateTodo, deleteTodo,
         note, setNote,
+        updateNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         sales, setSales,
         reservations, setReservations,
@@ -1047,6 +1050,8 @@ export function useSettings() {
     }
     return context;
 }
+
+    
 
     
 

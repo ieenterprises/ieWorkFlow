@@ -38,7 +38,7 @@ import { Separator } from "./ui/separator";
 import { Badge } from "./ui/badge";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, addTodo, deleteTodo, updateTodo, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
+  const { todos, addTodo, deleteTodo, updateTodo, note, setNote, updateNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
@@ -87,7 +87,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     };
     
     if (note) {
-        await updateTodo(note.id, noteData);
+        await updateNote(note.id, noteData);
     } else {
         if (notepadContent.trim() !== "") {
             const newNoteRef = await addDoc(collection(db, 'notes'), noteData);
