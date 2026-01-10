@@ -150,7 +150,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
   }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
   
-  const canAccessSettings = loggedInUser?.isSuperAdmin || hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem);
+  const canAccessSettings = !loggedInUser?.isSuperAdmin && (hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem));
 
 
   return (
