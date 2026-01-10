@@ -13,7 +13,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { useSettings, type Business, type FeatureSettings } from "@/hooks/use-settings";
-import { Edit, Calendar as CalendarIcon, Loader2, Trash2 } from "lucide-react";
+import { Edit, Calendar as CalendarIcon, Loader2, Trash2, Download } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -55,9 +55,10 @@ import { db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { deleteBusinessUsers } from "../team/actions";
 import { deleteFolderRecursive } from "@/lib/firebase-storage";
+import Papa from "papaparse";
 
 export default function SuperAdminDashboardPage() {
-  const { allBusinesses, setAllBusinesses } = useSettings();
+  const { allBusinesses, setAllBusinesses, users } = useSettings();
   const router = useRouter();
   const { toast } = useToast();
 
@@ -70,8 +71,14 @@ export default function SuperAdminDashboardPage() {
   const [isSaving, setIsSaving] = useState(false);
   
   const businesses = useMemo(() => {
-    return allBusinesses;
-  }, [allBusinesses]);
+    return allBusinesses.map(business => {
+      const owner = users.find(u => u.id === business.owner_id);
+      return {
+        ...business,
+        ownerEmail: owner?.email || 'N/A',
+      };
+    });
+  }, [allBusinesses, users]);
   
   const handleOpenManageDialog = async (business: Business) => {
     setSelectedBusiness(business);
@@ -213,6 +220,27 @@ export default function SuperAdminDashboardPage() {
     }
   };
 
+  const handleExport = () => {
+    const dataToExport = businesses.map(business => ({
+        'Business Name': business.name,
+        'Owner ID': business.owner_id,
+        'Owner Email': business.ownerEmail,
+        'Subscription End Date': business.subscriptionEndDate
+            ? format(new Date(business.subscriptionEndDate), "yyyy-MM-dd")
+            : "N/A",
+    }));
+
+    const csv = Papa.unparse(dataToExport);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", "businesses_export.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
 
   return (
     <div className="space-y-8">
@@ -222,18 +250,23 @@ export default function SuperAdminDashboardPage() {
       />
 
       <Card>
-        <CardHeader>
-          <CardTitle>All Businesses</CardTitle>
-          <CardDescription>
-            View and manage subscriptions for all registered businesses.
-          </CardDescription>
+        <CardHeader className="flex-row items-center justify-between">
+          <div>
+            <CardTitle>All Businesses</CardTitle>
+            <CardDescription>
+              View and manage subscriptions for all registered businesses.
+            </CardDescription>
+          </div>
+           <Button onClick={handleExport} variant="outline" size="sm">
+              <Download className="mr-2 h-4 w-4" /> Export
+           </Button>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Business Name</TableHead>
-                <TableHead>Owner ID</TableHead>
+                <TableHead>Owner Email</TableHead>
                 <TableHead>Subscription End Date</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -243,7 +276,7 @@ export default function SuperAdminDashboardPage() {
                 businesses.map((business) => (
                   <TableRow key={business.id}>
                     <TableCell className="font-medium">{business.name}</TableCell>
-                    <TableCell className="font-mono text-xs">{business.owner_id}</TableCell>
+                    <TableCell>{business.ownerEmail}</TableCell>
                     <TableCell>
                       {business.subscriptionEndDate
                         ? format(new Date(business.subscriptionEndDate), "MMMM do, yyyy")
