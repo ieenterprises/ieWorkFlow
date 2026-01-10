@@ -402,6 +402,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         setSubscriptionRequests(requestsData);
                     });
                     subscriptions.push(subRequestsUnsub);
+                    
+                    // Super admin needs to see all users to link businesses to owners
+                    const allUsersUnsub = onSnapshot(collection(db, 'users'), (snapshot) => {
+                        const allUsersData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User));
+                        setUsersState(allUsersData);
+                    });
+                    subscriptions.push(allUsersUnsub);
     
                 } else if (userProfile?.businessId) {
                     const { businessId } = userProfile;
@@ -1021,3 +1028,5 @@ export function useSettings() {
     }
     return context;
 }
+
+    
