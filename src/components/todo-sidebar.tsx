@@ -18,7 +18,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Textarea } from "./ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { format } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { cn } from "@/lib/utils";
@@ -34,9 +34,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Separator } from "./ui/separator";
+import { Badge } from "./ui/badge";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
+  const { todos, addTodo, deleteTodo, updateTodo, note, setNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
@@ -77,21 +79,19 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         return;
     }
 
+    const noteData = {
+        userId: loggedInUser.id,
+        businessId: loggedInUser.businessId,
+        content: notepadContent,
+        updatedAt: new Date().toISOString()
+    };
+    
     if (note) {
-        await updateDoc(doc(db, 'notes', note.id), {
-            content: notepadContent,
-            updatedAt: new Date().toISOString()
-        });
+        await updateTodo(note.id, noteData);
     } else {
         if (notepadContent.trim() !== "") {
-            const newNoteData: Omit<Note, 'id'> = {
-                userId: loggedInUser.id,
-                businessId: loggedInUser.businessId,
-                content: notepadContent,
-                updatedAt: new Date().toISOString()
-            };
-            const newNoteRef = await addDoc(collection(db, 'notes'), newNoteData);
-            setNote({ id: newNoteRef.id, ...newNoteData });
+            const newNoteRef = await addDoc(collection(db, 'notes'), noteData);
+            setNote({ id: newNoteRef.id, ...noteData });
         }
     }
     toast({ title: "Note Saved", description: "Your notes have been saved successfully." });
@@ -102,15 +102,13 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     if (newTodoTitle.trim() === "" || !loggedInUser) return;
     
     try {
-        const todoData: Omit<Todo, 'id'> = {
-            userId: loggedInUser.id,
-            businessId: loggedInUser.businessId,
+        const todoData: Omit<Todo, 'id' | 'businessId' | 'userId'> = {
             title: newTodoTitle,
             description: newTodoDescription,
             subtasks: [],
             createdAt: new Date().toISOString()
         };
-        await addDoc(collection(db, 'todos'), todoData);
+        await addTodo(todoData);
         setNewTodoTitle("");
         setNewTodoDescription("");
     } catch (error) {
@@ -134,7 +132,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     const updatedSubtasks = [...todo.subtasks, newSubtask];
 
     try {
-        await updateDoc(doc(db, 'todos', todoId), { subtasks: updatedSubtasks });
+        await updateTodo(todoId, { subtasks: updatedSubtasks });
         setNewSubtaskText(prev => ({...prev, [todoId]: ''}));
     } catch (error) {
         toast({ title: "Error", description: "Could not add subtask.", variant: "destructive" });
@@ -150,7 +148,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
     );
 
     try {
-        await updateDoc(doc(db, 'todos', todoId), { subtasks: updatedSubtasks });
+        await updateTodo(todoId, { subtasks: updatedSubtasks });
     } catch (error) {
         toast({ title: "Error", description: "Could not update subtask.", variant: "destructive" });
     }
@@ -162,7 +160,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
 
       const updatedSubtasks = todo.subtasks.filter(sub => sub.id !== subtaskId);
       try {
-        await updateDoc(doc(db, 'todos', todoId), { subtasks: updatedSubtasks });
+        await updateTodo(todoId, { subtasks: updatedSubtasks });
       } catch (error) {
          toast({ title: "Error", description: "Could not delete subtask.", variant: "destructive" });
       }
@@ -170,7 +168,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
 
   const handleDeleteTodo = async (id: string) => {
      try {
-        await deleteDoc(doc(db, 'todos', id));
+        await deleteTodo(id);
     } catch (error) {
         toast({ title: "Error", description: "Could not delete task.", variant: "destructive" });
     }
@@ -273,14 +271,27 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                                             </span>
                                         </div>
                                     </AccordionTrigger>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                        onClick={() => handleDeleteTodo(todo.id)}
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                    </Button>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                            >
+                                                <Trash2 className="h-4 w-4" />
+                                            </Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                                                <AlertDialogDescription>This will permanently delete the task "{todo.title}".</AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                <AlertDialogAction onClick={() => handleDeleteTodo(todo.id)}>Delete</AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
                                 </div>
                                 <AccordionContent>
                                     {todo.description && <p className="text-sm text-muted-foreground pb-4">{todo.description}</p>}
@@ -314,12 +325,19 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                             </AccordionItem>
                         );
                     })}
-                    {todos.length === 0 && (
-                        <div className="text-center text-muted-foreground py-10">
-                            <p>No tasks yet. Add one below!</p>
-                        </div>
-                    )}
                     </Accordion>
+                     <div className="mt-6 pt-4 border-t">
+                        <h4 className="font-medium mb-2 text-sm text-muted-foreground">Recent Tasks</h4>
+                        <div className="space-y-2">
+                             {todos.slice(0, 5).map(todo => (
+                                <div key={`recent-${todo.id}`} className="p-2 border rounded-md text-sm">
+                                    <p className="font-medium truncate">{todo.title}</p>
+                                    <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(todo.createdAt), { addSuffix: true })}</p>
+                                </div>
+                            ))}
+                            {todos.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">No tasks yet.</p>}
+                        </div>
+                    </div>
                 </ScrollArea>
                 <div className="mt-auto pt-4 border-t">
                     <form onSubmit={handleAddTodo} className="space-y-4">
@@ -363,6 +381,19 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                         <Save className="mr-2 h-4 w-4" />
                         Save Note
                     </Button>
+                </div>
+                 <div className="mt-4 pt-4 border-t">
+                    <h4 className="font-medium mb-2 text-sm text-muted-foreground">Recent Note</h4>
+                    {note ? (
+                        <div className="p-2 border rounded-md text-sm">
+                            <p className="whitespace-pre-wrap truncate line-clamp-3">{note.content}</p>
+                            <p className="text-xs text-muted-foreground text-right mt-1">
+                                Last saved {formatDistanceToNow(new Date(note.updatedAt), { addSuffix: true })}
+                            </p>
+                        </div>
+                    ) : (
+                         <p className="text-xs text-muted-foreground text-center py-4">No notes saved yet.</p>
+                    )}
                 </div>
             </TabsContent>
              <TabsContent value="report" className="flex-1 flex flex-col min-h-0">
