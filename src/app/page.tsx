@@ -88,7 +88,7 @@ export default function LandingPage() {
         <section className="py-16 md:py-24 bg-secondary/50">
           <div className="container">
             <div className="text-center">
-              <h2 className="text-3xl font-bold font-headline">A Better Way to Work Together</h2>
+              <h2 className="text-3xl font-bold font-headline">A Better Way to Work Together as a Team</h2>
               <p className="mt-4 max-w-2xl mx-auto text-muted-foreground">
                 Our powerful features are designed to help you manage your business with clarity and control.
               </p>
