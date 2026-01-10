@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2 } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
@@ -20,9 +20,16 @@ type NavItem = {
   dynamicLabelKey?: 'workshopPageTitle';
   permission?: AnyPermission | AnyPermission[];
   featureFlag?: string;
+  superAdminOnly?: boolean;
 };
 
 const allNavItems: NavItem[] = [
+  // Super Admin Items
+  { href: "/super-admin", icon: Building, label: "Businesses", superAdminOnly: true },
+  { href: "/super-admin/subscription-requests", icon: ShoppingCart, label: "Subscription Requests", superAdminOnly: true },
+  { href: "/super-admin/settings", icon: Settings, label: "Platform Settings", superAdminOnly: true },
+
+  // Regular User Items
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
   { href: "/chat", icon: MessageSquare, label: "Chat", featureFlag: 'chat' },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
@@ -72,6 +79,17 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
 
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
+
+    // Logic for Super Admin
+    if (loggedInUser.isSuperAdmin) {
+      return item.superAdminOnly === true;
+    }
+    
+    // Hide super admin pages from regular users
+    if (item.superAdminOnly) {
+      return false;
+    }
+
     if (isSubscriptionExpired) return item.href === '/settings';
     if (loggedInUser.temp_access_given || loggedInUser.department === 'Owner') return true;
     if (!item.permission) return true;
@@ -84,8 +102,9 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
   };
 
   const isFeatureEnabled = (featureFlag?: string) => {
-    if (!featureFlag) return true;
-    return featureSettings[featureFlag] !== false;
+    if (!featureFlag && !loggedInUser?.isSuperAdmin) return true;
+    if (loggedInUser?.isSuperAdmin) return true; // Super admin sees all features in their section
+    return featureSettings[featureFlag!] !== false;
   };
   
   const getDynamicLabel = (item: NavItem) => {
@@ -96,19 +115,25 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
   };
 
   const visibleNavItems = useMemo(() => {
+    if (!loggedInUser) return [];
+
+    if (loggedInUser.isSuperAdmin) {
+        return allNavItems.filter(item => item.superAdminOnly);
+    }
+    
     if (isSubscriptionExpired) {
         return [];
     }
     
-    if (loggedInUser?.department === 'Staff') {
+    if (loggedInUser.department === 'Staff') {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
         return allNavItems
-            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
+            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 
     return allNavItems
-      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
+      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
   }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
   
@@ -138,7 +163,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
                   </Link>
                 </Button>
               ))}
-              {canAccessSettings && (
+              {canAccessSettings && !loggedInUser?.isSuperAdmin && (
                  <Button
                   variant={pathname === "/settings" ? "secondary" : "ghost"}
                   className="justify-start"

@@ -2,24 +2,30 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { SuperAdminSidebar } from "@/components/super-admin-sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { useSettings } from "@/hooks/use-settings";
-import { ShieldAlert } from "lucide-react";
+import { ShieldAlert, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NavigationModal } from "@/components/navigation-modal";
 
 function SuperAdminLayoutContent({ children }: { children: React.ReactNode }) {
   const { loggedInUser, loadingUser, logout } = useSettings();
   const router = useRouter();
   const [isClient, setIsClient] = useState(false);
+  const [isNavModalOpen, setIsNavModalOpen] = useState(false);
 
   useEffect(() => {
     setIsClient(true);
   }, []);
 
   useEffect(() => {
-    if (isClient && !loadingUser && !loggedInUser?.isSuperAdmin) {
-      router.push("/super-admin/sign-in");
+    if (isClient && !loadingUser) {
+        if (!loggedInUser) {
+            router.push("/sign-in");
+        } else if (!loggedInUser.isSuperAdmin) {
+            router.push("/dashboard");
+        }
     }
   }, [loggedInUser, loadingUser, router, isClient]);
 
@@ -46,15 +52,23 @@ function SuperAdminLayoutContent({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarProvider>
-      <SuperAdminSidebar />
-      <SidebarInset>
-        <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6">
-            <SidebarTrigger />
-        </header>
-        <main className="relative p-4 sm:p-6 lg:p-8">
-            {children}
-        </main>
-      </SidebarInset>
+      <AppSidebar />
+      <div className="flex flex-1">
+        <SidebarInset>
+            <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6">
+                <SidebarTrigger />
+                <div className="ml-auto flex items-center gap-2">
+                    <Button variant="ghost" size="icon" onClick={() => setIsNavModalOpen(true)}>
+                        <Menu className="h-5 w-5" />
+                    </Button>
+                </div>
+            </header>
+            <main className="relative p-4 sm:p-6 lg:p-8">
+                {children}
+            </main>
+        </SidebarInset>
+      </div>
+      <NavigationModal open={isNavModalOpen} onOpenChange={setIsNavModalOpen} />
     </SidebarProvider>
   );
 }

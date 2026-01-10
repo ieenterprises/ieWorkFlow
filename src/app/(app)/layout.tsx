@@ -5,10 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { PosProvider } from "@/hooks/use-pos";
-import { SettingsProvider, useSettings } from "@/hooks/use-settings";
-import { ShieldAlert, Plus, Minus, Search, ListTodo } from "lucide-react";
+import { useSettings } from "@/hooks/use-settings";
+import { ShieldAlert, Plus, Minus, Search, ListTodo, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TodoSidebar } from "@/components/todo-sidebar";
+import { NavigationModal } from "@/components/navigation-modal";
 
 function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const { loggedInUser, businessProfile, loadingUser, logout, zoomLevel, zoomIn, zoomOut, resetZoom } = useSettings();
@@ -16,6 +17,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isClient, setIsClient] = useState(false);
   const [isTodoOpen, setIsTodoOpen] = useState(false);
+  const [isNavModalOpen, setIsNavModalOpen] = useState(false);
 
   useEffect(() => {
     setIsClient(true);
@@ -43,6 +45,18 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   if (!loggedInUser) {
     return null; // or a redirect component
   }
+  
+  const isSuperAdminPage = pathname.startsWith('/super-admin');
+
+  if (loggedInUser.isSuperAdmin && !isSuperAdminPage) {
+    router.replace('/super-admin');
+    return null;
+  }
+
+  if (!loggedInUser.isSuperAdmin && isSuperAdminPage) {
+      router.replace('/dashboard');
+      return null;
+  }
 
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
@@ -59,6 +73,9 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
             <header className="sticky top-0 z-40 flex h-14 items-center gap-4 border-b bg-background px-4 sm:static sm:h-auto sm:border-0 sm:bg-transparent sm:px-6">
                 <SidebarTrigger />
                  <div className="ml-auto flex items-center gap-2">
+                    <Button variant="ghost" size="icon" onClick={() => setIsNavModalOpen(true)}>
+                        <Menu className="h-5 w-5" />
+                    </Button>
                     <Button variant="ghost" size="icon" onClick={() => setIsTodoOpen(true)}>
                         <ListTodo className="h-5 w-5" />
                     </Button>
@@ -98,6 +115,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         </SidebarInset>
         <TodoSidebar open={isTodoOpen} onOpenChange={setIsTodoOpen} />
       </div>
+      <NavigationModal open={isNavModalOpen} onOpenChange={setIsNavModalOpen} />
     </SidebarProvider>
   );
 }
