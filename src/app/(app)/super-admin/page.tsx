@@ -13,7 +13,7 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { useSettings, type Business, type FeatureSettings } from "@/hooks/use-settings";
-import { Edit, Calendar as CalendarIcon, Loader2 } from "lucide-react";
+import { Edit, Calendar as CalendarIcon, Loader2, Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -31,6 +31,17 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { allFeatures } from "@/lib/permissions";
@@ -39,9 +50,11 @@ import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { doc, getDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, writeBatch, query, where, getDocs, collection, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
+import { deleteBusinessUsers } from "../team/actions";
+import { deleteFolderRecursive } from "@/lib/firebase-storage";
 
 export default function SuperAdminDashboardPage() {
   const { allBusinesses, setAllBusinesses } = useSettings();
@@ -137,6 +150,70 @@ export default function SuperAdminDashboardPage() {
     }));
   };
 
+  const handleDeleteBusiness = async (business: Business) => {
+    toast({ title: "Deletion Started", description: `Preparing to delete ${business.name}... This may take a moment.` });
+    
+    try {
+        // Step 1: Get all user UIDs for the business
+        const usersQuery = query(collection(db, 'users'), where('businessId', '==', business.id));
+        const usersSnapshot = await getDocs(usersQuery);
+        const userUids = usersSnapshot.docs.map(doc => doc.id);
+
+        // Step 2: Delete all users from Firebase Auth
+        if (userUids.length > 0) {
+            const authDeleteResult = await deleteBusinessUsers(userUids);
+            if (!authDeleteResult.success) {
+                throw new Error(authDeleteResult.error || "Failed to delete users from authentication.");
+            }
+            toast({ title: "Authentication Cleared", description: `${userUids.length} user account(s) deleted.` });
+        }
+
+        // Step 3: Delete all Firestore documents associated with the business
+        const collectionsToDelete = [
+            'users', 'departments', 'job_orders', 'requests', 'inventory', 'inventory_categories', 
+            'customers', 'suppliers', 'sales', 'open_tickets', 'taxes', 'payment_types', 
+            'complaints', 'reminders', 'tasks', 'asset_reports', 'shifts', 'access_codes',
+            'pos_devices', 'printers', 'workshop_stages', 'general_journal_ledger'
+        ];
+        
+        const deletePromises = collectionsToDelete.map(async (coll) => {
+            const q = query(collection(db, coll), where('businessId', '==', business.id));
+            const snapshot = await getDocs(q);
+            const batch = writeBatch(db);
+            snapshot.docs.forEach(d => batch.delete(d.ref));
+            await batch.commit();
+        });
+        
+        await Promise.all(deletePromises);
+        
+        // Delete the main business and settings docs
+        const finalBatch = writeBatch(db);
+        finalBatch.delete(doc(db, 'businesses', business.id));
+        finalBatch.delete(doc(db, 'settings', business.id));
+        await finalBatch.commit();
+        
+        toast({ title: "Database Cleared", description: `All Firestore records for ${business.name} have been deleted.` });
+
+        // Step 4: Delete all files from Firebase Storage (fire-and-forget for the UI)
+        deleteFolderRecursive(business.id, '').then(() => {
+            toast({ title: "Storage Cleared", description: `All files for ${business.name} have been deleted from storage.` });
+        }).catch(storageError => {
+            console.error("Storage deletion error:", storageError);
+            toast({ title: "Storage Deletion Failed", description: "Could not automatically clear storage. Manual cleanup may be required.", variant: 'destructive' });
+        });
+
+        // Step 5: Update local state
+        setAllBusinesses(prev => prev.filter(b => b.id !== business.id));
+        
+        toast({ title: "Business Deleted", description: `${business.name} has been completely removed.`, variant: "destructive" });
+
+    } catch (error: any) {
+        console.error("Full business deletion error:", error);
+        toast({ title: "Deletion Failed", description: `An error occurred: ${error.message}. Some data may still exist.`, variant: "destructive" });
+    }
+  };
+
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -172,11 +249,32 @@ export default function SuperAdminDashboardPage() {
                         ? format(new Date(business.subscriptionEndDate), "MMMM do, yyyy")
                         : "N/A"}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-2">
                       <Button variant="outline" size="sm" onClick={() => handleOpenManageDialog(business)}>
                         <Edit className="mr-2 h-4 w-4" />
                         Manage
                       </Button>
+                      <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                              <Button variant="destructive" size="sm">
+                                  <Trash2 className="mr-2 h-4 w-4"/> Delete
+                              </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                              <AlertDialogHeader>
+                                  <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                      This will permanently delete the business <span className="font-bold">{business.name}</span> and all of its data, including users, files, and database records. This action cannot be undone.
+                                  </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => handleDeleteBusiness(business)} className="bg-destructive hover:bg-destructive/90">
+                                      Confirm Deletion
+                                  </AlertDialogAction>
+                              </AlertDialogFooter>
+                          </AlertDialogContent>
+                      </AlertDialog>
                     </TableCell>
                   </TableRow>
                 ))

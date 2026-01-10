@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAuth } from 'firebase-admin/auth';
@@ -78,5 +79,32 @@ export async function deleteUserAuth(uid: string): Promise<{ success: boolean; e
             return { success: true };
         }
         return { success: false, error: 'An error occurred while deleting the user\'s authentication record.' };
+    }
+}
+
+/**
+ * Deletes multiple users from Firebase Authentication.
+ * @param uids An array of user UIDs to delete.
+ * @returns An object indicating success or an error message.
+ */
+export async function deleteBusinessUsers(uids: string[]): Promise<{ success: boolean; error?: string }> {
+    if (!uids || uids.length === 0) {
+        return { success: true };
+    }
+    try {
+        await initFirebaseAdminApp();
+        const result = await getAuth().deleteUsers(uids);
+        
+        if (result.failureCount > 0) {
+            console.error('Failed to delete some users:', result.errors);
+            const firstError = result.errors[0]?.error?.message || 'An unknown error occurred during bulk deletion.';
+            // Even if some fail, we might want to proceed with Firestore cleanup, so we don't throw an error.
+            return { success: false, error: `Failed to delete ${result.failureCount} user(s). First error: ${firstError}` };
+        }
+
+        return { success: true };
+    } catch (error: any) {
+        console.error('Error deleting business users from Auth:', error);
+        return { success: false, error: 'An error occurred while deleting user authentication records.' };
     }
 }
