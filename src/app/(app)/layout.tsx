@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { PosProvider } from "@/hooks/use-pos";
-import { useSettings, SettingsProvider } from "@/hooks/use-settings";
+import { SettingsProvider, useSettings } from "@/hooks/use-settings";
 import { ShieldAlert, Plus, Minus, Search, ListTodo, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TodoSidebar } from "@/components/todo-sidebar";
@@ -24,18 +24,25 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     setIsClient(true);
   }, []);
 
+  const isSuperAdminPage = pathname.startsWith('/super-admin');
+
   useEffect(() => {
-    if (isClient && !loadingUser && !loggedInUser) {
-      router.push("/sign-in");
+    if (isClient && !loadingUser) {
+      if (!loggedInUser) {
+        router.push("/sign-in");
+      } else if (loggedInUser.isSuperAdmin && !isSuperAdminPage) {
+        router.replace('/super-admin');
+      } else if (!loggedInUser.isSuperAdmin && isSuperAdminPage) {
+        router.replace('/dashboard');
+      }
     }
-  }, [loggedInUser, loadingUser, router, isClient]);
-  
-  // Conditionally render layout for special pages
+  }, [loggedInUser, loadingUser, router, isClient, isSuperAdminPage, pathname]);
+
   if (pathname === '/pdf-viewer' || pathname.startsWith('/super-admin')) {
     return <>{children}</>;
   }
 
-  if (loadingUser || !isClient) {
+  if (loadingUser || !isClient || !loggedInUser) {
     return (
       <div className="flex h-screen w-full items-center justify-center">
         <p>Loading...</p>
@@ -43,26 +50,9 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!loggedInUser) {
-    return null; // or a redirect component
-  }
-  
-  const isSuperAdminPage = pathname.startsWith('/super-admin');
-
-  if (loggedInUser.isSuperAdmin && !isSuperAdminPage) {
-    router.replace('/super-admin');
-    return null;
-  }
-
-  if (!loggedInUser.isSuperAdmin && isSuperAdminPage) {
-      router.replace('/dashboard');
-      return null;
-  }
-
   const subscriptionEndDate = businessProfile?.subscriptionEndDate ? new Date(businessProfile.subscriptionEndDate) : null;
   const isSubscriptionExpired = subscriptionEndDate && subscriptionEndDate < new Date();
   
-  // The settings page is the only accessible page when the subscription is expired.
   const canAccessCurrentPage = pathname === '/settings';
   const showLockScreen = isSubscriptionExpired && !canAccessCurrentPage;
 
