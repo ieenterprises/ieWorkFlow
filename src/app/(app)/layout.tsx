@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -5,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { PosProvider } from "@/hooks/use-pos";
-import { useSettings } from "@/hooks/use-settings";
+import { useSettings, SettingsProvider } from "@/hooks/use-settings";
 import { ShieldAlert, Plus, Minus, Search, ListTodo, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TodoSidebar } from "@/components/todo-sidebar";
