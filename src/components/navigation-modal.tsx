@@ -102,7 +102,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
   };
 
   const isFeatureEnabled = (featureFlag?: string) => {
-    if (!featureFlag && !loggedInUser?.isSuperAdmin) return true;
+    if (!featureFlag) return true;
     if (loggedInUser?.isSuperAdmin) return true; // Super admin sees all features in their section
     return featureSettings[featureFlag!] !== false;
   };
@@ -117,15 +117,11 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
   const visibleNavItems = useMemo(() => {
     if (!loggedInUser) return [];
 
-    if (loggedInUser.isSuperAdmin) {
-        return allNavItems.filter(item => item.superAdminOnly);
-    }
-    
-    if (isSubscriptionExpired) {
+    if (isSubscriptionExpired && !loggedInUser.isSuperAdmin) {
         return [];
     }
     
-    if (loggedInUser.department === 'Staff') {
+    if (loggedInUser.department === 'Staff' && !loggedInUser.isSuperAdmin) {
         const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
@@ -133,11 +129,11 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     }
 
     return allNavItems
-      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
+      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
   }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
   
-  const canAccessSettings = hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem);
+  const canAccessSettings = loggedInUser?.isSuperAdmin || hasPermission({ permission: "MANAGE_BRANCHES" } as NavItem) || hasPermission({ permission: "MANAGE_SECURITY" } as NavItem);
 
 
   return (

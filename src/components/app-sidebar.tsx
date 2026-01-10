@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -43,6 +42,7 @@ import {
   ClipboardCheck,
   Building2,
   MessageSquare,
+  Building,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -75,9 +75,16 @@ type NavItem = {
   permission?: AnyPermission | AnyPermission[];
   featureFlag?: string;
   offlineDisabled?: boolean;
+  superAdminOnly?: boolean;
 };
 
 const allNavItems: NavItem[] = [
+  // Super Admin Items
+  { href: "/super-admin", icon: Building, label: "Businesses", superAdminOnly: true },
+  { href: "/super-admin/subscription-requests", icon: ShoppingCart, label: "Subscription Requests", superAdminOnly: true },
+  { href: "/super-admin/settings", icon: Settings, label: "Platform Settings", superAdminOnly: true },
+
+  // Regular User Items
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", featureFlag: 'dashboard' },
   { href: "/chat", icon: MessageSquare, label: "Chat", featureFlag: 'chat' },
   { href: "/job-orders", icon: Briefcase, label: "Job Orders", featureFlag: 'job-orders' },
@@ -145,18 +152,21 @@ export function AppSidebar() {
 
   const hasPermission = (item: NavItem) => {
     if (!loggedInUser) return false;
+    
+    // Super admin specific filtering
+    if (loggedInUser.isSuperAdmin) {
+      return item.superAdminOnly === true;
+    }
+    if (item.superAdminOnly) {
+      return false; // Hide super admin items from regular users
+    }
 
-    // If subscription is expired, NO ONE can access anything except settings.
+    // Regular user filtering
     if (isSubscriptionExpired) {
         return item.href === '/settings';
     }
     
-    // Grant access if temporary access flag is set
-    if (loggedInUser.temp_access_given) {
-        return true;
-    }
-    
-    if (loggedInUser.department === 'Owner') {
+    if (loggedInUser.temp_access_given || loggedInUser.department === 'Owner') {
         return true;
     }
     
@@ -171,6 +181,7 @@ export function AppSidebar() {
 
   const isFeatureEnabled = (featureFlag?: string) => {
     if (!featureFlag) return true; // No feature flag means it's always enabled
+    if (loggedInUser?.isSuperAdmin) return true; // Super admin sees all features
     // Default to true if featureSettings is not yet loaded or the flag is not explicitly set to false
     return featureSettings[featureFlag] !== false;
   };
@@ -183,14 +194,16 @@ export function AppSidebar() {
   }
 
   const visibleNavItems = useMemo(() => {
-    if (isSubscriptionExpired) {
-        return []; // No nav items are visible except settings when expired
+    if (!loggedInUser) return [];
+
+    if (isSubscriptionExpired && !loggedInUser.isSuperAdmin) {
+        return [];
     }
     
-    if (loggedInUser?.department === 'Staff') {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/quick-inventory', '/chat'];
+    if (loggedInUser.department === 'Staff' && !loggedInUser.isSuperAdmin) {
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
         return allNavItems
-            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag))
+            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
     }
 
@@ -244,24 +257,26 @@ export function AppSidebar() {
               </SidebarMenuItem>
             );
           })}
-           <SidebarMenuItem>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <SidebarMenuButton
-                        onClick={handleSync}
-                        disabled={!isOnline || isSyncing}
-                    >
-                        <RefreshCw className={isSyncing ? "animate-spin" : ""} />
-                        <span>{isSyncing ? 'Syncing...' : 'Sync Data'}</span>
-                    </SidebarMenuButton>
-                </TooltipTrigger>
-                 {!isOnline && (
-                    <TooltipContent side="right" align="center">
-                        You are offline. Connect to the internet to sync.
-                    </TooltipContent>
-                )}
-            </Tooltip>
-           </SidebarMenuItem>
+           {!loggedInUser?.isSuperAdmin && (
+             <SidebarMenuItem>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <SidebarMenuButton
+                            onClick={handleSync}
+                            disabled={!isOnline || isSyncing}
+                        >
+                            <RefreshCw className={isSyncing ? "animate-spin" : ""} />
+                            <span>{isSyncing ? 'Syncing...' : 'Sync Data'}</span>
+                        </SidebarMenuButton>
+                    </TooltipTrigger>
+                    {!isOnline && (
+                        <TooltipContent side="right" align="center">
+                            You are offline. Connect to the internet to sync.
+                        </TooltipContent>
+                    )}
+                </Tooltip>
+             </SidebarMenuItem>
+           )}
         </SidebarMenu>
       </SidebarContent>
       <SidebarFooter>
@@ -278,17 +293,19 @@ export function AppSidebar() {
           )}
           <SidebarMenuItem>
              <div className="flex flex-col w-full p-2 gap-2">
-                 <div className={`group-data-[collapsible=icon]:hidden p-2 text-xs text-center rounded-md ${
-                    isSubscriptionExpired ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
-                 }`}>
-                    {isSubscriptionExpired ? (
-                        <span>Subscription Expired</span>
-                    ) : daysRemaining !== null ? (
-                        <span>
-                            {daysRemaining > 0 ? `${daysRemaining} day(s) remaining` : 'Expires today'}
-                        </span>
-                    ) : null}
-                 </div>
+                 {!loggedInUser?.isSuperAdmin && (
+                    <div className={`group-data-[collapsible=icon]:hidden p-2 text-xs text-center rounded-md ${
+                        isSubscriptionExpired ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
+                    }`}>
+                        {isSubscriptionExpired ? (
+                            <span>Subscription Expired</span>
+                        ) : daysRemaining !== null ? (
+                            <span>
+                                {daysRemaining > 0 ? `${daysRemaining} day(s) remaining` : 'Expires today'}
+                            </span>
+                        ) : null}
+                    </div>
+                 )}
                 {!isOnline && (
                   <div className="group-data-[collapsible=icon]:hidden p-2 text-xs text-center bg-yellow-100 text-yellow-800 rounded-md flex items-center justify-center gap-2">
                     <CloudOff className="h-4 w-4" />
@@ -300,7 +317,7 @@ export function AppSidebar() {
                         <Avatar className="h-8 w-8">
                             <AvatarImage src={loggedInUser?.avatar_url || "https://placehold.co/100x100.png"} alt={loggedInUser?.name || "User"} data-ai-hint="person portrait" />
                             <AvatarFallback>
-                            {loggedInUser?.name?.charAt(0) || 'U'}
+                            {loggedInUser?.name?.charAt(0) || 'A'}
                             </AvatarFallback>
                         </Avatar>
                         <div className="flex flex-col text-sm truncate">
