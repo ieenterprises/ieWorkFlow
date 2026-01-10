@@ -1,14 +1,15 @@
 
+
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PlusCircle, Trash2, Save, Send } from "lucide-react";
+import { PlusCircle, Trash2, Save } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { type Todo, type Subtask, type Note, AssetReport, Request } from "@/lib/types";
 import { db } from "@/lib/firebase";
@@ -17,12 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Textarea } from "./ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { format, formatDistanceToNow } from "date-fns";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
-import { cn } from "@/lib/utils";
-import { ChevronsUpDown, Check } from "lucide-react";
+import { Card, CardContent } from "./ui/card";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,15 +30,39 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { ChevronsUpDown, Check } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { cn } from "@/lib/utils";
+import { Send } from "lucide-react";
 import { Separator } from "./ui/separator";
-import { Badge } from "./ui/badge";
+import { formatDistanceToNow } from "date-fns";
 
 export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
-  const { todos, addTodo, deleteTodo, updateTodo, note, setNote, updateNote, loggedInUser, assetReports, addAssetReport, requests, expenseCategories, users, addReminder, deleteAssetReport } = useSettings();
+  const { 
+    todos, 
+    notes,
+    loggedInUser,
+    assetReports,
+    addAssetReport, 
+    requests, 
+    expenseCategories,
+    users, 
+    addReminder,
+    deleteAssetReport,
+    addTodo,
+    updateTodo,
+    deleteTodo,
+    addNote,
+    deleteNote,
+    setNotes
+  } = useSettings();
+  
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDescription, setNewTodoDescription] = useState("");
   const [newSubtaskText, setNewSubtaskText] = useState<{[key: string]: string}>({});
-  const [notepadContent, setNotepadContent] = useState("");
+  const [newNoteContent, setNewNoteContent] = useState("");
   const { toast } = useToast();
 
   const [assetPopoverOpen, setAssetPopoverOpen] = useState(false);
@@ -63,60 +83,24 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
       }));
   }, [requests, expenseCategories]);
 
-  useEffect(() => {
-    if (note) {
-        setNotepadContent(note.content);
-    } else {
-        setNotepadContent("");
-    }
-  }, [note, open]);
-
-  const handleSaveNote = async () => {
-    if (!loggedInUser) return;
-    
-    if (note && notepadContent === note.content) {
-        toast({ title: "No Changes", description: "Your note is already up to date." });
-        return;
-    }
-
-    const noteData = {
-        userId: loggedInUser.id,
-        businessId: loggedInUser.businessId,
-        content: notepadContent,
-        updatedAt: new Date().toISOString()
-    };
-    
-    if (note) {
-        await updateNote(note.id, noteData);
-    } else {
-        if (notepadContent.trim() !== "") {
-            const newNoteRef = await addDoc(collection(db, 'notes'), noteData);
-            setNote({ id: newNoteRef.id, ...noteData });
-        }
-    }
-    toast({ title: "Note Saved", description: "Your notes have been saved successfully." });
-  };
-
-  const handleAddTodo = async (e: React.FormEvent) => {
+  const handleAddTodoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newTodoTitle.trim() === "" || !loggedInUser) return;
-    
+    if (newTodoTitle.trim() === "") return;
     try {
-        const todoData: Omit<Todo, 'id' | 'businessId' | 'userId'> = {
+        await addTodo({
             title: newTodoTitle,
             description: newTodoDescription,
             subtasks: [],
             createdAt: new Date().toISOString()
-        };
-        await addTodo(todoData);
+        });
         setNewTodoTitle("");
         setNewTodoDescription("");
-    } catch (error) {
+    } catch(error) {
         toast({ title: "Error", description: "Could not add task.", variant: "destructive" });
     }
   };
 
-  const handleAddSubtask = async (todoId: string) => {
+  const handleAddSubtaskSubmit = async (todoId: string) => {
     const text = newSubtaskText[todoId];
     if (!text || text.trim() === "") return;
 
@@ -129,10 +113,8 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
         completed: false
     };
 
-    const updatedSubtasks = [...todo.subtasks, newSubtask];
-
     try {
-        await updateTodo(todoId, { subtasks: updatedSubtasks });
+        await updateTodo(todoId, { subtasks: [...todo.subtasks, newSubtask] });
         setNewSubtaskText(prev => ({...prev, [todoId]: ''}));
     } catch (error) {
         toast({ title: "Error", description: "Could not add subtask.", variant: "destructive" });
@@ -142,38 +124,34 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
   const handleToggleSubtask = async (todoId: string, subtaskId: string) => {
     const todo = todos.find(t => t.id === todoId);
     if (!todo) return;
-
     const updatedSubtasks = todo.subtasks.map(sub => 
         sub.id === subtaskId ? { ...sub, completed: !sub.completed } : sub
     );
-
-    try {
-        await updateTodo(todoId, { subtasks: updatedSubtasks });
-    } catch (error) {
-        toast({ title: "Error", description: "Could not update subtask.", variant: "destructive" });
-    }
+    await updateTodo(todoId, { subtasks: updatedSubtasks });
   };
   
   const handleDeleteSubtask = async (todoId: string, subtaskId: string) => {
       const todo = todos.find(t => t.id === todoId);
       if (!todo) return;
-
       const updatedSubtasks = todo.subtasks.filter(sub => sub.id !== subtaskId);
-      try {
-        await updateTodo(todoId, { subtasks: updatedSubtasks });
-      } catch (error) {
-         toast({ title: "Error", description: "Could not delete subtask.", variant: "destructive" });
-      }
+      await updateTodo(todoId, { subtasks: updatedSubtasks });
   };
 
-  const handleDeleteTodo = async (id: string) => {
-     try {
-        await deleteTodo(id);
-    } catch (error) {
-        toast({ title: "Error", description: "Could not delete task.", variant: "destructive" });
+  const handleAddNoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newNoteContent.trim() === "") return;
+    try {
+        await addNote({
+            content: newNoteContent,
+            updatedAt: new Date().toISOString()
+        });
+        setNewNoteContent("");
+        toast({ title: "Note Added" });
+    } catch(error) {
+        toast({ title: "Error", description: "Could not add note.", variant: "destructive" });
     }
   };
-
+  
   const handleSubmitReport = async () => {
     if (!selectedAssetId || !reportContent.trim() || !loggedInUser) {
         toast({ variant: 'destructive', title: 'Missing Information', description: 'Please select an asset and write a report.' });
@@ -288,7 +266,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                                             </AlertDialogHeader>
                                             <AlertDialogFooter>
                                                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                <AlertDialogAction onClick={() => handleDeleteTodo(todo.id)}>Delete</AlertDialogAction>
+                                                <AlertDialogAction onClick={() => deleteTodo(todo.id)}>Delete</AlertDialogAction>
                                             </AlertDialogFooter>
                                         </AlertDialogContent>
                                     </AlertDialog>
@@ -311,7 +289,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                                                 </Button>
                                             </div>
                                         ))}
-                                        <form onSubmit={(e) => { e.preventDefault(); handleAddSubtask(todo.id); }} className="flex gap-2 pt-2">
+                                        <form onSubmit={(e) => { e.preventDefault(); handleAddSubtaskSubmit(todo.id); }} className="flex gap-2 pt-2">
                                             <Input 
                                                 placeholder="New sub-task..."
                                                 value={newSubtaskText[todo.id] || ""}
@@ -340,7 +318,7 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                     </div>
                 </ScrollArea>
                 <div className="mt-auto pt-4 border-t">
-                    <form onSubmit={handleAddTodo} className="space-y-4">
+                    <form onSubmit={handleAddTodoSubmit} className="space-y-4">
                         <h4 className="font-medium">Add New Task</h4>
                         <div className="space-y-2">
                             <Label htmlFor="new-todo-title">Title</Label>
@@ -370,30 +348,46 @@ export function TodoSidebar({ open, onOpenChange }: { open: boolean, onOpenChang
                 </div>
             </TabsContent>
             <TabsContent value="notepad" className="flex-1 flex flex-col min-h-0">
-                <Textarea
-                    placeholder="Start typing your notes here..."
-                    className="flex-1 resize-none w-full h-full text-base"
-                    value={notepadContent}
-                    onChange={(e) => setNotepadContent(e.target.value)}
-                />
-                 <div className="pt-2">
-                    <Button onClick={handleSaveNote} className="w-full">
-                        <Save className="mr-2 h-4 w-4" />
-                        Save Note
-                    </Button>
-                </div>
-                 <div className="mt-4 pt-4 border-t">
-                    <h4 className="font-medium mb-2 text-sm text-muted-foreground">Recent Note</h4>
-                    {note ? (
-                        <div className="p-2 border rounded-md text-sm">
-                            <p className="whitespace-pre-wrap truncate line-clamp-3">{note.content}</p>
-                            <p className="text-xs text-muted-foreground text-right mt-1">
-                                Last saved {formatDistanceToNow(new Date(note.updatedAt), { addSuffix: true })}
-                            </p>
-                        </div>
-                    ) : (
-                         <p className="text-xs text-muted-foreground text-center py-4">No notes saved yet.</p>
-                    )}
+                <ScrollArea className="flex-1 -mx-6 px-6 py-4">
+                    <div className="space-y-3">
+                        {notes.map(note => (
+                            <Card key={note.id} className="relative group">
+                                <CardContent className="p-4 whitespace-pre-wrap text-sm">
+                                    {note.content}
+                                </CardContent>
+                                <Button 
+                                    variant="ghost" 
+                                    size="icon" 
+                                    className="absolute top-2 right-2 h-7 w-7 text-muted-foreground opacity-0 group-hover:opacity-100"
+                                    onClick={() => deleteNote(note.id)}
+                                >
+                                    <Trash2 className="h-4 w-4" />
+                                </Button>
+                            </Card>
+                        ))}
+                         {notes.length === 0 && (
+                            <div className="text-center text-muted-foreground py-10">
+                                <p>No notes yet. Add one below!</p>
+                            </div>
+                        )}
+                    </div>
+                </ScrollArea>
+                 <div className="mt-auto pt-4 border-t">
+                    <form onSubmit={handleAddNoteSubmit} className="space-y-2">
+                        <Label htmlFor="new-note">Add New Note</Label>
+                        <Textarea
+                            id="new-note"
+                            placeholder="Start typing your note here..."
+                            className="resize-none"
+                            value={newNoteContent}
+                            onChange={(e) => setNewNoteContent(e.target.value)}
+                            required
+                        />
+                        <Button type="submit" className="w-full">
+                            <Save className="mr-2 h-4 w-4" />
+                            Save Note
+                        </Button>
+                    </form>
                 </div>
             </TabsContent>
              <TabsContent value="report" className="flex-1 flex flex-col min-h-0">

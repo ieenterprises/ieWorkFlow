@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -76,7 +77,7 @@ type SettingsContextType = {
     reminders: Reminder[];
     tasks: Task[];
     todos: Todo[];
-    note: Note | null;
+    notes: Note[];
     assetReports: AssetReport[];
     sales: Sale[];
     reservations: Reservation[];
@@ -89,7 +90,7 @@ type SettingsContextType = {
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
-    setNote: React.Dispatch<React.SetStateAction<Note | null>>;
+    setNotes: React.Dispatch<React.SetStateAction<Note[]>>;
     setFeatureSettings: (value: React.SetStateAction<FeatureSettings>) => void;
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
@@ -141,7 +142,8 @@ type SettingsContextType = {
     addTodo: (todo: Omit<Todo, 'id' | 'businessId' | 'userId'>) => Promise<void>;
     updateTodo: (id: string, todo: Partial<Todo>) => Promise<void>;
     deleteTodo: (id: string) => Promise<void>;
-    updateNote: (id: string, note: Partial<Note>) => Promise<void>;
+    addNote: (note: Omit<Note, 'id' | 'businessId' | 'userId'>) => Promise<void>;
+    deleteNote: (id: string) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<any>;
     updateAssetReport: (id: string, report: Partial<AssetReport>) => Promise<void>;
     deleteAssetReport: (id: string) => Promise<void>;
@@ -265,7 +267,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [reminders, setRemindersState] = useState<Reminder[]>([]);
     const [tasks, setTasksState] = useState<Task[]>([]);
     const [todos, setTodosState] = useState<Todo[]>([]);
-    const [note, setNote] = useState<Note | null>(null);
+    const [notes, setNotesState] = useState<Note[]>([]);
     const [assetReports, setAssetReportsState] = useState<AssetReport[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
@@ -489,15 +491,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     }, (error) => console.error("Error fetching todos:", error));
                     subscriptions.push(todosUnsub);
 
-                    const noteQuery = query(collection(db, 'notes'), where("userId", "==", user.uid), limit(1));
+                    const noteQuery = query(collection(db, 'notes'), where("userId", "==", user.uid));
                     const noteUnsub = onSnapshot(noteQuery, (snapshot) => {
-                        if (!snapshot.empty) {
-                            const doc = snapshot.docs[0];
-                            setNote({ id: doc.id, ...doc.data() } as Note);
-                        } else {
-                            setNote(null);
-                        }
-                    }, (error) => console.error("Error fetching note:", error));
+                        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Note));
+                        data.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+                        setNotesState(data);
+                    }, (error) => console.error("Error fetching notes:", error));
                     subscriptions.push(noteUnsub);
                 }
             } else {
@@ -509,12 +508,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setGeneralJournalLedgerEntriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
-                    setTodosState, setNote, setAssetReportsState,
+                    setTodosState, setNotesState, setAssetReportsState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
                 allSetters.forEach(setter => (setter as any)([]));
-                setPlatformSettings({}); setBusinessProfile(null); setNote(null);
+                setPlatformSettings({}); setBusinessProfile(null);
             }
         });
     
@@ -729,7 +728,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateTodo = updateDocFactory('todos');
     const deleteTodo = deleteDocFactory('todos');
-    const updateNote = updateDocFactory('notes');
+    const addNote = async (noteData: Omit<Note, 'id' | 'businessId' | 'userId'>) => {
+        if (!loggedInUser) return;
+        await addDoc(collection(db, 'notes'), {
+            ...noteData,
+            userId: loggedInUser.id,
+            businessId: loggedInUser.businessId,
+        });
+    };
+    const deleteNote = deleteDocFactory('notes');
     
     const moveRequisitionToInventory = async (requisition: Request, movingItems: MovingItem[]) => {
         if (!loggedInUser?.businessId) return;
@@ -1003,8 +1010,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         reminders, addReminder, updateReminder, deleteReminder,
         tasks, addTask, updateTask,
         todos, addTodo, updateTodo, deleteTodo,
-        note, setNote,
-        updateNote,
+        notes, setNotes: setNotesState, addNote, deleteNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         sales, setSales,
         reservations, setReservations,
