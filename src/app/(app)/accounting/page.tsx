@@ -559,8 +559,8 @@ export default function AccountingPage() {
         
         // --- All-time Retained Earnings Calculation ---
         const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
-        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + allTimeManualCos;
-        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + allTimeManualOpEx;
+        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualCostOfSales;
+        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualOperatingExpenses;
         const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
         const allTimeGainLossOnDisposal = allRequests.filter(req => (req as any).saleDetails).reduce((sum, req) => {
             const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
@@ -573,7 +573,7 @@ export default function AccountingPage() {
             - allTimeCosTotal 
             - allTimeOpExTotal 
             - allTimeDepreciationTotal 
-            - allTimeManualAccruedEx 
+            - totalManualAccruedExpenses 
             + allTimeGainLossOnDisposal 
             + totalManualInvestmentIncome 
             - totalManualInterestExpense 
@@ -1221,9 +1221,18 @@ export default function AccountingPage() {
 
             <Tabs defaultValue="income-statement">
                 <TabsList className="mb-4 grid w-full grid-cols-3">
-                    <TabsTrigger value="income-statement">P&L</TabsTrigger>
-                    <TabsTrigger value="balance-sheet">Balance Sheet</TabsTrigger>
-                    <TabsTrigger value="cash-flow">Cashflow</TabsTrigger>
+                    <TabsTrigger value="income-statement">
+                        <span className="md:hidden">P&L</span>
+                        <span className="hidden md:inline">Profit & Loss</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="balance-sheet">
+                        <span className="md:hidden">Balance Sheet</span>
+                        <span className="hidden md:inline">Statement of Financial Position</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="cash-flow">
+                        <span className="md:hidden">Cashflow</span>
+                        <span className="hidden md:inline">Cash Flow Statement</span>
+                    </TabsTrigger>
                 </TabsList>
                 
                 <TabsContent value="income-statement">
