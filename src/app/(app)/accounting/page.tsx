@@ -1284,9 +1284,9 @@ export default function AccountingPage() {
                                                 </TableRow>
                                             ))}
                                             <TableRow className="font-bold border-t">
-                                                <TableCell>Operating Profit</TableCell>
+                                                <TableCell>Operating {financialSummary.operatingProfit >= 0 ? 'Profit' : 'Loss'}</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
+                                                <TableCell className={cn("text-right border-t-2 border-b-2 border-black", financialSummary.operatingProfit < 0 && 'text-destructive')}>{currencyFormatter(financialSummary.operatingProfit)}</TableCell>
                                             </TableRow>
                                             {(financialSummary.gainLossOnDisposal !== 0 || otherIncomeAndExpenses.investmentIncome.total > 0 || otherIncomeAndExpenses.interestExpense.total > 0) && (
                                                 <TableRow><TableCell className="font-semibold pt-4">Other Income & Expenses</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
@@ -1313,9 +1313,9 @@ export default function AccountingPage() {
                                                 </TableRow>
                                             )}
                                             <TableRow className="font-bold border-t">
-                                                <TableCell>Profit Before Tax</TableCell>
+                                                <TableCell>{financialSummary.profitBeforeTax >= 0 ? 'Profit' : 'Loss'} Before Tax</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right">{currencyFormatter(financialSummary.profitBeforeTax)}</TableCell>
+                                                <TableCell className={cn("text-right", financialSummary.profitBeforeTax < 0 && 'text-destructive')}>{currencyFormatter(financialSummary.profitBeforeTax)}</TableCell>
                                             </TableRow>
                                             {financialSummary.taxExpense > 0 && (
                                                  <TableRow>
@@ -1325,9 +1325,9 @@ export default function AccountingPage() {
                                                  </TableRow>
                                             )}
                                              <TableRow className="font-bold border-t">
-                                                <TableCell>Net Profit</TableCell>
+                                                <TableCell>Net {financialSummary.netProfit >= 0 ? 'Profit' : 'Loss'}</TableCell>
                                                 <TableCell></TableCell>
-                                                <TableCell className="text-right border-t-2 border-b-2 border-black">{currencyFormatter(financialSummary.netProfit)}</TableCell>
+                                                <TableCell className={cn("text-right border-t-2 border-b-2 border-black", financialSummary.netProfit < 0 && 'text-destructive')}>{currencyFormatter(financialSummary.netProfit)}</TableCell>
                                             </TableRow>
                                         </TableBody>
                                     </Table>
