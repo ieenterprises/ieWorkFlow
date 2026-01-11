@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useMemo, useState, useEffect, useRef } from "react";
@@ -1222,8 +1221,8 @@ export default function AccountingPage() {
             <Tabs defaultValue="income-statement">
                 <TabsList className="mb-4 grid w-full grid-cols-3">
                     <TabsTrigger value="income-statement">
-                        <span className="md:hidden">P&L</span>
-                        <span className="hidden md:inline">Profit & Loss</span>
+                        <span className="md:hidden">Profit/Loss</span>
+                        <span className="hidden md:inline">Income Statement</span>
                     </TabsTrigger>
                     <TabsTrigger value="balance-sheet">
                         <span className="md:hidden">Balance Sheet</span>
@@ -1644,3 +1643,5 @@ export default function AccountingPage() {
     );
 }
 
+
+    
