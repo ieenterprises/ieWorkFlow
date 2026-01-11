@@ -578,7 +578,7 @@ export default function AccountingPage() {
             + totalManualInvestmentIncome 
             - totalManualInterestExpense 
             - totalManualDividends 
-            + allTimeManualCash;
+            - allTimeTaxExpense;
         
         const totalEquity = retainedEarnings + allTimeManualCapital - allTimeManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
