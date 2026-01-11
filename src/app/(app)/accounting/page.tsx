@@ -1221,9 +1221,9 @@ export default function AccountingPage() {
 
             <Tabs defaultValue="income-statement">
                 <TabsList className="mb-4 grid w-full grid-cols-3">
-                    <TabsTrigger value="income-statement">Income Statement</TabsTrigger>
-                    <TabsTrigger value="balance-sheet">Statement of Financial Position</TabsTrigger>
-                    <TabsTrigger value="cash-flow">Cash Flow Statement</TabsTrigger>
+                    <TabsTrigger value="income-statement">P&L</TabsTrigger>
+                    <TabsTrigger value="balance-sheet">Balance Sheet</TabsTrigger>
+                    <TabsTrigger value="cash-flow">Cashflow</TabsTrigger>
                 </TabsList>
                 
                 <TabsContent value="income-statement">
