@@ -1,4 +1,5 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -407,32 +408,6 @@ export const getStockRequestColumns = (currency: string, onUpdatePayment: (expen
       const amount = row.original.totalCost;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
-  },
-  {
-    accessorKey: "amountPaid",
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
-    cell: ({ row }) => {
-      const amount = row.original.amountPaid;
-      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
-    },
-  },
-  {
-    id: "actions",
-    cell: ({ row }) => (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-8 w-8 p-0">
-            <span className="sr-only">Open menu</span>
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => onUpdatePayment(row.original)}>
-            Update Payment
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    ),
   },
 ];
 
