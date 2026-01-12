@@ -335,8 +335,16 @@ export default function RequisitionsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
+    
+    let initialIsManual = true;
+    // Default to 'From Inventory' if there are items and ALL are from inventory.
+    if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
+        initialIsManual = false;
+    }
+
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
+    setIsManualItem(item ? !item.inventoryItemId : initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -858,6 +866,29 @@ export default function RequisitionsPage() {
                             required
                         />
                     </div>
+                    <Separator />
+                    <div className="space-y-2">
+                        <Label>Payment Status</Label>
+                        <Select value={editingRequisition.paymentStatus} onValueChange={(value) => setEditingRequisition(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
+                            <SelectTrigger><SelectValue/></SelectTrigger>
+                            <SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-2">
+                        <div className="flex justify-between items-center"><Label>Payment History</Label><Button size="sm" variant="outline" type="button" onClick={handleAddPayment}><PlusCircle className="mr-2 h-4 w-4"/> Add Payment</Button></div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.payments || []).length > 0 ? (
+                                (editingRequisition.payments || []).map(p => (
+                                    <div key={p.id} className="flex items-center gap-2">
+                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select>
+                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
+                                    </div>
+                                ))
+                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                        </div>
+                    </div>
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
@@ -885,6 +916,23 @@ export default function RequisitionsPage() {
                     </div>
                      <div className="flex justify-end font-bold text-lg pr-2">
                         Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                    </div>
+                    <Separator />
+                    <div className="space-y-2">
+                        <div className="flex justify-between items-center"><Label>Supporting Documents</Label><Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}><UploadCloud className="mr-2 h-4 w-4"/> Upload</Button></div>
+                        <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                             {(editingRequisition.requestDocuments || []).length > 0 ? (
+                                 (editingRequisition.requestDocuments || []).map(doc => {
+                                     const docPath = typeof doc === 'string' ? doc : doc.path;
+                                     return (
+                                         <div key={docPath} className="flex items-center gap-2 text-sm p-1">
+                                             <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                             <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                         </div>
+                                     )
+                                 })
+                             ) : <p className="text-xs text-center text-muted-foreground p-2">No documents attached.</p>}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1200,6 +1248,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
 
 
