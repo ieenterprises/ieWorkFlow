@@ -53,22 +53,6 @@ export type Note = {
   updatedAt: string;
 };
 
-export type Subtask = {
-  id: string;
-  text: string;
-  completed: boolean;
-};
-
-export type Todo = {
-  id:string;
-  userId: string;
-  businessId: string;
-  title: string;
-  description?: string;
-  subtasks: Subtask[];
-  createdAt: string;
-};
-
 export type Business = {
     id: string;
     name: string;
@@ -962,7 +946,7 @@ export type TablesInsert<
     ? I
     : never
   : PublicTableNameOrOptions extends keyof Database["public"]["Tables"]
-  ? Database[PublicTableNameOrOptions] extends {
+  ? Database["public"]["Tables"][PublicTableNameOrOptions] extends {
       Insert: infer I
     }
     ? I

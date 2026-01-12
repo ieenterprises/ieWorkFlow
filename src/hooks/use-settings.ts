@@ -116,7 +116,8 @@ type SettingsContextType = {
     addSupplier: (supplier: Omit<Supplier, 'id' | 'businessId' | 'created_at'>) => Promise<void>;
     updateSupplier: (id: string, supplier: Partial<Omit<Supplier, 'id' | 'businessId' | 'created_at'>>) => Promise<void>;
     deleteSupplier: (id: string) => Promise<void>;
-    addInventoryItem: (item: Omit<InventoryItem, 'id'>, id: string) => Promise<void>;
+    addInventoryItem: (item: Omit<InventoryItem, 'id' | 'businessId'>, id: string) => Promise<void>;
+    updateInventoryItem: (id: string, data: Partial<InventoryItem>) => Promise<void>;
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
     deleteInventoryCategory: (id: string) => Promise<boolean>;
@@ -676,9 +677,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateSupplier = updateDocFactory('suppliers');
     const deleteSupplier = deleteDocFactory('suppliers');
-    const addInventoryItem = async (item: Omit<InventoryItem, 'id'>, id: string) => {
-        await setDoc(doc(db, 'inventory', id), item);
+    const addInventoryItem = async (item: Omit<InventoryItem, 'id' | 'businessId'>, id: string) => {
+        if (!loggedInUser?.businessId) return;
+        await setDoc(doc(db, 'inventory', id), { ...item, businessId: loggedInUser.businessId });
     };
+    const updateInventoryItem = updateDocFactory('inventory');
     const addInventoryCategory = addDocFactory('inventory_categories');
     const updateInventoryCategory = updateDocFactory('inventory_categories');
     const deleteInventoryCategory = async (id: string): Promise<boolean> => {
@@ -998,7 +1001,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         workshopSettings, setWorkshopSettings,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
-        addInventoryItem,
+        addInventoryItem, updateInventoryItem,
         generateAccessCode,
         validateAndUseAccessCode,
         updateUserTempAccess,
@@ -1038,4 +1041,5 @@ export function useSettings() {
     
 
     
+
 

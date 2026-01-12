@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2 } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -92,7 +92,8 @@ const InventoryTable = ({
     onSelectionChange,
     onEdit, 
     onDelete, 
-    onMove, 
+    onMove,
+    onMoveToRequisition,
     onPreviewInvoice 
 }: { 
     items: InventoryItem[], 
@@ -102,6 +103,7 @@ const InventoryTable = ({
     onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
     onDelete: (id: string) => void, 
     onMove: (item: InventoryItem) => void,
+    onMoveToRequisition: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
 }) => {
     
@@ -173,7 +175,8 @@ const InventoryTable = ({
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEdit(item, 'edit')}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -221,7 +224,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
   
@@ -263,6 +266,10 @@ export default function InventoryPage() {
   
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadContext, setUploadContext] = useState<{ item: MovingItem, requisition: Request } | null>(null);
+
+  const [isMoveToReqDialogOpen, setIsMoveToReqDialogOpen] = useState(false);
+  const [itemToMoveToReq, setItemToMoveToReq] = useState<InventoryItem | null>(null);
+  const [requisitionQuantity, setRequisitionQuantity] = useState(1);
 
 
   useEffect(() => {
@@ -440,7 +447,7 @@ export default function InventoryPage() {
     try {
         if (uploadFileState) {
             const imagePath = `inventory_images/${itemId}`;
-            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, setUploadProgress);
+            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, p => setUploadProgress(10 + p*0.4));
             imageUrl = await getPublicUrl(loggedInUser.businessId, `${imagePath}/${uploadFileState.name}`);
         }
         
@@ -491,26 +498,6 @@ export default function InventoryPage() {
         } else {
             await updateDoc(doc(db, 'inventory', itemId), dataToSave);
             toast({ title: `Item ${dialogMode === 'edit' ? 'Updated' : 'Stock Added'}` });
-        }
-
-        // Auto-generate requisition only if a quantity was added
-        if (quantityToAdd > 0) {
-            const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-                requestedById: loggedInUser.id,
-                date: new Date().toISOString(),
-                status: 'Pending',
-                items: [{
-                    id: `item_${Date.now()}`,
-                    name: finalItemData.name,
-                    quantity: quantityToAdd,
-                    price: finalItemData.price,
-                    inventoryItemId: itemId
-                }],
-                totalCost: quantityToAdd * finalItemData.price,
-                description: `Auto-generated for ${dialogMode === 'new' ? 'new' : 'added'} stock: ${finalItemData.name}`
-            };
-            await addDoc(collection(db, 'requests'), {...requisitionData, businessId: loggedInUser.businessId });
-            toast({ title: "Requisition Created", description: "An automatic purchase requisition has been recorded." });
         }
 
         setIsItemDialogOpen(false);
@@ -713,7 +700,50 @@ export default function InventoryPage() {
     }
   };
 
+  const handleOpenMoveToRequisitionDialog = (item: InventoryItem) => {
+    setItemToMoveToReq(item);
+    setRequisitionQuantity(1);
+    setIsMoveToReqDialogOpen(true);
+  };
   
+  const handleConfirmMoveToRequisition = async () => {
+    if (!itemToMoveToReq || requisitionQuantity <= 0 || !loggedInUser) {
+        toast({ variant: 'destructive', title: 'Invalid Quantity', description: 'Please enter a valid quantity to requisition.' });
+        return;
+    }
+    
+    setIsSaving(true);
+    try {
+        const requisitionItem: RequestItem = {
+            id: `item_${Date.now()}`,
+            name: itemToMoveToReq.name,
+            quantity: requisitionQuantity,
+            price: itemToMoveToReq.price,
+            inventoryItemId: itemToMoveToReq.id,
+        };
+
+        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+            requestedById: loggedInUser.id,
+            date: new Date().toISOString(),
+            status: 'Pending',
+            items: [requisitionItem],
+            totalCost: requisitionQuantity * itemToMoveToReq.price,
+            description: `Requisition from stock: ${itemToMoveToReq.name}`,
+            isStockRequisition: true,
+        };
+
+        await addRequest(requisitionData);
+        toast({ title: 'Requisition Created', description: `A request for ${requisitionQuantity} of ${itemToMoveToReq.name} has been created.`});
+
+        setIsMoveToReqDialogOpen(false);
+        setItemToMoveToReq(null);
+    } catch (error: any) {
+        toast({ title: 'Error', description: `Could not create requisition: ${error.message}`, variant: 'destructive'});
+    } finally {
+        setIsSaving(false);
+    }
+  };
+
   const getDialogTitle = () => {
     switch (dialogMode) {
       case 'new': return 'Add New Item';
@@ -885,6 +915,7 @@ export default function InventoryPage() {
                                 onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}
+                                onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
                             />
                         </TabsContent>
@@ -922,6 +953,7 @@ export default function InventoryPage() {
                                 onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
                                 onDelete={handleDeleteItem}
                                 onMove={handleOpenMoveDialog}
+                                onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
                             />
                         </TabsContent>
@@ -986,7 +1018,7 @@ export default function InventoryPage() {
                     {editingItem?.invoicePath && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
                 </div>
               </div>
-              {isSaving && <Progress value={uploadProgress} />}
+              {isSaving && <Progress value={uploadProgress} className="mt-2" />}
             </div>
             <DialogFooter>
               <Button variant="outline" type="button" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
@@ -1051,7 +1083,7 @@ export default function InventoryPage() {
       <Dialog open={isMoveItemDialogOpen} onOpenChange={setIsMoveItemDialogOpen}>
           <DialogContent className="sm:max-w-md">
               <DialogHeader>
-                  <DialogTitle>Move Item</DialogTitle>
+                  <DialogTitle>Move Item Category</DialogTitle>
                   <DialogDescription>Move "{itemToMove?.name}" to a different category.</DialogDescription>
               </DialogHeader>
               <div className="grid gap-4 py-4">
@@ -1078,6 +1110,39 @@ export default function InventoryPage() {
               </DialogFooter>
           </DialogContent>
       </Dialog>
+
+      {/* Move to Requisition Dialog */}
+        <Dialog open={isMoveToReqDialogOpen} onOpenChange={setIsMoveToReqDialogOpen}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Move to Requisition</DialogTitle>
+                    <DialogDescription>Create a requisition record for an item already in stock.</DialogDescription>
+                </DialogHeader>
+                <div className="py-4 space-y-4">
+                    <p>Item: <span className="font-semibold">{itemToMoveToReq?.name}</span></p>
+                    <div className="space-y-2">
+                        <Label htmlFor="req-quantity">Quantity to Requisition</Label>
+                        <Input 
+                            id="req-quantity" 
+                            type="number" 
+                            value={requisitionQuantity}
+                            onChange={(e) => setRequisitionQuantity(Number(e.target.value))}
+                            max={itemToMoveToReq?.quantity}
+                            min={1}
+                        />
+                         <p className="text-xs text-muted-foreground">Available in stock: {itemToMoveToReq?.quantity}</p>
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setIsMoveToReqDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleConfirmMoveToRequisition} disabled={isSaving}>
+                        {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Send className="mr-2 h-4 w-4"/>}
+                        Create Requisition
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+
 
       {/* Multiple Stock Update Dialog */}
       <Dialog open={isMultiUpdateDialogOpen} onOpenChange={setIsMultiUpdateDialogOpen}>
