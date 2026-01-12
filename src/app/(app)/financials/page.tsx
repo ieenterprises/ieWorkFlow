@@ -158,7 +158,13 @@ export default function FinancialsPage() {
 
 
   const expenditureData = useMemo<Expenditure[]>(() => {
-    return requests
+    // Exclude requisitions where all items are from stock (internal transfer, not an expense)
+    const newPurchases = requests.filter(req => {
+        const isFromStock = (req.items || []).every(item => item.inventoryItemId);
+        return !isFromStock;
+    });
+
+    return newPurchases
       .filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status))
       .map(req => {
         let jobAssociation = 'For Stock';
@@ -516,7 +522,7 @@ export default function FinancialsPage() {
 
         const fileName = `invoice-assetsale-${documentToPrint.data.jobOrderNumber}.pdf`;
         const filePath = `generated_documents/${fileName}`;
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
         
