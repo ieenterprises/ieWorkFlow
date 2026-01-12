@@ -521,13 +521,15 @@ export default function AccountingPage() {
         const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
         const totalAssets = currentAssets + totalNonCurrentAssets;
         
-        const accountsPayableDetails = allRequests.map(req => {
-             const totalPaid = ((req as any).payments || []).reduce((pAcc: number, p: any) => pAcc + p.amount, 0);
-             return {
-                 id: req.id, date: req.date, vendorName: (req as any).vendorName || 'N/A', description: req.description,
-                 totalCost: req.totalCost, totalPaid, balanceDue: req.totalCost - totalPaid,
-             }
-        }).filter(item => item.balanceDue > 0);
+        const accountsPayableDetails = allRequests
+            .filter(req => !req.isStockRequisition)
+            .map(req => {
+                const totalPaid = ((req as any).payments || []).reduce((pAcc: number, p: any) => pAcc + p.amount, 0);
+                return {
+                    id: req.id, date: req.date, vendorName: (req as any).vendorName || 'N/A', description: req.description,
+                    totalCost: req.totalCost, totalPaid, balanceDue: req.totalCost - totalPaid,
+                }
+            }).filter(item => item.balanceDue > 0);
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
         
         const allTimeManualAccruedEx = totalManualAccruedExpenses;
@@ -1643,5 +1645,7 @@ export default function AccountingPage() {
     );
 }
 
+
+    
 
     
