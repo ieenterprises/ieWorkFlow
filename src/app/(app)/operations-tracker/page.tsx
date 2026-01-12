@@ -115,7 +115,12 @@ export default function OperationsTrackerPage() {
   }, [jobOrders]);
 
   const allExpenses = useMemo<ExpenseRow[]>(() => {
-    return requests.map(req => {
+    const newPurchases = requests.filter(req => {
+        const isFromStock = (req.items || []).length > 0 && (req.items || []).every(item => item.inventoryItemId);
+        return !isFromStock;
+    });
+
+    return newPurchases.map(req => {
       const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
       let jobAssociation = '';
       if (req.jobOrderId === 'FOR_STOCK') {
