@@ -303,6 +303,7 @@ export type Request = {
     capitalAllowanceEntries?: CapitalAllowanceEntry[]; // For tax purposes
     saleDetails?: SaleDetails;
     isTreated?: boolean;
+    isMovedFromStock?: boolean;
 }
 
 export type GeneralJournalLedgerEntry = Request & {

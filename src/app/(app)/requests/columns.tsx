@@ -180,7 +180,7 @@ export const getColumns = ({
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
                 // A requisition created from inventory page should not be moved back to inventory.
-                const canMoveToInventory = !requisition.isStockRequisition;
+                const canMoveToInventory = !requisition.isStockRequisition && !requisition.isMovedFromStock;
 
                 return (
                     <DropdownMenu>

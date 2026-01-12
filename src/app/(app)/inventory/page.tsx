@@ -723,14 +723,15 @@ export default function InventoryPage() {
             inventoryItemId: null, // Critical: This makes it a purchase
         };
 
-        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+        const requisitionData: Omit<Request, 'id' | 'businessId'> & { isMovedFromStock?: boolean } = {
             requestedById: loggedInUser.id,
             date: new Date().toISOString(),
             status: 'Pending',
             items: [requisitionItem],
             totalCost: requisitionQuantity * itemToMoveToReq.price,
             description: `Purchase record for existing stock: ${itemToMoveToReq.name}`,
-            isStockRequisition: false, // Explicitly mark as a purchase
+            isStockRequisition: false,
+            isMovedFromStock: true, // Add this flag
         };
 
         await addRequest(requisitionData);
@@ -1007,7 +1008,7 @@ export default function InventoryPage() {
                 <Label htmlFor="item-image">Item Image</Label>
                 <div className="flex items-center gap-4">
                             {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                            <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                            <Input id="item-image" name="image" type="file" accept="image/*" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
                              {editingItem?.imageUrl && (
                                 <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}>
                                     <Trash2 className="mr-2 h-4 w-4 text-destructive" /> Remove
@@ -1115,7 +1116,7 @@ export default function InventoryPage() {
               </DialogFooter>
           </DialogContent>
       </Dialog>
-
+      
       {/* Move to Requisition Dialog */}
         <Dialog open={isMoveToReqDialogOpen} onOpenChange={setIsMoveToReqDialogOpen}>
             <DialogContent className="sm:max-w-md">
@@ -1135,7 +1136,7 @@ export default function InventoryPage() {
                             max={itemToMoveToReq?.quantity}
                             min={1}
                         />
-                         <p className="text-xs text-muted-foreground">Available in stock: {itemToMoveToReq?.quantity}</p>
+                         <p className="text-xs text-muted-foreground mt-2">Available in stock: {itemToMoveToReq?.quantity}</p>
                     </div>
                 </div>
                 <DialogFooter>
