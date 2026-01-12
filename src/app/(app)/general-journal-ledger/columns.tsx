@@ -83,6 +83,26 @@ export const getColumns = ({
     },
   },
   {
+    id: "source",
+    header: "Source",
+    cell: ({ row }) => {
+        const items = row.original.items || [];
+        if (items.length === 0) {
+            return <Badge variant="outline">N/A</Badge>;
+        }
+        const fromStock = items.every(item => item.inventoryItemId);
+        const manual = items.every(item => !item.inventoryItemId);
+
+        if (fromStock) {
+            return <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>;
+        } else if (manual) {
+            return <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>;
+        } else {
+            return <Badge variant="outline">Mixed</Badge>;
+        }
+    }
+  },
+  {
     accessorKey: "description",
     header: "Description",
   },

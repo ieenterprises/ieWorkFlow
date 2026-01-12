@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -93,6 +93,26 @@ export const getColumns = ({
             header: ({ column }) => <DataTableColumnHeader column={column} title="PO No." />,
         },
         {
+            id: "source",
+            header: "Source",
+            cell: ({ row }) => {
+                const items = row.original.items || [];
+                if (items.length === 0) {
+                    return <Badge variant="outline">N/A</Badge>;
+                }
+                const fromStock = items.every(item => item.inventoryItemId);
+                const manual = items.every(item => !item.inventoryItemId);
+
+                if (fromStock) {
+                    return <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>;
+                } else if (manual) {
+                    return <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>;
+                } else {
+                    return <Badge variant="outline">Mixed</Badge>;
+                }
+            }
+        },
+        {
             accessorKey: "jobOrderNumber",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
         },
@@ -146,14 +166,13 @@ export const getColumns = ({
             accessorKey: "status",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
-                const status = row.original.status;
-                const assignees = row.original.currentAssigneeNames;
+                const { status, currentAssigneeNames = [] } = row.original;
                 let variant: "outline" | "secondary" | "default" = "outline";
                 if (status === 'Approved') variant = 'default';
                 else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
                 
-                if ((status === 'Pending' || status === 'For Review') && assignees && assignees.length > 0) {
-                    return <Badge variant={variant}>{status} with {assignees.join(', ')}</Badge>
+                if ((status === 'Pending' || status === 'For Review') && currentAssigneeNames.length > 0) {
+                    return <Badge variant={variant}>{status} with {currentAssigneeNames.join(', ')}</Badge>
                 }
 
                 return <Badge variant={variant}>{status}</Badge>
