@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useSettings } from "@/hooks/use-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getJobColumns, getExpenseColumns, getUsageColumns, getTrackerColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
+import { getJobColumns, getExpenseColumns, getUsageColumns, getTrackerColumns, getStockRequestColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
@@ -388,6 +388,7 @@ export default function OperationsTrackerPage() {
 
   const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
   const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
+  const stockRequestColumns = useMemo(() => getStockRequestColumns(currency, handleOpenPaymentDialog), [currency]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
   const trackerColumns = useMemo(() => getTrackerColumns(currency, handleOpenReviewDialog), [currency]);
   
@@ -404,7 +405,7 @@ export default function OperationsTrackerPage() {
   const jobRequisitionsTable = useReactTable({ data: jobRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const trackerTable = useReactTable({ data: allTrackableItems, columns: trackerColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const purchasesTable = useReactTable({ data: purchaseRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const stockRequestsTable = useReactTable({ data: stockRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const stockRequestsTable = useReactTable({ data: stockRequisitionsData, columns: stockRequestColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
 
 
   return (
@@ -990,7 +991,7 @@ export default function OperationsTrackerPage() {
                                         </TableRow>
                                     ))
                                     ) : (
-                                    <TableRow><TableCell colSpan={expenseColumns.length} className="h-24 text-center">No stock requests found.</TableCell></TableRow>
+                                    <TableRow><TableCell colSpan={stockRequestColumns.length} className="h-24 text-center">No stock requests found.</TableCell></TableRow>
                                     )}
                                 </TableBody>
                             </Table>
