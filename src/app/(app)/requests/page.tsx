@@ -127,7 +127,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 
-export default function RequisitionsPage() {
+export default function RequestsPage() {
   const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
@@ -700,7 +700,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requests." />
+      <PageHeader title="Requests" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -987,6 +987,63 @@ export default function RequisitionsPage() {
               </DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
+                       <div className="flex items-center space-x-2">
+                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
+                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
+                      </div>
+
+                      {!isManualItem ? (
+                          <div className="space-y-2">
+                              <Label>Inventory Item</Label>
+                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            aria-expanded={inventoryPopover}
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                {editingItem.inventoryItemId
+                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
+                                                    : "Select an item..."}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search inventory..." />
+                                            <CommandList>
+                                                <CommandEmpty>No items found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {inventory.map(item => (
+                                                        <CommandItem
+                                                            key={item.id}
+                                                            value={item.name}
+                                                            onSelect={() => handleInventoryItemSelect(item.id)}
+                                                            disabled={item.quantity <= 0}
+                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
+                                                        >
+                                                            <Check
+                                                                className={cn(
+                                                                    "mr-2 h-4 w-4",
+                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                )}
+                                                            />
+                                                            {item.name} ({item.quantity} in stock)
+                                                        </CommandItem>
+                                                    ))}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                          </div>
+                      ) : (
+                          <>
                             <div className="space-y-2">
                                 <Label htmlFor="item-name">Item Name</Label>
                                 <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
@@ -1001,6 +1058,8 @@ export default function RequisitionsPage() {
                                     <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
                                 </div>
                             </div>
+                          </>
+                      )}
                       
                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>

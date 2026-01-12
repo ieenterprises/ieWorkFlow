@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -264,6 +265,8 @@ export default function RequisitionsPage() {
         paymentStatus = 'Unpaid';
     }
     
+    const isFromStock = (editingRequisition.items || []).length > 0 && (editingRequisition.items || []).every(item => item.inventoryItemId);
+
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
@@ -279,7 +282,7 @@ export default function RequisitionsPage() {
         totalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
-        isStockRequisition: editingRequisition.isStockRequisition || false,
+        isStockRequisition: isFromStock,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
     };
@@ -331,16 +334,8 @@ export default function RequisitionsPage() {
 
   const handleOpenItemDialog = (item: RequestItem | null) => {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
-
-    let initialIsManual = true;
-    // Default to 'From Inventory' if there are items and ALL are from inventory.
-    if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
-        initialIsManual = false;
-    }
-
     setEditingItem(newItem);
     setItemTotalPrice((newItem.price || 0) * (newItem.quantity || 0));
-    setIsManualItem(item ? !item.inventoryItemId : initialIsManual);
     setIsItemDialogOpen(true);
   };
   
@@ -386,21 +381,6 @@ export default function RequisitionsPage() {
     setIsItemDialogOpen(false);
     setEditingItem(null);
   };
-
-  const handleInventoryItemSelect = (itemId: string) => {
-    const selectedInventoryItem = inventory.find(i => i.id === itemId);
-    if (selectedInventoryItem && editingItem) {
-        const updatedItem = {
-            ...editingItem,
-            name: selectedInventoryItem.name,
-            price: selectedInventoryItem.price,
-            inventoryItemId: selectedInventoryItem.id,
-        };
-        setEditingItem(updatedItem);
-        setItemTotalPrice(updatedItem.price * updatedItem.quantity);
-        setInventoryPopover(false);
-    }
-  };
   
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
@@ -408,20 +388,6 @@ export default function RequisitionsPage() {
         ...prev,
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
-  };
-
-  const handleSetManualItem = (manual: boolean) => {
-    setIsManualItem(manual);
-    if (manual && editingItem) {
-        // Give a clean slate
-        setEditingItem(prev => ({
-            ...prev!,
-            name: '',
-            price: 0,
-            inventoryItemId: null
-        }));
-        setItemTotalPrice(0);
-    }
   };
   
   const handleOpenUploadDialog = () => {
@@ -984,63 +950,6 @@ export default function RequisitionsPage() {
               </DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
-                       <div className="flex items-center space-x-2">
-                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
-                          <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
-                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
-                          <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
-                      </div>
-
-                      {!isManualItem ? (
-                          <div className="space-y-2">
-                              <Label>Inventory Item</Label>
-                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
-                                    <PopoverTrigger asChild>
-                                        <Button
-                                            variant="outline"
-                                            role="combobox"
-                                            aria-expanded={inventoryPopover}
-                                            className="w-full justify-between"
-                                        >
-                                            <span className="truncate">
-                                                {editingItem.inventoryItemId
-                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
-                                                    : "Select an item..."}
-                                            </span>
-                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                        <Command>
-                                            <CommandInput placeholder="Search inventory..." />
-                                            <CommandList>
-                                                <CommandEmpty>No items found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    {inventory.map(item => (
-                                                        <CommandItem
-                                                            key={item.id}
-                                                            value={item.name}
-                                                            onSelect={() => handleInventoryItemSelect(item.id)}
-                                                            disabled={item.quantity <= 0}
-                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {item.name} ({item.quantity} in stock)
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
-                                            </CommandList>
-                                        </Command>
-                                    </PopoverContent>
-                                </Popover>
-                          </div>
-                      ) : (
-                          <>
                             <div className="space-y-2">
                                 <Label htmlFor="item-name">Item Name</Label>
                                 <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
@@ -1055,8 +964,6 @@ export default function RequisitionsPage() {
                                     <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
                                 </div>
                             </div>
-                          </>
-                      )}
                       
                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
@@ -1272,3 +1179,4 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
