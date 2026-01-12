@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -212,6 +212,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
     return (
         <div className="flex flex-col items-center justify-center h-full text-center p-8">
+            <FileIconComponent item={{ type: 'file', metadata: { contentType: fileType } } as any} className="w-16 h-16 text-muted-foreground mb-4" />
             <p className="text-lg font-semibold mb-4">Preview not available</p>
             <p className="text-muted-foreground mb-6">This file type cannot be previewed directly in the browser.</p>
             <Button asChild>
@@ -719,7 +720,7 @@ export default function InventoryPage() {
             name: itemToMoveToReq.name,
             quantity: requisitionQuantity,
             price: itemToMoveToReq.price,
-            inventoryItemId: itemToMoveToReq.id,
+            inventoryItemId: null, // Critical: This makes it a purchase
         };
 
         const requisitionData: Omit<Request, 'id' | 'businessId'> = {
@@ -728,12 +729,12 @@ export default function InventoryPage() {
             status: 'Pending',
             items: [requisitionItem],
             totalCost: requisitionQuantity * itemToMoveToReq.price,
-            description: `Requisition from stock: ${itemToMoveToReq.name}`,
-            isStockRequisition: true,
+            description: `Purchase record for existing stock: ${itemToMoveToReq.name}`,
+            isStockRequisition: false, // Explicitly mark as a purchase
         };
 
         await addRequest(requisitionData);
-        toast({ title: 'Requisition Created', description: `A request for ${requisitionQuantity} of ${itemToMoveToReq.name} has been created.`});
+        toast({ title: 'Requisition Created', description: `A purchase record for ${requisitionQuantity} of ${itemToMoveToReq.name} has been created.`});
 
         setIsMoveToReqDialogOpen(false);
         setItemToMoveToReq(null);
@@ -1004,18 +1005,22 @@ export default function InventoryPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="item-image">Item Image</Label>
-                <div className="flex items-center gap-2">
-                    {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={48} height={48} className="rounded-md object-cover" />}
-                    <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="flex-1" />
-                    {editingItem?.imageUrl && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
-                </div>
+                <div className="flex items-center gap-4">
+                            {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                            <Input id="item-image" name="image" type="file" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                             {editingItem?.imageUrl && (
+                                <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}>
+                                    <Trash2 className="mr-2 h-4 w-4 text-destructive" /> Remove
+                                </Button>
+                            )}
+                            </div>
               </div>
                <div className="space-y-2">
                 <Label htmlFor="item-invoice">Item Invoice</Label>
-                 <div className="flex items-center gap-2">
+                 <div className="flex items-center gap-4">
                     {editingItem?.invoicePath && <Button variant="outline" size="sm" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
-                    <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="flex-1" />
-                    {editingItem?.invoicePath && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
+                    <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                    {editingItem?.invoicePath && <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="mr-2 h-4 w-4 text-destructive" /></Button>}
                 </div>
               </div>
               {isSaving && <Progress value={uploadProgress} className="mt-2" />}
