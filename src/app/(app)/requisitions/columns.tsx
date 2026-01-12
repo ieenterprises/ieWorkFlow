@@ -154,7 +154,13 @@ export const getColumns = ({
             {
                 accessorKey: "amountPaid",
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
-                cell: ({ row }) => `${currency}${(row.original.amountPaid || 0).toFixed(2)}`,
+                cell: ({ row }) => {
+                    const isFromStock = row.original.isStockRequisition;
+                    if (isFromStock) {
+                        return <div className="text-center">-</div>;
+                    }
+                    return <div className="text-right font-medium">{currency}{(row.original.amountPaid || 0).toFixed(2)}</div>;
+                },
             },
         );
     }
