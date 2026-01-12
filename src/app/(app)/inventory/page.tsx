@@ -290,7 +290,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-      .filter(req => req.isStockRequisition && !req.isMovedToInventory)
+      .filter(req => req.isPurchaseForStock && !req.isMovedToInventory)
       .map(req => {
         const updatedItems = req.items.map(item => ({
           ...item,
@@ -807,7 +807,7 @@ export default function InventoryPage() {
 
     const handleRemoveFromStockingQueue = async (requisitionId: string) => {
         try {
-            await updateDoc(doc(db, "requests", requisitionId), { isStockRequisition: false });
+            await updateDoc(doc(db, "requests", requisitionId), { isPurchaseForStock: false });
             toast({ title: "Requisition Removed", description: "The requisition has been removed from the stocking queue." });
         } catch (error: any) {
             toast({ title: "Error", description: `Could not remove requisition from queue: ${error.message}`, variant: "destructive" });
@@ -822,7 +822,7 @@ export default function InventoryPage() {
       <Card>
         <CardHeader>
             <CardTitle>Requisitions Awaiting Stocking</CardTitle>
-            <CardDescription>Approved requisitions waiting to be added to the inventory.</CardDescription>
+            <CardDescription>Approved purchase requisitions waiting to be added to the inventory.</CardDescription>
         </CardHeader>
         <CardContent>
             <Table>
@@ -1414,3 +1414,4 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
 
 
     
+

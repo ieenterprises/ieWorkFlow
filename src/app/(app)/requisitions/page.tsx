@@ -285,6 +285,7 @@ export default function RequisitionsPage() {
         isStockRequisition: isFromStock,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
+        isPurchaseForStock: editingRequisition.jobOrderId === 'FOR_STOCK',
     };
 
     try {
@@ -381,6 +382,21 @@ export default function RequisitionsPage() {
     setIsItemDialogOpen(false);
     setEditingItem(null);
   };
+
+  const handleInventoryItemSelect = (itemId: string) => {
+    const selectedInventoryItem = inventory.find(i => i.id === itemId);
+    if (selectedInventoryItem && editingItem) {
+        const updatedItem = {
+            ...editingItem,
+            name: selectedInventoryItem.name,
+            price: selectedInventoryItem.price,
+            inventoryItemId: selectedInventoryItem.id,
+        };
+        setEditingItem(updatedItem);
+        setItemTotalPrice(updatedItem.price * updatedItem.quantity);
+        setInventoryPopover(false);
+    }
+  };
   
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
@@ -388,6 +404,20 @@ export default function RequisitionsPage() {
         ...prev,
         items: prev?.items?.filter(i => i.id !== itemId),
     }));
+  };
+
+  const handleSetManualItem = (manual: boolean) => {
+    setIsManualItem(manual);
+    if (manual && editingItem) {
+        // Give a clean slate
+        setEditingItem(prev => ({
+            ...prev!,
+            name: '',
+            price: 0,
+            inventoryItemId: null
+        }));
+        setItemTotalPrice(0);
+    }
   };
   
   const handleOpenUploadDialog = () => {
@@ -828,74 +858,6 @@ export default function RequisitionsPage() {
                             required
                         />
                     </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="payment-status">Payment Status</Label>
-                        <Select
-                            value={editingRequisition.paymentStatus}
-                            onValueChange={(value: PaymentStatus) =>
-                                setEditingRequisition((prev) => ({ ...prev, paymentStatus: value }))
-                            }
-                        >
-                            <SelectTrigger id="payment-status"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="Unpaid">Unpaid</SelectItem>
-                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
-                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                     <Separator />
-                      <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Payment History</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleAddPayment}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.payments || []).length > 0 ? (
-                                (editingRequisition.payments || []).map(p => (
-                                    <div key={p.id} className="flex items-center gap-2">
-                                        <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                        <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                        <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
-                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-                                            <SelectContent>
-                                                {paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                    </div>
-                                ))
-                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                        </div>
-                     </div>
-                     <Separator />
-                     <div className="space-y-2">
-                        <div className="flex justify-between items-center">
-                            <Label>Supporting Documents</Label>
-                            <Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}>
-                                <UploadCloud className="mr-2 h-4 w-4"/> Upload Document
-                            </Button>
-                        </div>
-                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                            {(editingRequisition.requestDocuments || []).length > 0 ? (
-                                (editingRequisition.requestDocuments || []).map(doc => {
-                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                    return (
-                                        <div key={docPath} className="flex items-center justify-between text-sm p-1">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            ) : (
-                                <p className="text-xs text-muted-foreground text-center p-2">No documents attached.</p>
-                            )}
-                        </div>
-                    </div>
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
@@ -950,6 +912,63 @@ export default function RequisitionsPage() {
               </DialogHeader>
               {editingItem && (
                   <div className="space-y-4 py-4">
+                       <div className="flex items-center space-x-2">
+                          <input type="radio" id="from-inventory-req" name="item-source-req" checked={!isManualItem} onChange={() => handleSetManualItem(false)} disabled={isManualSource} />
+                          <Label htmlFor="from-inventory-req" className={cn(isManualSource && "text-muted-foreground")}>Select from Inventory</Label>
+                          <input type="radio" id="manual-req" name="item-source-req" checked={isManualItem} onChange={() => handleSetManualItem(true)} disabled={isInventorySource} />
+                          <Label htmlFor="manual-req" className={cn(isInventorySource && "text-muted-foreground")}>Add Manually</Label>
+                      </div>
+
+                      {!isManualItem ? (
+                          <div className="space-y-2">
+                              <Label>Inventory Item</Label>
+                               <Popover open={inventoryPopover} onOpenChange={setInventoryPopover}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            aria-expanded={inventoryPopover}
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                {editingItem.inventoryItemId
+                                                    ? inventory.find(i => i.id === editingItem.inventoryItemId)?.name
+                                                    : "Select an item..."}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command>
+                                            <CommandInput placeholder="Search inventory..." />
+                                            <CommandList>
+                                                <CommandEmpty>No items found.</CommandEmpty>
+                                                <CommandGroup>
+                                                    {inventory.map(item => (
+                                                        <CommandItem
+                                                            key={item.id}
+                                                            value={item.name}
+                                                            onSelect={() => handleInventoryItemSelect(item.id)}
+                                                            disabled={item.quantity <= 0}
+                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
+                                                        >
+                                                            <Check
+                                                                className={cn(
+                                                                    "mr-2 h-4 w-4",
+                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                )}
+                                                            />
+                                                            {item.name} ({item.quantity} in stock)
+                                                        </CommandItem>
+                                                    ))}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                          </div>
+                      ) : (
+                          <>
                             <div className="space-y-2">
                                 <Label htmlFor="item-name">Item Name</Label>
                                 <Input id="item-name" value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} />
@@ -964,6 +983,8 @@ export default function RequisitionsPage() {
                                     <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
                                 </div>
                             </div>
+                          </>
+                      )}
                       
                       <div className="space-y-2">
                           <Label htmlFor="item-quantity">Quantity</Label>
@@ -1179,4 +1200,6 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+
 

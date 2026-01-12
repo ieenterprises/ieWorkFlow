@@ -304,6 +304,7 @@ export type Request = {
     saleDetails?: SaleDetails;
     isTreated?: boolean;
     isMovedFromStock?: boolean;
+    isPurchaseForStock?: boolean;
 }
 
 export type GeneralJournalLedgerEntry = Request & {
@@ -987,3 +988,4 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
+
