@@ -198,7 +198,6 @@ export const getColumns = ({
             cell: ({ row }) => {
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
-                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock && !requisition.isStockRequisition;
 
                 return (
                     <DropdownMenu>
@@ -214,17 +213,6 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
-                            </DropdownMenuItem>
-                             <DropdownMenuItem
-                                onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={!canMoveToInventory}
-                            >
-                                <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
-                            >
-                                <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {canEditOrDelete && (
                                 <>
