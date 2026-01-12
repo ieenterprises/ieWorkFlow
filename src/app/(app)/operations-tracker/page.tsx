@@ -205,6 +205,24 @@ export default function OperationsTrackerPage() {
   const forStockExpenses = useMemo(() => allExpenses.filter(e => e.jobOrderNumber === 'For Stock'), [allExpenses]);
   const generalExpenses = useMemo(() => allExpenses.filter(e => e.jobOrderNumber === 'General Expense'), [allExpenses]);
   const jobRequisitionsData = useMemo(() => allExpenses.filter(e => e.jobOrderId && e.jobOrderId !== 'FOR_STOCK' && e.jobOrderId !== 'GENERAL_EXPENSE'), [allExpenses]);
+  
+  const purchaseRequisitionsData = useMemo(() => {
+    return requests.filter(req => (req.items || []).some(item => !item.inventoryItemId)).map(req => ({
+        ...req,
+        amountPaid: (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        balanceDue: req.totalCost - (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
+    }));
+  }, [requests, users]);
+  
+  const stockRequisitionsData = useMemo(() => {
+    return requests.filter(req => (req.items || []).length > 0 && (req.items || []).every(item => item.inventoryItemId)).map(req => ({
+        ...req,
+        amountPaid: (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        balanceDue: req.totalCost - (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
+    }));
+  }, [requests, users]);
 
 
   const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
@@ -385,6 +403,8 @@ export default function OperationsTrackerPage() {
   const generalExpenseTable = useReactTable({ data: generalExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const jobRequisitionsTable = useReactTable({ data: jobRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const trackerTable = useReactTable({ data: allTrackableItems, columns: trackerColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const purchasesTable = useReactTable({ data: purchaseRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const stockRequestsTable = useReactTable({ data: stockRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
 
 
   return (
@@ -392,7 +412,7 @@ export default function OperationsTrackerPage() {
       <PageHeader title="Operations Tracker" description="Track all paid and unpaid jobs and expenses." />
 
       <Tabs defaultValue="unpaid">
-        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-5 lg:grid-cols-10 h-auto">
+        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-6 lg:grid-cols-12 h-auto">
             <TabsTrigger value="unpaid">Unpaid</TabsTrigger>
             <TabsTrigger value="paid">Paid</TabsTrigger>
             <TabsTrigger value="quotes">Quotes</TabsTrigger>
@@ -401,6 +421,8 @@ export default function OperationsTrackerPage() {
             <TabsTrigger value="stock">For Stock</TabsTrigger>
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="job-requisitions">Job Requisitions</TabsTrigger>
+            <TabsTrigger value="purchases">Purchases</TabsTrigger>
+            <TabsTrigger value="stock-requests">Stock Requests</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="tracker">Tracker</TabsTrigger>
         </TabsList>
@@ -892,6 +914,88 @@ export default function OperationsTrackerPage() {
                             </Table>
                         </div>
                         <DataTablePagination table={jobRequisitionsTable} />
+                    </div>
+                </CardContent>
+            </Card>
+        </TabsContent>
+
+        <TabsContent value="purchases">
+          <Card>
+            <CardHeader>
+                <CardTitle>All Purchases</CardTitle>
+                <CardDescription>A list of all requisitions for items that are purchased (not from stock).</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={purchasesTable} onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {purchasesTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {purchasesTable.getRowModel().rows?.length ? (
+                                purchasesTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow><TableCell colSpan={expenseColumns.length} className="h-24 text-center">No purchases found.</TableCell></TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={purchasesTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="stock-requests">
+            <Card>
+                <CardHeader>
+                    <CardTitle>All Stock Requests</CardTitle>
+                    <CardDescription>A list of all requisitions for items taken from inventory.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <div className="space-y-4">
+                        <DataTableToolbar table={stockRequestsTable} onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined} />
+                        <div className="rounded-md border">
+                            <Table>
+                                <TableHeader>
+                                    {stockRequestsTable.getHeaderGroups().map((headerGroup) => (
+                                    <TableRow key={headerGroup.id}>
+                                        {headerGroup.headers.map((header) => (
+                                        <TableHead key={header.id}>{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</TableHead>
+                                        ))}
+                                    </TableRow>
+                                    ))}
+                                </TableHeader>
+                                <TableBody>
+                                    {stockRequestsTable.getRowModel().rows?.length ? (
+                                    stockRequestsTable.getRowModel().rows.map((row) => (
+                                        <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                        {row.getVisibleCells().map((cell) => (
+                                            <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                                        ))}
+                                        </TableRow>
+                                    ))
+                                    ) : (
+                                    <TableRow><TableCell colSpan={expenseColumns.length} className="h-24 text-center">No stock requests found.</TableCell></TableRow>
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </div>
+                        <DataTablePagination table={stockRequestsTable} />
                     </div>
                 </CardContent>
             </Card>
