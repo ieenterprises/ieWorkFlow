@@ -163,7 +163,13 @@ export const getColumns = ({
         {
             accessorKey: "paymentStatus",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
-            cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus} />,
+            cell: ({ row }) => {
+                const isFromStock = row.original.isStockRequisition;
+                if (isFromStock) {
+                    return <div className="text-center">-</div>;
+                }
+                return <PaymentStatusBadge status={row.original.paymentStatus} />;
+            },
              filterFn: (row, id, value) => {
               return value.includes(row.getValue(id))
             },
