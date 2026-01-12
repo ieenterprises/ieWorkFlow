@@ -1,9 +1,10 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -96,20 +97,25 @@ export const getColumns = ({
             id: "source",
             header: "Source",
             cell: ({ row }) => {
-                const items = row.original.items || [];
-                if (items.length === 0) {
-                    return <Badge variant="outline">N/A</Badge>;
-                }
-                const fromStock = items.every(item => item.inventoryItemId);
-                const manual = items.every(item => !item.inventoryItemId);
-
-                if (fromStock) {
-                    return <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>;
-                } else if (manual) {
-                    return <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>;
-                } else {
-                    return <Badge variant="outline">Mixed</Badge>;
-                }
+                const isFromStock = row.original.isStockRequisition;
+                return isFromStock ? (
+                    <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>
+                ) : (
+                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>
+                );
+            }
+        },
+        {
+            id: "origin",
+            header: "Origin",
+            cell: ({ row }) => {
+                return row.original.isMovedFromStock ? (
+                    <Badge variant="outline" className="flex items-center gap-1.5">
+                        <ArrowRight className="h-3 w-3"/> From Stock
+                    </Badge>
+                ) : (
+                    <Badge variant="secondary">Direct Request</Badge>
+                );
             }
         },
         {
@@ -186,6 +192,7 @@ export const getColumns = ({
             cell: ({ row }) => {
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
+                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock;
 
                 return (
                     <DropdownMenu>
@@ -204,7 +211,7 @@ export const getColumns = ({
                             </DropdownMenuItem>
                              <DropdownMenuItem
                                 onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={requisition.isMovedToInventory}
+                                disabled={!canMoveToInventory}
                             >
                                 <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                             </DropdownMenuItem>
