@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -106,6 +106,19 @@ export const getColumns = ({
             }
         },
         {
+            id: "origin",
+            header: "Origin",
+            cell: ({ row }) => {
+                return row.original.isMovedFromStock ? (
+                    <Badge variant="outline" className="flex items-center gap-1.5">
+                        <ArrowRight className="h-3 w-3"/> From Stock
+                    </Badge>
+                ) : (
+                    <Badge variant="secondary">Direct Request</Badge>
+                );
+            }
+        },
+        {
             accessorKey: "jobOrderNumber",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
         },
@@ -179,8 +192,7 @@ export const getColumns = ({
             cell: ({ row }) => {
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
-                // A requisition created from inventory page should not be moved back to inventory.
-                const canMoveToInventory = !requisition.isStockRequisition && !requisition.isMovedFromStock;
+                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock;
 
                 return (
                     <DropdownMenu>
@@ -199,7 +211,7 @@ export const getColumns = ({
                             </DropdownMenuItem>
                              <DropdownMenuItem
                                 onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={requisition.isMovedToInventory || !canMoveToInventory}
+                                disabled={!canMoveToInventory}
                             >
                                 <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
                             </DropdownMenuItem>

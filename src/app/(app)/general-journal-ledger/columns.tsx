@@ -1,9 +1,10 @@
 
+
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse, Eye, Send } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, ShoppingCart, Warehouse, Eye, Send, ArrowRight } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -87,6 +88,9 @@ export const getColumns = ({
     header: "Source",
     cell: ({ row }) => {
         const items = row.original.items || [];
+        if (row.original.manualEntryCategory && row.original.manualEntryCategory !== 'none') {
+            return <Badge>Manual Entry</Badge>;
+        }
         if (items.length === 0) {
             return <Badge variant="outline">N/A</Badge>;
         }
@@ -100,6 +104,19 @@ export const getColumns = ({
         } else {
             return <Badge variant="outline">Mixed</Badge>;
         }
+    }
+  },
+    {
+    id: "origin",
+    header: "Origin",
+    cell: ({ row }) => {
+        return row.original.isMovedFromStock ? (
+            <Badge variant="outline" className="flex items-center gap-1.5">
+                <ArrowRight className="h-3 w-3"/> From Stock
+            </Badge>
+        ) : (
+            <Badge variant="secondary">Direct Request</Badge>
+        );
     }
   },
   {
