@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -615,7 +616,7 @@ export default function RequisitionsPage() {
 
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
-        await updateDoc(doc(db, 'requests', requisitionId), { isMovedToInventory: true });
+        await updateDoc(doc(db, 'requests', requisitionId), { isPurchaseForStock: true });
         toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
     } catch (error: any) {
         toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
@@ -696,7 +697,6 @@ export default function RequisitionsPage() {
       toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
     }
   };
-
 
   return (
     <div className="space-y-8">
