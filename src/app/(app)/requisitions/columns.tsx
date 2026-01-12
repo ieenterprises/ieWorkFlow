@@ -192,7 +192,7 @@ export const getColumns = ({
             cell: ({ row }) => {
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
-                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock;
+                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock && !requisition.isStockRequisition;
 
                 return (
                     <DropdownMenu>
