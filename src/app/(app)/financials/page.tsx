@@ -314,6 +314,31 @@ export default function FinancialsPage() {
         toast({ title: "Error moving items", description: error.message, variant: "destructive" });
     }
   }
+
+  const handleUnclassifyExpenditures = async () => {
+    if (selectedRowIds.length === 0) {
+        toast({ title: "No items selected", description: "Please select expenditures to unclassify.", variant: "destructive" });
+        return;
+    }
+
+    const batch = writeBatch(db);
+    selectedRowIds.forEach(id => {
+        const docRef = doc(db, 'requests', id);
+        batch.update(docRef, { 
+            expenseCategoryId: null,
+            expenseCategoryName: null,
+            expenditureType: 'Expense' // Revert to default
+        });
+    });
+
+    try {
+        await batch.commit();
+        toast({ title: "Expenditures Unclassified", description: `${selectedRowIds.length} item(s) moved to Unclassified.` });
+        setSelectedRowIds([]);
+    } catch(error: any) {
+        toast({ title: "Error moving items", description: error.message, variant: "destructive" });
+    }
+};
   
   const handleOpenDepreciationDialog = (asset: Expenditure) => {
     setEditingAsset(asset);
@@ -791,7 +816,29 @@ export default function FinancialsPage() {
                                                  <DataTableToolbar 
                                                     onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined}
                                                     filterColumn="description"
-                                                />
+                                                 >
+                                                    {selectedRowIds.length > 0 && (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger asChild>
+                                                                <Button variant="outline" size="sm">
+                                                                    Move to Category
+                                                                    <ChevronDown className="ml-2 h-4 w-4" />
+                                                                </Button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent>
+                                                                <DropdownMenuItem onSelect={() => handleUnclassifyExpenditures()}>
+                                                                    Unclassified
+                                                                </DropdownMenuItem>
+                                                                <Separator />
+                                                                {expenseCategories.filter(c => c.id !== cat.id).map(c => (
+                                                                    <DropdownMenuItem key={c.id} onSelect={() => handleMoveToExpenditureCategory(c.id)}>
+                                                                        {c.name}
+                                                                    </DropdownMenuItem>
+                                                                ))}
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    )}
+                                                 </DataTableToolbar>
                                             </DataTable>
                                         </CardContent>
                                     </Card>
@@ -1184,5 +1231,7 @@ export default function FinancialsPage() {
     </div>
   )
 }
+
+    
 
     
