@@ -637,7 +637,7 @@ export default function FinancialsPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="mb-4 grid w-full grid-cols-4">
             <TabsTrigger value="overview">Financial Overview</TabsTrigger>
-            <TabsTrigger value="classification">Expenditure Classification</TabsTrigger>
+            <TabsTrigger value="classification">Expense Classification</TabsTrigger>
             <TabsTrigger value="fixed-assets">Non-Current Assets</TabsTrigger>
             <TabsTrigger value="sold-assets">Sold Assets</TabsTrigger>
         </TabsList>
@@ -748,9 +748,9 @@ export default function FinancialsPage() {
         <TabsContent value="classification">
           <Card>
             <CardHeader>
-                <CardTitle>Expenditure Classification</CardTitle>
+                <CardTitle>Expense Classification</CardTitle>
                 <CardDescription>
-                    Organize your purchases into categories to ensure they are correctly reflected on your financial statements. Unclassified items are treated as Operating Expenses by default.
+                    Organize your expenses into categories to ensure they are correctly reflected on your financial statements. Unclassified items are treated as Operating Expenses by default.
                 </CardDescription>
             </CardHeader>
             <CardContent>
@@ -794,7 +794,7 @@ export default function FinancialsPage() {
                              <TabsContent value="unclassified" className="mt-0">
                                 <Card>
                                     <CardHeader>
-                                        <CardTitle>Unclassified Expenditures</CardTitle>
+                                        <CardTitle>Unclassified Expenses</CardTitle>
                                         <CardDescription>These items will appear on your Income Statement by default.</CardDescription>
                                     </CardHeader>
                                     <CardContent>
@@ -907,7 +907,7 @@ export default function FinancialsPage() {
             <DialogHeader>
               <DialogTitle>{editingCategory?.id ? 'Edit Category' : 'Create New Category'}</DialogTitle>
               <DialogDescription>
-                Categorize your expenditures to appear on the correct financial statement.
+                Categorize your expenses to appear on the correct financial statement.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
