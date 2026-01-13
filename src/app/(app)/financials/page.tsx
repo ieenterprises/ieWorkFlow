@@ -639,6 +639,14 @@ export default function FinancialsPage() {
     return allExpensesForClassification.filter(e => e.saleDetails);
   }, [allExpensesForClassification]);
 
+    const classifiedExpensesData = useMemo(() => {
+        const expenseCategoryTypes = ['Cost of Sales (for Income Statement)', 'Operating Expense (for Income Statement)'];
+        return allExpensesForClassification.filter(req => {
+            const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+            return category && expenseCategoryTypes.includes(category.type);
+        });
+    }, [allExpensesForClassification, expenseCategories]);
+
 
   return (
     <div className="space-y-8">
@@ -665,16 +673,6 @@ export default function FinancialsPage() {
                 </Card>
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Total Expenses</CardTitle>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{currency}{totalClassifiedExpenses.toFixed(2)}</div>
-                    <p className="text-xs text-muted-foreground">Sum of all classified expenses</p>
-                  </CardContent>
-                </Card>
-                 <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">Total Expenditures Incurred</CardTitle>
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
                   </CardHeader>
@@ -682,6 +680,16 @@ export default function FinancialsPage() {
                     <div className="text-2xl font-bold">{currency}{totalAccrualExpenditure.toFixed(2)}</div>
                     <p className="text-xs text-muted-foreground">Sum of all requisitions and purchases</p>
                   </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Total Expenses</CardTitle>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{currency}{totalClassifiedExpenses.toFixed(2)}</div>
+                        <p className="text-xs text-muted-foreground">Sum of all classified expenses</p>
+                    </CardContent>
                 </Card>
                  <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -724,6 +732,18 @@ export default function FinancialsPage() {
                   <CardContent>
                     <DataTable columns={incomeColumns} data={cashReceiptsData}>
                         <DataTableToolbar filterColumn="customerName" />
+                    </DataTable>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Expenses</CardTitle>
+                    <CardDescription>Expenditures that have been classified as a cost of sales or operating expense.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <DataTable columns={expenditureColumns} data={classifiedExpensesData}>
+                        <DataTableToolbar filterColumn="description" onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined} />
                     </DataTable>
                   </CardContent>
                 </Card>
