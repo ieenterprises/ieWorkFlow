@@ -449,25 +449,24 @@ export default function AccountingPage() {
             .filter(req => (req as any).saleDetails)
             .reduce((sum, req) => sum + ((req as any).saleDetails?.salePrice || 0), 0);
 
-        const allTimeCashIn = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const allTimeCashOutFromRequests = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => acc + p.amount, 0);
+        const allTimeCashInFromOps = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const allTimeCashOutFromReqs = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => acc + p.amount, 0);
         
         const allTimeManualCash = totalManualCash;
         const allTimeManualCapital = totalManualCapital;
         const allTimeManualDrawings = totalManualDrawings;
         const allTimeManualDividends = totalManualDividends;
-        const allTimeManualOpEx = totalManualOperatingExpenses;
-        const allTimeManualCos = totalManualCostOfSales;
-        const allTimeManualInterestEx = totalManualInterestExpense;
+        
         const allTimeLoanInflows = manualShortTermLoans.filter(i => i.amount > 0).reduce((s,i)=>s+i.amount,0) + manualLongTermLoans.filter(i => i.amount > 0).reduce((s,i)=>s+i.amount,0);
         const allTimeLoanPrincipalRepayments = manualShortTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0) + manualLongTermLoans.filter(i => i.amount < 0).reduce((s,i)=>s+i.amount,0);
-        const allTimeManualInvestmentIncome = totalManualInvestmentIncome;
 
-        const allTimeManualCashIn = allTimeManualCapital + allTimeManualInvestmentIncome + allTimeLoanInflows;
-        const allTimeManualCashOut = allTimeManualDrawings + allTimeManualDividends + allTimeManualInterestEx + Math.abs(allTimeLoanPrincipalRepayments) + allTimeManualCos + allTimeManualOpEx;
+        const allTimeManualFinancingIn = allTimeManualCapital + allTimeLoanInflows;
+        const allTimeManualFinancingOut = allTimeManualDrawings + allTimeManualDividends + Math.abs(allTimeLoanPrincipalRepayments);
         
-        const cashBalance = (allTimeCashIn + allTimeProceedsFromSale) - allTimeCashOutFromRequests + allTimeManualCashIn - allTimeManualCashOut;
-        const cashAndBank = cashBalance + allTimeManualCash;
+        const cashBalance = (allTimeCashInFromOps + allTimeProceedsFromSale + allTimeManualFinancingIn) - (allTimeCashOutFromReqs + allTimeManualFinancingOut);
+        
+        const bankOverdraft = cashBalance < 0 ? Math.abs(cashBalance) : 0;
+        const cashAndBank = cashBalance > 0 ? cashBalance + allTimeManualCash : allTimeManualCash;
         
         const manualAssetItems = allRequests
             .filter(req => isCapexRequest(req) && (req.description || '').startsWith('Manually Added Asset:'))
@@ -535,13 +534,14 @@ export default function AccountingPage() {
         const allTimeManualAccruedEx = totalManualAccruedExpenses;
         const allTimeTaxPayable = totalManualTaxPayable;
         const allTimeShortTermLoans = totalManualShortTermLoans;
-        const manualCurrentLiabilities = allTimeManualAccruedEx + allTimeTaxPayable + allTimeShortTermLoans;
+        const manualCurrentLiabilities = allTimeManualAccruedEx + allTimeTaxPayable + allTimeShortTermLoans + bankOverdraft;
         const currentLiabilities = accountsPayable + manualCurrentLiabilities;
 
         const otherCurrentLiabilitiesDetails = {
             'Accrued Expenses': manualAccruedExpenses,
             'Taxes Payable': manualTaxPayable,
             'Short-term Loans': manualShortTermLoans.map(l => ({...l, description: `${l.amount > 0 ? 'Proceeds from' : 'Repayment of'} ${l.description}`})),
+            ...(bankOverdraft > 0 && { 'Bank Overdraft': [{ id: 'overdraft', description: 'Bank Overdraft', amount: bankOverdraft, date: new Date().toISOString() }] }),
         };
 
         const allTimeLongTermLoans = totalManualLongTermLoans;
@@ -701,6 +701,7 @@ export default function AccountingPage() {
             taxExpense,
             profitBeforeTax,
             interestExpense: periodManualInterestEx,
+            bankOverdraft
         };
 
         return { 
@@ -1649,3 +1650,4 @@ export default function AccountingPage() {
     
 
     
+
