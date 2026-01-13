@@ -13,7 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, ChevronsUpDown, Check, UploadCloud, Paperclip, FileDown, Loader2 } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, UploadCloud, Loader2, Paperclip, FileDown, ChevronsUpDown, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,7 +97,7 @@ export default function FinancialsPage() {
   
   const [isSaleDialogOpen, setIsSaleDialogOpen] = useState(false);
   const [assetToSell, setAssetToSell] = useState<Expenditure | null>(null);
-  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], description: '', paymentStatus: 'Unpaid', saleDocuments: [] });
+  const [saleDetails, setSaleDetails] = useState<Partial<SaleDetails>>({ salePrice: 0, saleDate: new Date().toISOString().split('T')[0], buyerName: '', payments: [], paymentStatus: 'Unpaid', saleDocuments: [] });
 
   const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -181,6 +181,26 @@ export default function FinancialsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
   }, [requests, users, jobOrders])
+  
+  const allExpensesForClassification = useMemo<Expenditure[]>(() => {
+    return requests
+      .filter(req => ['Approved', 'Completed', 'For Review'].includes(req.status))
+      .map(req => {
+        let jobAssociation = 'For Stock';
+        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
+            jobAssociation = 'General Expense';
+        } else if (req.jobOrderId) {
+            jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
+        }
+        return {
+          ...req,
+          jobOrderNumber: jobAssociation,
+          requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
+        } as Expenditure
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
+  }, [requests, users, jobOrders])
+
 
   const cashReceiptsData = useMemo<Income[]>(() => {
     return jobOrders.flatMap(jo => 
@@ -217,6 +237,7 @@ export default function FinancialsPage() {
   }, [jobOrders]);
 
   const accountsPayableData = useMemo<Expenditure[]>(() => {
+      // Use expenditureData which already filters out stock requisitions
       return expenditureData.filter(e => e.paymentStatus !== 'Fully Paid');
   }, [expenditureData]);
 
@@ -595,18 +616,18 @@ export default function FinancialsPage() {
 
   const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
   
-  const unclassifiedExpenditures = useMemo(() => expenditureData.filter(e => !e.expenseCategoryId), [expenditureData]);
+  const unclassifiedExpenditures = useMemo(() => allExpensesForClassification.filter(e => !e.expenseCategoryId), [allExpensesForClassification]);
   
   const fixedAssetsData = useMemo(() => {
-    return expenditureData.filter(e => {
+    return allExpensesForClassification.filter(e => {
         const category = expenseCategories.find(c => c.id === e.expenseCategoryId);
         return category?.type === 'Non-Current Asset (for Balance Sheet)' && !e.saleDetails;
     });
-  }, [expenditureData, expenseCategories]);
+  }, [allExpensesForClassification, expenseCategories]);
   
   const soldAssetsData = useMemo(() => {
-    return expenditureData.filter(e => e.saleDetails);
-  }, [expenditureData]);
+    return allExpensesForClassification.filter(e => e.saleDetails);
+  }, [allExpensesForClassification]);
 
 
   return (
@@ -812,7 +833,7 @@ export default function FinancialsPage() {
                                             <CardDescription>This is a <span className="font-semibold">{cat.type}</span> category. Items here will appear on the {cat.type === 'Non-Current Asset (for Balance Sheet)' ? 'Balance Sheet' : 'Income Statement'}.</CardDescription>
                                         </CardHeader>
                                         <CardContent>
-                                            <DataTable columns={expenditureColumns} data={expenditureData.filter(e => e.expenseCategoryId === cat.id)}>
+                                            <DataTable columns={expenditureColumns} data={allExpensesForClassification.filter(e => e.expenseCategoryId === cat.id)}>
                                                  <DataTableToolbar 
                                                     onDelete={canBulkDelete ? handleBulkDeleteExpenditures : undefined}
                                                     filterColumn="description"
@@ -1231,7 +1252,3 @@ export default function FinancialsPage() {
     </div>
   )
 }
-
-    
-
-    
