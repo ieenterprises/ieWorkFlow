@@ -602,6 +602,16 @@ export default function FinancialsPage() {
   const totalAccrualExpenditure = useMemo(() => {
     return expenditureData.reduce((acc, req) => acc + req.totalCost, 0);
   }, [expenditureData]);
+  
+  const totalClassifiedExpenses = useMemo(() => {
+    const expenseCategoryTypes = ['Cost of Sales (for Income Statement)', 'Operating Expense (for Income Statement)'];
+    return requests
+      .filter(req => {
+        const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+        return category && expenseCategoryTypes.includes(category.type);
+      })
+      .reduce((acc, req) => acc + req.totalCost, 0);
+  }, [requests, expenseCategories]);
 
   const totalFilteredExpectedIncome = useMemo(() => {
     return accountsReceivableData.reduce((acc, row) => acc + row.balanceDue, 0);
@@ -614,7 +624,7 @@ export default function FinancialsPage() {
     }, 0);
   }, [accountsPayableData]);
 
-  const netFilteredResult = totalAccrualRevenue - totalAccrualExpenditure;
+  const netFilteredResult = totalAccrualRevenue - totalClassifiedExpenses;
   
   const unclassifiedExpenditures = useMemo(() => allExpensesForClassification.filter(e => !e.expenseCategoryId), [allExpensesForClassification]);
   
@@ -655,12 +665,12 @@ export default function FinancialsPage() {
                 </Card>
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Total Expenditures Incurred</CardTitle>
+                    <CardTitle className="text-sm font-medium">Total Expenses</CardTitle>
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" className="h-4 w-4 text-muted-foreground"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold">{currency}{totalAccrualExpenditure.toFixed(2)}</div>
-                     <p className="text-xs text-muted-foreground">Sum of all requisition costs</p>
+                    <div className="text-2xl font-bold">{currency}{totalClassifiedExpenses.toFixed(2)}</div>
+                    <p className="text-xs text-muted-foreground">Sum of all classified expenses</p>
                   </CardContent>
                 </Card>
                  <Card>
@@ -690,7 +700,7 @@ export default function FinancialsPage() {
                   </CardHeader>
                   <CardContent>
                     <div className={`text-2xl font-bold ${netFilteredResult >= 0 ? 'text-green-600' : 'text-red-600'}`}>{currency}{netFilteredResult.toFixed(2)}</div>
-                     <p className="text-xs text-muted-foreground">Revenue minus expenditures</p>
+                     <p className="text-xs text-muted-foreground">Revenue minus classified expenses</p>
                   </CardContent>
                 </Card>
               </div>
