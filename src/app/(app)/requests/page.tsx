@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -59,7 +58,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-
+import { Switch } from "@/components/ui/switch";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -131,6 +130,7 @@ export default function RequestsPage() {
   const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
+  const [isDirectAmount, setIsDirectAmount] = useState(false);
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -189,10 +189,7 @@ export default function RequestsPage() {
             .map(approval => approval.userName)
             .filter(Boolean);
 
-        const currentAssigneeNames = (req.assignedToIds || [])
-            .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean);
-        
+        const currentAssigneeNames = (req.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
         let fullAssigneeName = approvalNames.join(' -> ');
         if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
             if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
@@ -218,7 +215,7 @@ export default function RequestsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
-
+  
   const generateNewPurchaseNumber = useCallback(() => {
     const currentYear = new Date().getFullYear();
     const yearPrefix = `PO-${currentYear}-`;
@@ -242,6 +239,7 @@ export default function RequestsPage() {
     const nextPoNumber = generateNewPurchaseNumber();
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
+    setIsDirectAmount(initialRequisition.items?.length === 1 && initialRequisition.items[0]?.name === initialRequisition.description);
     setIsRequisitionDialogOpen(true);
   }, [loggedInUser?.id, generateNewPurchaseNumber]);
   
@@ -256,10 +254,27 @@ export default function RequestsPage() {
         return;
     }
 
-    const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    let finalItems: RequestItem[] = editingRequisition.items || [];
+    let finalTotalCost: number;
+
+    if (isDirectAmount) {
+        finalTotalCost = editingRequisition.totalCost || 0;
+        finalItems = [{
+            id: uid(),
+            name: editingRequisition.description,
+            quantity: 1,
+            price: finalTotalCost,
+            inventoryItemId: null,
+        }];
+    } else {
+        if (finalItems.length === 0) {
+            toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
+            return;
+        }
+        finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+    }
     
-    const isFromStock = (editingRequisition.items || []).length > 0 && (editingRequisition.items || []).every(item => item.inventoryItemId);
-    
+    const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
     const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
 
     const requisitionData: Omit<Request, 'id'> = {
@@ -274,8 +289,8 @@ export default function RequestsPage() {
         status: editingRequisition.status || "Pending",
         paymentStatus: 'Unpaid',
         payments: [],
-        items: editingRequisition.items || [],
-        totalCost,
+        items: finalItems,
+        totalCost: finalTotalCost,
         requestDocuments: [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
@@ -333,7 +348,6 @@ export default function RequestsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
     
     let initialIsManual = true;
-    // Default to 'From Inventory' if there are items and ALL are from inventory.
     if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
     }
@@ -413,7 +427,6 @@ export default function RequestsPage() {
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
     if (manual && editingItem) {
-        // Give a clean slate
         setEditingItem(prev => ({
             ...prev!,
             name: '',
@@ -426,7 +439,6 @@ export default function RequestsPage() {
   
   const handleOpenUploadDialog = () => {
     if (!editingRequisition) return;
-    // Always pass the requisition object to the dialog from this page
     setUploadContext({ requisition: editingRequisition });
     setIsUploadDialogOpen(true);
   };
@@ -871,7 +883,7 @@ export default function RequestsPage() {
                         <Label htmlFor="description">Description</Label>
                         <Textarea 
                             id="description"
-                            placeholder="Provide a brief description for this requisition..."
+                            placeholder="Provide a brief description for this request..."
                             value={editingRequisition.description || ""}
                             onChange={(e) => setEditingRequisition(prev => ({...prev, description: e.target.value}))}
                             required
@@ -881,30 +893,52 @@ export default function RequestsPage() {
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
                         <Label>Requested Items</Label>
-                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                        </Button>
-                    </div>
-                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingRequisition.items?.map(item => (
-                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                <div>
-                                    <p className="font-medium">{item.name}</p>
-                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                </div>
-                                <div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                </div>
+                        <div className="flex items-center gap-2">
+                            <div className="flex items-center space-x-2">
+                                <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount Entry</Label>
                             </div>
-                        ))}
-                         {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                        )}
+                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} disabled={isDirectAmount}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                            </Button>
+                        </div>
                     </div>
-                     <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                    </div>
+                    {isDirectAmount ? (
+                        <div className="space-y-2 pt-2">
+                            <Label htmlFor="direct-amount">Amount</Label>
+                            <Input
+                                id="direct-amount"
+                                type="number"
+                                step="0.01"
+                                placeholder="Enter total amount"
+                                value={editingRequisition.totalCost || ''}
+                                onChange={(e) => setEditingRequisition(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0}))}
+                            />
+                        </div>
+                    ) : (
+                        <>
+                            <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                                {editingRequisition.items?.map(item => (
+                                    <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                        <div>
+                                            <p className="font-medium">{item.name}</p>
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                        </div>
+                                        <div>
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                        </div>
+                                    </div>
+                                ))}
+                                {(!editingRequisition.items || editingRequisition.items.length === 0) && (
+                                    <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                                )}
+                            </div>
+                            <div className="flex justify-end font-bold text-lg pr-2">
+                                Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
             <DialogFooter>
