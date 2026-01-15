@@ -1122,7 +1122,7 @@ export default function DashboardPage() {
                     <DialogHeader>
                         <DialogTitle>Request Details</DialogTitle>
                         <DialogDescription>
-                            From {selectedRequest?.requester?.name} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="py-4">
@@ -1395,4 +1395,5 @@ export default function DashboardPage() {
     
 
     
+
 

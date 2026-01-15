@@ -266,11 +266,14 @@ export default function RequisitionsPage() {
     }
     
     const isFromStock = (editingRequisition.items || []).length > 0 && (editingRequisition.items || []).every(item => item.inventoryItemId);
+    
+    const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
 
     const requisitionData: Omit<Request, 'id'> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
+        createdBy: createdById,
         assignedToIds: editingRequisition.assignedToIds || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
@@ -280,7 +283,7 @@ export default function RequisitionsPage() {
         payments: editingRequisition.payments || [],
         items: editingRequisition.items || [],
         totalCost,
-        requestDocuments: editingRequisition.requestDocuments || [],
+        requestDocuments: [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
@@ -698,6 +701,7 @@ export default function RequisitionsPage() {
     }
   };
 
+
   return (
     <div className="space-y-8">
       <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requests." />
@@ -854,6 +858,21 @@ export default function RequisitionsPage() {
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
                         <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingRequisition.assignedToIds && editingRequisition.assignedToIds.length>0 ? editingRequisition.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingRequisition.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingRequisition(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="requesting-for">Requesting For</Label>
+                        <Select
+                            value={editingRequisition.requestedById || loggedInUser?.id}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, requestedById: value}))}
+                        >
+                            <SelectTrigger id="requesting-for"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value={loggedInUser!.id}>Myself</SelectItem>
+                                {users.filter(u => u.id !== loggedInUser?.id).map(user => (
+                                    <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="description">Description</Label>
