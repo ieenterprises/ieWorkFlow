@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -59,6 +58,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -131,6 +131,7 @@ export default function RequisitionsPage() {
   const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
+  const [isDirectAmount, setIsDirectAmount] = useState(false);
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -242,6 +243,7 @@ export default function RequisitionsPage() {
     const nextPoNumber = generateNewPurchaseNumber();
     const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
     setEditingRequisition(initialRequisition);
+    setIsDirectAmount(initialRequisition.items?.length === 1 && initialRequisition.items[0]?.name === initialRequisition.description);
     setIsRequisitionDialogOpen(true);
   }, [loggedInUser?.id, generateNewPurchaseNumber]);
   
@@ -255,12 +257,31 @@ export default function RequisitionsPage() {
         toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
         return;
     }
+    
+    let finalItems: RequestItem[] = editingRequisition.items || [];
+    let finalTotalCost: number;
 
-    const totalCost = editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0;
+    if (isDirectAmount) {
+        finalTotalCost = editingRequisition.totalCost || 0;
+        finalItems = [{
+            id: uid(),
+            name: editingRequisition.description,
+            quantity: 1,
+            price: finalTotalCost,
+            inventoryItemId: null,
+        }];
+    } else {
+        if (finalItems.length === 0) {
+            toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
+            return;
+        }
+        finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+    }
+    
     const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
 
     let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
-    if (totalCost > 0 && totalPaid >= totalCost) {
+    if (finalTotalCost > 0 && totalPaid >= finalTotalCost) {
         paymentStatus = 'Fully Paid';
     } else if (totalPaid > 0) {
         paymentStatus = 'Partially Paid';
@@ -268,8 +289,7 @@ export default function RequisitionsPage() {
         paymentStatus = 'Unpaid';
     }
     
-    const isFromStock = (editingRequisition.items || []).length > 0 && (editingRequisition.items || []).every(item => item.inventoryItemId);
-    
+    const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
     const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
 
     const requisitionData: Omit<Request, 'id'> = {
@@ -284,9 +304,9 @@ export default function RequisitionsPage() {
         status: editingRequisition.status || "Pending",
         paymentStatus,
         payments: editingRequisition.payments || [],
-        items: editingRequisition.items || [],
-        totalCost,
-        requestDocuments: [],
+        items: finalItems,
+        totalCost: finalTotalCost,
+        requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
@@ -890,31 +910,54 @@ export default function RequisitionsPage() {
                 </div>
                 <div className="space-y-2">
                    <div className="flex justify-between items-center">
-                        <Label>Requisitioned Items</Label>
-                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                        </Button>
-                    </div>
-                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                        {editingRequisition.items?.map(item => (
-                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                <div>
-                                    <p className="font-medium">{item.name}</p>
-                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                </div>
-                                <div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                </div>
+                        <Label>Requested Items</Label>
+                        <div className="flex items-center gap-2">
+                            <div className="flex items-center space-x-2">
+                                <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount Entry</Label>
                             </div>
-                        ))}
-                         {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                        )}
+                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} disabled={isDirectAmount}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                            </Button>
+                        </div>
                     </div>
-                     <div className="flex justify-end font-bold text-lg pr-2">
-                        Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                    </div>
+                    
+                    {isDirectAmount ? (
+                        <div className="space-y-2 pt-2">
+                            <Label htmlFor="direct-amount">Amount</Label>
+                            <Input
+                                id="direct-amount"
+                                type="number"
+                                step="0.01"
+                                placeholder="Enter total amount"
+                                value={editingRequisition.totalCost || ''}
+                                onChange={(e) => setEditingRequisition(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0}))}
+                            />
+                        </div>
+                    ) : (
+                        <>
+                        <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                            {editingRequisition.items?.map(item => (
+                                <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                    <div>
+                                        <p className="font-medium">{item.name}</p>
+                                        <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                    </div>
+                                    <div>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                    </div>
+                                </div>
+                            ))}
+                            {(!editingRequisition.items || editingRequisition.items.length === 0) && (
+                                <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                            )}
+                        </div>
+                        <div className="flex justify-end font-bold text-lg pr-2">
+                            Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                        </div>
+                        </>
+                    )}
                     <fieldset disabled={editingRequisition.isStockRequisition}>
                         <Separator className="my-4" />
                         <div className="space-y-4">
@@ -1273,3 +1316,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    
