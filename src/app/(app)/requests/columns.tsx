@@ -39,7 +39,6 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     onPreviewRequest: (request: Request) => void;
-    onMoveToInventory: (requisitionId: string) => void;
 }
 
 export const getColumns = ({
@@ -50,7 +49,6 @@ export const getColumns = ({
     handleOpenPrintDialog,
     handleDeleteRequisition,
     onPreviewRequest,
-    onMoveToInventory,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -100,7 +98,7 @@ export const getColumns = ({
                 return isFromStock ? (
                     <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>
                 ) : (
-                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>
+                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Expenditure</Badge>
                 );
             }
         },

@@ -102,7 +102,7 @@ export const getColumns = ({
                 return isFromStock ? (
                     <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>
                 ) : (
-                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Purchase</Badge>
+                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Expenditure</Badge>
                 );
             }
         },
