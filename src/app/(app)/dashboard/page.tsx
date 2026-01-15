@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useMemo, useState, useEffect } from 'react';
@@ -202,7 +203,7 @@ export default function DashboardPage() {
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
-            .filter(req => req.requestedById === loggedInUser.id && (req.status === 'Approved' || req.status === 'Completed'))
+            .filter(req => req.requestedById === loggedInUser.id || req.createdBy === loggedInUser.id)
             .map(req => {
                 let approverName = 'N/A';
                 if (req.approvedById) {

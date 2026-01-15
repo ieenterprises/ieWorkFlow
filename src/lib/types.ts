@@ -272,9 +272,10 @@ export type Request = {
     purchaseOrderNumber?: string;
     jobOrderId?: string;
     requestedById: string;
+    createdBy?: string; // ID of the user who actually created the request
     assignedToIds?: string[];
     approvedById?: string;
-    approvals?: { userId: string; date: string }[];
+    approvals?: { userId: string; userName: string; date: string }[];
     approvalHierarchy?: { level: number; userIds: string[] }[];
     currentApprovalLevel?: number;
     vendorName?: string;
@@ -988,4 +989,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-
