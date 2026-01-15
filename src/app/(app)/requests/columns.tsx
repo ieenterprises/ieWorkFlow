@@ -20,8 +20,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
-import { PaymentStatusBadge } from "@/components/job-status-badge"
-
 
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
@@ -156,17 +154,6 @@ export const getColumns = ({
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
                 cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
             },
-            {
-                accessorKey: "amountPaid",
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
-                cell: ({ row }) => {
-                    const isFromStock = row.original.isStockRequisition;
-                    if (isFromStock) {
-                        return <div className="text-center">-</div>;
-                    }
-                    return <div className="text-right font-medium">{currency}{(row.original.amountPaid || 0).toFixed(2)}</div>;
-                },
-            },
         );
     }
 
@@ -195,7 +182,6 @@ export const getColumns = ({
             cell: ({ row }) => {
                 const requisition = row.original
                 const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
-                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock && !requisition.isStockRequisition;
 
                 return (
                     <DropdownMenu>
@@ -211,16 +197,6 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
-                            </DropdownMenuItem>
-                            {canMoveToInventory && (
-                                <DropdownMenuItem onClick={() => onMoveToInventory(requisition.id)}>
-                                    <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                                </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem
-                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
-                            >
-                                <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {canEditOrDelete && (
                                 <>
