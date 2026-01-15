@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React from "react";
@@ -19,6 +20,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const { users, jobOrders, currency, businessProfile } = useSettings();
     
     const requester = users.find(u => u.id === data.requestedById);
+    const creator = data.createdBy ? users.find(u => u.id === data.createdBy) : null;
     
     const approvalNames = (data.approvals || [])
         .map(approval => approval.userName)
@@ -45,6 +47,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     
     const totalPaid = (data.payments || []).reduce((acc, p) => acc + p.amount, 0);
     const balanceDue = data.totalCost - totalPaid;
+    
+    const showCreatedBy = creator && creator.id !== requester?.id;
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
@@ -76,8 +80,16 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div>
                 <h3 className="font-semibold mb-2 text-base">Details:</h3>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                    <span className="font-medium text-gray-600">Requested By:</span>
+                    <span className="font-medium text-gray-600">Request For:</span>
                     <span>{requester?.name || 'N/A'}</span>
+                    
+                    {showCreatedBy && (
+                        <>
+                            <span className="font-medium text-gray-600">Created By:</span>
+                            <span>{creator?.name || 'N/A'}</span>
+                        </>
+                    )}
+
                     <span className="font-medium text-gray-600">Assigned To:</span>
                     <span className="whitespace-pre-wrap">{fullAssigneeName || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
@@ -171,8 +183,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <div className="grid grid-cols-3 gap-8">
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{requester?.name || '____________________'}</p>
-                    <p>Requested By</p>
+                    <p className="font-semibold text-sm text-black">{creator?.name || requester?.name || '____________________'}</p>
+                    <p>{creator ? 'Created By' : 'Requested By'}</p>
                 </div>
                 
                 <div className="text-center">

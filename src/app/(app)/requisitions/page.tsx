@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -287,7 +288,9 @@ export default function RequisitionsPage() {
     }
     
     const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
-    const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
+    const createdById = (editingRequisition.id && editingRequisition.createdBy) 
+        ? editingRequisition.createdBy 
+        : (editingRequisition.requestedById !== loggedInUser.id ? loggedInUser.id : undefined);
 
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
@@ -1167,7 +1170,14 @@ export default function RequisitionsPage() {
                   </div>
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div><span className="font-semibold">Requested By:</span> {users.find(u=>u.id === requestToPreview.requestedById)?.name || 'N/A'}</div>
+                        <div>
+                            <span className="font-semibold">Request For:</span> {users.find(u => u.id === requestToPreview.requestedById)?.name || 'N/A'}
+                        </div>
+                        {requestToPreview.createdBy && requestToPreview.createdBy !== requestToPreview.requestedById && (
+                            <div>
+                                <span className="font-semibold">Created By:</span> {users.find(u => u.id === requestToPreview.createdBy)?.name || 'N/A'}
+                            </div>
+                        )}
                       <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
                       <div>
                         <span className="font-semibold">Assigned To:</span> {(() => {
