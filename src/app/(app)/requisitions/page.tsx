@@ -190,10 +190,7 @@ export default function RequisitionsPage() {
             .map(approval => approval.userName)
             .filter(Boolean);
 
-        const currentAssigneeNames = (req.assignedToIds || [])
-            .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean);
-        
+        const currentAssigneeNames = (req.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
         let fullAssigneeName = approvalNames.join(' -> ');
         if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
             if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
@@ -219,7 +216,7 @@ export default function RequisitionsPage() {
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
-
+  
   const generateNewPurchaseNumber = useCallback(() => {
     const currentYear = new Date().getFullYear();
     const yearPrefix = `PO-${currentYear}-`;
@@ -292,11 +289,10 @@ export default function RequisitionsPage() {
     const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
     const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
 
-    const requisitionData: Omit<Request, 'id'> = {
+    const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
-        createdBy: createdById,
         assignedToIds: editingRequisition.assignedToIds || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
@@ -313,6 +309,10 @@ export default function RequisitionsPage() {
         businessId: loggedInUser.businessId,
         isPurchaseForStock: editingRequisition.jobOrderId === 'FOR_STOCK',
     };
+    
+    if (createdById) {
+      requisitionData.createdBy = createdById;
+    }
 
     try {
         if (editingRequisition.id) {
@@ -625,8 +625,11 @@ export default function RequisitionsPage() {
         const extension = doc.path.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
-        else if (['doc', 'docx'].includes(extension || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
+            fileType = `image/${extension}`;
+        } else if (['doc', 'docx'].includes(extension || '')) {
+            fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        }
         
         setPreviewFile({
             url,
@@ -1316,5 +1319,3 @@ export default function RequisitionsPage() {
     </div>
   );
 }
-
-    
