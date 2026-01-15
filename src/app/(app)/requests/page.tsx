@@ -60,6 +60,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 
+
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
@@ -250,10 +251,10 @@ export default function RequestsPage() {
     }
     
     if (!editingRequisition.description) {
-        toast({ title: "Description Required", description: "Please provide a description for this requisition.", variant: "destructive" });
+        toast({ title: "Description Required", description: "Please provide a description for this request.", variant: "destructive" });
         return;
     }
-
+    
     let finalItems: RequestItem[] = editingRequisition.items || [];
     let finalTotalCost: number;
 
@@ -268,7 +269,7 @@ export default function RequestsPage() {
         }];
     } else {
         if (finalItems.length === 0) {
-            toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
+            toast({ title: "Items Required", description: "Please add at least one item to the request.", variant: "destructive" });
             return;
         }
         finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
@@ -277,11 +278,10 @@ export default function RequestsPage() {
     const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
     const createdById = editingRequisition.requestedById === loggedInUser.id ? undefined : loggedInUser.id;
 
-    const requisitionData: Omit<Request, 'id'> = {
+    const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         jobOrderId: editingRequisition.jobOrderId || "",
         requestedById: editingRequisition.requestedById || loggedInUser.id,
-        createdBy: createdById,
         assignedToIds: editingRequisition.assignedToIds || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
@@ -294,10 +294,14 @@ export default function RequestsPage() {
         requestDocuments: [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
-        isMovedToInventory: editingRequisition.isMovedToInventory || false,
+        isMovedToInventory: false,
         businessId: loggedInUser.businessId,
         isPurchaseForStock: editingRequisition.jobOrderId === 'FOR_STOCK',
     };
+    
+    if (createdById) {
+        requisitionData.createdBy = createdById;
+    }
 
     try {
         if (editingRequisition.id) {
@@ -332,12 +336,12 @@ export default function RequestsPage() {
     try {
       await batch.commit();
       toast({
-        title: `${selectedIds.length} requisition(s) deleted`,
+        title: `${selectedIds.length} request(s) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
       toast({
-        title: "Error deleting requisitions",
+        title: "Error deleting requests",
         description: error.message,
         variant: "destructive",
       });
@@ -479,7 +483,7 @@ export default function RequestsPage() {
         pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
         const pdfBlob = pdf.output('blob');
         
-        const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+        const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
         await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
@@ -570,29 +574,6 @@ export default function RequestsPage() {
     if (fileInputRef.current) {
         fileInputRef.current.value = "";
     }
-  };
-  
-  const handleAddPayment = () => {
-    if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
-    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
-  };
-
-  const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
-  };
-
-  const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
   };
   
   const handlePreviewRequest = (request: Request) => {
@@ -903,6 +884,7 @@ export default function RequestsPage() {
                             </Button>
                         </div>
                     </div>
+                    
                     {isDirectAmount ? (
                         <div className="space-y-2 pt-2">
                             <Label htmlFor="direct-amount">Amount</Label>
@@ -917,26 +899,26 @@ export default function RequestsPage() {
                         </div>
                     ) : (
                         <>
-                            <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                                {editingRequisition.items?.map(item => (
-                                    <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                        <div>
-                                            <p className="font-medium">{item.name}</p>
-                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                        </div>
-                                        <div>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                        </div>
+                        <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                            {editingRequisition.items?.map(item => (
+                                <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                    <div>
+                                        <p className="font-medium">{item.name}</p>
+                                        <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
                                     </div>
-                                ))}
-                                {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                                    <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                                )}
-                            </div>
-                            <div className="flex justify-end font-bold text-lg pr-2">
-                                Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                            </div>
+                                    <div>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                    </div>
+                                </div>
+                            ))}
+                            {(!editingRequisition.items || editingRequisition.items.length === 0) && (
+                                <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                            )}
+                        </div>
+                        <div className="flex justify-end font-bold text-lg pr-2">
+                            Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                        </div>
                         </>
                     )}
                 </div>
@@ -955,7 +937,7 @@ export default function RequestsPage() {
           <DialogContent>
               <DialogHeader>
                 <div className="flex justify-between items-center">
-                    <DialogTitle>Add/Edit Requisition Item</DialogTitle>
+                    <DialogTitle>Add/Edit Request Item</DialogTitle>
                     <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
