@@ -26,6 +26,7 @@ import { PaymentStatusBadge } from "@/components/job-status-badge"
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
   requesterName?: string;
+  createdByName?: string;
   assigneeName?: string;
   approvedByName?: string;
   amountPaid: number;
@@ -132,7 +133,11 @@ export const getColumns = ({
         },
         {
             accessorKey: "requesterName",
-            header: "Requested By",
+            header: "Request For",
+        },
+        {
+            accessorKey: "createdByName",
+            header: "Created By",
         },
         {
             accessorKey: "assigneeName",

@@ -203,11 +203,14 @@ export default function RequestsPage() {
         }
         
         const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
+        const createdByName = req.createdBy ? (users.find(u => u.id === req.createdBy)?.name || 'N/A') : (users.find(u => u.id === req.requestedById)?.name || 'N/A');
+
         return {
           ...req,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
           requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+          createdByName,
           assigneeName: fullAssigneeName || 'Unassigned',
           approvedByName,
           currentAssigneeNames,
@@ -1270,4 +1273,3 @@ export default function RequestsPage() {
     </div>
   );
 }
-

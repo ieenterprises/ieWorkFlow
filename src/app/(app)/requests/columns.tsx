@@ -26,6 +26,7 @@ import { PaymentStatusBadge } from "@/components/job-status-badge"
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
   requesterName?: string;
+  createdByName?: string;
   assigneeName?: string;
   approvedByName?: string;
   amountPaid: number;
@@ -132,7 +133,11 @@ export const getColumns = ({
         },
         {
             accessorKey: "requesterName",
-            header: "Requested By",
+            header: "Request For",
+        },
+        {
+            accessorKey: "createdByName",
+            header: "Created By",
         },
         {
             accessorKey: "assigneeName",
@@ -220,6 +225,16 @@ export const getColumns = ({
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
                                 <Printer className="mr-2 h-4 w-4" /> Print
+                            </DropdownMenuItem>
+                            {canMoveToInventory && (
+                                <DropdownMenuItem onClick={() => onMoveToInventory(requisition.id)}>
+                                    <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
+                                </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem
+                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
+                            >
+                                <Send className="mr-2 h-4 w-4" /> Move for Review
                             </DropdownMenuItem>
                             {canEditOrDelete && (
                                 <>
