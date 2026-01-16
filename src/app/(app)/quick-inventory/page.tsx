@@ -32,6 +32,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import Papa from "papaparse";
+import { Switch } from '@/components/ui/switch';
 
 
 type EntryType = 'stock' | 'job' | 'requisition';
@@ -105,6 +106,9 @@ export default function QuickEntryPage() {
     const [items, setItems] = useState<QuickItem[]>([]);
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<QuickItem | null>(null);
+    
+    const [isDirectAmount, setIsDirectAmount] = useState(false);
+    const [directAmount, setDirectAmount] = useState(0);
     
     const [description, setDescription] = useState("");
     const [customerId, setCustomerId] = useState('');
@@ -332,27 +336,67 @@ export default function QuickEntryPage() {
     };
 
     const handleSave = async () => {
-        if (items.length === 0 || !loggedInUser?.businessId) {
-            toast({ variant: 'destructive', title: 'Missing Information', description: 'Please add at least one item.' });
-            return;
+      if ((items.length === 0 && !isDirectAmount) || !loggedInUser?.businessId) {
+        toast({ variant: 'destructive', title: 'Missing Information', description: 'Please add at least one item or enter a direct amount.' });
+        return;
+      }
+  
+      setIsSaving(true);
+  
+      const finalItems = isDirectAmount
+        ? [{ id: `item_${Date.now()}`, name: description || 'Direct Amount Entry', description: description || 'Direct Amount Entry', quantity: 1, price: directAmount }]
+        : items;
+  
+      const totalCost = isDirectAmount ? directAmount : finalItems.reduce((acc, item) => acc + item.quantity * item.price, 0);
+  
+      try {
+        if (entryType === 'stock') {
+          if (!supplierId) throw new Error("Supplier must be selected for stock entries.");
+          for (const item of finalItems) {
+            if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
+            const newItemId = doc(collection(db, 'inventory')).id;
+            const itemData: Omit<InventoryItem, 'id'> = {
+              name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId,
+              imageUrl: uploadedItemImageUrl, invoicePath: uploadedDocumentImagePath, businessId: loggedInUser!.businessId,
+            };
+            await addInventoryItem(itemData, newItemId);
+  
+            await addRequest({
+              requestedById: loggedInUser!.id, date: new Date().toISOString(), status: 'Pending',
+              items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
+              totalCost: item.price * item.quantity, description: `Quick Entry: ${item.name}`, requestDocuments: getSelectedDocuments(),
+              vendorName: supplierName, vendorId: supplierId, purchaseOrderNumber: purchaseOrderNumber,
+            });
+          }
+          toast({ title: `${finalItems.length} Item(s) Saved to Inventory!` });
+        } else if (entryType === 'job') {
+          if (!customerId) throw new Error("Customer must be selected for Job Orders.");
+          await addJobOrder({
+            jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
+            description: description || `Quick job entry for ${customerName}`,
+            type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
+            items: finalItems.map(item => ({ ...item, serialNumber: 'N/A', remark: item.description, imageUrl: uploadedItemImageUrl })),
+            requestDocuments: getSelectedDocuments(), finalCost: totalCost,
+          });
+          toast({ title: "Job Order Created!" });
+        } else if (entryType === 'requisition') {
+          if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
+          if (assigneeIds.length === 0) throw new Error("Please assign the requisition to at least one user.");
+          await addRequest({
+            purchaseOrderNumber: purchaseOrderNumber, requestedById: loggedInUser!.id, vendorId: supplierId, vendorName: supplierName,
+            assignedToIds: assigneeIds, jobOrderId: jobAssociationId, date: new Date().toISOString(), status: 'Pending',
+            items: finalItems.map(item => ({ ...item, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
+            totalCost: totalCost, description: description || `Quick Entry for ${finalItems.length} item(s)`,
+            requestDocuments: getSelectedDocuments(), isStockRequisition: jobAssociationId === 'FOR_STOCK',
+          });
+          toast({ title: "Requisition Created!" });
         }
-
-        setIsSaving(true);
-
-        try {
-            if (entryType === 'stock') {
-                await handleSaveStock();
-            } else if (entryType === 'job') {
-                await handleSaveJobOrder();
-            } else if (entryType === 'requisition') {
-                await handleSaveRequisition();
-            }
-
-            router.push(entryType === 'stock' ? '/inventory' : entryType === 'job' ? '/job-orders' : '/requisitions');
-        } catch (error: any) {
-            toast({ variant: 'destructive', title: 'Error Saving', description: error.message });
-            setIsSaving(false);
-        }
+  
+        router.push(entryType === 'stock' ? '/inventory' : entryType === 'job' ? '/job-orders' : '/requisitions');
+      } catch (error: any) {
+        toast({ variant: 'destructive', title: 'Error Saving', description: error.message });
+        setIsSaving(false);
+      }
     };
     
     const getSelectedDocuments = (): DocumentReference[] => {
@@ -366,72 +410,6 @@ export default function QuickEntryPage() {
         return docs;
     };
 
-    const handleSaveStock = async () => {
-        for (let i = 0; i < items.length; i++) {
-            const item = items[i];
-            if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
-            
-            const newItemId = doc(collection(db, 'inventory')).id;
-
-            const itemData: Omit<InventoryItem, 'id'> = {
-                name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId, 
-                imageUrl: uploadedItemImageUrl, 
-                invoicePath: uploadedDocumentImagePath,
-                businessId: loggedInUser!.businessId,
-            };
-            await addInventoryItem(itemData, newItemId);
-            
-            await addRequest({
-                requestedById: loggedInUser!.id,
-                date: new Date().toISOString(), status: 'Pending',
-                items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
-                totalCost: item.price * item.quantity,
-                description: `Quick Entry: ${item.name}`,
-                requestDocuments: getSelectedDocuments(),
-                vendorName: supplierName,
-                vendorId: supplierId,
-                purchaseOrderNumber: purchaseOrderNumber,
-            });
-        }
-        toast({ title: `${items.length} Item(s) Saved to Inventory!` });
-    };
-
-    const handleSaveJobOrder = async () => {
-        if (!customerId) throw new Error("Customer must be selected for Job Orders.");
-        
-        const newJobOrder: Omit<JobOrder, 'id' | 'businessId'> = {
-            jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
-            description: description || `Quick job entry for ${customerName}`,
-            type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
-            items: items.map(item => ({ id: `item_${Date.now()}`, serialNumber: 'N/A', description: item.name, quantity: item.quantity, price: item.price, remark: item.description, imageUrl: uploadedItemImageUrl })),
-            requestDocuments: getSelectedDocuments(),
-            finalCost: items.reduce((acc, item) => acc + item.price * item.quantity, 0),
-        };
-        await addJobOrder(newJobOrder);
-        toast({ title: "Job Order Created!" });
-    };
-
-    const handleSaveRequisition = async () => {
-        if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
-
-        await addRequest({
-            purchaseOrderNumber: purchaseOrderNumber,
-            requestedById: loggedInUser!.id,
-            vendorId: supplierId,
-            vendorName: supplierName,
-            assignedToIds: assigneeIds,
-            jobOrderId: jobAssociationId,
-            date: new Date().toISOString(),
-            status: 'Pending',
-            items: items.map(item => ({ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
-            totalCost: items.reduce((acc, item) => acc + item.quantity * item.price, 0),
-            description: description || `Quick Entry for ${items.length} item(s)`,
-            requestDocuments: getSelectedDocuments(),
-            isStockRequisition: jobAssociationId === 'FOR_STOCK',
-        });
-        toast({ title: "Requisition Created!" });
-    };
-    
     const handlePreview = (url: string, name: string) => {
         setPreviewFile({ url, name, type: 'image/jpeg' });
         setIsPreviewDialogOpen(true);
@@ -446,11 +424,10 @@ export default function QuickEntryPage() {
 
     const nextStep = () => {
         const newStep = step + 1;
-        // The business logic is now: 1 -> 3 -> 2 -> 4
-        if (step === 0) setStep(1); // Type selection to Details
-        else if (step === 1) setStep(2); // Details to Item Image
-        else if (step === 2) setStep(3); // Item Image to Document Image
-        else if (step === 3) setStep(4); // Document Image to Review
+        if (step === 0) setStep(1); 
+        else if (step === 1) setStep(2); 
+        else if (step === 2) setStep(3); 
+        else if (step === 3) setStep(4);
     };
 
     const prevStep = () => {
@@ -463,8 +440,9 @@ export default function QuickEntryPage() {
     const isNextDisabled = () => {
         if (isUploading) return true;
         if (step === 1) {
-            if (items.length === 0) return true;
-            if (entryType==='stock' && (!supplierId || items.some(i => !i.categoryId))) return true;
+            if (!isDirectAmount && items.length === 0) return true;
+            if (isDirectAmount && directAmount <= 0) return true;
+            if (entryType==='stock' && (!supplierId || (!isDirectAmount && items.some(i => !i.categoryId)))) return true;
             if (entryType==='job' && !customerId) return true;
             if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
         }
@@ -701,43 +679,65 @@ export default function QuickEntryPage() {
                                         </div>
                                     </>
                                 )}
-                                <div className="flex justify-between items-center pt-2">
+                               <div className="flex justify-between items-center pt-2">
                                     <h3 className="font-semibold">Items List</h3>
-                                    <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
-                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                    </Button>
-                                </div>
-                                <div className="rounded-md border p-2 min-h-[150px] max-h-[250px] overflow-y-auto">
-                                    {items.length > 0 ? (
-                                        <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead>Item</TableHead>
-                                                    <TableHead className="text-right">Qty</TableHead>
-                                                    <TableHead className="text-right">Total</TableHead>
-                                                    <TableHead className="w-20"></TableHead>
-                                                </TableRow>
-                                            </TableHeader>
-                                            <TableBody>
-                                                {items.map(item => (
-                                                    <TableRow key={item.id}>
-                                                        <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
-                                                        <TableCell className="text-right">{item.quantity}</TableCell>
-                                                        <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
-                                                        <TableCell className="text-right">
-                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))}
-                                            </TableBody>
-                                        </Table>
-                                    ) : (
-                                        <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-                                            Click "Add Item" to start.
+                                    <div className="flex items-center gap-4">
+                                        <div className="flex items-center space-x-2">
+                                            <Switch id="direct-amount-mode-quick" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                            <Label htmlFor="direct-amount-mode-quick" className="text-sm">Direct Amount</Label>
                                         </div>
-                                    )}
+                                        {!isDirectAmount && (
+                                            <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
+                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                            </Button>
+                                        )}
+                                    </div>
                                 </div>
+                                {isDirectAmount ? (
+                                    <div className="space-y-2 pt-2">
+                                        <Label htmlFor="direct-amount-quick-input">Total Amount</Label>
+                                        <Input
+                                            id="direct-amount-quick-input"
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="Enter total amount"
+                                            value={directAmount || ''}
+                                            onChange={(e) => setDirectAmount(parseFloat(e.target.value) || 0)}
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="rounded-md border p-2 min-h-[150px] max-h-[250px] overflow-y-auto">
+                                        {items.length > 0 ? (
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead>Item</TableHead>
+                                                        <TableHead className="text-right">Qty</TableHead>
+                                                        <TableHead className="text-right">Total</TableHead>
+                                                        <TableHead className="w-20"></TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {items.map(item => (
+                                                        <TableRow key={item.id}>
+                                                            <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
+                                                            <TableCell className="text-right">{item.quantity}</TableCell>
+                                                            <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                                                            <TableCell className="text-right">
+                                                                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ))}
+                                                </TableBody>
+                                            </Table>
+                                        ) : (
+                                            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+                                                Click "Add Item" to start.
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                              </div>
                          ) : step === 4 ? (
                             <div className="space-y-6">

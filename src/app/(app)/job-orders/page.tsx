@@ -43,6 +43,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
+import { Switch } from "@/components/ui/switch";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -139,6 +140,7 @@ export default function JobOrdersPage() {
     const [isManualItem, setIsManualItem] = useState(true);
     const [inventoryPopoverOpen, setInventoryPopoverOpen] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [isDirectAmount, setIsDirectAmount] = useState(false);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -244,9 +246,13 @@ export default function JobOrdersPage() {
     }, [selectedJobOrder, jobOrderRequests]);
 
     useEffect(() => {
-        const newTotal = costingItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-        setTotalCost(newTotal);
-    }, [costingItems]);
+        if (editingJobOrder) {
+          const total = (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+          if (!editingJobOrder.finalCost || editingJobOrder.finalCost < total) {
+              setEditingJobOrder(prev => ({...prev, finalCost: total}));
+          }
+        }
+    }, [editingJobOrder?.items]);
 
 
     const sortedJobOrders = useMemo(() => {
@@ -346,35 +352,42 @@ export default function JobOrdersPage() {
         setEditingJobOrder(prev => ({...prev, jobOrderNumber: generateNewJobNumber()}));
     }, [generateNewJobNumber]);
 
-    const handleAddNewJobOrder = useCallback(() => {
-        setEditingJobOrder({ ...EMPTY_JOB_ORDER, jobOrderNumber: generateNewJobNumber() });
+    const handleOpenJobOrderDialog = (job: Partial<JobOrder> | null) => {
+        const jobIsDirect = job?.items?.length === 1 && job.finalCost && job.items[0].price === job.finalCost;
+        setIsDirectAmount(jobIsDirect || false);
+        setEditingJobOrder(job ? { ...job } : { ...EMPTY_JOB_ORDER, jobOrderNumber: generateNewJobNumber() });
         setIsJobOrderDialogOpen(true);
-    }, [generateNewJobNumber]);
+    };
+
 
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
 
         if (!editingJobOrder.customerName) {
-            toast({
-                title: "Customer Name Required",
-                description: "Please select a customer for the job order.",
-                variant: "destructive",
-            });
-            return;
+            toast({ title: "Customer Name Required", variant: "destructive" }); return;
         }
-
         if (!editingJobOrder.description) {
-            toast({
-                title: "Description Required",
-                description: "Please provide a description for the job order.",
-                variant: "destructive",
-            });
-            return;
+            toast({ title: "Description Required", variant: "destructive" }); return;
+        }
+        
+        let finalItems = editingJobOrder.items || [];
+        let finalCost;
+
+        if (isDirectAmount) {
+            finalCost = editingJobOrder.finalCost || 0;
+            finalItems = [{
+                id: finalItems[0]?.id || uid(), // reuse id if editing
+                serialNumber: '1',
+                description: editingJobOrder.description || 'Direct Amount Entry',
+                quantity: 1,
+                price: finalCost,
+                remark: 'Direct Amount Entry',
+            }];
+        } else {
+             finalCost = editingJobOrder.finalCost || finalItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
         }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const finalCost = editingJobOrder.finalCost || (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-        
         let paymentStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Unpaid';
         
         if (finalCost > 0 && totalPaid >= finalCost) {
@@ -396,7 +409,7 @@ export default function JobOrdersPage() {
             status: editingJobOrder.status || 'Not Started',
             paymentStatus: paymentStatus,
             payments: editingJobOrder.payments || [],
-            items: editingJobOrder.items || [],
+            items: finalItems,
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
             finalCost: finalCost,
@@ -415,11 +428,7 @@ export default function JobOrdersPage() {
                 const newJobOrder = { ...jobOrderData, id: newDoc.id } as JobOrder;
                 setJobOrders(prev => [newJobOrder, ...prev.filter(jo => jo.id !== newJobOrder.id)]);
                 handleSelectJobOrder(newJobOrder);
-                
-                // Create folder in storage
-                const folderPath = `${newJobOrder.customerName}/${newJobOrder.jobOrderNumber}`;
-                // await createFolder(loggedInUser.businessId, folderPath);
-                toast({ title: "Job Order Created", description: `A folder has been created in the File Manager.` });
+                toast({ title: "Job Order Created" });
             }
             setIsJobOrderDialogOpen(false);
             setEditingJobOrder(null);
@@ -476,7 +485,6 @@ export default function JobOrdersPage() {
         }
 
         try {
-            // 1. Log the complaint
             const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
                 jobOrderId: jobToCallBack.id,
                 customerId: jobToCallBack.customerId,
@@ -488,7 +496,6 @@ export default function JobOrdersPage() {
             };
             await addComplaint(complaintData);
 
-            // 2. Reset workflow stages and treated status
             const updatedItems = jobToCallBack.items.map(item => ({
                 ...item,
                 completedStages: [],
@@ -513,13 +520,8 @@ export default function JobOrdersPage() {
     const handleDeleteJobOrder = async (jobOrder: JobOrder) => {
         if (!loggedInUser?.businessId) return;
         try {
-            // Delete from Firestore
             await deleteDoc(doc(db, 'job_orders', jobOrder.id));
             
-            // Delete corresponding folder in storage
-            const folderPath = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
-            // await deleteFolderRecursive(loggedInUser.businessId, folderPath);
-
             toast({ title: "Job Order Deleted", description: "The job order and all its associated files have been deleted.", variant: "destructive" });
             if (selectedJobOrder?.id === jobOrder.id) {
                 setSelectedJobOrder(null);
@@ -640,7 +642,6 @@ export default function JobOrdersPage() {
         const updatedDocs = [...(jobForUpload.requestDocuments || []), ...uploadedPaths];
         updateDoc(jobRef, { requestDocuments: updatedDocs });
         
-        // Also update local state for immediate UI feedback
         setJobOrders(prev => prev.map(jo => 
             jo.id === jobForUpload.id ? { ...jo, requestDocuments: updatedDocs } : jo
         ));
@@ -666,7 +667,6 @@ export default function JobOrdersPage() {
 
         await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
         
-        // Optimistic update of local state
         setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
         setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
 
@@ -677,15 +677,11 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder || !loggedInUser?.businessId) return;
 
         try {
-            // 1. Delete file from Storage
-            // The docPath is the full path within the businessId directory
             await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size:0, updated: '', timeCreated: ''} }, '');
 
-            // 2. Remove reference from Firestore
             const updatedDocs = (selectedJobOrder.requestDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
             await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { requestDocuments: updatedDocs });
 
-            // 3. Optimistic update of local state
             setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
             setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs } : jo));
 
@@ -907,7 +903,6 @@ export default function JobOrdersPage() {
                 description: "Could not save the change. Please try again.",
                 variant: "destructive",
             });
-            // Don't revert optimistic update in this case to allow user to retry
         }
     };
     
@@ -1045,13 +1040,12 @@ export default function JobOrdersPage() {
         try {
             await addCustomer({ name, email, phone });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
-            // The useSettings hook will update the customer list, we just need to select it.
             setTimeout(() => {
                 const newCustomer = customers.find(c => c.name === name);
                 if (newCustomer) {
                     handleSelectCustomer(newCustomer.id);
                 }
-            }, 500); // Give Firestore a moment to sync
+            }, 500); 
             
             setIsNewCustomerDialogOpen(false);
             setCustomerPopoverOpen(false);
@@ -1084,17 +1078,9 @@ export default function JobOrdersPage() {
         });
     
         try {
-            // First, commit the database deletions
             await batch.commit();
             toast({ title: `${jobsToDelete.length} job order(s) deleted`, variant: "destructive" });
     
-            // Then, delete the corresponding storage folders
-            for (const job of jobsToDelete) {
-                const folderPath = `${job.customerName}/${job.jobOrderNumber}`;
-                // await deleteFolderRecursive(loggedInUser.businessId, folderPath);
-            }
-    
-            // Clear selection and deselect if the current one was deleted
             if (selectedJobOrder && idsToDelete.includes(selectedJobOrder.id)) {
                 setSelectedJobOrder(null);
             }
@@ -1147,7 +1133,6 @@ export default function JobOrdersPage() {
     const handleSetManualItem = (manual: boolean) => {
         setIsManualItem(manual);
         if (manual && editingItem) {
-            // Give a clean slate
             setEditingItem(prev => ({
                 ...(prev || EMPTY_JOB_ORDER_ITEM),
                 description: '',
@@ -1267,7 +1252,7 @@ export default function JobOrdersPage() {
                                 <CardDescription>All jobs for your company.</CardDescription>
                             </div>
                             <div className="flex flex-col items-end gap-2">
-                                <Button size="sm" onClick={handleAddNewJobOrder} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
+                                <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
                                 <Button onClick={handleExport} variant="outline" size="sm" className="w-full" disabled={isExporting}>
                                     {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-2 h-4 w-4" />} Export
                                 </Button>
@@ -1380,7 +1365,7 @@ export default function JobOrdersPage() {
                                                     <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
                                                 </DropdownMenuTrigger>
                                                 <DropdownMenuContent>
-                                                    <DropdownMenuItem onSelect={() => { setEditingJobOrder(selectedJobOrder); setIsJobOrderDialogOpen(true); }}>
+                                                    <DropdownMenuItem onSelect={() => handleOpenJobOrderDialog(selectedJobOrder)}>
                                                         <Edit className="mr-2 h-4 w-4" /> Edit Details
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
@@ -1763,41 +1748,66 @@ export default function JobOrdersPage() {
                             <div className="space-y-2">
                                 <div className="flex justify-between items-center">
                                     <Label>Items</Label>
-                                    <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                    </Button>
+                                    <div className="flex items-center gap-2">
+                                        <div className="flex items-center space-x-2">
+                                            <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                            <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
+                                        </div>
+                                        {!isDirectAmount && (
+                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                            </Button>
+                                        )}
+                                    </div>
                                 </div>
-                                <div className="rounded-md border min-h-[200px] overflow-auto">
-                                    <Table>
-                                        <TableHeader>
-                                            <TableRow>
-                                                <TableHead>S/N</TableHead>
-                                                <TableHead>Description</TableHead>
-                                                <TableHead>Qty</TableHead>
-                                                <TableHead className="text-right">Actions</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {(editingJobOrder.items || []).length > 0 ? (
-                                                (editingJobOrder.items || []).map(item => (
-                                                    <TableRow key={item.id}>
-                                                        <TableCell>{item.serialNumber}</TableCell>
-                                                        <TableCell className="text-xs">{item.description}</TableCell>
-                                                        <TableCell>{item.quantity}</TableCell>
-                                                        <TableCell className="text-right">
-                                                            <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                            <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                                        </TableCell>
+                                {isDirectAmount ? (
+                                    <div className="space-y-2 pt-2">
+                                        <Label htmlFor="direct-amount-job">Total Billed Cost</Label>
+                                        <Input
+                                            id="direct-amount-job"
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="Enter total job cost"
+                                            value={editingJobOrder.finalCost || ''}
+                                            onChange={(e) => setEditingJobOrder(prev => ({...prev, finalCost: parseFloat(e.target.value) || 0}))}
+                                        />
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="rounded-md border min-h-[200px] overflow-auto">
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead>S/N</TableHead>
+                                                        <TableHead>Description</TableHead>
+                                                        <TableHead>Qty</TableHead>
+                                                        <TableHead className="text-right">Actions</TableHead>
                                                     </TableRow>
-                                                ))
-                                            ) : (
-                                                <TableRow>
-                                                    <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
-                                                </TableRow>
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                </div>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {(editingJobOrder.items || []).length > 0 ? (
+                                                        (editingJobOrder.items || []).map(item => (
+                                                            <TableRow key={item.id}>
+                                                                <TableCell>{item.serialNumber}</TableCell>
+                                                                <TableCell className="text-xs">{item.description}</TableCell>
+                                                                <TableCell>{item.quantity}</TableCell>
+                                                                <TableCell className="text-right">
+                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ))
+                                                    ) : (
+                                                        <TableRow>
+                                                            <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
+                                                        </TableRow>
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        </div>
+                                        <div className="flex justify-end font-bold text-lg pr-2">Total: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
+                                    </>
+                                )}
                             </div>
                         </div>
                         <DialogFooter>
@@ -2182,7 +2192,6 @@ export default function JobOrdersPage() {
                 </DialogContent>
             </Dialog>
             
-            {/* Add New Customer Dialog */}
             <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
               <DialogContent>
                 <form onSubmit={handleSaveNewCustomer}>
@@ -2212,8 +2221,7 @@ export default function JobOrdersPage() {
               </DialogContent>
             </Dialog>
 
-             {/* Create Task Dialog */}
-            <Dialog open={isTaskDialogOpen} onOpenChange={setIsTaskDialogOpen}>
+             <Dialog open={isTaskDialogOpen} onOpenChange={setIsTaskDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Create Task for Job #{selectedJobForTask?.jobOrderNumber}</DialogTitle>
@@ -2313,5 +2321,6 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
 
