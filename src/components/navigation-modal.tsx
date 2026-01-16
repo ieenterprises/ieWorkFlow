@@ -67,7 +67,18 @@ const allNavItems: NavItem[] = [
 
 export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenChange: (open: boolean) => void }) {
   const pathname = usePathname();
-  const { loggedInUser, featureSettings, workshopSettings, businessProfile, logout } = useSettings();
+  const { 
+    loggedInUser, 
+    featureSettings, 
+    workshopSettings, 
+    businessProfile, 
+    logout,
+    unreadChatCount,
+    dashboardNotificationCount,
+    workflowNotificationCount,
+    complaintsNotificationCount,
+    outOfStockCount 
+  } = useSettings();
   const [isSyncing, setIsSyncing] = useState(false);
   const { toast } = useToast();
   const isOnline = useOnlineStatus();
@@ -163,19 +174,40 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
         <div className="flex-1 min-h-0">
           <ScrollArea className="h-full pr-4">
             <div className="grid gap-2 py-4">
-              {visibleNavItems.map(item => (
-                <Button
-                  key={item.href}
-                  variant={pathname === item.href ? "secondary" : "ghost"}
-                  className="justify-start"
-                  asChild
-                >
-                  <Link href={item.href} onClick={() => onOpenChange(false)}>
-                    <item.icon className="mr-2 h-4 w-4" />
-                    {item.label}
-                  </Link>
-                </Button>
-              ))}
+              {visibleNavItems.map(item => {
+                let badgeCount = 0;
+                if (item.href === '/chat') {
+                    badgeCount = unreadChatCount;
+                } else if (item.href === '/dashboard') {
+                    badgeCount = dashboardNotificationCount;
+                } else if (item.href === '/workshop') {
+                    badgeCount = workflowNotificationCount;
+                } else if (item.href === '/complaints') {
+                    badgeCount = complaintsNotificationCount;
+                } else if (item.href === '/inventory') {
+                    badgeCount = outOfStockCount;
+                }
+                const showBadge = badgeCount > 0;
+                
+                return (
+                  <Button
+                    key={item.href}
+                    variant={pathname === item.href ? "secondary" : "ghost"}
+                    className="justify-start"
+                    asChild
+                  >
+                    <Link href={item.href} onClick={() => onOpenChange(false)}>
+                      <item.icon className="mr-2 h-4 w-4" />
+                      <span className="flex-1">{item.label}</span>
+                       {showBadge && (
+                          <span className="ml-auto bg-primary text-primary-foreground text-xs font-bold px-2 py-0.5 rounded-full">
+                              {badgeCount}
+                          </span>
+                      )}
+                    </Link>
+                  </Button>
+                )
+              })}
               {canAccessSettings && (
                  <Button
                   variant={pathname === "/settings" ? "secondary" : "ghost"}
