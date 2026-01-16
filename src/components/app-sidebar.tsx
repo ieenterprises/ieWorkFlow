@@ -112,7 +112,18 @@ const allNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings, businessProfile, unreadChatCount } = useSettings();
+  const { 
+    loggedInUser, 
+    logout, 
+    featureSettings, 
+    selectedDevice, 
+    workshopSettings, 
+    businessProfile, 
+    unreadChatCount,
+    dashboardNotificationCount,
+    workflowNotificationCount,
+    complaintsNotificationCount 
+  } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
   const wasOffline = useRef(!isOnline);
@@ -230,7 +241,18 @@ export function AppSidebar() {
         <SidebarMenu>
           {visibleNavItems.map((item) => {
             const isDisabled = (item.offlineDisabled && !isOnline);
-            const showBadge = item.href === '/chat' && unreadChatCount > 0;
+            
+            let badgeCount = 0;
+            if (item.href === '/chat') {
+                badgeCount = unreadChatCount;
+            } else if (item.href === '/dashboard') {
+                badgeCount = dashboardNotificationCount;
+            } else if (item.href === '/workshop') {
+                badgeCount = workflowNotificationCount;
+            } else if (item.href === '/complaints') {
+                badgeCount = complaintsNotificationCount;
+            }
+            const showBadge = badgeCount > 0;
             
             const button = (
               <SidebarMenuButton
@@ -258,7 +280,7 @@ export function AppSidebar() {
                 ) : (
                   button
                 )}
-                {showBadge && <SidebarMenuBadge>{unreadChatCount}</SidebarMenuBadge>}
+                {showBadge && <SidebarMenuBadge>{badgeCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             );
           })}
@@ -393,5 +415,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-  

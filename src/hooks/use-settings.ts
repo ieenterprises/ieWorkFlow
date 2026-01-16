@@ -88,6 +88,9 @@ type SettingsContextType = {
     accessCodes: AccessCode[];
     workshopSettings: BusinessSettings['workshopSettings'];
     unreadChatCount: number;
+    dashboardNotificationCount: number;
+    workflowNotificationCount: number;
+    complaintsNotificationCount: number;
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
@@ -279,6 +282,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
     const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'WorkFlow' });
     const [unreadChatCount, setUnreadChatCount] = useState(0);
+    const [dashboardNotificationCount, setDashboardNotificationCount] = useState(0);
+    const [workflowNotificationCount, setWorkflowNotificationCount] = useState(0);
+    const [complaintsNotificationCount, setComplaintsNotificationCount] = useState(0);
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -376,6 +382,43 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         };
         processQueue();
     }, [isOnline, pendingActions, setPendingActions]);
+    
+    useEffect(() => {
+        if (!loggedInUser) {
+            setDashboardNotificationCount(0);
+            setWorkflowNotificationCount(0);
+            setComplaintsNotificationCount(0);
+            return;
+        }
+
+        // Dashboard Count
+        const assignedRequests = requests.filter(req => {
+            const currentLevel = req.currentApprovalLevel ?? 0;
+            const approvalHierarchy = req.approvalHierarchy || [];
+            const requiredApprovers = approvalHierarchy.length > currentLevel 
+                ? approvalHierarchy[currentLevel].userIds 
+                : req.assignedToIds || [];
+            return requiredApprovers.includes(loggedInUser.id) && (req.status === 'Pending' || req.status === 'For Review');
+        });
+        
+        const pendingAssetReports = assetReports.filter(rep => 
+            rep.assignedToIds?.includes(loggedInUser.id) && rep.status === 'Pending'
+        );
+        const submittedForReview = assetReports.filter(rep => 
+            rep.requestedBy === loggedInUser.id && rep.status === 'Submitted'
+        );
+
+        setDashboardNotificationCount(assignedRequests.length + pendingAssetReports.length + submittedForReview.length);
+
+        // Workflow Count
+        const inProgressJobs = jobOrders.filter(jo => jo.status === 'In Progress');
+        setWorkflowNotificationCount(inProgressJobs.length);
+
+        // Complaints Count
+        const openComplaints = complaints.filter(c => c.status === 'Open');
+        setComplaintsNotificationCount(openComplaints.length);
+        
+    }, [loggedInUser, requests, assetReports, jobOrders, complaints]);
     
     useEffect(() => {
         if (!loggedInUser || !loggedInUser.businessId || loggedInUser.isSuperAdmin) {
@@ -1068,6 +1111,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         accessCodes,
         workshopSettings, setWorkshopSettings,
         unreadChatCount,
+        dashboardNotificationCount,
+        workflowNotificationCount,
+        complaintsNotificationCount,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem, updateInventoryItem,
