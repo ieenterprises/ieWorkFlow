@@ -53,6 +53,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     customerId: '',
     customerName: '',
     description: '',
+    generalRemark: '',
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     type: 'Order',
@@ -273,7 +274,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [jobOrders, date, searchQuery]);
 
     const jobComplaints = useMemo(() => {
@@ -403,6 +404,7 @@ export default function JobOrdersPage() {
             customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
             description: editingJobOrder.description || '',
+            generalRemark: editingJobOrder.generalRemark || '',
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
@@ -1690,6 +1692,10 @@ export default function JobOrdersPage() {
                                     <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
                                     <Textarea id="job-description" value={editingJobOrder?.description || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, description: e.target.value}))} className="col-span-3" placeholder="Provide a detailed description of the job..." required />
                                 </div>
+                                <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                    <Label htmlFor="job-remark" className="text-right pt-2">General Remark</Label>
+                                    <Textarea id="job-remark" value={editingJobOrder?.generalRemark || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, generalRemark: e.target.value}))} className="col-span-3" placeholder="Add any general remarks for this job..." />
+                                </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
                                     <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
@@ -2321,6 +2327,7 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
 
 

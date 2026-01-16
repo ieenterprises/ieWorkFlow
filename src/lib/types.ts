@@ -208,6 +208,7 @@ export type JobOrder = {
     deadline?: string;
     finalCost?: number;
     isTreated?: boolean;
+    generalRemark?: string;
 };
 
 export type InventoryCategory = {
@@ -989,4 +990,3 @@ export type Enums<
   : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
   ? Database["public"]["Enums"][EnumName]
   : never
-

@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import React, { useMemo } from "react";
@@ -91,13 +92,20 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     </div>
                 </section>
                 
+                {jobOrder.generalRemark && (
+                  <section className="my-4 text-sm">
+                      <h3 className="font-semibold text-lg mb-2 border-b pb-1">General Remarks:</h3>
+                      <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{jobOrder.generalRemark}</p>
+                  </section>
+                )}
+                
                 <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Items & Services</h3>
                     <Table>
                         <TableHeader><TableRow className="bg-gray-50"><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
                         <TableBody>
                             {jobOrder.items.map(item => (
-                                <TableRow key={item.id}><TableCell>{item.description}</TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
+                                <TableRow key={item.id}><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
                             ))}
                         </TableBody>
                     </Table>
@@ -200,6 +208,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
         </section>
 
+        {jobOrder.generalRemark && (
+          <section className="my-4 text-sm">
+              <h3 className="font-semibold mb-2 text-base">Remarks:</h3>
+              <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{jobOrder.generalRemark}</p>
+          </section>
+        )}
+
         {/* Items Table */}
         <section className="my-6 flex-1">
           <Table>
@@ -214,7 +229,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <TableBody>
               {itemsToDisplay.map((item, index) => (
                 <TableRow key={index}>
-                  <TableCell className="font-medium">{item.description}</TableCell>
+                  <TableCell>
+                    <p className="font-medium">{item.description}</p>
+                    {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
+                  </TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
                   {type !== 'Waybill' && <TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell>}
                   {type !== 'Waybill' && <TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>}
