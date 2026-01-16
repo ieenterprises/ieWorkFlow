@@ -122,7 +122,8 @@ export function AppSidebar() {
     unreadChatCount,
     dashboardNotificationCount,
     workflowNotificationCount,
-    complaintsNotificationCount 
+    complaintsNotificationCount,
+    outOfStockCount
   } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
@@ -251,6 +252,8 @@ export function AppSidebar() {
                 badgeCount = workflowNotificationCount;
             } else if (item.href === '/complaints') {
                 badgeCount = complaintsNotificationCount;
+            } else if (item.href === '/inventory') {
+                badgeCount = outOfStockCount;
             }
             const showBadge = badgeCount > 0;
             

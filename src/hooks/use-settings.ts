@@ -91,6 +91,7 @@ type SettingsContextType = {
     dashboardNotificationCount: number;
     workflowNotificationCount: number;
     complaintsNotificationCount: number;
+    outOfStockCount: number;
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
@@ -285,6 +286,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [dashboardNotificationCount, setDashboardNotificationCount] = useState(0);
     const [workflowNotificationCount, setWorkflowNotificationCount] = useState(0);
     const [complaintsNotificationCount, setComplaintsNotificationCount] = useState(0);
+    const [outOfStockCount, setOutOfStockCount] = useState(0);
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -388,6 +390,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             setDashboardNotificationCount(0);
             setWorkflowNotificationCount(0);
             setComplaintsNotificationCount(0);
+            setOutOfStockCount(0);
             return;
         }
 
@@ -418,7 +421,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const openComplaints = complaints.filter(c => c.status === 'Open');
         setComplaintsNotificationCount(openComplaints.length);
         
-    }, [loggedInUser, requests, assetReports, jobOrders, complaints]);
+        // Out of Stock Count
+        const outOfStockItemsCount = inventory.filter(item => item.quantity <= 0).length;
+        setOutOfStockCount(outOfStockItemsCount);
+        
+    }, [loggedInUser, requests, assetReports, jobOrders, complaints, inventory]);
     
     useEffect(() => {
         if (!loggedInUser || !loggedInUser.businessId || loggedInUser.isSuperAdmin) {
@@ -1114,6 +1121,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         dashboardNotificationCount,
         workflowNotificationCount,
         complaintsNotificationCount,
+        outOfStockCount,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem, updateInventoryItem,
@@ -1161,3 +1169,4 @@ export function useSettings() {
 
 
   
+
