@@ -22,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFile, getPublicUrl, deleteItem } from '@/lib/firebase-storage';
+import { uploadFile, getPublicUrl, deleteItem } from "@/lib/firebase-storage";
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
@@ -274,7 +274,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders, date, searchQuery]);
 
     const jobComplaints = useMemo(() => {
@@ -1101,7 +1101,7 @@ export default function JobOrdersPage() {
 
     const handleConfirmReturn = async () => {
         if (!selectedJobOrder || !itemToReturn || !returnWaybillFile || !loggedInUser?.businessId) {
-            toast({ title: 'Return Waybill Required', description: 'Please upload the return waybill from the customer.', variant: 'destructive' });
+            toast({ title: 'Return Waybill Required', description: 'Please upload the customer\'s return waybill.', variant: 'destructive' });
             return;
         }
 
@@ -1463,6 +1463,13 @@ export default function JobOrdersPage() {
                                         </TableFooter>
                                     </Table>
                                     
+                                    {selectedJobOrder.generalRemark && (
+                                        <div className="my-6">
+                                            <h3 className="text-lg font-semibold mb-2">General Remark</h3>
+                                            <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{selectedJobOrder.generalRemark}</p>
+                                        </div>
+                                    )}
+
                                     <Separator className="my-6" />
 
                                     <div>
@@ -2327,6 +2334,7 @@ export default function JobOrdersPage() {
         </div>
     );
 }
+
 
 
 
