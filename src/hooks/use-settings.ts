@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport } from "@/lib/types";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -64,6 +64,7 @@ type SettingsContextType = {
     taxes: Tax[];
     departments: Role[];
     users: User[];
+    groups: Group[];
     products: Product[];
     inventory: InventoryItem[];
     inventoryCategories: InventoryCategory[];
@@ -86,6 +87,7 @@ type SettingsContextType = {
     shifts: Shift[];
     accessCodes: AccessCode[];
     workshopSettings: BusinessSettings['workshopSettings'];
+    unreadChatCount: number;
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
@@ -129,6 +131,7 @@ type SettingsContextType = {
     addGeneralJournalLedgerEntry: (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
     updateGeneralJournalLedgerEntry: (id: string, entry: Partial<GeneralJournalLedgerEntry>) => Promise<void>;
     deleteGeneralJournalLedgerEntry: (id: string) => Promise<void>;
+    addGroup: (group: Omit<Group, 'id' | 'businessId'>) => Promise<void>;
     addJobOrder: (jobOrder: Omit<JobOrder, 'id' | 'businessId'>) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
@@ -251,6 +254,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [taxes, setTaxesState] = useState<Tax[]>([]);
     const [users, setUsersState] = useState<User[]>([]);
     const [departments, setDepartmentsState] = useState<Role[]>([]);
+    const [groups, setGroupsState] = useState<Group[]>([]);
     const [products, setProductsState] = useState<Product[]>([]);
     const [inventory, setInventoryState] = useState<InventoryItem[]>([]);
     const [inventoryCategories, setInventoryCategoriesState] = useState<InventoryCategory[]>([]);
@@ -274,6 +278,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [currency, setCurrencyState] = useState<string>('$');
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
     const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'WorkFlow' });
+    const [unreadChatCount, setUnreadChatCount] = useState(0);
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -371,6 +376,66 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         };
         processQueue();
     }, [isOnline, pendingActions, setPendingActions]);
+    
+    useEffect(() => {
+        if (!loggedInUser || !loggedInUser.businessId || loggedInUser.isSuperAdmin) {
+            setUnreadChatCount(0);
+            return;
+        }
+
+        let individualUnread = new Set<string>();
+        let groupUnread = new Set<string>();
+        let groupListeners: Unsubscribe[] = [];
+
+        const updateCount = () => {
+            setUnreadChatCount(individualUnread.size + groupUnread.size);
+        };
+
+        const individualQuery = query(
+            collection(db, 'chatMessages'),
+            where('businessId', '==', loggedInUser.businessId),
+            where('receiverId', '==', loggedInUser.id),
+            where('isRead', '==', false)
+        );
+        
+        const individualUnsub = onSnapshot(individualQuery, (snapshot) => {
+            individualUnread = new Set(snapshot.docs.map(doc => doc.data().senderId));
+            updateCount();
+        });
+
+        const myGroups = groups.filter(g => g.members.some(m => m.id === loggedInUser.id));
+
+        groupListeners.forEach(unsub => unsub());
+        groupListeners = [];
+
+        myGroups.forEach(group => {
+            const groupQuery = query(
+                collection(db, 'chatMessages'),
+                where('businessId', '==', loggedInUser.businessId!),
+                where('groupId', '==', group.id),
+            );
+
+            const groupUnsub = onSnapshot(groupQuery, (snapshot) => {
+                const isUnread = snapshot.docs.some(doc => {
+                    const message = doc.data() as ChatMessage;
+                    return message.senderId !== loggedInUser.id && !message.readBy?.[loggedInUser!.id];
+                });
+
+                if (isUnread) {
+                    groupUnread.add(group.id);
+                } else {
+                    groupUnread.delete(group.id);
+                }
+                updateCount();
+            });
+            groupListeners.push(groupUnsub);
+        });
+
+        return () => {
+            individualUnsub();
+            groupListeners.forEach(unsub => unsub());
+        };
+    }, [loggedInUser, groups]);
 
     useEffect(() => {
         let subscriptions: Unsubscribe[] = [];
@@ -420,6 +485,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     const collections: { [key: string]: React.Dispatch<React.SetStateAction<any[]>> } = {
                         users: setUsersState,
                         departments: setDepartmentsState,
+                        groups: setGroupsState,
                         products: setProductsState,
                         inventory: setInventoryState,
                         inventory_categories: setInventoryCategoriesState,
@@ -493,7 +559,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 const allSetters = [
                     setPlatformSettings, setFeatureSettingsState, setFeaturePricesState, setBusinessProfile,
                     setAllBusinesses, setSubscriptionRequests, setPosDevices, setPrintersState, setWorkshopStagesState,
-                    setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState,
+                    setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState, setGroupsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setGeneralJournalLedgerEntriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
                     setNotesState, setAssetReportsState,
@@ -707,6 +773,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
     const deleteGeneralJournalLedgerEntry = deleteDocFactory('general_journal_ledger');
+    const addGroup = addDocFactory('groups');
 
     const addNote = async (noteData: Omit<Note, 'id' | 'businessId' | 'userId'>) => {
         if (!loggedInUser) return;
@@ -973,6 +1040,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         taxes, addTax, updateTax, deleteTax,
         departments, setDepartments,
         users, setUsers: setUsersState,
+        groups, addGroup,
         products, setProducts,
         inventory, setInventory,
         inventoryCategories, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory,
@@ -999,6 +1067,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         shifts,
         accessCodes,
         workshopSettings, setWorkshopSettings,
+        unreadChatCount,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem, updateInventoryItem,
@@ -1043,3 +1112,6 @@ export function useSettings() {
     
 
 
+
+
+  

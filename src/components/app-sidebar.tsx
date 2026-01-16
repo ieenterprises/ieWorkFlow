@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import { usePathname } from "next/navigation";
@@ -11,6 +12,7 @@ import {
   SidebarMenuButton,
   SidebarFooter,
   SidebarContent,
+  SidebarMenuBadge,
 } from "@/components/ui/sidebar";
 import {
   LayoutDashboard,
@@ -110,7 +112,7 @@ const allNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings, businessProfile } = useSettings();
+  const { loggedInUser, logout, featureSettings, selectedDevice, workshopSettings, businessProfile, unreadChatCount } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
   const wasOffline = useRef(!isOnline);
@@ -228,6 +230,8 @@ export function AppSidebar() {
         <SidebarMenu>
           {visibleNavItems.map((item) => {
             const isDisabled = (item.offlineDisabled && !isOnline);
+            const showBadge = item.href === '/chat' && unreadChatCount > 0;
+            
             const button = (
               <SidebarMenuButton
                 asChild
@@ -254,6 +258,7 @@ export function AppSidebar() {
                 ) : (
                   button
                 )}
+                {showBadge && <SidebarMenuBadge>{unreadChatCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             );
           })}
@@ -388,3 +393,5 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
+
+  
