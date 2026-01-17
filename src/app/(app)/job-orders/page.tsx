@@ -441,23 +441,48 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleMoveToWorkFlow = async (jobOrderId: string) => {
-        const newStatus = 'In Progress';
-        try {
-            await updateDoc(doc(db, 'job_orders', jobOrderId), { status: newStatus });
-            
-            setJobOrders(prevJobOrders => 
-                prevJobOrders.map(jo => 
-                    jo.id === jobOrderId ? { ...jo, status: newStatus } : jo
-                )
-            );
-            if (selectedJobOrder?.id === jobOrderId) {
-                setSelectedJobOrder(prev => prev ? { ...prev, status: newStatus } : null);
+    const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) return;
+    
+        if (newStatus === 'Rented Out' && job.type === 'Rental') {
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const itemsWithInventoryIds = job.items.filter(item => item.inventoryItemId);
+    
+                    const inventoryRefsAndData = await Promise.all(itemsWithInventoryIds.map(async (item) => {
+                        const invRef = doc(db, 'inventory', item.inventoryItemId!);
+                        const invDoc = await transaction.get(invRef);
+                        if (!invDoc.exists()) {
+                            throw new Error(`Inventory item "${item.description}" not found.`);
+                        }
+                        return { ref: invRef, data: invDoc.data() as InventoryItem, rentedQty: item.quantity };
+                    }));
+    
+                    for (const { data, rentedQty } of inventoryRefsAndData) {
+                        if (data.quantity < rentedQty) {
+                            throw new Error(`Not enough stock for "${data.name}". Available: ${data.quantity}, Rented: ${rentedQty}`);
+                        }
+                    }
+    
+                    for (const { ref, data, rentedQty } of inventoryRefsAndData) {
+                        const newQuantity = data.quantity - rentedQty;
+                        transaction.update(ref, { quantity: newQuantity });
+                    }
+    
+                    const jobRef = doc(db, 'job_orders', jobId);
+                    transaction.update(jobRef, { status: newStatus });
+                });
+    
+                toast({ title: `Job Moved`, description: `Status updated to '${newStatus}' and inventory deducted.` });
+    
+            } catch (error: any) {
+                toast({ title: "Error Dispatching Rental", description: error.message, variant: "destructive" });
             }
-
+        } else {
+            const jobRef = doc(db, 'job_orders', jobId);
+            await updateDoc(jobRef, { status: newStatus });
             toast({ title: `Job Moved`, description: `The job order status has been updated to '${newStatus}'.` });
-        } catch (error: any) {
-            toast({ title: "Error Moving Job", description: error.message, variant: "destructive" });
         }
     };
 
@@ -1113,18 +1138,35 @@ export default function JobOrdersPage() {
             const filePath = `${folderPath}/${Date.now()}-${returnWaybillFile.name}`;
 
             await uploadFile(loggedInUser.businessId, folderPath, returnWaybillFile, () => {});
-
-            const updatedItems = selectedJobOrder.items.map(item => 
-                item.id === itemToReturn.id 
-                ? { ...item, returned: true, returnDocumentPath: filePath } 
-                : item
-            );
-
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
-                items: updatedItems
+            
+            await runTransaction(db, async (transaction) => {
+                // Update the job order item
+                const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
+                const jobDoc = await transaction.get(jobRef);
+                if (!jobDoc.exists()) throw new Error("Job order not found.");
+                
+                const jobData = jobDoc.data() as JobOrder;
+                const updatedItems = jobData.items.map(item => 
+                    item.id === itemToReturn.id 
+                    ? { ...item, returned: true, returnDocumentPath: filePath } 
+                    : item
+                );
+                transaction.update(jobRef, { items: updatedItems });
+    
+                // Update the inventory stock
+                if (itemToReturn.inventoryItemId) {
+                    const invRef = doc(db, 'inventory', itemToReturn.inventoryItemId);
+                    const invDoc = await transaction.get(invRef);
+                    if (invDoc.exists()) {
+                        const newQuantity = (invDoc.data().quantity || 0) + itemToReturn.quantity;
+                        transaction.update(invRef, { quantity: newQuantity });
+                    } else {
+                        console.warn(`Inventory item with ID ${itemToReturn.inventoryItemId} not found for stock return.`);
+                    }
+                }
             });
 
-            toast({ title: 'Item Returned', description: `${itemToReturn.description} has been marked as returned.` });
+            toast({ title: 'Item Returned', description: `${itemToReturn.description} has been marked as returned and inventory updated.` });
             setIsReturnDialogOpen(false);
             setItemToReturn(null);
         } catch (error: any) {
@@ -2371,3 +2413,4 @@ export default function JobOrdersPage() {
 
 
     
+
