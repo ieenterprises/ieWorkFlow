@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/resizable"
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Switch } from "@/components/ui/switch";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -140,6 +141,7 @@ export default function JobOrdersPage() {
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
     const [isManualItem, setIsManualItem] = useState(true);
     const [inventoryPopoverOpen, setInventoryPopoverOpen] = useState(false);
+    const [inventorySearch, setInventorySearch] = useState("");
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isDirectAmount, setIsDirectAmount] = useState(false);
     
@@ -1873,36 +1875,58 @@ export default function JobOrdersPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                        <Command>
-                                            <CommandInput placeholder="Search inventory..." />
-                                            <CommandList>
-                                                <CommandEmpty>No items found.</CommandEmpty>
-                                                {inventoryCategories.map(category => (
-                                                    <CommandGroup key={category.id} heading={category.name}>
-                                                        {inventory
-                                                            .filter(item => item.inventoryCategoryId === category.id)
-                                                            .map(item => (
-                                                                <CommandItem
-                                                                    key={item.id}
-                                                                    value={item.name}
-                                                                    onSelect={() => handleInventoryItemSelect(item)}
-                                                                    disabled={item.quantity <= 0}
-                                                                    className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                                >
-                                                                    <Check
-                                                                        className={cn(
-                                                                            "mr-2 h-4 w-4",
-                                                                            editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                        )}
-                                                                    />
-                                                                    {item.name} ({item.quantity} in stock)
-                                                                </CommandItem>
-                                                            ))
-                                                        }
-                                                    </CommandGroup>
-                                                ))}
-                                            </CommandList>
-                                        </Command>
+                                        <div className="p-2 border-b">
+                                            <Input
+                                                placeholder="Search inventory..."
+                                                value={inventorySearch}
+                                                onChange={(e) => setInventorySearch(e.target.value)}
+                                                className="h-8"
+                                            />
+                                        </div>
+                                        <ScrollArea className="h-64">
+                                            <Accordion type="single" collapsible className="w-full">
+                                                {inventoryCategories.map(category => {
+                                                    const categoryItems = inventory.filter(item => 
+                                                        item.inventoryCategoryId === category.id &&
+                                                        (inventorySearch === '' || item.name.toLowerCase().includes(inventorySearch.toLowerCase()))
+                                                    );
+
+                                                    if (categoryItems.length === 0) return null;
+
+                                                    return (
+                                                        <AccordionItem value={category.id} key={category.id}>
+                                                            <AccordionTrigger className="px-4 py-2 text-sm hover:no-underline">
+                                                                {category.name}
+                                                            </AccordionTrigger>
+                                                            <AccordionContent>
+                                                                <div className="flex flex-col">
+                                                                    {categoryItems.map(item => (
+                                                                        <Button
+                                                                            key={item.id}
+                                                                            variant="ghost"
+                                                                            className="justify-start h-auto px-4 py-2 text-left"
+                                                                            onClick={() => handleInventoryItemSelect(item)}
+                                                                            disabled={item.quantity <= 0}
+                                                                        >
+                                                                            <div className="flex items-center gap-2">
+                                                                                <Check className={cn("h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
+                                                                                <div>
+                                                                                    <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>{item.name}</p>
+                                                                                    <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>
+                                                                                </div>
+                                                                            </div>
+                                                                        </Button>
+                                                                    ))}
+                                                                </div>
+                                                            </AccordionContent>
+                                                        </AccordionItem>
+                                                    );
+                                                })}
+                                            </Accordion>
+                                            {inventory.filter(item => inventorySearch !== '' && item.name.toLowerCase().includes(inventorySearch.toLowerCase())).length === 0 && inventorySearch !== '' && (
+                                                <p className="p-4 text-sm text-center text-muted-foreground">No items found for "{inventorySearch}".</p>
+                                            )}
+                                        </ScrollArea>
                                     </PopoverContent>
                                 </Popover>
                           </div>
