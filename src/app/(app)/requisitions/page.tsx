@@ -16,17 +16,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
     Select,
     SelectContent,
     SelectItem,
@@ -1065,25 +1054,29 @@ export default function RequisitionsPage() {
                                             <CommandInput placeholder="Search inventory..." />
                                             <CommandList>
                                                 <CommandEmpty>No items found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    {inventory.map(item => (
-                                                        <CommandItem
-                                                            key={item.id}
-                                                            value={item.name}
-                                                            onSelect={() => handleInventoryItemSelect(item.id)}
-                                                            disabled={item.quantity <= 0}
-                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {item.name} ({item.quantity} in stock)
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
+                                                {inventoryCategories.map(category => (
+                                                    <CommandGroup key={category.id} heading={category.name}>
+                                                        {inventory
+                                                            .filter(item => item.inventoryCategoryId === category.id)
+                                                            .map(item => (
+                                                                <CommandItem
+                                                                    key={item.id}
+                                                                    value={item.name}
+                                                                    onSelect={() => handleInventoryItemSelect(item.id)}
+                                                                    disabled={item.quantity <= 0}
+                                                                    className={item.quantity <= 0 ? "text-muted-foreground" : ""}
+                                                                >
+                                                                    <Check
+                                                                        className={cn(
+                                                                            "mr-2 h-4 w-4",
+                                                                            editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                        )}
+                                                                    />
+                                                                    {item.name} ({item.quantity} in stock)
+                                                                </CommandItem>
+                                                            ))}
+                                                    </CommandGroup>
+                                                ))}
                                             </CommandList>
                                         </Command>
                                     </PopoverContent>
@@ -1329,3 +1322,5 @@ export default function RequisitionsPage() {
     </div>
   );
 }
+
+    

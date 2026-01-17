@@ -131,7 +131,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, tasks, addTask, updateTask } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -1877,25 +1877,30 @@ export default function JobOrdersPage() {
                                             <CommandInput placeholder="Search inventory..." />
                                             <CommandList>
                                                 <CommandEmpty>No items found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    {inventory.map(item => (
-                                                        <CommandItem
-                                                            key={item.id}
-                                                            value={item.name}
-                                                            onSelect={() => handleInventoryItemSelect(item)}
-                                                            disabled={item.quantity <= 0}
-                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {item.name} ({item.quantity} in stock)
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
+                                                {inventoryCategories.map(category => (
+                                                    <CommandGroup key={category.id} heading={category.name}>
+                                                        {inventory
+                                                            .filter(item => item.inventoryCategoryId === category.id)
+                                                            .map(item => (
+                                                                <CommandItem
+                                                                    key={item.id}
+                                                                    value={item.name}
+                                                                    onSelect={() => handleInventoryItemSelect(item)}
+                                                                    disabled={item.quantity <= 0}
+                                                                    className={item.quantity <= 0 ? "text-muted-foreground" : ""}
+                                                                >
+                                                                    <Check
+                                                                        className={cn(
+                                                                            "mr-2 h-4 w-4",
+                                                                            editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
+                                                                        )}
+                                                                    />
+                                                                    {item.name} ({item.quantity} in stock)
+                                                                </CommandItem>
+                                                            ))
+                                                        }
+                                                    </CommandGroup>
+                                                ))}
                                             </CommandList>
                                         </Command>
                                     </PopoverContent>
@@ -2339,3 +2344,6 @@ export default function JobOrdersPage() {
 
 
 
+
+
+    
