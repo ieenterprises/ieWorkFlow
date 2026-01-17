@@ -446,6 +446,17 @@ export default function JobOrdersPage() {
         if (!job) return;
     
         if (newStatus === 'Rented Out' && job.type === 'Rental') {
+            const manualItem = job.items.find(item => !item.inventoryItemId);
+            if (manualItem) {
+                toast({
+                    title: "Cannot Dispatch Rental",
+                    description: `Item '${manualItem.description}' is not from inventory. Please edit the job order and select the item from your inventory.`,
+                    variant: "destructive",
+                    duration: 7000,
+                });
+                return;
+            }
+
             try {
                 await runTransaction(db, async (transaction) => {
                     const itemsWithInventoryIds = job.items.filter(item => item.inventoryItemId);
@@ -1276,6 +1287,7 @@ export default function JobOrdersPage() {
             toast({ title: "Task Created" });
             setIsTaskDialogOpen(false);
             setEditingTask(null);
+            setSelectedJobForTask(null);
         } catch (error: any) {
             toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
         }
@@ -2417,5 +2429,6 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
