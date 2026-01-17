@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
@@ -49,6 +49,7 @@ import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -77,13 +78,6 @@ const EMPTY_REQUISITION_ITEM: RequestItem = {
   quantity: 1,
   price: 0,
   inventoryItemId: null,
-};
-
-const EMPTY_PAYMENT: Payment = {
-    id: uid(),
-    amount: 0,
-    date: new Date().toISOString(),
-    method: 'Cash',
 };
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -117,8 +111,8 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 
-export default function RequestsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
+export default function RequisitionsPage() {
+  const { requests, setRequests, inventory, inventoryCategories, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
   const [isDirectAmount, setIsDirectAmount] = useState(false);
@@ -141,6 +135,7 @@ export default function RequestsPage() {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
   const [inventoryPopover, setInventoryPopover] = useState(false);
+  const [inventorySearch, setInventorySearch] = useState("");
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   const [requestToPreview, setRequestToPreview] = useState<Request | null>(null);
@@ -341,6 +336,7 @@ export default function RequestsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
     
     let initialIsManual = true;
+    // Default to 'From Inventory' if there are items and ALL are from inventory.
     if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
     }
@@ -420,6 +416,7 @@ export default function RequestsPage() {
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
     if (manual && editingItem) {
+        // Give a clean slate
         setEditingItem(prev => ({
             ...prev!,
             name: '',
@@ -432,6 +429,7 @@ export default function RequestsPage() {
   
   const handleOpenUploadDialog = () => {
     if (!editingRequisition) return;
+    // Always pass the requisition object to the dialog from this page
     setUploadContext({ requisition: editingRequisition });
     setIsUploadDialogOpen(true);
   };
@@ -472,7 +470,7 @@ export default function RequestsPage() {
         pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
         const pdfBlob = pdf.output('blob');
         
-        const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+        const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
         await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
@@ -621,9 +619,9 @@ export default function RequestsPage() {
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
         await updateDoc(doc(db, 'requests', requisitionId), { isPurchaseForStock: true });
-        toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
+        toast({ title: "Request Marked for Stocking", description: "This will now appear in the inventory page." });
     } catch (error: any) {
-        toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
+        toast({ title: "Error", description: "Could not mark request for stocking.", variant: "destructive" });
     }
   };
 
@@ -637,7 +635,7 @@ export default function RequestsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleDeleteRequisition]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -890,52 +888,32 @@ export default function RequestsPage() {
                    <div className="flex justify-between items-center">
                         <Label>Requested Items</Label>
                         <div className="flex items-center gap-2">
-                            <div className="flex items-center space-x-2">
-                                <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
-                                <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount Entry</Label>
-                            </div>
-                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} disabled={isDirectAmount}>
+                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
                                 <PlusCircle className="mr-2 h-4 w-4" /> Add Item
                             </Button>
                         </div>
                     </div>
                     
-                    {isDirectAmount ? (
-                        <div className="space-y-2 pt-2">
-                            <Label htmlFor="direct-amount">Amount</Label>
-                            <Input
-                                id="direct-amount"
-                                type="number"
-                                step="0.01"
-                                placeholder="Enter total amount"
-                                value={editingRequisition.totalCost || ''}
-                                onChange={(e) => setEditingRequisition(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0}))}
-                            />
-                        </div>
-                    ) : (
-                        <>
-                        <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                            {editingRequisition.items?.map(item => (
-                                <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
-                                    <div>
-                                        <p className="font-medium">{item.name}</p>
-                                        <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
-                                    </div>
-                                    <div>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
-                                    </div>
+                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                        {editingRequisition.items?.map(item => (
+                            <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                <div>
+                                    <p className="font-medium">{item.name}</p>
+                                    <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
                                 </div>
-                            ))}
-                            {(!editingRequisition.items || editingRequisition.items.length === 0) && (
-                                <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
-                            )}
-                        </div>
-                        <div className="flex justify-end font-bold text-lg pr-2">
-                            Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
-                        </div>
-                        </>
-                    )}
+                                <div>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                </div>
+                            </div>
+                        ))}
+                        {(!editingRequisition.items || editingRequisition.items.length === 0) && (
+                            <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                        )}
+                    </div>
+                    <div className="flex justify-end font-bold text-lg pr-2">
+                        Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                    </div>
                 </div>
             </div>
             <DialogFooter>
@@ -989,32 +967,59 @@ export default function RequestsPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                        <Command>
-                                            <CommandInput placeholder="Search inventory..." />
-                                            <CommandList>
-                                                <CommandEmpty>No items found.</CommandEmpty>
-                                                <CommandGroup>
-                                                    {inventory.map(item => (
-                                                        <CommandItem
-                                                            key={item.id}
-                                                            value={item.name}
-                                                            onSelect={() => handleInventoryItemSelect(item.id)}
-                                                            disabled={item.quantity <= 0}
-                                                            className={item.quantity <= 0 ? "text-muted-foreground" : ""}
-                                                        >
-                                                            <Check
-                                                                className={cn(
-                                                                    "mr-2 h-4 w-4",
-                                                                    editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0"
-                                                                )}
-                                                            />
-                                                            {item.name} ({item.quantity} in stock)
-                                                        </CommandItem>
-                                                    ))}
-                                                </CommandGroup>
-                                            </CommandList>
-                                        </Command>
-                                    </PopoverContent>
+                                      <div className="p-2 border-b">
+                                          <Input
+                                              placeholder="Search inventory..."
+                                              value={inventorySearch}
+                                              onChange={(e) => setInventorySearch(e.target.value)}
+                                              className="h-8"
+                                          />
+                                      </div>
+                                      <ScrollArea className="h-64">
+                                          <Accordion type="single" collapsible className="w-full">
+                                              {inventoryCategories.map(category => {
+                                                  const categoryItems = inventory.filter(item => 
+                                                      item.inventoryCategoryId === category.id &&
+                                                      (inventorySearch === '' || item.name.toLowerCase().includes(inventorySearch.toLowerCase()))
+                                                  );
+
+                                                  if (categoryItems.length === 0) return null;
+
+                                                  return (
+                                                      <AccordionItem value={category.id} key={category.id}>
+                                                          <AccordionTrigger className="px-4 py-2 text-sm hover:no-underline">
+                                                              {category.name}
+                                                          </AccordionTrigger>
+                                                          <AccordionContent>
+                                                              <div className="flex flex-col">
+                                                                  {categoryItems.map(item => (
+                                                                      <Button
+                                                                          key={item.id}
+                                                                          variant="ghost"
+                                                                          className="justify-start h-auto px-4 py-2 text-left"
+                                                                          onClick={() => handleInventoryItemSelect(item.id)}
+                                                                          disabled={item.quantity <= 0}
+                                                                      >
+                                                                          <div className="flex items-center gap-2">
+                                                                              <Check className={cn("h-4 w-4", editingItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
+                                                                              <div>
+                                                                                  <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>{item.name}</p>
+                                                                                  <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>
+                                                                              </div>
+                                                                          </div>
+                                                                      </Button>
+                                                                  ))}
+                                                              </div>
+                                                          </AccordionContent>
+                                                      </AccordionItem>
+                                                  );
+                                              })}
+                                          </Accordion>
+                                          {inventory.filter(item => inventorySearch !== '' && item.name.toLowerCase().includes(inventorySearch.toLowerCase())).length === 0 && inventorySearch !== '' && (
+                                              <p className="p-4 text-sm text-center text-muted-foreground">No items found for "{inventorySearch}".</p>
+                                          )}
+                                      </ScrollArea>
+                                  </PopoverContent>
                                 </Popover>
                           </div>
                       ) : (
@@ -1257,3 +1262,4 @@ export default function RequestsPage() {
     </div>
   );
 }
+
