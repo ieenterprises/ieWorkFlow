@@ -486,6 +486,10 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleMoveToWorkFlow = (jobId: string) => {
+        handleJobAction(jobId, 'In Progress');
+    };
+
     const handleConvertToOrder = async (jobOrderId: string) => {
         if (jobOrders.find(jo => jo.id === jobOrderId)?.type === 'Order') return;
         try {
@@ -2413,4 +2417,5 @@ export default function JobOrdersPage() {
 
 
     
+
 
