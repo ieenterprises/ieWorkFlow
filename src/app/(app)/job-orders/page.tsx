@@ -275,7 +275,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
     }, [jobOrders, date, searchQuery]);
 
     const jobComplaints = useMemo(() => {
@@ -448,7 +448,6 @@ export default function JobOrdersPage() {
             await runTransaction(db, async (transaction) => {
                 const jobRef = doc(db, 'job_orders', jobId);
                 
-                // Logic for deducting stock
                 if (newStatus === 'Rented Out' || (newStatus === 'Completed' && job.type === 'Order')) {
                     const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
                     if (itemsFromInventory.length > 0) {
@@ -476,7 +475,6 @@ export default function JobOrdersPage() {
                     }
                 }
                 
-                // Update job status
                 transaction.update(jobRef, { status: newStatus });
             });
     
@@ -2418,6 +2416,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
