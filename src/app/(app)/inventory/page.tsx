@@ -452,7 +452,7 @@ export default function InventoryPage() {
             imageUrl = await getPublicUrl(loggedInUser.businessId, `${imagePath}/${uploadFileState.name}`);
         }
 
-        setUploadProgress(50); // Mark image upload part as done
+        setUploadProgress(50);
 
         if (invoiceFileState) {
             const invoiceFilePath = `inventory_invoices/${itemId}`;
@@ -486,7 +486,7 @@ export default function InventoryPage() {
             };
         } else { // 'new' mode
             finalItemData = {
-                id: itemId, // Pass the ID to be used
+                id: itemId,
                 name: editingItem.name || "",
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
@@ -497,9 +497,10 @@ export default function InventoryPage() {
             };
         }
 
-        // Remove file references if they were explicitly removed
-        if (editingItem.imageUrl === null) finalItemData.imageUrl = null;
-        if (editingItem.invoicePath === null) finalItemData.invoicePath = null;
+        if (dialogMode !== 'new') {
+            if (editingItem.imageUrl === null) finalItemData.imageUrl = null;
+            if (editingItem.invoicePath === null) finalItemData.invoicePath = null;
+        }
 
         const { id, ...dataToSave } = finalItemData;
 
@@ -1422,8 +1423,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-
-    
-
-
