@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, Payment, PaymentStatus } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -436,50 +436,52 @@ export default function JobOrdersPage() {
             toast({ title: "Error", description: "Job order not found.", variant: "destructive" });
             return;
         }
-
-        if (newStatus === 'Completed' || newStatus === 'Rented Out') {
-            try {
-                await runTransaction(db, async (transaction) => {
-                    const jobRef = doc(db, 'job_orders', jobId);
-                    const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
-
-                    if (itemsFromInventory.length > 0) {
-                         const inventoryChecks = await Promise.all(
-                            itemsFromInventory.map(async (item) => {
-                                if (!item.inventoryItemId) {
-                                    throw new Error(`Item "${item.description}" is not a valid stock item.`);
-                                }
-                                const invRef = doc(db, 'inventory', item.inventoryItemId);
-                                const invDoc = await transaction.get(invRef);
-                                if (!invDoc.exists()) {
-                                    throw new Error(`Inventory item "${item.description}" not found.`);
-                                }
-                                const inventoryItem = invDoc.data() as InventoryItem;
-                                if (inventoryItem.quantity < item.quantity) {
-                                    throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
-                                }
-                                return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
-                            })
-                        );
-
-                        inventoryChecks.forEach(update => {
-                            transaction.update(update.ref, { quantity: update.newQuantity });
-                        });
-                    }
-                    
-                    transaction.update(jobRef, { status: newStatus });
-                });
-
-                toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
-            } catch (error: any) {
-                toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
-            }
-        } else {
+    
+        const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
+        if (itemsFromInventory.length === 0) {
+            // No inventory items, just update status
             await updateDoc(doc(db, 'job_orders', jobId), { status: newStatus });
             toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
+            return;
+        }
+    
+        try {
+            await runTransaction(db, async (transaction) => {
+                const jobRef = doc(db, 'job_orders', jobId);
+                const inventoryChecks = await Promise.all(
+                    itemsFromInventory.map(async (item) => {
+                        if (!item.inventoryItemId) {
+                            // This case should not be hit due to the filter, but as a safeguard.
+                            throw new Error(`Item "${item.description}" is not a valid stock item.`);
+                        }
+                        const invRef = doc(db, 'inventory', item.inventoryItemId);
+                        const invDoc = await transaction.get(invRef);
+                        if (!invDoc.exists()) {
+                            throw new Error(`Inventory item "${item.description}" not found.`);
+                        }
+                        const inventoryItem = invDoc.data() as InventoryItem;
+                        if (inventoryItem.quantity < item.quantity) {
+                            throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
+                        }
+                        return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
+                    })
+                );
+    
+                // If all checks pass, perform the updates
+                inventoryChecks.forEach(update => {
+                    transaction.update(update.ref, { quantity: update.newQuantity });
+                });
+    
+                transaction.update(jobRef, { status: newStatus });
+            });
+    
+            toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
+    
+        } catch (error: any) {
+            toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
         }
     };
-    
+
     const handleMoveToWorkFlow = (jobId: string) => {
         handleJobAction(jobId, 'In Progress');
     };
@@ -1121,6 +1123,7 @@ export default function JobOrdersPage() {
     const handleOpenReturnDialog = (item: JobOrderItem) => {
         setItemToReturn(item);
         setReturnWaybillFile(null);
+        setUploadProgress(0);
         setIsReturnDialogOpen(true);
     };
 
@@ -1506,10 +1509,10 @@ export default function JobOrdersPage() {
                                         </TableFooter>
                                     </Table>
                                     
-                                    {jobOrder.generalRemark && (
+                                    {selectedJobOrder.generalRemark && (
                                         <div className="my-6">
                                             <h3 className="text-lg font-semibold mb-2">General Remark</h3>
-                                            <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{jobOrder.generalRemark}</p>
+                                            <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{selectedJobOrder.generalRemark}</p>
                                         </div>
                                     )}
 
@@ -2412,6 +2415,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
