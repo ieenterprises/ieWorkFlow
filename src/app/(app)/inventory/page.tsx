@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -236,7 +236,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
   
@@ -285,6 +285,11 @@ export default function InventoryPage() {
 
   const [isItemPreviewDialogOpen, setIsItemPreviewDialogOpen] = useState(false);
   const [itemToPreview, setItemToPreview] = useState<InventoryItem | null>(null);
+
+  const [previewImageFile, setPreviewImageFile] = useState<File | null>(null);
+  const [previewInvoiceFile, setPreviewInvoiceFile] = useState<File | null>(null);
+  const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
+
 
   useEffect(() => {
     if (inventoryCategories.length > 0 && !activeTab) {
@@ -455,8 +460,8 @@ export default function InventoryPage() {
     setUploadProgress(0);
 
     const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
-    let imageUrl = originalItem?.imageUrl || null;
-    let invoicePath = originalItem?.invoicePath || null;
+    let imageUrl = dialogMode === 'new' ? null : originalItem?.imageUrl || null;
+    let invoicePath = dialogMode === 'new' ? null : originalItem?.invoicePath || null;
     
     if (editingItem.imageUrl === null) imageUrl = null;
     if (editingItem.invoicePath === null) invoicePath = null;
@@ -640,7 +645,59 @@ export default function InventoryPage() {
   
     const handleOpenItemPreview = (item: InventoryItem) => {
         setItemToPreview(item);
+        setPreviewImageFile(null);
+        setPreviewInvoiceFile(null);
         setIsItemPreviewDialogOpen(true);
+    };
+
+    const handleSavePreviewChanges = async () => {
+        if (!itemToPreview || !loggedInUser?.businessId) return;
+    
+        const originalItem = inventory.find(i => i.id === itemToPreview.id);
+        if (!originalItem) return;
+    
+        setIsUpdatingPreview(true);
+    
+        let finalImageUrl = itemToPreview.imageUrl;
+        let finalInvoicePath = itemToPreview.invoicePath;
+    
+        try {
+            // Handle Image Upload/Removal
+            if (previewImageFile) {
+                const imagePath = `inventory_images/${itemToPreview.id}/${previewImageFile.name}`;
+                await uploadFile(loggedInUser.businessId, `inventory_images/${itemToPreview.id}`, previewImageFile, () => {});
+                finalImageUrl = await getPublicUrl(loggedInUser.businessId, imagePath);
+            } else if (!itemToPreview.imageUrl && originalItem.imageUrl) {
+                // Image was removed
+                finalImageUrl = null;
+                // TODO: Add logic to delete from storage if needed
+            }
+    
+            // Handle Invoice Upload/Removal
+            if (previewInvoiceFile) {
+                const invoicePath = `inventory_invoices/${itemToPreview.id}/${previewInvoiceFile.name}`;
+                await uploadFile(loggedInUser.businessId, `inventory_invoices/${itemToPreview.id}`, previewInvoiceFile, () => {});
+                finalInvoicePath = invoicePath;
+            } else if (!itemToPreview.invoicePath && originalItem.invoicePath) {
+                // Invoice was removed
+                finalInvoicePath = null;
+                 // TODO: Add logic to delete from storage if needed
+            }
+            
+            await updateInventoryItem(itemToPreview.id, {
+                imageUrl: finalImageUrl,
+                invoicePath: finalInvoicePath
+            });
+    
+            setItemToPreview(prev => prev ? { ...prev, imageUrl: finalImageUrl, invoicePath: finalInvoicePath } : null);
+            
+            toast({ title: "Item Updated" });
+            setIsItemPreviewDialogOpen(false);
+        } catch (error: any) {
+            toast({ title: "Update Failed", description: error.message, variant: "destructive" });
+        } finally {
+            setIsUpdatingPreview(false);
+        }
     };
 
   const handleMultiUpdateSelection = (item: InventoryItem) => {
@@ -1414,24 +1471,15 @@ export default function InventoryPage() {
             </DialogContent>
         </Dialog>
         
-        {/* Item Preview Dialog */}
+      {/* Item Preview Dialog */}
       <Dialog open={isItemPreviewDialogOpen} onOpenChange={setIsItemPreviewDialogOpen}>
         <DialogContent className="sm:max-w-md">
             <DialogHeader>
-                <DialogTitle>Item Preview</DialogTitle>
-                <DialogDescription>Details for {itemToPreview?.name}</DialogDescription>
+                <DialogTitle>Item Details</DialogTitle>
+                <DialogDescription>Preview and manage files for {itemToPreview?.name}</DialogDescription>
             </DialogHeader>
             {itemToPreview && (
                 <div className="py-4 space-y-4">
-                    {itemToPreview.imageUrl ? (
-                        <div className="relative aspect-square w-full rounded-md overflow-hidden bg-muted">
-                            <Image src={itemToPreview.imageUrl} alt={itemToPreview.name} fill className="object-contain" />
-                        </div>
-                    ) : (
-                        <div className="relative aspect-square w-full rounded-md overflow-hidden bg-muted flex items-center justify-center">
-                            <ImageIcon className="h-16 w-16 text-muted-foreground" />
-                        </div>
-                    )}
                     <div className="space-y-1 text-sm">
                         <p><span className="font-semibold text-muted-foreground">Name:</span> {itemToPreview.name}</p>
                         <p><span className="font-semibold text-muted-foreground">Category:</span> {inventoryCategories.find(c => c.id === itemToPreview.inventoryCategoryId)?.name || 'N/A'}</p>
@@ -1439,15 +1487,45 @@ export default function InventoryPage() {
                         <p><span className="font-semibold text-muted-foreground">Unit Price:</span> {currency}{itemToPreview.price.toFixed(2)}</p>
                         <p><span className="font-semibold text-muted-foreground">Total Value:</span> {currency}{(itemToPreview.quantity * itemToPreview.price).toFixed(2)}</p>
                     </div>
-                    {itemToPreview.invoicePath && (
-                        <Button variant="outline" className="w-full" onClick={() => handlePreviewInvoice(itemToPreview)}>
-                            <FileIcon className="mr-2 h-4 w-4" /> View Invoice
-                        </Button>
-                    )}
+
+                    <Separator />
+                     <div className="space-y-4">
+                        <h4 className="font-medium">Manage Files</h4>
+                        <div className="space-y-2">
+                            <Label>Item Image</Label>
+                            {itemToPreview.imageUrl ? (
+                                <div className="flex items-center gap-2">
+                                    <div className="relative w-16 h-16 rounded-md overflow-hidden bg-muted border">
+                                    <Image src={itemToPreview.imageUrl} alt={itemToPreview.name} fill className="object-contain" />
+                                    </div>
+                                    <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, imageUrl: null} : null)}>Remove</Button>
+                                </div>
+                            ) : (
+                                <Input type="file" accept="image/*" onChange={(e) => setPreviewImageFile(e.target.files?.[0] || null)} />
+                            )}
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Invoice Document</Label>
+                            {itemToPreview.invoicePath ? (
+                                <div className="flex items-center gap-2">
+                                    <Button variant="outline" className="flex-1 justify-start truncate" onClick={() => handlePreviewInvoice(itemToPreview)}>
+                                        <FileIcon className="mr-2 h-4 w-4" /> {itemToPreview.invoicePath.split('/').pop()}
+                                    </Button>
+                                    <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, invoicePath: null} : null)}>Remove</Button>
+                                </div>
+                            ) : (
+                                <Input type="file" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
+                            )}
+                        </div>
+                    </div>
                 </div>
             )}
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsItemPreviewDialogOpen(false)}>Close</Button>
+                <Button onClick={handleSavePreviewChanges} disabled={isUpdatingPreview}>
+                    {isUpdatingPreview ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Save className="mr-2 h-4 w-4" />}
+                    Save Changes
+                </Button>
             </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1480,4 +1558,5 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
 
