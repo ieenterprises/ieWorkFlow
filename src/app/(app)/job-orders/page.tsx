@@ -180,6 +180,7 @@ export default function JobOrdersPage() {
     const [itemToReturn, setItemToReturn] = useState<JobOrderItem | null>(null);
     const [returnWaybillFile, setReturnWaybillFile] = useState<File | null>(null);
     const [isProcessingReturn, setIsProcessingReturn] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(0);
     const [isExporting, setIsExporting] = useState(false);
     
     const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
@@ -437,15 +438,10 @@ export default function JobOrdersPage() {
         }
 
         if (newStatus === 'Completed' || newStatus === 'Rented Out') {
-            const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
-            if(itemsFromInventory.length > 0 && !itemsFromInventory.every(item => item.inventoryItemId)) {
-                toast({ title: "Action Blocked", description: "All items for this rental or sale must be sourced from inventory.", variant: "destructive" });
-                return;
-            }
-
             try {
                 await runTransaction(db, async (transaction) => {
                     const jobRef = doc(db, 'job_orders', jobId);
+                    const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
 
                     if (itemsFromInventory.length > 0) {
                          const inventoryChecks = await Promise.all(
@@ -1135,11 +1131,12 @@ export default function JobOrdersPage() {
         }
 
         setIsProcessingReturn(true);
+        setUploadProgress(0);
         try {
             const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
             const filePath = `${folderPath}/${Date.now()}-${returnWaybillFile.name}`;
 
-            await uploadFile(loggedInUser.businessId, folderPath, returnWaybillFile, () => {});
+            await uploadFile(loggedInUser.businessId, folderPath, returnWaybillFile, setUploadProgress);
             
             await runTransaction(db, async (transaction) => {
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
@@ -1148,20 +1145,20 @@ export default function JobOrdersPage() {
                 
                 const jobData = jobDoc.data() as JobOrder;
                 const updatedItems = jobData.items.map(item => 
-                    item.id === itemToReturn.id 
+                    item.id === itemToReturn!.id 
                     ? { ...item, returned: true, returnDocumentPath: filePath } 
                     : item
                 );
                 transaction.update(jobRef, { items: updatedItems });
     
-                if (itemToReturn.inventoryItemId) {
-                    const invRef = doc(db, 'inventory', itemToReturn.inventoryItemId);
+                if (itemToReturn!.inventoryItemId) {
+                    const invRef = doc(db, 'inventory', itemToReturn!.inventoryItemId);
                     const invDoc = await transaction.get(invRef);
                     if (invDoc.exists()) {
-                        const newQuantity = (invDoc.data().quantity || 0) + itemToReturn.quantity;
+                        const newQuantity = (invDoc.data().quantity || 0) + itemToReturn!.quantity;
                         transaction.update(invRef, { quantity: newQuantity });
                     } else {
-                        console.warn(`Inventory item with ID ${itemToReturn.inventoryItemId} not found for stock return.`);
+                        console.warn(`Inventory item with ID ${itemToReturn!.inventoryItemId} not found for stock return.`);
                     }
                 }
             });
@@ -1173,6 +1170,7 @@ export default function JobOrdersPage() {
             toast({ title: 'Error Processing Return', description: error.message, variant: 'destructive' });
         } finally {
             setIsProcessingReturn(false);
+            setUploadProgress(0);
         }
     };
 
@@ -1508,10 +1506,10 @@ export default function JobOrdersPage() {
                                         </TableFooter>
                                     </Table>
                                     
-                                    {selectedJobOrder.generalRemark && (
+                                    {jobOrder.generalRemark && (
                                         <div className="my-6">
                                             <h3 className="text-lg font-semibold mb-2">General Remark</h3>
-                                            <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{selectedJobOrder.generalRemark}</p>
+                                            <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{jobOrder.generalRemark}</p>
                                         </div>
                                     )}
 
@@ -2414,6 +2412,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
