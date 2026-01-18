@@ -271,26 +271,28 @@ export default function WorkFlowPage() {
             return;
         }
 
-        if (newStatus === 'Completed') {
+        if (newStatus === 'Completed' || newStatus === 'Rented Out') {
             try {
                 await runTransaction(db, async (transaction) => {
                     const jobRef = doc(db, 'job_orders', jobId);
                     const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
 
                     if (itemsFromInventory.length > 0) {
-                        const inventoryChecks = await Promise.all(
+                         const inventoryChecks = await Promise.all(
                             itemsFromInventory.map(async (item) => {
-                                const invRef = doc(db, 'inventory', item.inventoryItemId!);
+                                if (!item.inventoryItemId) {
+                                    throw new Error(`Item "${item.description}" is not a valid stock item.`);
+                                }
+                                const invRef = doc(db, 'inventory', item.inventoryItemId);
                                 const invDoc = await transaction.get(invRef);
                                 if (!invDoc.exists()) {
                                     throw new Error(`Inventory item "${item.description}" not found.`);
                                 }
                                 const inventoryItem = invDoc.data() as InventoryItem;
-                                const newQuantity = inventoryItem.quantity - item.quantity;
-                                if (newQuantity < 0) {
+                                if (inventoryItem.quantity < item.quantity) {
                                     throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
                                 }
-                                return { ref: invRef, newQuantity };
+                                return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
                             })
                         );
 
@@ -298,13 +300,28 @@ export default function WorkFlowPage() {
                             transaction.update(update.ref, { quantity: update.newQuantity });
                         });
                     }
+                    
+                    if (newStatus === 'Completed') {
+                        // Now also handle requests associated with this job
+                        const jobRequestsQuery = query(collection(db, "requests"), where("jobOrderId", "==", jobId));
+                        const jobRequestsSnapshot = await getDocs(jobRequestsQuery);
+                        
+                        jobRequestsSnapshot.forEach(requestDoc => {
+                            const requestData = requestDoc.data() as Request;
+                            const updatedRequestItems = requestData.items.map(item => ({
+                                ...item,
+                                utilizedQuantity: item.quantity 
+                            }));
+                            transaction.update(requestDoc.ref, { items: updatedRequestItems, status: 'Completed' });
+                        });
+                    }
 
-                    transaction.update(jobRef, { status: 'Completed' });
+                    transaction.update(jobRef, { status: newStatus });
                 });
 
-                toast({ title: `Job Completed`, description: "The job status has been updated and inventory deducted." });
+                toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
             } catch (error: any) {
-                toast({ title: "Error Completing Job", description: error.message, variant: "destructive" });
+                toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
             }
         } else {
             await updateDoc(doc(db, 'job_orders', jobId), { status: newStatus });
