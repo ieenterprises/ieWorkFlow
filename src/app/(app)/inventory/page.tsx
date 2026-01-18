@@ -21,7 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,6 +95,7 @@ const InventoryTable = ({
     onMove,
     onMoveToRequisition,
     onPreviewInvoice,
+    onPreview,
     isOutOfStock 
 }: { 
     items: InventoryItem[], 
@@ -106,6 +107,7 @@ const InventoryTable = ({
     onMove: (item: InventoryItem) => void,
     onMoveToRequisition: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
+    onPreview: (item: InventoryItem) => void,
     isOutOfStock?: boolean;
 }) => {
     
@@ -181,6 +183,9 @@ const InventoryTable = ({
                             <>
                                 <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => onPreview(item)}>
+                                    <Eye className="mr-2 h-4 w-4" /> Preview Item
+                                </DropdownMenuItem>
                             </>
                         )}
                         <DropdownMenuSeparator />
@@ -278,6 +283,8 @@ export default function InventoryPage() {
   const [itemToMoveToReq, setItemToMoveToReq] = useState<InventoryItem | null>(null);
   const [requisitionQuantity, setRequisitionQuantity] = useState(1);
 
+  const [isItemPreviewDialogOpen, setIsItemPreviewDialogOpen] = useState(false);
+  const [itemToPreview, setItemToPreview] = useState<InventoryItem | null>(null);
 
   useEffect(() => {
     if (inventoryCategories.length > 0 && !activeTab) {
@@ -456,17 +463,17 @@ export default function InventoryPage() {
 
     try {
         if (uploadFileState) {
-            const imagePath = `inventory_images/${itemId}`;
-            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, p => setUploadProgress(10 + p * 0.4));
-            imageUrl = await getPublicUrl(loggedInUser.businessId, `${imagePath}/${uploadFileState.name}`);
+            const imagePath = `inventory_images/${itemId}/${uploadFileState.name}`;
+            await uploadFile(loggedInUser.businessId, `inventory_images/${itemId}`, uploadFileState, p => setUploadProgress(10 + p * 0.4));
+            imageUrl = await getPublicUrl(loggedInUser.businessId, imagePath);
         }
 
         setUploadProgress(50);
 
         if (invoiceFileState) {
-            const invoiceFilePath = `inventory_invoices/${itemId}`;
-            await uploadFile(loggedInUser.businessId, invoiceFilePath, invoiceFileState, p => setUploadProgress(50 + p * 0.5));
-            invoicePath = `${invoiceFilePath}/${invoiceFileState.name}`;
+            const invoiceFilePath = `inventory_invoices/${itemId}/${invoiceFileState.name}`;
+            await uploadFile(loggedInUser.businessId, `inventory_invoices/${itemId}`, invoiceFileState, p => setUploadProgress(50 + p * 0.5));
+            invoicePath = invoiceFilePath;
         }
         
         setUploadProgress(100);
@@ -630,6 +637,11 @@ export default function InventoryPage() {
           toast({ variant: 'destructive', title: 'Error loading invoice', description: error.message });
       }
   };
+  
+    const handleOpenItemPreview = (item: InventoryItem) => {
+        setItemToPreview(item);
+        setIsItemPreviewDialogOpen(true);
+    };
 
   const handleMultiUpdateSelection = (item: InventoryItem) => {
     setItemsToUpdate(prev => {
@@ -935,6 +947,7 @@ export default function InventoryPage() {
                                 onMove={handleOpenMoveDialog}
                                 onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
+                                onPreview={handleOpenItemPreview}
                             />
                         </TabsContent>
                      ))}
@@ -973,6 +986,7 @@ export default function InventoryPage() {
                                 onMove={handleOpenMoveDialog}
                                 onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
+                                onPreview={handleOpenItemPreview}
                                 isOutOfStock={true}
                             />
                         </TabsContent>
@@ -1400,6 +1414,44 @@ export default function InventoryPage() {
             </DialogContent>
         </Dialog>
         
+        {/* Item Preview Dialog */}
+      <Dialog open={isItemPreviewDialogOpen} onOpenChange={setIsItemPreviewDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+                <DialogTitle>Item Preview</DialogTitle>
+                <DialogDescription>Details for {itemToPreview?.name}</DialogDescription>
+            </DialogHeader>
+            {itemToPreview && (
+                <div className="py-4 space-y-4">
+                    {itemToPreview.imageUrl ? (
+                        <div className="relative aspect-square w-full rounded-md overflow-hidden bg-muted">
+                            <Image src={itemToPreview.imageUrl} alt={itemToPreview.name} fill className="object-contain" />
+                        </div>
+                    ) : (
+                        <div className="relative aspect-square w-full rounded-md overflow-hidden bg-muted flex items-center justify-center">
+                            <ImageIcon className="h-16 w-16 text-muted-foreground" />
+                        </div>
+                    )}
+                    <div className="space-y-1 text-sm">
+                        <p><span className="font-semibold text-muted-foreground">Name:</span> {itemToPreview.name}</p>
+                        <p><span className="font-semibold text-muted-foreground">Category:</span> {inventoryCategories.find(c => c.id === itemToPreview.inventoryCategoryId)?.name || 'N/A'}</p>
+                        <p><span className="font-semibold text-muted-foreground">Quantity:</span> {itemToPreview.quantity}</p>
+                        <p><span className="font-semibold text-muted-foreground">Unit Price:</span> {currency}{itemToPreview.price.toFixed(2)}</p>
+                        <p><span className="font-semibold text-muted-foreground">Total Value:</span> {currency}{(itemToPreview.quantity * itemToPreview.price).toFixed(2)}</p>
+                    </div>
+                    {itemToPreview.invoicePath && (
+                        <Button variant="outline" className="w-full" onClick={() => handlePreviewInvoice(itemToPreview)}>
+                            <FileIcon className="mr-2 h-4 w-4" /> View Invoice
+                        </Button>
+                    )}
+                </div>
+            )}
+            <DialogFooter>
+                <Button variant="outline" onClick={() => setIsItemPreviewDialogOpen(false)}>Close</Button>
+            </DialogFooter>
+        </DialogContent>
+      </Dialog>
+        
         {uploadContext && (
             <DocumentUploadDialog
                 isOpen={isUploadDialogOpen}
@@ -1428,3 +1480,4 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
