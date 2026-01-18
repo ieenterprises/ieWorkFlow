@@ -94,7 +94,8 @@ const InventoryTable = ({
     onDelete, 
     onMove,
     onMoveToRequisition,
-    onPreviewInvoice 
+    onPreviewInvoice,
+    isOutOfStock 
 }: { 
     items: InventoryItem[], 
     currency: string, 
@@ -105,6 +106,7 @@ const InventoryTable = ({
     onMove: (item: InventoryItem) => void,
     onMoveToRequisition: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
+    isOutOfStock?: boolean;
 }) => {
     
     const isAllSelected = items.length > 0 && items.every(item => selectedItems.has(item.id));
@@ -175,8 +177,12 @@ const InventoryTable = ({
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEdit(item, 'edit')}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
+                        {!isOutOfStock && (
+                            <>
+                                <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
+                            </>
+                        )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -444,6 +450,9 @@ export default function InventoryPage() {
     const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
     let imageUrl = originalItem?.imageUrl || null;
     let invoicePath = originalItem?.invoicePath || null;
+    
+    if (editingItem.imageUrl === null) imageUrl = null;
+    if (editingItem.invoicePath === null) invoicePath = null;
 
     try {
         if (uploadFileState) {
@@ -495,11 +504,6 @@ export default function InventoryPage() {
                 invoicePath: invoicePath,
                 businessId: loggedInUser.businessId,
             };
-        }
-
-        if (dialogMode !== 'new') {
-            if (editingItem.imageUrl === null) finalItemData.imageUrl = null;
-            if (editingItem.invoicePath === null) finalItemData.invoicePath = null;
         }
 
         const { id, ...dataToSave } = finalItemData;
@@ -969,6 +973,7 @@ export default function InventoryPage() {
                                 onMove={handleOpenMoveDialog}
                                 onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
+                                isOutOfStock={true}
                             />
                         </TabsContent>
                      ))}
