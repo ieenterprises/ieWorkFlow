@@ -44,6 +44,7 @@ import {
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { Switch } from "@/components/ui/switch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { JobStatusBadge } from "@/components/job-status-badge";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -106,18 +107,6 @@ const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
             {type}
         </Badge>
     );
-};
-
-const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
-    const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
-        'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
-        'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
-        'Rented Out': { variant: 'secondary', icon: Truck, label: 'Rented Out' },
-        'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },
-        'Billed': { variant: 'default', icon: DollarSign, label: 'Billed' },
-    };
-    const { variant, icon: Icon, label } = variants[status] || variants['Not Started'];
-    return <Badge variant={variant} className="flex items-center gap-1.5 w-fit"><Icon className="h-3 w-3" /> {label}</Badge>;
 };
 
 const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) => {
@@ -442,48 +431,59 @@ export default function JobOrdersPage() {
     
     const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
         const job = jobOrders.find(j => j.id === jobId);
-        if (!job) return;
-    
-        try {
-            await runTransaction(db, async (transaction) => {
-                const jobRef = doc(db, 'job_orders', jobId);
-                
-                if (newStatus === 'Rented Out' || (newStatus === 'Completed' && job.type === 'Order')) {
-                    const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
+        if (!job) {
+            toast({ title: "Error", description: "Job order not found.", variant: "destructive" });
+            return;
+        }
+
+        if (newStatus === 'Completed' || newStatus === 'Rented Out') {
+            const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
+            if(itemsFromInventory.length > 0 && !itemsFromInventory.every(item => item.inventoryItemId)) {
+                toast({ title: "Action Blocked", description: "All items for this rental or sale must be sourced from inventory.", variant: "destructive" });
+                return;
+            }
+
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const jobRef = doc(db, 'job_orders', jobId);
+
                     if (itemsFromInventory.length > 0) {
-                        const inventoryRefsAndData = await Promise.all(
+                         const inventoryChecks = await Promise.all(
                             itemsFromInventory.map(async (item) => {
-                                const invRef = doc(db, 'inventory', item.inventoryItemId!);
+                                if (!item.inventoryItemId) {
+                                    throw new Error(`Item "${item.description}" is not a valid stock item.`);
+                                }
+                                const invRef = doc(db, 'inventory', item.inventoryItemId);
                                 const invDoc = await transaction.get(invRef);
                                 if (!invDoc.exists()) {
                                     throw new Error(`Inventory item "${item.description}" not found.`);
                                 }
-                                return { ref: invRef, data: invDoc.data() as InventoryItem, qtyToDeduct: item.quantity };
+                                const inventoryItem = invDoc.data() as InventoryItem;
+                                if (inventoryItem.quantity < item.quantity) {
+                                    throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
+                                }
+                                return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
                             })
                         );
-    
-                        for (const { data, qtyToDeduct } of inventoryRefsAndData) {
-                            if (data.quantity < qtyToDeduct) {
-                                throw new Error(`Not enough stock for "${data.name}". Available: ${data.quantity}, Required: ${qtyToDeduct}`);
-                            }
-                        }
-    
-                        for (const { ref, data, qtyToDeduct } of inventoryRefsAndData) {
-                            const newQuantity = data.quantity - qtyToDeduct;
-                            transaction.update(ref, { quantity: newQuantity });
-                        }
+
+                        inventoryChecks.forEach(update => {
+                            transaction.update(update.ref, { quantity: update.newQuantity });
+                        });
                     }
-                }
-                
-                transaction.update(jobRef, { status: newStatus });
-            });
-    
-            toast({ title: `Job Moved`, description: `Status updated to '${newStatus}' and inventory adjusted.` });
-        } catch (error: any) {
-            toast({ title: "Error Updating Job", description: error.message, variant: "destructive" });
+                    
+                    transaction.update(jobRef, { status: newStatus });
+                });
+
+                toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
+            } catch (error: any) {
+                toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
+            }
+        } else {
+            await updateDoc(doc(db, 'job_orders', jobId), { status: newStatus });
+            toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
         }
     };
-
+    
     const handleMoveToWorkFlow = (jobId: string) => {
         handleJobAction(jobId, 'In Progress');
     };
@@ -1142,7 +1142,6 @@ export default function JobOrdersPage() {
             await uploadFile(loggedInUser.businessId, folderPath, returnWaybillFile, () => {});
             
             await runTransaction(db, async (transaction) => {
-                // Update the job order item
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
                 const jobDoc = await transaction.get(jobRef);
                 if (!jobDoc.exists()) throw new Error("Job order not found.");
@@ -1155,7 +1154,6 @@ export default function JobOrdersPage() {
                 );
                 transaction.update(jobRef, { items: updatedItems });
     
-                // Update the inventory stock
                 if (itemToReturn.inventoryItemId) {
                     const invRef = doc(db, 'inventory', itemToReturn.inventoryItemId);
                     const invDoc = await transaction.get(invRef);
@@ -1383,7 +1381,7 @@ export default function JobOrdersPage() {
                                                     <div className="flex items-center gap-2">
                                                         <JobTypeBadge type={job.type || 'Order'} />
                                                         <PaymentStatusBadge status={job.paymentStatus} />
-                                                        <JobStatusBadge status={job.status} />
+                                                        <JobStatusBadge job={job} />
                                                     </div>
                                                 </div>
                                             </button>
@@ -1407,7 +1405,7 @@ export default function JobOrdersPage() {
                                             {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            <JobStatusBadge status={selectedJobOrder.status} />
+                                            <JobStatusBadge job={selectedJobOrder} />
                                             <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
@@ -2416,6 +2414,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 

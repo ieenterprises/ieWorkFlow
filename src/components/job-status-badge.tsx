@@ -1,9 +1,21 @@
 
 import { Badge } from "@/components/ui/badge";
 import { JobOrder } from "@/lib/types";
-import { CheckCircle, Truck, Eye, DollarSign, Wrench } from "lucide-react";
+import { CheckCircle, Truck, Eye, DollarSign, Wrench, Undo2 } from "lucide-react";
 
-export const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
+export const JobStatusBadge = ({ job }: { job: Partial<JobOrder> }) => {
+    
+    if (job.status === 'Rented Out' && job.type === 'Rental') {
+        const allItemsReturned = job.items?.every(item => item.returned);
+        if (allItemsReturned) {
+            return (
+                <Badge variant="default" className="flex items-center gap-1.5 w-fit bg-blue-600 hover:bg-blue-700">
+                    <Undo2 className="h-3 w-3" /> Returned
+                </Badge>
+            );
+        }
+    }
+
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
         'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
         'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },
@@ -11,7 +23,8 @@ export const JobStatusBadge = ({ status }: { status: JobOrder['status'] }) => {
         'Completed': { variant: 'default', icon: CheckCircle, label: 'Completed' },
         'Billed': { variant: 'default', icon: DollarSign, label: 'Billed' },
     };
-    const { variant, icon: Icon, label } = variants[status] || variants['Not Started'];
+    
+    const { variant, icon: Icon, label } = variants[job.status!] || variants['Not Started'];
     return <Badge variant={variant} className="flex items-center gap-1.5 w-fit"><Icon className="h-3 w-3" /> {label}</Badge>;
 };
 

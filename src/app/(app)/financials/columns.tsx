@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Button } from "@/components/ui/button"
 import { MoreHorizontal, FileText } from "lucide-react"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import type { Expenditure as ExpenditureType } from '@/lib/types';
+import type { Expenditure as ExpenditureType, JobOrderItem, JobOrder } from '@/lib/types';
 
 
 export type Income = {
@@ -31,11 +31,13 @@ export type ExpectedIncome = {
     date: string;
     jobOrderNumber: string;
     customerName: string;
-    jobStatus: 'Not Started' | 'In Progress' | 'Completed' | 'Billed';
+    jobStatus: 'Not Started' | 'In Progress' | 'Completed' | 'Billed' | 'Rented Out';
     paymentStatus: 'Unpaid' | 'Partially Paid' | 'Fully Paid';
     totalBilled: number;
     amountPaid: number;
     balanceDue: number;
+    items: JobOrderItem[];
+    type: JobOrder['type'];
 }
 
 const currencyFormatter = (amount: number, currency: string) => {
@@ -470,7 +472,7 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
   {
     accessorKey: "jobStatus",
     header: "Job Status",
-    cell: ({ row }) => <JobStatusBadge status={row.original.jobStatus} />,
+    cell: ({ row }) => <JobStatusBadge job={{ status: row.original.jobStatus, type: row.original.type, items: row.original.items }} />,
   },
   {
     accessorKey: "paymentStatus",

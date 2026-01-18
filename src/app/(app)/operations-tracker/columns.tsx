@@ -1,5 +1,4 @@
 
-
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
@@ -201,7 +200,7 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
   {
     accessorKey: "status",
     header: "Job Status",
-    cell: ({ row }) => <JobStatusBadge status={row.original.status} />,
+    cell: ({ row }) => <JobStatusBadge job={row.original} />,
   },
   {
     accessorKey: "paymentStatus",
