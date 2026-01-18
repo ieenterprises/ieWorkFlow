@@ -440,57 +440,67 @@ export default function InventoryPage() {
 
     setIsSaving(true);
     setUploadProgress(0);
-    
+
     const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
     let imageUrl = originalItem?.imageUrl || null;
     let invoicePath = originalItem?.invoicePath || null;
-    
+
     try {
         if (uploadFileState) {
             const imagePath = `inventory_images/${itemId}`;
-            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, p => setUploadProgress(10 + p*0.4));
+            await uploadFile(loggedInUser.businessId, imagePath, uploadFileState, p => setUploadProgress(10 + p * 0.4));
             imageUrl = await getPublicUrl(loggedInUser.businessId, `${imagePath}/${uploadFileState.name}`);
         }
-        
-        setUploadProgress(0);
+
+        setUploadProgress(50); // Mark image upload part as done
 
         if (invoiceFileState) {
             const invoiceFilePath = `inventory_invoices/${itemId}`;
-            await uploadFile(loggedInUser.businessId, invoiceFilePath, invoiceFileState, setUploadProgress);
+            await uploadFile(loggedInUser.businessId, invoiceFilePath, invoiceFileState, p => setUploadProgress(50 + p * 0.5));
             invoicePath = `${invoiceFilePath}/${invoiceFileState.name}`;
         }
+        
+        setUploadProgress(100);
 
         const quantityToAdd = editingItem.quantity || 0;
-        let finalQuantity;
         let finalItemData;
 
         if (dialogMode === 'add-stock' && originalItem) {
-            finalQuantity = (originalItem.quantity || 0) + quantityToAdd;
+            const finalQuantity = (originalItem.quantity || 0) + quantityToAdd;
             finalItemData = {
                 ...originalItem,
-                name: editingItem.name || originalItem.name,
                 price: editingItem.price || originalItem.price,
-                inventoryCategoryId: editingItem.inventoryCategoryId || originalItem.inventoryCategoryId,
                 imageUrl: imageUrl,
                 invoicePath: invoicePath,
                 quantity: finalQuantity,
             };
-        } else {
-             finalItemData = {
-              name: editingItem.name || "",
-              quantity: editingItem.quantity || 0,
-              price: editingItem.price || 0,
-              inventoryCategoryId: editingItem.inventoryCategoryId || "",
-              imageUrl: imageUrl,
-              invoicePath: invoicePath,
-              businessId: loggedInUser.businessId,
+        } else if (dialogMode === 'edit' && originalItem) {
+            finalItemData = {
+                ...originalItem,
+                name: editingItem.name || "",
+                quantity: editingItem.quantity || 0,
+                price: editingItem.price || 0,
+                inventoryCategoryId: editingItem.inventoryCategoryId || "",
+                imageUrl: imageUrl,
+                invoicePath: invoicePath,
+            };
+        } else { // 'new' mode
+            finalItemData = {
+                id: itemId, // Pass the ID to be used
+                name: editingItem.name || "",
+                quantity: editingItem.quantity || 0,
+                price: editingItem.price || 0,
+                inventoryCategoryId: editingItem.inventoryCategoryId || "",
+                imageUrl: imageUrl,
+                invoicePath: invoicePath,
+                businessId: loggedInUser.businessId,
             };
         }
-        
+
         // Remove file references if they were explicitly removed
         if (editingItem.imageUrl === null) finalItemData.imageUrl = null;
         if (editingItem.invoicePath === null) finalItemData.invoicePath = null;
-        
+
         const { id, ...dataToSave } = finalItemData;
 
         if (dialogMode === 'new') {
@@ -503,11 +513,12 @@ export default function InventoryPage() {
 
         setIsItemDialogOpen(false);
     } catch (error: any) {
-      toast({ title: "Error saving item", description: error.message, variant: "destructive" });
+        toast({ title: "Error saving item", description: error.message, variant: "destructive" });
     } finally {
-      setIsSaving(false);
+        setIsSaving(false);
+        setUploadProgress(0);
     }
-  };
+};
 
 
   const handleDeleteItem = async (itemId: string) => {
@@ -1414,4 +1425,5 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
 
 
     
+
 
