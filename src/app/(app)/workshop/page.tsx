@@ -5,7 +5,7 @@
 import { useMemo, useState, useEffect, useCallback } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -90,7 +90,7 @@ export default function WorkFlowPage() {
             const jobDocuments = (job.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct', jobOrderId: job.id }));
             
             const requestDocuments = jobRequests.flatMap(req => 
-                (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0, 5)}...`, jobOrderId: job.id }))
+                (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...`, jobOrderId: job.id }))
             );
 
             const allDocuments = [...jobDocuments, ...requestDocuments].filter(doc => !doc.isPrivate);
@@ -265,10 +265,53 @@ export default function WorkFlowPage() {
     };
 
     const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
-        const jobRef = doc(db, 'job_orders', jobId);
-        await updateDoc(jobRef, { status: newStatus });
-        toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
+        const job = jobOrders.find(j => j.id === jobId);
+        if (!job) {
+            toast({ title: "Error", description: "Job order not found.", variant: "destructive" });
+            return;
+        }
+
+        if (newStatus === 'Completed') {
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const jobRef = doc(db, 'job_orders', jobId);
+                    const itemsFromInventory = job.items.filter(item => item.inventoryItemId);
+
+                    if (itemsFromInventory.length > 0) {
+                        const inventoryChecks = await Promise.all(
+                            itemsFromInventory.map(async (item) => {
+                                const invRef = doc(db, 'inventory', item.inventoryItemId!);
+                                const invDoc = await transaction.get(invRef);
+                                if (!invDoc.exists()) {
+                                    throw new Error(`Inventory item "${item.description}" not found.`);
+                                }
+                                const inventoryItem = invDoc.data() as InventoryItem;
+                                const newQuantity = inventoryItem.quantity - item.quantity;
+                                if (newQuantity < 0) {
+                                    throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
+                                }
+                                return { ref: invRef, newQuantity };
+                            })
+                        );
+
+                        inventoryChecks.forEach(update => {
+                            transaction.update(update.ref, { quantity: update.newQuantity });
+                        });
+                    }
+
+                    transaction.update(jobRef, { status: 'Completed' });
+                });
+
+                toast({ title: `Job Completed`, description: "The job status has been updated and inventory deducted." });
+            } catch (error: any) {
+                toast({ title: "Error Completing Job", description: error.message, variant: "destructive" });
+            }
+        } else {
+            await updateDoc(doc(db, 'job_orders', jobId), { status: newStatus });
+            toast({ title: `Job ${newStatus}`, description: "The job status has been updated." });
+        }
     };
+
 
     const handleOpenUploadDialog = (job: JobOrder) => {
         setSelectedJobForUpload(job);
@@ -650,13 +693,17 @@ export default function WorkFlowPage() {
                     </DialogHeader>
                     {editingTask && (
                         <div className="space-y-4 py-4">
+                             <div className="space-y-2">
+                                <Label>Job Order</Label>
+                                <Input value={`#${selectedJobForTask?.jobOrderNumber}`} disabled />
+                            </div>
                             <div className="space-y-2">
                                 <Label htmlFor="task-description">Task Description</Label>
                                 <Textarea
                                     id="task-description"
                                     placeholder="Describe the task to be performed..."
                                     value={editingTask.description || ''}
-                                    onChange={(e) => setEditingTask(prev => prev ? { ...prev, description: e.target.value } : null)}
+                                    onChange={(e) => setEditingTask(prev => prev ? ({...prev, description: e.target.value}) : null)}
                                 />
                             </div>
                             <div className="space-y-2">
@@ -738,4 +785,3 @@ export default function WorkFlowPage() {
         </div>
     );
 }
-
