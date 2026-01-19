@@ -266,7 +266,7 @@ export default function JobOrdersPage() {
                 toDate.setHours(23, 59, 59, 999);
                 return isWithinInterval(joDate, { start: fromDate, end: toDate });
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders, date, searchQuery]);
 
     const jobComplaints = useMemo(() => {
@@ -790,6 +790,7 @@ export default function JobOrdersPage() {
                         transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }
+                 // Optimistically update local state for immediate feedback
                 const updatedRequest = { ...currentRequestData, items: updatedItems };
                 setSelectedRequest(updatedRequest);
             });
@@ -1142,6 +1143,14 @@ export default function JobOrdersPage() {
         setIsProcessingReturn(true);
         setUploadProgress(0);
         try {
+            // First, upload the file outside the transaction
+            const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
+            const newFileName = `${Date.now()}-${returnWaybillFile.name}`;
+            const renamedFile = new File([returnWaybillFile], newFileName, { type: returnWaybillFile.type });
+            const filePath = `${folderPath}/${newFileName}`;
+            
+            await uploadFile(loggedInUser.businessId!, folderPath, renamedFile, setUploadProgress);
+
             await runTransaction(db, async (transaction) => {
                 // Read Phase
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
@@ -1153,11 +1162,6 @@ export default function JobOrdersPage() {
                     invRef = doc(db, 'inventory', itemToReturn.inventoryItemId);
                     invDocPromise = transaction.get(invRef);
                 }
-    
-                // First, upload the file outside the transaction
-                const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
-                const filePath = `${folderPath}/${Date.now()}-${returnWaybillFile.name}`;
-                await uploadFile(loggedInUser.businessId!, folderPath, returnWaybillFile, setUploadProgress);
     
                 const [jobDoc, invDoc] = await Promise.all([jobDocPromise, invDocPromise]);
     
@@ -2432,6 +2436,7 @@ export default function JobOrdersPage() {
 
 
     
+
 
 
 
