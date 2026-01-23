@@ -295,7 +295,7 @@ export default function InventoryPage() {
   const [itemsToMoveToReq, setItemsToMoveToReq] = useState<InventoryItem[]>([]);
   const [requisitionQuantities, setRequisitionQuantities] = useState<Record<string, number>>({});
   const [multiReqDescription, setMultiReqDescription] = useState('');
-  const [multiReqJobId, setMultiReqJobId] = useState<string>('');
+  const [multiReqJobId, setMultiReqJobId] = useState<string>('none');
 
 
   useEffect(() => {
@@ -467,11 +467,8 @@ export default function InventoryPage() {
     setUploadProgress(0);
 
     const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
-    let imageUrl = originalItem?.imageUrl || null;
-    let invoicePath = originalItem?.invoicePath || null;
-
-    if (editingItem.imageUrl === null) imageUrl = null;
-    if (editingItem.invoicePath === null) invoicePath = null;
+    let imageUrl = originalItem?.imageUrl || editingItem.imageUrl || null;
+    let invoicePath = originalItem?.invoicePath || editingItem.invoicePath || null;
     
     try {
         if (uploadFileState) {
@@ -851,7 +848,7 @@ export default function InventoryPage() {
     });
     setRequisitionQuantities(initialQuantities);
     setMultiReqDescription(`Requisition for ${selected.length} item(s)`);
-    setMultiReqJobId('');
+    setMultiReqJobId('none');
     setIsMultiMoveToReqDialogOpen(true);
   };
   
@@ -897,7 +894,7 @@ export default function InventoryPage() {
             description: multiReqDescription,
             isStockRequisition: false,
             isMovedFromStock: true, // Flag to indicate it originated from stock items
-            jobOrderId: multiReqJobId || undefined,
+            jobOrderId: multiReqJobId === 'none' ? '' : multiReqJobId,
         };
         
         await addRequest(requisitionData);
@@ -1346,9 +1343,9 @@ export default function InventoryPage() {
                   <div className="space-y-2">
                       <Label htmlFor="multi-req-job">Job Association (Optional)</Label>
                       <Select value={multiReqJobId} onValueChange={setMultiReqJobId}>
-                          <SelectTrigger id="multi-req-job"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectTrigger id="multi-req-job"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                              <SelectItem value="">None</SelectItem>
+                              <SelectItem value="none">None</SelectItem>
                               {jobOrders.map(jo => (
                                   <SelectItem key={jo.id} value={jo.id}>#{jo.jobOrderNumber} - {jo.customerName}</SelectItem>
                               ))}
@@ -1707,6 +1704,3 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
-
-
-
