@@ -495,8 +495,8 @@ export default function InventoryPage() {
             finalItemData = {
                 ...originalItem,
                 price: editingItem.price || originalItem.price,
-                imageUrl: imageUrl,
-                invoicePath: invoicePath,
+                imageUrl, // Use the potentially updated URL
+                invoicePath, // Use the potentially updated path
                 quantity: finalQuantity,
             };
         } else if (dialogMode === 'edit' && originalItem) {
@@ -506,8 +506,8 @@ export default function InventoryPage() {
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
                 inventoryCategoryId: editingItem.inventoryCategoryId || "",
-                imageUrl: imageUrl,
-                invoicePath: invoicePath,
+                imageUrl, // Use the potentially updated URL
+                invoicePath, // Use the potentially updated path
             };
         } else { // 'new' mode
             finalItemData = {
@@ -516,12 +516,12 @@ export default function InventoryPage() {
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
                 inventoryCategoryId: editingItem.inventoryCategoryId || "",
-                imageUrl: imageUrl,
-                invoicePath: invoicePath,
+                imageUrl,
+                invoicePath,
                 businessId: loggedInUser.businessId,
             };
         }
-
+        
         const { id, ...dataToSave } = finalItemData;
 
         if (dialogMode === 'new') {
@@ -1356,10 +1356,13 @@ export default function InventoryPage() {
                   <h4 className="font-medium">Items to Requisition</h4>
                   <div className="space-y-3">
                       {itemsToMoveToReq.map(item => (
-                          <div key={item.id} className="grid grid-cols-3 gap-4 items-center p-2 border rounded-md">
-                              <span className="font-medium truncate col-span-2">{item.name}</span>
+                          <div key={item.id} className="grid grid-cols-3 gap-4 items-start p-3 border rounded-md">
+                              <div className="col-span-2">
+                                <p className="font-medium truncate">{item.name}</p>
+                                <p className="text-xs text-muted-foreground">Available: {item.quantity}</p>
+                              </div>
                               <div className="space-y-1">
-                                  <Label htmlFor={`req-qty-${item.id}`} className="text-xs">Quantity</Label>
+                                  <Label htmlFor={`req-qty-${item.id}`} className="text-xs">Re-order Qty</Label>
                                   <Input
                                       id={`req-qty-${item.id}`}
                                       type="number"
