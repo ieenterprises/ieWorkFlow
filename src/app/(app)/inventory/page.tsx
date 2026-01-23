@@ -236,7 +236,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem, jobOrders } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
   
@@ -289,6 +289,13 @@ export default function InventoryPage() {
   const [previewImageFile, setPreviewImageFile] = useState<File | null>(null);
   const [previewInvoiceFile, setPreviewInvoiceFile] = useState<File | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
+
+  // New states for multi-move to requisition
+  const [isMultiMoveToReqDialogOpen, setIsMultiMoveToReqDialogOpen] = useState(false);
+  const [itemsToMoveToReq, setItemsToMoveToReq] = useState<InventoryItem[]>([]);
+  const [requisitionQuantities, setRequisitionQuantities] = useState<Record<string, number>>({});
+  const [multiReqDescription, setMultiReqDescription] = useState('');
+  const [multiReqJobId, setMultiReqJobId] = useState<string>('');
 
 
   useEffect(() => {
@@ -460,12 +467,12 @@ export default function InventoryPage() {
     setUploadProgress(0);
 
     const itemId = dialogMode === 'new' ? doc(collection(db, 'inventory')).id : originalItem!.id;
-    let imageUrl = dialogMode === 'new' ? null : originalItem?.imageUrl || null;
-    let invoicePath = dialogMode === 'new' ? null : originalItem?.invoicePath || null;
-    
+    let imageUrl = originalItem?.imageUrl || null;
+    let invoicePath = originalItem?.invoicePath || null;
+
     if (editingItem.imageUrl === null) imageUrl = null;
     if (editingItem.invoicePath === null) invoicePath = null;
-
+    
     try {
         if (uploadFileState) {
             const imagePath = `inventory_images/${itemId}/${uploadFileState.name}`;
@@ -830,6 +837,88 @@ export default function InventoryPage() {
         setIsSaving(false);
     }
   };
+  
+  const handleOpenMultiMoveToReqDialog = () => {
+    const selected = inStockItems.filter(item => selectedItems.has(item.id));
+    if (selected.length === 0) {
+        toast({ title: "No items selected", description: "Please select one or more items from the stock table.", variant: "destructive" });
+        return;
+    }
+    setItemsToMoveToReq(selected);
+    const initialQuantities: Record<string, number> = {};
+    selected.forEach(item => {
+        initialQuantities[item.id] = 1;
+    });
+    setRequisitionQuantities(initialQuantities);
+    setMultiReqDescription(`Requisition for ${selected.length} item(s)`);
+    setMultiReqJobId('');
+    setIsMultiMoveToReqDialogOpen(true);
+  };
+  
+  const handleConfirmMultiMoveToRequisition = async () => {
+    if (itemsToMoveToReq.length === 0 || !loggedInUser) {
+        toast({ variant: 'destructive', title: 'Invalid Selection', description: 'No items selected to requisition.' });
+        return;
+    }
+
+    if (!multiReqDescription) {
+        toast({ variant: 'destructive', title: 'Description Required', description: 'Please provide a description for the requisition.' });
+        return;
+    }
+
+    setIsSaving(true);
+    try {
+        const requisitionItems: RequestItem[] = itemsToMoveToReq.map(item => {
+            const quantity = requisitionQuantities[item.id] || 0;
+            if (quantity <= 0) {
+                throw new Error(`Quantity for "${item.name}" must be greater than zero.`);
+            }
+            return {
+                id: `item_${Date.now()}_${item.id}`,
+                name: item.name,
+                quantity: quantity,
+                price: item.price,
+                inventoryItemId: null, // Critical: This makes it a purchase request
+            };
+        }).filter(item => item.quantity > 0);
+
+        if (requisitionItems.length === 0) {
+             throw new Error("No items with valid quantities to requisition.");
+        }
+
+        const totalCost = requisitionItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+
+        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+            requestedById: loggedInUser.id,
+            date: new Date().toISOString(),
+            status: 'Pending',
+            items: requisitionItems,
+            totalCost: totalCost,
+            description: multiReqDescription,
+            isStockRequisition: false,
+            isMovedFromStock: true, // Flag to indicate it originated from stock items
+            jobOrderId: multiReqJobId || undefined,
+        };
+        
+        await addRequest(requisitionData);
+
+        toast({ title: 'Purchase Requisition Created', description: `A purchase requisition for ${requisitionItems.length} item(s) has been created.`});
+        
+        setIsMultiMoveToReqDialogOpen(false);
+        setItemsToMoveToReq([]);
+        setRequisitionQuantities({});
+        setSelectedItems(new Set());
+
+    } catch (error: any) {
+        toast({ title: 'Error', description: `Could not create requisition: ${error.message}`, variant: 'destructive'});
+    } finally {
+        setIsSaving(false);
+    }
+  };
+  
+  const handleMultiReqQuantityChange = (itemId: string, value: number) => {
+    setRequisitionQuantities(prev => ({ ...prev, [itemId]: value }));
+  };
 
   const getDialogTitle = () => {
     switch (dialogMode) {
@@ -956,6 +1045,11 @@ export default function InventoryPage() {
               <CardDescription>All items available in your company with a quantity greater than zero.</CardDescription>
             </div>
             <div className="flex items-center gap-2">
+                {selectedItems.size > 0 && (
+                    <Button onClick={handleOpenMultiMoveToReqDialog} variant="outline" size="sm">
+                        <ShoppingCart className="mr-2 h-4 w-4" /> Move to Requisition ({selectedItems.size})
+                    </Button>
+                )}
                 {canBulkDelete && selectedItems.size > 0 && (
                      <Button onClick={handleBulkDelete} variant="destructive" size="sm">
                         <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
@@ -1236,6 +1330,61 @@ export default function InventoryPage() {
                 </DialogFooter>
             </DialogContent>
         </Dialog>
+
+      {/* Multi-item Move to Requisition Dialog */}
+      <Dialog open={isMultiMoveToReqDialogOpen} onOpenChange={setIsMultiMoveToReqDialogOpen}>
+          <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                  <DialogTitle>Move Multiple Items to Requisition</DialogTitle>
+                  <DialogDescription>Create a single purchase requisition for re-ordering multiple selected stock items.</DialogDescription>
+              </DialogHeader>
+              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                  <div className="space-y-2">
+                      <Label htmlFor="multi-req-desc">Requisition Description</Label>
+                      <Input id="multi-req-desc" value={multiReqDescription} onChange={(e) => setMultiReqDescription(e.target.value)} />
+                  </div>
+                  <div className="space-y-2">
+                      <Label htmlFor="multi-req-job">Job Association (Optional)</Label>
+                      <Select value={multiReqJobId} onValueChange={setMultiReqJobId}>
+                          <SelectTrigger id="multi-req-job"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectContent>
+                              <SelectItem value="">None</SelectItem>
+                              {jobOrders.map(jo => (
+                                  <SelectItem key={jo.id} value={jo.id}>#{jo.jobOrderNumber} - {jo.customerName}</SelectItem>
+                              ))}
+                          </SelectContent>
+                      </Select>
+                  </div>
+                  <Separator />
+                  <h4 className="font-medium">Items to Requisition</h4>
+                  <div className="space-y-3">
+                      {itemsToMoveToReq.map(item => (
+                          <div key={item.id} className="grid grid-cols-3 gap-4 items-center p-2 border rounded-md">
+                              <span className="font-medium truncate col-span-2">{item.name}</span>
+                              <div className="space-y-1">
+                                  <Label htmlFor={`req-qty-${item.id}`} className="text-xs">Quantity</Label>
+                                  <Input
+                                      id={`req-qty-${item.id}`}
+                                      type="number"
+                                      value={requisitionQuantities[item.id] || 1}
+                                      onChange={(e) => handleMultiReqQuantityChange(item.id, Number(e.target.value))}
+                                      min={1}
+                                      className="h-8"
+                                  />
+                              </div>
+                          </div>
+                      ))}
+                  </div>
+              </div>
+              <DialogFooter>
+                  <Button variant="outline" onClick={() => setIsMultiMoveToReqDialogOpen(false)}>Cancel</Button>
+                  <Button onClick={handleConfirmMultiMoveToRequisition} disabled={isSaving}>
+                      {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Send className="mr-2 h-4 w-4"/>}
+                      Create Requisition
+                  </Button>
+              </DialogFooter>
+          </DialogContent>
+      </Dialog>
 
 
       {/* Multiple Stock Update Dialog */}
@@ -1558,5 +1707,6 @@ const AvatarFallback = ({ children }: { children: React.ReactNode }) => (
         {children}
     </span>
 );
+
 
 
