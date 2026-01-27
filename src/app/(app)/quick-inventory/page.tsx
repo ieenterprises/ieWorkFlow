@@ -142,6 +142,7 @@ export default function QuickEntryPage() {
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
     const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
     const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
+    const [frameOrientation, setFrameOrientation] = useState<'landscape' | 'portrait'>('landscape');
 
     const streamRef = useRef<MediaStream | null>(null);
     
@@ -575,20 +576,24 @@ export default function QuickEntryPage() {
                                     </Alert>
                                 )}
                                <video ref={videoRef} className={`w-full h-full object-cover ${getUploadedImageUrl() || getCapturedImage() || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
-                               <div className="absolute inset-4 border-2 border-dashed border-white/50 pointer-events-none" />
+                               <div className={cn("absolute border-2 border-dashed border-white/50 pointer-events-none", frameOrientation === 'landscape' ? 'w-[90%] h-[60%]' : 'h-[90%] w-[60%]' )} />
                                <canvas ref={canvasRef} className="hidden" />
                                {getUploadedImageUrl() ? <Image src={getUploadedImageUrl()!} alt="Uploaded" fill className="object-contain" /> : getCapturedImage() && <img src={getCapturedImage()!} alt="Captured" className="w-full h-full object-cover" />}
                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-4">
                                    {!getCapturedImage() ? <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button> : <Button onClick={handleRetake} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>}
                                </div>
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    className="absolute top-2 right-2"
-                                    onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
-                                >
-                                    <RefreshCcw className="h-4 w-4" />
-                                </Button>
+                                <div className="absolute top-2 right-2 flex items-center gap-2">
+                                    <Button variant="outline" size="sm" onClick={() => setFrameOrientation(p => p === 'landscape' ? 'portrait' : 'landscape')}>
+                                        {frameOrientation === 'landscape' ? 'Portrait' : 'Landscape'}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                                    >
+                                        <RefreshCcw className="h-4 w-4" />
+                                    </Button>
+                                </div>
                             </div>
                         )}
                         {(step === 2 || step === 3) && getCapturedImage() && !getUploadedImageUrl() && (

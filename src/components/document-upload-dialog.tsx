@@ -15,6 +15,7 @@ import { Loader2, FolderPlus, Camera, RefreshCcw } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "./ui/scroll-area";
 import { Alert, AlertTitle, AlertDescription } from "./ui/alert";
+import { cn } from "@/lib/utils";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
@@ -72,6 +73,7 @@ export function DocumentUploadDialog({
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
+  const [frameOrientation, setFrameOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -266,17 +268,22 @@ export function DocumentUploadDialog({
                         </Alert>
                     )}
                     <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
-                    <div className="absolute inset-4 border-2 border-dashed border-white/50 pointer-events-none" />
+                    <div className={cn("absolute border-2 border-dashed border-white/50 pointer-events-none", frameOrientation === 'landscape' ? 'w-[90%] h-[60%]' : 'h-[90%] w-[60%]' )} />
                     <canvas ref={canvasRef} className="hidden" />
                     {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
-                    <Button
-                        variant="outline"
-                        size="icon"
-                        className="absolute top-2 right-2"
-                        onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
-                    >
-                        <RefreshCcw className="h-4 w-4" />
-                    </Button>
+                    <div className="absolute top-2 right-2 flex items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setFrameOrientation(p => p === 'landscape' ? 'portrait' : 'landscape')}>
+                            {frameOrientation === 'landscape' ? 'Portrait' : 'Landscape'}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-9 w-9"
+                            onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
+                        >
+                            <RefreshCcw className="h-4 w-4" />
+                        </Button>
+                    </div>
                 </div>
                  <div className="flex justify-center gap-4">
                     {!capturedImage ? (
