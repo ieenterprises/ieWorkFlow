@@ -575,6 +575,7 @@ export default function QuickEntryPage() {
                                     </Alert>
                                 )}
                                <video ref={videoRef} className={`w-full h-full object-cover ${getUploadedImageUrl() || getCapturedImage() || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
+                               <div className="absolute inset-4 border-2 border-dashed border-white/50 pointer-events-none" />
                                <canvas ref={canvasRef} className="hidden" />
                                {getUploadedImageUrl() ? <Image src={getUploadedImageUrl()!} alt="Uploaded" fill className="object-contain" /> : getCapturedImage() && <img src={getCapturedImage()!} alt="Captured" className="w-full h-full object-cover" />}
                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-4">
@@ -888,4 +889,3 @@ export default function QuickEntryPage() {
         </div>
     );
 }
-

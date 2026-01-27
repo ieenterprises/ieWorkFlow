@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -267,6 +266,7 @@ export function DocumentUploadDialog({
                         </Alert>
                     )}
                     <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
+                    <div className="absolute inset-4 border-2 border-dashed border-white/50 pointer-events-none" />
                     <canvas ref={canvasRef} className="hidden" />
                     {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
                     <Button
