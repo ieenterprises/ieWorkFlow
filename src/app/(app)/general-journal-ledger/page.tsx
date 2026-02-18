@@ -163,10 +163,10 @@ export default function GeneralJournalLedgerPage() {
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
   
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
-  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
   const [inventoryPopover, setInventoryPopover] = useState(false);
   const [inventorySearch, setInventorySearch] = useState("");
 
@@ -187,7 +187,7 @@ export default function GeneralJournalLedgerPage() {
     if (!initialEntry.manualEntryCategory) {
         initialEntry.manualEntryCategory = 'none';
     }
-    setEditingEntry(initialEntry);
+    setEditingEntry(initialReg);
     setIsEntryDialogOpen(true);
   };
   
@@ -464,27 +464,32 @@ export default function GeneralJournalLedgerPage() {
         const canvas = await html2canvas(content, { scale: 2, useCORS: true });
         const imgData = canvas.toDataURL('image/png');
             
-        const pdf = new jsPDF({
-            orientation: 'portrait',
-            unit: 'px',
-            format: 'a4',
-        });
-
+        const pdf = new jsPDF('p', 'mm', 'a4');
         const pdfWidth = pdf.internal.pageSize.getWidth();
         const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = imgWidth / imgHeight;
-        const newImgWidth = pdfWidth;
-        const newImgHeight = newImgWidth / ratio;
         
-        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const imgProps = pdf.getImageProperties(imgData);
+        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+        
+        let heightLeft = imgHeight;
+        let position = 0;
+        
+        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+        heightLeft -= pdfHeight;
+
+        while (heightLeft > 0) {
+            position = heightLeft - imgHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            heightLeft -= pdfHeight;
+        }
+
         const pdfBlob = pdf.output('blob');
         
         const fileName = `general-journal-ledger-${entryToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -1218,6 +1223,3 @@ export default function GeneralJournalLedgerPage() {
     </div>
   );
 }
-
-
-    

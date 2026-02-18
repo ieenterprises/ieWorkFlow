@@ -556,21 +556,31 @@ export default function FinancialsPage() {
         const canvas = await html2canvas(content, { scale: 2, useCORS: true });
         const imgData = canvas.toDataURL('image/png');
         
-        const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
+        const pdf = new jsPDF('p', 'mm', 'a4');
         const pdfWidth = pdf.internal.pageSize.getWidth();
         const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = imgWidth / imgHeight;
-        const newImgWidth = pdfWidth;
-        const newImgHeight = newImgWidth / ratio;
         
-        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const imgProps = pdf.getImageProperties(imgData);
+        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+        
+        let heightLeft = imgHeight;
+        let position = 0;
+        
+        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+        heightLeft -= pdfHeight;
+
+        while (heightLeft > 0) {
+            position = heightLeft - imgHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            heightLeft -= pdfHeight;
+        }
+
         const pdfBlob = pdf.output('blob');
 
         const fileName = `invoice-assetsale-${documentToPrint.data.jobOrderNumber}.pdf`;
         const filePath = `generated_documents/${fileName}`;
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
         
@@ -1119,7 +1129,7 @@ export default function FinancialsPage() {
                                                             </CommandItem>
                                                         ))}
                                                     </CommandGroup>
-                                                </CommandList>
+                                                </DocumentList>
                                             </Command>
                                         </PopoverContent>
                                     </Popover>

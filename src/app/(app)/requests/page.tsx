@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -474,27 +473,32 @@ export default function RequisitionsPage() {
         const canvas = await html2canvas(content, { scale: 2, useCORS: true });
         const imgData = canvas.toDataURL('image/png');
             
-        const pdf = new jsPDF({
-            orientation: 'portrait',
-            unit: 'px',
-            format: 'a4',
-        });
-
+        const pdf = new jsPDF('p', 'mm', 'a4');
         const pdfWidth = pdf.internal.pageSize.getWidth();
         const pdfHeight = pdf.internal.pageSize.getHeight();
-        const imgWidth = canvas.width;
-        const imgHeight = canvas.height;
-        const ratio = imgWidth / imgHeight;
-        const newImgWidth = pdfWidth;
-        const newImgHeight = newImgWidth / ratio;
         
-        pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+        const imgProps = pdf.getImageProperties(imgData);
+        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+        
+        let heightLeft = imgHeight;
+        let position = 0;
+        
+        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+        heightLeft -= pdfHeight;
+
+        while (heightLeft > 0) {
+            position = heightLeft - imgHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            heightLeft -= pdfHeight;
+        }
+
         const pdfBlob = pdf.output('blob');
         
-        const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+        const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
-        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'text/csv' }), () => {});
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
@@ -724,7 +728,7 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Request" description="Create and manage all material and service requests." />
+      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -732,7 +736,7 @@ export default function RequisitionsPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -741,8 +745,8 @@ export default function RequisitionsPage() {
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{editingRequisition?.id ? "Edit Request" : "Create New Request"}</DialogTitle>
-             <DialogDescription>Create a request for items or services.</DialogDescription>
+            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
+             <DialogDescription>Create a requisition for items or services.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
@@ -959,7 +963,7 @@ export default function RequisitionsPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleSaveRequisition}>Save Request</Button>
+                <Button onClick={handleSaveRequisition}>Save Requisition</Button>
             </DialogFooter>
             </>
           )}
@@ -1008,59 +1012,59 @@ export default function RequisitionsPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                      <div className="p-2 border-b">
-                                          <Input
-                                              placeholder="Search inventory..."
-                                              value={inventorySearch}
-                                              onChange={(e) => setInventorySearch(e.target.value)}
-                                              className="h-8"
-                                          />
-                                      </div>
-                                      <ScrollArea className="h-64">
-                                          <Accordion type="single" collapsible className="w-full">
-                                              {inventoryCategories.map(category => {
-                                                  const categoryItems = inventory.filter(item => 
-                                                      item.inventoryCategoryId === category.id &&
-                                                      (inventorySearch === '' || item.name.toLowerCase().includes(inventorySearch.toLowerCase()))
-                                                  );
+                                        <div className="p-2 border-b">
+                                            <Input
+                                                placeholder="Search inventory..."
+                                                value={inventorySearch}
+                                                onChange={(e) => setInventorySearch(e.target.value)}
+                                                className="h-8"
+                                            />
+                                        </div>
+                                        <ScrollArea className="h-64">
+                                            <Accordion type="single" collapsible className="w-full">
+                                                {inventoryCategories.map(category => {
+                                                    const categoryItems = inventory.filter(item => 
+                                                        item.inventoryCategoryId === category.id &&
+                                                        (inventorySearch === '' || item.name.toLowerCase().includes(inventorySearch.toLowerCase()))
+                                                    );
 
-                                                  if (categoryItems.length === 0) return null;
+                                                    if (categoryItems.length === 0) return null;
 
-                                                  return (
-                                                      <AccordionItem value={category.id} key={category.id}>
-                                                          <AccordionTrigger className="px-4 py-2 text-sm hover:no-underline">
-                                                              {category.name}
-                                                          </AccordionTrigger>
-                                                          <AccordionContent>
-                                                              <div className="flex flex-col">
-                                                                  {categoryItems.map(item => (
-                                                                      <Button
-                                                                          key={item.id}
-                                                                          variant="ghost"
-                                                                          className="justify-start h-auto px-4 py-2 text-left"
-                                                                          onClick={() => handleInventoryItemSelect(item.id)}
-                                                                          disabled={item.quantity <= 0}
-                                                                      >
-                                                                          <div className="flex items-center gap-2">
+                                                    return (
+                                                        <AccordionItem value={category.id} key={category.id}>
+                                                            <AccordionTrigger className="px-4 py-2 text-sm hover:no-underline">
+                                                                {category.name}
+                                                            </AccordionTrigger>
+                                                            <AccordionContent>
+                                                                <div className="flex flex-col">
+                                                                    {categoryItems.map(item => (
+                                                                        <Button
+                                                                            key={item.id}
+                                                                            variant="ghost"
+                                                                            className="justify-start h-auto px-4 py-2 text-left"
+                                                                            onClick={() => handleInventoryItemSelect(item.id)}
+                                                                            disabled={item.quantity <= 0}
+                                                                        >
+                                                                            <div className="flex items-center gap-2">
                                                                                  <Check className={cn("h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
                                                                                 <div>
                                                                                     <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>{item.name}</p>
                                                                                     <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>
                                                                                 </div>
                                                                             </div>
-                                                                      </Button>
-                                                                  ))}
-                                                              </div>
-                                                          </AccordionContent>
-                                                      </AccordionItem>
-                                                  );
-                                              })}
-                                          </Accordion>
-                                          {inventory.filter(item => inventorySearch !== '' && item.name.toLowerCase().includes(inventorySearch.toLowerCase())).length === 0 && inventorySearch !== '' && (
-                                              <p className="p-4 text-sm text-center text-muted-foreground">No items found for "{inventorySearch}".</p>
-                                          )}
-                                      </ScrollArea>
-                                  </PopoverContent>
+                                                                        </Button>
+                                                                    ))}
+                                                                </div>
+                                                            </AccordionContent>
+                                                        </AccordionItem>
+                                                    );
+                                                })}
+                                            </Accordion>
+                                            {inventory.filter(item => inventorySearch !== '' && item.name.toLowerCase().includes(inventorySearch.toLowerCase())).length === 0 && inventorySearch !== '' && (
+                                                <p className="p-4 text-sm text-center text-muted-foreground">No items found for "{inventorySearch}".</p>
+                                            )}
+                                        </ScrollArea>
+                                    </PopoverContent>
                                 </Popover>
                           </div>
                       ) : (
