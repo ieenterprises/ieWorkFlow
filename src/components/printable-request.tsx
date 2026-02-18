@@ -19,6 +19,13 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   ({ data, type }, ref) => {
     const { users, jobOrders, currency, businessProfile } = useSettings();
     
+    const formatNumber = (num: number) => {
+      return new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(num);
+    };
+
     const requester = users.find(u => u.id === data.requestedById);
     const creator = data.createdBy ? users.find(u => u.id === data.createdBy) : null;
     
@@ -144,8 +151,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                   <TableCell>{index + 1}</TableCell>
                   <TableCell className="font-medium">{item.name}</TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
-                  <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
-                  <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                  <TableCell className="text-right">{currency}{formatNumber(item.price)}</TableCell>
+                  <TableCell className="text-right">{currency}{formatNumber(item.price * item.quantity)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -155,27 +162,27 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 <div className="w-1/2 space-y-3 text-sm">
                     <div className="flex justify-between font-bold text-base">
                         <span>Total Cost:</span>
-                        <span>{currency}{data.totalCost.toFixed(2)}</span>
+                        <span>{currency}{formatNumber(data.totalCost)}</span>
                     </div>
                     {(data.payments || []).length > 0 && <Separator />}
                     {(data.payments || []).map(p => (
                         <div key={p.id} className="flex justify-between text-gray-600">
                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
-                            <span>({currency}{p.amount.toFixed(2)})</span>
+                            <span>({currency}{formatNumber(p.amount)})</span>
                         </div>
                     ))}
                     {(data.payments || []).length > 0 && (
                       <>
                         <div className="flex justify-between font-semibold">
                             <span >Total Paid:</span>
-                            <span>{currency}{totalPaid.toFixed(2)}</span>
+                            <span>{currency}{formatNumber(totalPaid)}</span>
                         </div>
                         <Separator />
                       </>
                     )}
                     <div className="flex justify-between font-bold text-lg">
                         <span>Balance Due:</span>
-                        <span>{currency}{balanceDue.toFixed(2)}</span>
+                        <span>{currency}{formatNumber(balanceDue)}</span>
                     </div>
                 </div>
             </div>

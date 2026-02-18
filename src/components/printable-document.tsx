@@ -24,6 +24,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
   ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints } = useSettings();
 
+    const formatNumber = (num: number) => {
+      return new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(num);
+    };
+
     const jobOrderRequests = useMemo(() => {
         return requests.filter(r => r.jobOrderId === jobOrder.id);
     }, [requests, jobOrder.id]);
@@ -136,7 +143,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
                         <TableBody>
                             {jobOrder.items.map((item, index) => (
-                                <TableRow key={item.id}><TableCell>{index + 1}</TableCell><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
+                                <TableRow key={item.id}><TableCell>{index + 1}</TableCell><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{formatNumber(item.price || 0)}</TableCell><TableCell className="text-right">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell></TableRow>
                             ))}
                         </TableBody>
                     </Table>
@@ -146,13 +153,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Financial Summary</h3>
                     <div className="flex justify-end mt-4">
                         <div className="w-1/2 space-y-2 text-sm">
-                            <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currency}{associatedCost.toFixed(2)}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-600">Total Billed to Customer:</span><span>{currency}{totalCost.toFixed(2)}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currency}{formatNumber(associatedCost)}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Total Billed to Customer:</span><span>{currency}{formatNumber(totalCost)}</span></div>
                             <Separator />
-                            {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span>({currency}{p.amount.toFixed(2)})</span></div>))}
-                            <div className="flex justify-between font-semibold"><span >Total Paid:</span><span>{currency}{totalPaid.toFixed(2)}</span></div>
+                            {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span>({currency}{formatNumber(p.amount)})</span></div>))}
+                            <div className="flex justify-between font-semibold"><span >Total Paid:</span><span>{currency}{formatNumber(totalPaid)}</span></div>
                             <Separator />
-                            <div className="flex justify-between font-bold text-lg"><span >Balance Due:</span><span>{currency}{balanceDue.toFixed(2)}</span></div>
+                            <div className="flex justify-between font-bold text-lg"><span >Balance Due:</span><span>{currency}{formatNumber(balanceDue)}</span></div>
                         </div>
                     </div>
                     <div className="mt-4 text-sm italic">
@@ -167,7 +174,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
                             <TableBody>
                             {jobOrderRequests.map((req, index) => (
-                                <TableRow key={req.id}><TableCell>{index + 1}</TableCell><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{req.totalCost.toFixed(2)}</TableCell></TableRow>
+                                <TableRow key={req.id}><TableCell>{index + 1}</TableCell><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{formatNumber(req.totalCost)}</TableCell></TableRow>
                             ))}
                             </TableBody>
                         </Table>
@@ -282,8 +289,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
                   </TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
-                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell>}
-                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>}
+                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{formatNumber(item.price || 0)}</TableCell>}
+                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>}
                 </TableRow>
               ))}
               {itemsToDisplay.length === 0 && (
@@ -300,7 +307,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <div className="w-1/2 space-y-3 text-sm">
                     <div className="flex justify-between font-bold">
                         <span>Grand Total:</span>
-                        <span>{currency}{totalCost.toFixed(2)}</span>
+                        <span>{currency}{formatNumber(totalCost)}</span>
                     </div>
                     {type === 'Invoice' && (
                         <>
@@ -308,17 +315,17 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             {(jobOrder.payments || []).map(p => (
                                 <div key={p.id} className="flex justify-between text-gray-600">
                                     <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
-                                    <span>({currency}{p.amount.toFixed(2)})</span>
+                                    <span>({currency}{formatNumber(p.amount)})</span>
                                 </div>
                             ))}
                             <div className="flex justify-between font-semibold">
                                 <span >Total Paid:</span>
-                                <span className="font-semibold">{currency}{totalPaid.toFixed(2)}</span>
+                                <span className="font-semibold">{currency}{formatNumber(totalPaid)}</span>
                             </div>
                             <Separator />
                             <div className="flex justify-between font-bold text-lg">
                                 <span>Balance Due:</span>
-                                <span>{currency}{balanceDue.toFixed(2)}</span>
+                                <span>{currency}{formatNumber(balanceDue)}</span>
                             </div>
                         </>
                     )}
