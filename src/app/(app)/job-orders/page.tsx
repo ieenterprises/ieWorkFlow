@@ -1,5 +1,3 @@
-
-
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -121,7 +119,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -148,6 +146,7 @@ export default function JobOrdersPage() {
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
+    const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -225,17 +224,17 @@ export default function JobOrdersPage() {
         const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
             typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
 
-        const directDocs = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct' }));
+        const jobDocuments = (selectedJobOrder.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: 'Direct', jobOrderId: selectedJobOrder.id }));
         
-        const requestDocs = jobOrderRequests.flatMap(req => 
-            (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...` }))
+        const requestDocuments = jobOrderRequests.flatMap(req => 
+            (req.requestDocuments || []).map(doc => ({ ...normalizeDoc(doc), source: `Request #${req.id.substring(0,5)}...`, jobOrderId: selectedJobOrder.id }))
         );
         
-        const returnDocs = selectedJobOrder.items.filter(i => i.returnDocumentPath).map(i => ({
-            path: i.returnDocumentPath!, isPrivate: false, source: `Return: ${i.description.substring(0,20)}...`
+        const returnDocuments = selectedJobOrder.items.filter(i => i.returnDocumentPath).map(i => ({
+            path: i.returnDocumentPath!, isPrivate: false, source: `Return: ${i.description.substring(0,20)}...`, jobOrderId: selectedJobOrder.id
         }));
         
-        return [...directDocs, ...requestDocs, ...returnDocs].filter(doc => !doc.isPrivate);
+        return [...jobDocuments, ...requestDocuments, ...returnDocuments].filter(doc => !doc.isPrivate);
     }, [selectedJobOrder, jobOrderRequests]);
 
     useEffect(() => {
@@ -1018,6 +1017,26 @@ export default function JobOrdersPage() {
 
     const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Full Report') => {
       if (!selectedJobOrder) return;
+      
+      // Calculate default invoice number if it's an invoice
+      if (type === 'Invoice') {
+          const jobDate = new Date(selectedJobOrder.date);
+          const mm = format(jobDate, 'MM');
+          const yy = format(jobDate, 'yy');
+          const ourInitials = businessProfile?.name 
+              ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+              : 'OUR';
+          const custInitials = selectedJobOrder.customerName
+              ? selectedJobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+              : 'CUST';
+          const snMatches = selectedJobOrder.jobOrderNumber.match(/\d+$/);
+          const sn = snMatches ? snMatches[0] : '000';
+          
+          setCustomInvoiceNumber(`${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`);
+      } else {
+          setCustomInvoiceNumber('');
+      }
+
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
       setIsPrintDialogOpen(true);
     };
@@ -2111,10 +2130,31 @@ export default function JobOrdersPage() {
                         <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
                         <DialogDescription>Review the document before printing or downloading.</DialogDescription>
                     </DialogHeader>
+                    
+                    {documentToPrint?.type === 'Invoice' && (
+                        <div className="px-1 py-2 flex items-center gap-4">
+                            <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">Invoice Number:</Label>
+                            <Input 
+                                id="edit-invoice-number"
+                                value={customInvoiceNumber}
+                                onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                                className="max-w-xs font-mono"
+                            />
+                        </div>
+                    )}
+
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
-                                {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.jobOrder} type={documentToPrint.type} items={documentToPrint.items} />}
+                                {documentToPrint && (
+                                    <PrintableDocument 
+                                        ref={printRef} 
+                                        data={documentToPrint.jobOrder} 
+                                        type={documentToPrint.type} 
+                                        items={documentToPrint.items} 
+                                        customInvoiceNumber={customInvoiceNumber}
+                                    />
+                                )}
                             </div>
                         </ScrollArea>
                     </div>
@@ -2428,23 +2468,3 @@ export default function JobOrdersPage() {
         </div>
     );
 }
-
-
-
-
-
-
-
-    
-
-
-
-
-
-
-
-
-
-
-
-

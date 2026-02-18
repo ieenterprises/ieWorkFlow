@@ -14,10 +14,11 @@ type PrintableDocumentProps = {
   data: JobOrder;
   type: DocumentType;
   items: JobOrderItem[];
+  customInvoiceNumber?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
@@ -47,6 +48,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice') return '';
         
+        // If a custom number was provided via the preview editor, use it.
+        if (customInvoiceNumber) return customInvoiceNumber;
+
+        // Default Auto-generation logic
         // 1. Get Date parts (Month and Short Year)
         const jobDate = new Date(jobOrder.date);
         const mm = format(jobDate, 'MM');
@@ -67,7 +72,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         const sn = snMatches ? snMatches[0] : '000';
 
         return `${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`;
-    }, [type, jobOrder.date, jobOrder.customerName, jobOrder.jobOrderNumber, businessProfile?.name]);
+    }, [type, jobOrder.date, jobOrder.customerName, jobOrder.jobOrderNumber, businessProfile?.name, customInvoiceNumber]);
     
     const itemsToDisplay = items;
 
