@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint } from "@/lib/types";
+import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint, BankAccount } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -15,10 +15,11 @@ type PrintableDocumentProps = {
   type: DocumentType;
   items: JobOrderItem[];
   customInvoiceNumber?: string;
+  selectedBankAccounts?: BankAccount[];
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints } = useSettings();
 
     const jobOrderRequests = useMemo(() => {
@@ -317,6 +318,21 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     </div>
                 </div>
             </div>
+           )}
+
+           {type === 'Invoice' && selectedBankAccounts && selectedBankAccounts.length > 0 && (
+               <section className="my-8 text-sm">
+                   <h3 className="font-semibold mb-2 text-base text-gray-500">PAYMENT INFORMATION:</h3>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                       {selectedBankAccounts.map(acc => (
+                           <div key={acc.id} className="p-3 border rounded-md bg-gray-50 space-y-1">
+                               <p><span className="font-bold">Bank:</span> {acc.bankName}</p>
+                               <p><span className="font-bold">Account Name:</span> {acc.accountName}</p>
+                               <p><span className="font-bold">Account Number:</span> {acc.accountNumber}</p>
+                           </div>
+                       ))}
+                   </div>
+               </section>
            )}
 
         </section>

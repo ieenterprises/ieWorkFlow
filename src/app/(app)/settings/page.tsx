@@ -1,14 +1,13 @@
-
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart, Banknote, FileSignature } from "lucide-react";
+import { Users, Percent, Store, PlusCircle, MoreHorizontal, Edit, Trash2, CreditCard, KeyRound, RefreshCw, Loader2, DollarSign, Wrench, Building, Upload, ShoppingCart, Banknote, FileSignature, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption } from "@/hooks/use-settings";
+import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption, type BankAccount } from "@/hooks/use-settings";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -53,6 +52,8 @@ const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: 
 const EMPTY_PAYMENT_TYPE: Partial<PaymentType> = { name: '', type: 'Other' };
 const EMPTY_WORKSHOP_STAGE: Partial<WorkshopStage> = { name: '', order: 1 };
 const EMPTY_CERTIFICATE_STATUS: Partial<CertificateStatusOption> = { name: '' };
+
+const uid = () => `acc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 export default function SettingsPage() {
   const { 
@@ -112,6 +113,7 @@ export default function SettingsPage() {
   const [editingBusinessEmail, setEditingBusinessEmail] = useState('');
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [editingBankAccounts, setEditingBankAccounts] = useState<BankAccount[]>([]);
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -134,6 +136,7 @@ export default function SettingsPage() {
       setEditingBusinessSlogan(businessProfile.slogan || '');
       setEditingBusinessEmail(businessProfile.email || '');
       setEditingBusinessPhone(businessProfile.phone || '');
+      setEditingBankAccounts(businessProfile.bankAccounts || []);
     }
   }, [businessProfile]);
   
@@ -183,6 +186,7 @@ export default function SettingsPage() {
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
         logoUrl: logoUrl,
+        bankAccounts: editingBankAccounts,
       };
 
       await updateBusinessProfile(profileData);
@@ -194,6 +198,18 @@ export default function SettingsPage() {
     } finally {
       setIsSavingProfile(false);
     }
+  };
+
+  const handleAddBankAccount = () => {
+    setEditingBankAccounts(prev => [...prev, { id: uid(), accountName: '', accountNumber: '', bankName: '' }]);
+  };
+
+  const handleRemoveBankAccount = (id: string) => {
+    setEditingBankAccounts(prev => prev.filter(a => a.id !== id));
+  };
+
+  const handleBankAccountChange = (id: string, field: keyof BankAccount, value: string) => {
+    setEditingBankAccounts(prev => prev.map(a => a.id === id ? { ...a, [field]: value } : a));
   };
 
   // WorkFlow Stage Handlers
@@ -445,6 +461,61 @@ export default function SettingsPage() {
                             )}
                             </div>
                         </div>
+
+                        <Separator className="my-6" />
+                        
+                        <div className="space-y-4">
+                            <div className="flex justify-between items-center">
+                                <h3 className="text-lg font-semibold">Bank Accounts</h3>
+                                <Button size="sm" variant="outline" onClick={handleAddBankAccount}>
+                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Account
+                                </Button>
+                            </div>
+                            <div className="space-y-4">
+                                {editingBankAccounts.map((account) => (
+                                    <div key={account.id} className="p-4 border rounded-lg bg-secondary/30 relative">
+                                        <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className="absolute top-2 right-2 h-8 w-8 text-destructive"
+                                            onClick={() => handleRemoveBankAccount(account.id)}
+                                        >
+                                            <X className="h-4 w-4" />
+                                        </Button>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                            <div className="space-y-2">
+                                                <Label>Bank Name</Label>
+                                                <Input
+                                                    placeholder="e.g., First Bank"
+                                                    value={account.bankName}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'bankName', e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Account Name</Label>
+                                                <Input
+                                                    placeholder="e.g., Acme Ltd"
+                                                    value={account.accountName}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'accountName', e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Account Number</Label>
+                                                <Input
+                                                    placeholder="e.g., 1234567890"
+                                                    value={account.accountNumber}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'accountNumber', e.target.value)}
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                                {editingBankAccounts.length === 0 && (
+                                    <p className="text-sm text-muted-foreground text-center py-4">No bank accounts added yet.</p>
+                                )}
+                            </div>
+                        </div>
+
                          {isSavingProfile && <Progress value={uploadProgress} className="mt-2" />}
                     </CardContent>
                     <CardFooter>
@@ -794,5 +865,3 @@ export default function SettingsPage() {
     </div>
   );
 }
-
-    

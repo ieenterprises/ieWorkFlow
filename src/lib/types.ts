@@ -1,5 +1,3 @@
-
-
 import type { AnyPermission } from "./permissions";
 
 export type ChatMessage = {
@@ -53,6 +51,13 @@ export type Note = {
   updatedAt: string;
 };
 
+export type BankAccount = {
+    id: string;
+    accountName: string;
+    accountNumber: string;
+    bankName: string;
+};
+
 export type Business = {
     id: string;
     name: string;
@@ -65,6 +70,7 @@ export type Business = {
     phone?: string;
     subscriptionEndDate?: string | null;
     subscriptionStartDate?: string | null;
+    bankAccounts?: BankAccount[];
 }
 
 export type SubscriptionRequest = {

@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -147,6 +147,7 @@ export default function JobOrdersPage() {
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
+    const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -186,7 +187,7 @@ export default function JobOrdersPage() {
     const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
-    const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
+    const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
 
 
     const { toast } = useToast();
@@ -607,7 +608,7 @@ export default function JobOrdersPage() {
     
     const handleExportTemplate = () => {
         const headers = ["S/N", "Equipment", "Quantity", "Price"];
-        const csv = Papa.unparse([headers]);
+        const csv = Papa.unparse(headers);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
         const url = URL.createObjectURL(blob);
@@ -803,6 +804,34 @@ export default function JobOrdersPage() {
         }
     };
     
+    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Full Report') => {
+      if (!selectedJobOrder) return;
+      
+      setSelectedBankIds(new Set()); // Reset selections when opening
+
+      // Calculate default invoice number if it's an invoice
+      if (type === 'Invoice') {
+          const jobDate = new Date(selectedJobOrder.date);
+          const mm = format(jobDate, 'MM');
+          const yy = format(jobDate, 'yy');
+          const ourInitials = businessProfile?.name 
+              ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+              : 'OUR';
+          const custInitials = selectedJobOrder.customerName
+              ? selectedJobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+              : 'CUST';
+          const snMatches = selectedJobOrder.jobOrderNumber.match(/\d+$/);
+          const sn = snMatches ? snMatches[0] : '000';
+          
+          setCustomInvoiceNumber(`${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`);
+      } else {
+          setCustomInvoiceNumber('');
+      }
+
+      setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
+      setIsPrintDialogOpen(true);
+    };
+
     const handleGeneratePdf = async () => {
         if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
       
@@ -1015,32 +1044,6 @@ export default function JobOrdersPage() {
         setIsPrintDialogOpen(true);
     };
 
-    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Full Report') => {
-      if (!selectedJobOrder) return;
-      
-      // Calculate default invoice number if it's an invoice
-      if (type === 'Invoice') {
-          const jobDate = new Date(selectedJobOrder.date);
-          const mm = format(jobDate, 'MM');
-          const yy = format(jobDate, 'yy');
-          const ourInitials = businessProfile?.name 
-              ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-              : 'OUR';
-          const custInitials = selectedJobOrder.customerName
-              ? selectedJobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-              : 'CUST';
-          const snMatches = selectedJobOrder.jobOrderNumber.match(/\d+$/);
-          const sn = snMatches ? snMatches[0] : '000';
-          
-          setCustomInvoiceNumber(`${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`);
-      } else {
-          setCustomInvoiceNumber('');
-      }
-
-      setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
-      setIsPrintDialogOpen(true);
-    };
-
     const handleSelectCustomer = (customerId: string) => {
         const customer = customers.find(c => c.id === customerId);
         if (customer) {
@@ -1062,8 +1065,8 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, customerId];
-    
+                : [...currentIds, vendorId];
+
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
                 : [...currentNames, customer.name];
@@ -1324,6 +1327,11 @@ export default function JobOrdersPage() {
         return jobOrders.find(j => j.id === editingTask.jobOrderId);
     }, [editingTask, jobOrders]);
 
+    const selectedBankAccounts = useMemo(() => {
+        if (!businessProfile?.bankAccounts) return [];
+        return businessProfile.bankAccounts.filter(acc => selectedBankIds.has(acc.id));
+    }, [businessProfile?.bankAccounts, selectedBankIds]);
+
 
     return (
         <div className="space-y-8">
@@ -1459,7 +1467,7 @@ export default function JobOrdersPage() {
                                                     <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
                                                         <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleMoveToWorkFlow(selectedJobOrder.id)} disabled={selectedJobOrder.status !== 'Not Started' || selectedJobOrder.type === 'Quote'}>
+                                                    <DropdownMenuItem onSelect={() => handleJobAction(selectedJobOrder.id, 'In Progress')} disabled={selectedJobOrder.status !== 'Not Started' || selectedJobOrder.type === 'Quote'}>
                                                         <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenTaskDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'In Progress'}>
@@ -2131,17 +2139,44 @@ export default function JobOrdersPage() {
                         <DialogDescription>Review the document before printing or downloading.</DialogDescription>
                     </DialogHeader>
                     
-                    {documentToPrint?.type === 'Invoice' && (
-                        <div className="px-1 py-2 flex items-center gap-4">
-                            <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">Invoice Number:</Label>
-                            <Input 
-                                id="edit-invoice-number"
-                                value={customInvoiceNumber}
-                                onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                                className="max-w-xs font-mono"
-                            />
-                        </div>
-                    )}
+                    <div className="flex flex-col gap-4 py-2 border-b pb-4">
+                        {documentToPrint?.type === 'Invoice' && (
+                            <div className="flex items-center gap-4">
+                                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">Invoice Number:</Label>
+                                <Input 
+                                    id="edit-invoice-number"
+                                    value={customInvoiceNumber}
+                                    onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                                    className="max-w-xs font-mono"
+                                />
+                            </div>
+                        )}
+
+                        {documentToPrint?.type === 'Invoice' && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
+                            <div className="space-y-2">
+                                <Label className="font-semibold">Select Bank Account(s) to display on invoice:</Label>
+                                <div className="flex flex-wrap gap-4">
+                                    {businessProfile.bankAccounts.map(acc => (
+                                        <div key={acc.id} className="flex items-center space-x-2">
+                                            <Checkbox 
+                                                id={`bank-${acc.id}`}
+                                                checked={selectedBankIds.has(acc.id)}
+                                                onCheckedChange={(checked) => {
+                                                    const newSet = new Set(selectedBankIds);
+                                                    if (checked) newSet.add(acc.id);
+                                                    else newSet.delete(acc.id);
+                                                    setSelectedBankIds(newSet);
+                                                }}
+                                            />
+                                            <Label htmlFor={`bank-${acc.id}`} className="text-sm font-normal cursor-pointer">
+                                                {acc.bankName} ({acc.accountNumber})
+                                            </Label>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
 
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
@@ -2153,6 +2188,7 @@ export default function JobOrdersPage() {
                                         type={documentToPrint.type} 
                                         items={documentToPrint.items} 
                                         customInvoiceNumber={customInvoiceNumber}
+                                        selectedBankAccounts={selectedBankAccounts}
                                     />
                                 )}
                             </div>
