@@ -805,7 +805,7 @@ export default function JobOrdersPage() {
         }
     };
     
-    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Full Report') => {
+    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report') => {
       if (!selectedJobOrder) return;
       
       setSelectedBankIds(new Set()); // Reset selections when opening
@@ -1066,7 +1066,7 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, vendorId]; // Fixed typo: vendorId -> customerId
+                : [...currentIds, customerId]; 
 
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
