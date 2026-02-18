@@ -217,11 +217,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </div>
           <div className="text-right">
             <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
-            {type === 'Invoice' && (
-                <p className="text-sm font-bold">Invoice No: {invoiceNumber}</p>
-            )}
-            {type !== 'Invoice' && (
+            {type === 'Invoice' ? (
+                <>
+                    <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
+                    <p className="text-sm font-bold">Invoice No: {invoiceNumber}</p>
+                </>
+            ) : (
                 <p className="text-sm">Ref No: {documentNumber}</p>
             )}
             <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
