@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useMemo } from "react";
@@ -7,6 +8,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
+import { numberToWords } from "@/lib/utils";
 
 type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report';
 
@@ -131,10 +133,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Items & Services</h3>
                     <Table>
-                        <TableHeader><TableRow className="bg-gray-50"><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                        <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
                         <TableBody>
-                            {jobOrder.items.map(item => (
-                                <TableRow key={item.id}><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
+                            {jobOrder.items.map((item, index) => (
+                                <TableRow key={item.id}><TableCell>{index + 1}</TableCell><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
                             ))}
                         </TableBody>
                     </Table>
@@ -153,16 +155,19 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             <div className="flex justify-between font-bold text-lg"><span >Balance Due:</span><span>{currency}{balanceDue.toFixed(2)}</span></div>
                         </div>
                     </div>
+                    <div className="mt-4 text-sm italic">
+                        <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost)}</p>
+                    </div>
                 </section>
 
                  <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Associated Requests</h3>
                      {jobOrderRequests.length > 0 ? (
                         <Table>
-                            <TableHeader><TableRow className="bg-gray-50"><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
+                            <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
                             <TableBody>
-                            {jobOrderRequests.map(req => (
-                                <TableRow key={req.id}><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{req.totalCost.toFixed(2)}</TableCell></TableRow>
+                            {jobOrderRequests.map((req, index) => (
+                                <TableRow key={req.id}><TableCell>{index + 1}</TableCell><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{req.totalCost.toFixed(2)}</TableCell></TableRow>
                             ))}
                             </TableBody>
                         </Table>
@@ -173,10 +178,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Complaint History</h3>
                      {jobComplaints.length > 0 ? (
                         <Table>
-                            <TableHeader><TableRow className="bg-gray-50"><TableHead>Date</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                            <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Date</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
                             <TableBody>
-                            {jobComplaints.map(complaint => (
+                            {jobComplaints.map((complaint, index) => (
                                 <TableRow key={complaint.id}>
+                                    <TableCell>{index + 1}</TableCell>
                                     <TableCell>{format(new Date(complaint.date), "PPP")}</TableCell>
                                     <TableCell>{complaint.subject}</TableCell>
                                     <TableCell>{complaint.status}</TableCell>
@@ -237,8 +243,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 {jobOrder.customerAddress && <p className="text-gray-600 whitespace-pre-line">{jobOrder.customerAddress}</p>}
             </div>
              <div className="text-right">
-                <h3 className="font-semibold mb-1">Job Order No:</h3>
-                <p className="text-gray-700">{jobOrder.jobOrderNumber}</p>
+                {type === 'Invoice' && (
+                    <>
+                        <h3 className="font-semibold mb-1">Job Order No:</h3>
+                        <p className="text-gray-700">{jobOrder.jobOrderNumber}</p>
+                    </>
+                )}
                 <h3 className="font-semibold mb-1 mt-2">Job Date:</h3>
                 <p className="text-gray-700">{format(new Date(jobOrder.date), "PPP")}</p>
             </div>
@@ -256,6 +266,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-100">
+                <TableHead className="w-12">S/N</TableHead>
                 <TableHead className="w-[60%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
                 <TableHead className="text-center">Quantity</TableHead>
                 {type !== 'Waybill' && <TableHead className="text-right">Unit Price</TableHead>}
@@ -265,6 +276,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <TableBody>
               {itemsToDisplay.map((item, index) => (
                 <TableRow key={index}>
+                  <TableCell>{index + 1}</TableCell>
                   <TableCell>
                     <p className="font-medium">{item.description}</p>
                     {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
@@ -276,49 +288,48 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
               ))}
               {itemsToDisplay.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={type === 'Waybill' ? 2 : 4} className="text-center py-8 text-gray-500">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
+                  <TableCell colSpan={type === 'Waybill' ? 3 : 5} className="text-center py-8 text-gray-500">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
 
           {/* Totals and Payments Section */}
-          {type === 'Invoice' && (
+          {type !== 'Waybill' && (
             <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
-                    <div className="flex justify-between">
-                        <span className="font-semibold">Grand Total:</span>
-                        <span className="font-semibold">{currency}{totalCost.toFixed(2)}</span>
+                    <div className="flex justify-between font-bold">
+                        <span>Grand Total:</span>
+                        <span>{currency}{totalCost.toFixed(2)}</span>
                     </div>
-                    <Separator />
-                    {(jobOrder.payments || []).map(p => (
-                        <div key={p.id} className="flex justify-between text-gray-600">
-                            <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
-                            <span>({currency}{p.amount.toFixed(2)})</span>
-                        </div>
-                    ))}
-                    <div className="flex justify-between font-semibold">
-                        <span >Total Paid:</span>
-                        <span className="font-semibold">{currency}{totalPaid.toFixed(2)}</span>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between font-bold text-lg">
-                        <span>Balance Due:</span>
-                        <span>{currency}{balanceDue.toFixed(2)}</span>
-                    </div>
+                    {type === 'Invoice' && (
+                        <>
+                            <Separator />
+                            {(jobOrder.payments || []).map(p => (
+                                <div key={p.id} className="flex justify-between text-gray-600">
+                                    <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
+                                    <span>({currency}{p.amount.toFixed(2)})</span>
+                                </div>
+                            ))}
+                            <div className="flex justify-between font-semibold">
+                                <span >Total Paid:</span>
+                                <span className="font-semibold">{currency}{totalPaid.toFixed(2)}</span>
+                            </div>
+                            <Separator />
+                            <div className="flex justify-between font-bold text-lg">
+                                <span>Balance Due:</span>
+                                <span>{currency}{balanceDue.toFixed(2)}</span>
+                            </div>
+                        </>
+                    )}
                 </div>
             </div>
            )}
-           
-           {type === 'Quote' && (
-             <div className="flex justify-end mt-6">
-                <div className="w-1/2 space-y-3 text-sm">
-                    <div className="flex justify-between font-bold text-base">
-                        <span className="font-semibold">Grand Total:</span>
-                        <span className="font-semibold">{currency}{totalCost.toFixed(2)}</span>
-                    </div>
-                </div>
-            </div>
+
+           {type !== 'Waybill' && (
+               <div className="mt-4 text-sm italic">
+                   <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost)}</p>
+               </div>
            )}
 
            {type === 'Invoice' && selectedBankAccounts && selectedBankAccounts.length > 0 && (

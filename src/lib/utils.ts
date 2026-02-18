@@ -18,4 +18,43 @@ export function formatBytes(bytes: number, decimals = 2): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 }
 
-    
+export function numberToWords(num: number): string {
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const scales = ['', 'Thousand', 'Million', 'Billion', 'Trillion'];
+
+  if (num === 0) return 'Zero';
+
+  const numStr = Math.floor(Math.abs(num)).toString();
+  const chunks = [];
+  for (let i = numStr.length; i > 0; i -= 3) {
+    chunks.push(numStr.substring(Math.max(0, i - 3), i));
+  }
+
+  const words = chunks.map((chunk, i) => {
+    const n = parseInt(chunk);
+    if (n === 0) return '';
+    let s = '';
+    if (n >= 100) {
+      s += ones[Math.floor(n / 100)] + ' Hundred ';
+    }
+    const remainder = n % 100;
+    if (remainder > 0) {
+      if (s) s += 'and ';
+      if (remainder < 20) s += ones[remainder];
+      else s += tens[Math.floor(remainder / 10)] + (remainder % 10 > 0 ? '-' + ones[remainder % 10] : '');
+    }
+    return s.trim() + ' ' + scales[i];
+  }).filter(Boolean).reverse().join(' ').trim();
+
+  const cents = Math.round((Math.abs(num) % 1) * 100);
+  let finalResult = words;
+  if (cents > 0) {
+    let centWords = '';
+    if (cents < 20) centWords = ones[cents];
+    else centWords = tens[Math.floor(cents / 10)] + (cents % 10 > 0 ? '-' + ones[cents % 10] : '');
+    finalResult += ' and ' + centWords + ' Cents';
+  }
+
+  return (num < 0 ? 'Minus ' : '') + finalResult + ' Only';
+}

@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import React from "react";
@@ -9,6 +8,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
+import { numberToWords } from "@/lib/utils";
 
 type PrintableRequestProps = {
   data: Request;
@@ -131,6 +131,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-100">
+                <TableHead className="w-12">S/N</TableHead>
                 <TableHead className="w-1/2">Item Description</TableHead>
                 <TableHead className="text-center">Quantity</TableHead>
                 <TableHead className="text-right">Unit Price</TableHead>
@@ -140,6 +141,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <TableBody>
               {data.items.map((item, index) => (
                 <TableRow key={item.id}>
+                  <TableCell>{index + 1}</TableCell>
                   <TableCell className="font-medium">{item.name}</TableCell>
                   <TableCell className="text-center">{item.quantity}</TableCell>
                   <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
@@ -176,6 +178,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                         <span>{currency}{balanceDue.toFixed(2)}</span>
                     </div>
                 </div>
+            </div>
+            
+            <div className="mt-4 text-sm italic">
+                <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost)}</p>
             </div>
         </section>
 
