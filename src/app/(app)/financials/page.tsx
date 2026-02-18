@@ -179,7 +179,7 @@ export default function FinancialsPage() {
           requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         } as Expenditure
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
   
   const allExpensesForClassification = useMemo<Expenditure[]>(() => {
@@ -198,7 +198,7 @@ export default function FinancialsPage() {
           requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         } as Expenditure
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [requests, users, jobOrders])
 
 
@@ -212,7 +212,7 @@ export default function FinancialsPage() {
         method: p.method,
         amount: p.amount,
       }))
-    ).sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime())
+    ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [jobOrders])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
@@ -235,7 +235,7 @@ export default function FinancialsPage() {
           type: jo.type
         }
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(b.date).getTime());
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [jobOrders]);
 
   const accountsPayableData = useMemo<Expenditure[]>(() => {
@@ -1129,7 +1129,7 @@ export default function FinancialsPage() {
                                                             </CommandItem>
                                                         ))}
                                                     </CommandGroup>
-                                                </DocumentList>
+                                                </CommandList>
                                             </Command>
                                         </PopoverContent>
                                     </Popover>
@@ -1213,7 +1213,7 @@ export default function FinancialsPage() {
                             <div className="rounded-md border min-h-[150px] p-2 space-y-2">
                                 <div className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
                                     <div>
-                                        <p className="font-medium">{assetToSell.description}</p>
+                                        <p className="font-medium">{assetToSell?.description}</p>
                                         <p className="text-xs text-muted-foreground">Qty: 1</p>
                                     </div>
                                     <Input
