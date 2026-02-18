@@ -1,5 +1,3 @@
-
-
 "use client";
 
 import React, { useMemo } from "react";
@@ -45,6 +43,31 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
+
+    const invoiceNumber = useMemo(() => {
+        if (type !== 'Invoice') return '';
+        
+        // 1. Get Date parts (Month and Short Year)
+        const jobDate = new Date(jobOrder.date);
+        const mm = format(jobDate, 'MM');
+        const yy = format(jobDate, 'yy');
+
+        // 2. Get Our Company Initials
+        const ourInitials = businessProfile?.name 
+            ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+            : 'OUR';
+
+        // 3. Get Customer Initials
+        const custInitials = jobOrder.customerName
+            ? jobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+            : 'CUST';
+
+        // 4. Get Serial Number (Extract the last digits from the job order number)
+        const snMatches = jobOrder.jobOrderNumber.match(/\d+$/);
+        const sn = snMatches ? snMatches[0] : '000';
+
+        return `${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`;
+    }, [type, jobOrder.date, jobOrder.customerName, jobOrder.jobOrderNumber, businessProfile?.name]);
     
     const itemsToDisplay = items;
 
@@ -105,7 +128,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <TableHeader><TableRow className="bg-gray-50"><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
                         <TableBody>
                             {jobOrder.items.map(item => (
-                                <TableRow key={item.id}><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
+                                <TableRow key={item.id}><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price || 0).toFixed(2)}</TableCell><TableCell className="text-right">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell></TableRow>
                             ))}
                         </TableBody>
                     </Table>
@@ -188,7 +211,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </div>
           <div className="text-right">
             <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-sm">No: {documentNumber}</p>
+            <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
+            {type === 'Invoice' && (
+                <p className="text-sm font-bold">Invoice No: {invoiceNumber}</p>
+            )}
+            {type !== 'Invoice' && (
+                <p className="text-sm">Ref No: {documentNumber}</p>
+            )}
             <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
           </div>
         </header>
@@ -306,5 +335,3 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
   }
 );
 PrintableDocument.displayName = "PrintableDocument";
-
-    
