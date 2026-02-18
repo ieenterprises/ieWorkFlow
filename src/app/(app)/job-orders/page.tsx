@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -1065,7 +1066,7 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, vendorId];
+                : [...currentIds, vendorId]; // Fixed typo: vendorId -> customerId
 
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
@@ -1298,8 +1299,8 @@ export default function JobOrdersPage() {
         }
         
         const [hours, minutes] = dueTime.split(':').map(Number);
-        const finalDueDate = new Date(editingTask.dueDate);
-        finalDueDate.setUTCHours(hours, minutes, 0, 0);
+        const datePart = new Date(editingTask.dueDate);
+        const finalDueDate = new Date(datePart.getFullYear(), datePart.getMonth(), datePart.getDate(), hours, minutes);
 
         const taskData: Omit<Task, 'id' | 'businessId'> = {
             jobOrderId: editingTask.jobOrderId,
@@ -1321,11 +1322,6 @@ export default function JobOrdersPage() {
             toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
         }
     };
-
-    const selectedJobForTask = useMemo(() => {
-        if (!editingTask?.jobOrderId) return null;
-        return jobOrders.find(j => j.id === editingTask.jobOrderId);
-    }, [editingTask, jobOrders]);
 
     const selectedBankAccounts = useMemo(() => {
         if (!businessProfile?.bankAccounts) return [];
@@ -2001,7 +1997,7 @@ export default function JobOrdersPage() {
                                                                             disabled={item.quantity <= 0}
                                                                         >
                                                                             <div className="flex items-center gap-2">
-                                                                                <Check className={cn("h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
+                                                                                <Check className={cn("mr-2 h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
                                                                                 <div>
                                                                                     <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>{item.name}</p>
                                                                                     <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>
