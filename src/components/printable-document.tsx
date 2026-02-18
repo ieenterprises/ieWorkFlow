@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useMemo } from "react";
@@ -163,7 +162,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         </div>
                     </div>
                     <div className="mt-4 text-sm italic">
-                        <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost)}</p>
+                        <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost, currency)}</p>
                     </div>
                 </section>
 
@@ -335,7 +334,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
            {type !== 'Waybill' && (
                <div className="mt-4 text-sm italic">
-                   <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost)}</p>
+                   <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost, currency)}</p>
                </div>
            )}
 

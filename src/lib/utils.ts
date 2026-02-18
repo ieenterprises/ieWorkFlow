@@ -1,4 +1,3 @@
-
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 
@@ -18,12 +17,12 @@ export function formatBytes(bytes: number, decimals = 2): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 }
 
-export function numberToWords(num: number): string {
+export function numberToWords(num: number, currencyCode?: string): string {
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
   const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
   const scales = ['', 'Thousand', 'Million', 'Billion', 'Trillion'];
 
-  if (num === 0) return 'Zero';
+  if (num === 0) return 'Zero Only';
 
   const numStr = Math.floor(Math.abs(num)).toString();
   const chunks = [];
@@ -47,14 +46,28 @@ export function numberToWords(num: number): string {
     return s.trim() + ' ' + scales[i];
   }).filter(Boolean).reverse().join(' ').trim();
 
+  const currencyMap: Record<string, { main: string, sub: string }> = {
+    '₦': { main: 'Naira', sub: 'Kobo' },
+    'NGN': { main: 'Naira', sub: 'Kobo' },
+    '$': { main: 'Dollar', sub: 'Cents' },
+    'USD': { main: 'Dollar', sub: 'Cents' },
+    '£': { main: 'Pound', sub: 'Pence' },
+    'GBP': { main: 'Pound', sub: 'Pence' },
+    '€': { main: 'Euro', sub: 'Cents' },
+    'EUR': { main: 'Euro', sub: 'Cents' },
+  };
+
+  const currency = currencyCode ? (currencyMap[currencyCode] || { main: currencyCode, sub: 'Cents' }) : { main: '', sub: 'Cents' };
+
+  let finalResult = words + (currency.main ? ' ' + currency.main : '');
+
   const cents = Math.round((Math.abs(num) % 1) * 100);
-  let finalResult = words;
   if (cents > 0) {
     let centWords = '';
     if (cents < 20) centWords = ones[cents];
     else centWords = tens[Math.floor(cents / 10)] + (cents % 10 > 0 ? '-' + ones[cents % 10] : '');
-    finalResult += ' and ' + centWords + ' Cents';
+    finalResult += ' and ' + centWords + ' ' + currency.sub;
   }
 
-  return (num < 0 ? 'Minus ' : '') + finalResult + ' Only';
+  return (num < 0 ? 'Minus ' : '') + finalResult.trim() + ' Only';
 }

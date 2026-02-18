@@ -1,4 +1,3 @@
-
 "use client";
 
 import React from "react";
@@ -188,7 +187,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </div>
             
             <div className="mt-4 text-sm italic">
-                <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost)}</p>
+                <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost, currency)}</p>
             </div>
         </section>
 
