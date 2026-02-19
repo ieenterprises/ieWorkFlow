@@ -16,7 +16,7 @@ type PrintableRequestProps = {
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
   ({ data, type }, ref) => {
-    const { users, jobOrders, currency, businessProfile } = useSettings();
+    const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
     const businessNameColor = themeColors[0];
@@ -75,8 +75,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
                 <div className="text-xs space-y-px mt-1">
                     {businessProfile?.address && <p>{businessProfile.address}</p>}
-                    {businessProfile?.email && <p>{businessProfile.email}</p>}
-                    {businessProfile?.phone && <p>{businessProfile.phone}</p>}
+                    <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
+                    <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
+                    {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
                 </div>
             </div>
           </div>

@@ -1,4 +1,3 @@
-
 "use client";
 
 import React from "react";
@@ -16,7 +15,7 @@ type PrintableCertificateProps = {
 
 export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCertificateProps>(
   ({ data, inspectionStatusOptions }, ref) => {
-    const { businessProfile } = useSettings();
+    const { businessProfile, loggedInUser } = useSettings();
 
     const displayProfile: Partial<CustomSupplierProfile & {logoUrl?: string | null}> = data.useBusinessProfile
         ? businessProfile
@@ -83,7 +82,8 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
                     {displayProfile?.slogan && <p className="text-xs italic text-gray-600">{displayProfile.slogan}</p>}
                     <div className="text-xs space-y-px">
                         {displayProfile?.address && <p>{displayProfile.address}</p>}
-                        {displayProfile?.email && <p>{displayProfile.email}</p>}
+                        <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
+                        <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
                         {displayProfile?.phone && <p>{displayProfile.phone}</p>}
                     </div>
                 </div>
