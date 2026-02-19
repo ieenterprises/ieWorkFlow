@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { format } from "date-fns";
 import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
@@ -172,6 +171,7 @@ export default function GeneralJournalLedgerPage() {
 
   const [newVendorName, setNewVendorName] = useState('');
   const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
   
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false);
   const [entryToPreview, setEntryToPreview] = useState<GeneralJournalLedgerEntry | null>(null);
@@ -187,7 +187,7 @@ export default function GeneralJournalLedgerPage() {
     if (!initialEntry.manualEntryCategory) {
         initialEntry.manualEntryCategory = 'none';
     }
-    setEditingEntry(initialReg);
+    setEditingEntry(initialEntry);
     setIsEntryDialogOpen(true);
   };
   
@@ -214,7 +214,7 @@ export default function GeneralJournalLedgerPage() {
     }
     
     const baseEntryData: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'> & { businessId: string } = {
-        purchaseOrderNumber: editingEntry.purchaseOrderNumber,
+        purchaseOrderNumber: editingEntry.purchaseOrderNumber || '',
         requestedById: editingEntry.requestedById || loggedInUser.id,
         assignedToIds: editingEntry.assignedToIds || [],
         vendorId: editingEntry.vendorId || "",
@@ -437,7 +437,7 @@ export default function GeneralJournalLedgerPage() {
     if (!loggedInUser?.businessId) return;
     try {
         const url = await getPublicUrl(loggedInUser.businessId, doc.path);
-        const extension = doc.path.split('/').pop()?.toLowerCase();
+        const extension = doc.path.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
         else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) fileType = `image/${extension}`;
@@ -468,20 +468,40 @@ export default function GeneralJournalLedgerPage() {
         const pdfWidth = pdf.internal.pageSize.getWidth();
         const pdfHeight = pdf.internal.pageSize.getHeight();
         
+        const margin = 12.7; // 0.5 inch
+        const usableWidth = pdfWidth - (margin * 2);
+        const usableHeight = pdfHeight - (margin * 2);
+        
         const imgProps = pdf.getImageProperties(imgData);
-        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+        const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
         
         let heightLeft = imgHeight;
-        let position = 0;
+        let position = margin;
+        let page = 1;
+
+        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
         
-        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-        heightLeft -= pdfHeight;
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(0, 0, pdfWidth, margin, 'F');
+        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+        pdf.rect(0, 0, margin, pdfHeight, 'F');
+        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+        heightLeft -= usableHeight;
 
         while (heightLeft > 0) {
-            position = heightLeft - imgHeight;
+            position = margin - (page * usableHeight);
             pdf.addPage();
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-            heightLeft -= pdfHeight;
+            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+            
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pdfWidth, margin, 'F');
+            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            pdf.rect(0, 0, margin, pdfHeight, 'F');
+            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+            
+            heightLeft -= usableHeight;
+            page++;
         }
 
         const pdfBlob = pdf.output('blob');
@@ -525,7 +545,7 @@ export default function GeneralJournalLedgerPage() {
 
   const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file || !editingEntry) return;
+    if (!file || !editingRequisition) return;
 
     Papa.parse(file, {
         header: true,
@@ -560,8 +580,8 @@ export default function GeneralJournalLedgerPage() {
                     };
                 });
 
-                const combinedItems = [...(editingEntry.items || []), ...newItems];
-                setEditingEntry(prev => ({ ...prev, items: combinedItems }));
+                const combinedItems = [...(editingRequisition.items || []), ...newItems];
+                setEditingRequisition(prev => ({ ...prev, items: combinedItems }));
                 toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
                 setIsItemDialogOpen(false);
 
@@ -580,26 +600,26 @@ export default function GeneralJournalLedgerPage() {
   };
   
   const handleAddPayment = () => {
-    if (!editingEntry) return;
-    const newPayments = [...(editingEntry.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
-    setEditingEntry(prev => ({ ...prev, payments: newPayments }));
+    if (!editingRequisition) return;
+    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
+    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
   };
 
   const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingEntry) return;
-      const updatedPayments = (editingEntry.payments || []).map(p => {
+      if (!editingRequisition) return;
+      const updatedPayments = (editingRequisition.payments || []).map(p => {
           if (p.id === paymentId) {
               return { ...p, [field]: value };
           }
           return p;
       });
-      setEditingEntry(prev => ({ ...prev, payments: updatedPayments }));
+      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
   };
 
   const handleRemovePayment = (paymentId: string) => {
-      if (!editingEntry) return;
-      const updatedPayments = (editingEntry.payments || []).filter(p => p.id !== paymentId);
-      setEditingEntry(prev => ({ ...prev, payments: updatedPayments }));
+      if (!editingRequisition) return;
+      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
+      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
   };
 
   const handleSelectVendor = (vendorId: string) => {

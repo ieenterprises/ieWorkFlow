@@ -23,6 +23,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
   ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints } = useSettings();
 
+    const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
+    const businessNameColor = themeColors[0];
+    const tableHeaderBg = themeColors[1];
+    const quoteTotalBg = themeColors[2];
+    const invoiceTotalBg = themeColors[3];
+
     const formatNumber = (num: number) => {
       return new Intl.NumberFormat('en-US', {
         minimumFractionDigits: 2,
@@ -56,30 +62,18 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice') return '';
-        
-        // If a custom number was provided via the preview editor, use it.
         if (customInvoiceNumber) return customInvoiceNumber;
-
-        // Default Auto-generation logic
-        // 1. Get Date parts (Month and Short Year)
         const jobDate = new Date(jobOrder.date);
         const mm = format(jobDate, 'MM');
         const yy = format(jobDate, 'yy');
-
-        // 2. Get Our Company Initials
         const ourInitials = businessProfile?.name 
             ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
             : 'OUR';
-
-        // 3. Get Customer Initials
         const custInitials = jobOrder.customerName
             ? jobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
             : 'CUST';
-
-        // 4. Get Serial Number (Extract the last digits from the job order number)
         const snMatches = jobOrder.jobOrderNumber.match(/\d+$/);
         const sn = snMatches ? snMatches[0] : '000';
-
         return `${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`;
     }, [type, jobOrder.date, jobOrder.customerName, jobOrder.jobOrderNumber, businessProfile?.name, customInvoiceNumber]);
     
@@ -90,7 +84,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
         return (
              <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
-                {/* Header */}
                 <header className="flex justify-between items-start pb-4 border-b">
                     <div className="flex items-center gap-4">
                         {businessProfile?.logoUrl && (
@@ -99,7 +92,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </div>
                         )}
                         <div>
-                            <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+                            <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
                             {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
                             <div className="text-xs space-y-px mt-1">
                                 {businessProfile?.address && <p>{businessProfile.address}</p>}
@@ -138,11 +131,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 
                 <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Items & Services</h3>
-                    <Table>
-                        <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Description</TableHead><TableHead className="text-center">Qty</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                    <Table className="border border-black border-collapse">
+                        <TableHeader><TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black"><TableHead className="w-12 border-r border-black text-black">S/N</TableHead><TableHead className="border-r border-black text-black">Description</TableHead><TableHead className="text-center w-20 border-r border-black text-black">Qty</TableHead><TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead><TableHead className="text-right w-32 text-black">Total</TableHead></TableRow></TableHeader>
                         <TableBody>
                             {jobOrder.items.map((item, index) => (
-                                <TableRow key={item.id}><TableCell>{index + 1}</TableCell><TableCell><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center">{item.quantity}</TableCell><TableCell className="text-right">{currency}{formatNumber(item.price || 0)}</TableCell><TableCell className="text-right">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell></TableRow>
+                                <TableRow key={item.id} className="border-b border-black"><TableCell className="border-r border-black">{index + 1}</TableCell><TableCell className="border-r border-black"><div><p className="font-medium">{item.description}</p>{item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}</div></TableCell><TableCell className="text-center border-r border-black">{item.quantity}</TableCell><TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell><TableCell className="text-right">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell></TableRow>
                             ))}
                         </TableBody>
                     </Table>
@@ -153,12 +146,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="flex justify-end mt-4">
                         <div className="w-1/2 space-y-2 text-sm">
                             <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currency}{formatNumber(associatedCost)}</span></div>
-                            <div className="flex justify-between"><span className="text-gray-600">Total Billed to Customer:</span><span>{currency}{formatNumber(totalCost)}</span></div>
+                            <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}><span className="font-semibold">Total Billed to Customer:</span><span className="font-bold">{currency}{formatNumber(totalCost)}</span></div>
                             <Separator />
                             {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span>({currency}{formatNumber(p.amount)})</span></div>))}
-                            <div className="flex justify-between font-semibold"><span >Total Paid:</span><span>{currency}{formatNumber(totalPaid)}</span></div>
+                            <div className="flex justify-between font-semibold"><span>Total Paid:</span><span>{currency}{formatNumber(totalPaid)}</span></div>
                             <Separator />
-                            <div className="flex justify-between font-bold text-lg"><span >Balance Due:</span><span>{currency}{formatNumber(balanceDue)}</span></div>
+                            <div className="flex justify-between font-bold text-lg"><span>Balance Due:</span><span>{currency}{formatNumber(balanceDue)}</span></div>
                         </div>
                     </div>
                     <div className="mt-4 text-sm italic">
@@ -169,11 +162,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                  <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Associated Requests</h3>
                      {jobOrderRequests.length > 0 ? (
-                        <Table>
-                            <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
+                        <Table className="border border-black border-collapse">
+                            <TableHeader><TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black"><TableHead className="w-12 border-r border-black text-black">S/N</TableHead><TableHead className="border-r border-black text-black">Date</TableHead><TableHead className="border-r border-black text-black">Description</TableHead><TableHead className="text-right text-black">Cost</TableHead></TableRow></TableHeader>
                             <TableBody>
                             {jobOrderRequests.map((req, index) => (
-                                <TableRow key={req.id}><TableCell>{index + 1}</TableCell><TableCell>{format(new Date(req.date), "PPP")}</TableCell><TableCell>{req.description}</TableCell><TableCell className="text-right">{currency}{formatNumber(req.totalCost)}</TableCell></TableRow>
+                                <TableRow key={req.id} className="border-b border-black"><TableCell className="border-r border-black">{index + 1}</TableCell><TableCell className="border-r border-black">{format(new Date(req.date), "PPP")}</TableCell><TableCell className="border-r border-black">{req.description}</TableCell><TableCell className="text-right">{currency}{formatNumber(req.totalCost)}</TableCell></TableRow>
                             ))}
                             </TableBody>
                         </Table>
@@ -183,14 +176,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <section className="my-4">
                     <h3 className="font-semibold text-lg mb-2 border-b pb-1">Complaint History</h3>
                      {jobComplaints.length > 0 ? (
-                        <Table>
-                            <TableHeader><TableRow className="bg-gray-50"><TableHead className="w-12">S/N</TableHead><TableHead>Date</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+                        <Table className="border border-black border-collapse">
+                            <TableHeader><TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black"><TableHead className="w-12 border-r border-black text-black">S/N</TableHead><TableHead className="border-r border-black text-black">Date</TableHead><TableHead className="border-r border-black text-black">Subject</TableHead><TableHead className="text-black">Status</TableHead></TableRow></TableHeader>
                             <TableBody>
                             {jobComplaints.map((complaint, index) => (
-                                <TableRow key={complaint.id}>
-                                    <TableCell>{index + 1}</TableCell>
-                                    <TableCell>{format(new Date(complaint.date), "PPP")}</TableCell>
-                                    <TableCell>{complaint.subject}</TableCell>
+                                <TableRow key={complaint.id} className="border-b border-black">
+                                    <TableCell className="border-r border-black">{index + 1}</TableCell>
+                                    <TableCell className="border-r border-black">{format(new Date(complaint.date), "PPP")}</TableCell>
+                                    <TableCell className="border-r border-black">{complaint.subject}</TableCell>
                                     <TableCell>{complaint.status}</TableCell>
                                 </TableRow>
                             ))}
@@ -209,7 +202,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
-        {/* Header */}
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
@@ -218,7 +210,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 </div>
             )}
             <div>
-              <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+              <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
                {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
                 <div className="text-xs space-y-px mt-1">
                     {businessProfile?.address && <p>{businessProfile.address}</p>}
@@ -241,7 +233,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </div>
         </header>
 
-        {/* Customer & Job Info */}
         <section className="my-6 grid grid-cols-2 gap-8 text-sm">
             <div>
                 <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
@@ -267,28 +258,27 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </section>
         )}
 
-        {/* Items Table */}
         <section className="my-6 flex-1">
-          <Table>
+          <Table className="border border-black border-collapse">
             <TableHeader>
-              <TableRow className="bg-gray-100">
-                <TableHead className="w-12">S/N</TableHead>
-                <TableHead className="w-[60%]">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
-                <TableHead className="text-center">Quantity</TableHead>
-                {type !== 'Waybill' && <TableHead className="text-right">Unit Price</TableHead>}
-                {type !== 'Waybill' && <TableHead className="text-right">Total Price</TableHead>}
+              <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
+                <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
+                <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
+                <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
+                {type !== 'Waybill' && <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>}
+                {type !== 'Waybill' && <TableHead className="text-right w-32 text-black">Total Price</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {itemsToDisplay.map((item, index) => (
-                <TableRow key={index}>
-                  <TableCell>{index + 1}</TableCell>
-                  <TableCell>
+                <TableRow key={index} className="border-b border-black">
+                  <TableCell className="border-r border-black">{index + 1}</TableCell>
+                  <TableCell className="border-r border-black">
                     <p className="font-medium">{item.description}</p>
                     {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
                   </TableCell>
-                  <TableCell className="text-center">{item.quantity}</TableCell>
-                  {type !== 'Waybill' && <TableCell className="text-right">{currency}{formatNumber(item.price || 0)}</TableCell>}
+                  <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
+                  {type !== 'Waybill' && <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>}
                   {type !== 'Waybill' && <TableCell className="text-right">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>}
                 </TableRow>
               ))}
@@ -300,13 +290,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </TableBody>
           </Table>
 
-          {/* Totals and Payments Section */}
           {type !== 'Waybill' && (
             <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
-                    <div className="flex justify-between font-bold">
-                        <span>Grand Total:</span>
-                        <span>{currency}{formatNumber(totalCost)}</span>
+                    <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
+                        <span className="font-bold">Grand Total:</span>
+                        <span className="font-bold">{currency}{formatNumber(totalCost)}</span>
                     </div>
                     {type === 'Invoice' && (
                         <>
@@ -355,7 +344,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
         </section>
 
-        {/* Footer */}
         <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
             <div className="grid grid-cols-2 gap-16">
                 <div className="text-center">

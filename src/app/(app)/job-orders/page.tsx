@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -847,20 +846,42 @@ export default function JobOrdersPage() {
             const pdfWidth = pdf.internal.pageSize.getWidth();
             const pdfHeight = pdf.internal.pageSize.getHeight();
             
+            const margin = 12.7; // 0.5 inch
+            const usableWidth = pdfWidth - (margin * 2);
+            const usableHeight = pdfHeight - (margin * 2);
+            
             const imgProps = pdf.getImageProperties(imgData);
-            const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
             
             let heightLeft = imgHeight;
-            let position = 0;
+            let position = margin;
+            let page = 1;
+
+            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
             
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-            heightLeft -= pdfHeight;
+            // Mask top/bottom margins for first page
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pdfWidth, margin, 'F');
+            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            pdf.rect(0, 0, margin, pdfHeight, 'F');
+            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+            heightLeft -= usableHeight;
 
             while (heightLeft > 0) {
-                position = heightLeft - imgHeight;
+                position = margin - (page * usableHeight);
                 pdf.addPage();
-                pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-                heightLeft -= pdfHeight;
+                pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+                
+                // Mask margins
+                pdf.setFillColor(255, 255, 255);
+                pdf.rect(0, 0, pdfWidth, margin, 'F');
+                pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+                pdf.rect(0, 0, margin, pdfHeight, 'F');
+                pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+                
+                heightLeft -= usableHeight;
+                page++;
             }
 
             const pdfBlob = pdf.output('blob');
@@ -2003,7 +2024,7 @@ export default function JobOrdersPage() {
                                                                             disabled={item.quantity <= 0}
                                                                         >
                                                                             <div className="flex items-center gap-2">
-                                                                                <Check className={cn("mr-2 h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
+                                                                                <Check className={cn("h-4 w-4", editingItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
                                                                                 <div>
                                                                                     <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>{item.name}</p>
                                                                                     <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>

@@ -18,6 +18,11 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
   ({ data, type }, ref) => {
     const { users, jobOrders, currency, businessProfile } = useSettings();
     
+    const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
+    const businessNameColor = themeColors[0];
+    const tableHeaderBg = themeColors[1];
+    const totalBg = themeColors[3];
+
     const formatNumber = (num: number) => {
       return new Intl.NumberFormat('en-US', {
         minimumFractionDigits: 2,
@@ -66,7 +71,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </div>
             )}
             <div>
-              <h1 className="text-2xl font-bold">{businessProfile?.name || 'Your Company'}</h1>
+              <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
               {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
                 <div className="text-xs space-y-px mt-1">
                     {businessProfile?.address && <p>{businessProfile.address}</p>}
@@ -84,7 +89,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
         <section className="my-6 grid grid-cols-2 gap-8 text-sm">
             <div>
-                <h3 className="font-semibold mb-2 text-base">Details:</h3>
+                <h3 className="font-semibold mb-2 text-base text-gray-500">Details:</h3>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1">
                     <span className="font-medium text-gray-600">Request For:</span>
                     <span>{requester?.name || 'N/A'}</span>
@@ -112,7 +117,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </div>
             </div>
              <div>
-                <h3 className="font-semibold mb-2 text-base">Job Association:</h3>
+                <h3 className="font-semibold mb-2 text-base text-gray-500">Job Association:</h3>
                 {jobOrder ? (
                      <div className="grid grid-cols-2 gap-x-4 gap-y-1">
                         <span className="font-medium text-gray-600">Job Order #:</span>
@@ -128,29 +133,29 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
         {data.description && (
             <section className="my-4 text-sm">
-                <h3 className="font-semibold mb-2 text-base">Description:</h3>
+                <h3 className="font-semibold mb-2 text-base text-gray-500">Description:</h3>
                 <p className="text-gray-700 p-3 border rounded-md bg-gray-50">{data.description}</p>
             </section>
         )}
 
         <section className="my-6 flex-1">
-          <Table>
+          <Table className="border border-black border-collapse">
             <TableHeader>
-              <TableRow className="bg-gray-100">
-                <TableHead className="w-12">S/N</TableHead>
-                <TableHead className="w-1/2">Item Description</TableHead>
-                <TableHead className="text-center">Quantity</TableHead>
-                <TableHead className="text-right">Unit Price</TableHead>
-                <TableHead className="text-right">Total Price</TableHead>
+              <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
+                <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
+                <TableHead className="border-r border-black text-black">Item Description</TableHead>
+                <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
+                <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
+                <TableHead className="text-right w-32 text-black">Total Price</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.items.map((item, index) => (
-                <TableRow key={item.id}>
-                  <TableCell>{index + 1}</TableCell>
-                  <TableCell className="font-medium">{item.name}</TableCell>
-                  <TableCell className="text-center">{item.quantity}</TableCell>
-                  <TableCell className="text-right">{currency}{formatNumber(item.price)}</TableCell>
+                <TableRow key={item.id} className="border-b border-black">
+                  <TableCell className="border-r border-black">{index + 1}</TableCell>
+                  <TableCell className="border-r border-black font-medium">{item.name}</TableCell>
+                  <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
+                  <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price)}</TableCell>
                   <TableCell className="text-right">{currency}{formatNumber(item.price * item.quantity)}</TableCell>
                 </TableRow>
               ))}
@@ -159,9 +164,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
           <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
-                    <div className="flex justify-between font-bold text-base">
-                        <span>Total Cost:</span>
-                        <span>{currency}{formatNumber(data.totalCost)}</span>
+                    <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
+                        <span className="font-bold">Total Cost:</span>
+                        <span className="font-bold">{currency}{formatNumber(data.totalCost)}</span>
                     </div>
                     {(data.payments || []).length > 0 && <Separator />}
                     {(data.payments || []).map(p => (

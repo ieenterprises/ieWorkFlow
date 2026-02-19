@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/lib/permissions";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertTitle, AlertDescription } from "@/components/alert";
 
 
 const settingsNav = [
@@ -114,6 +114,7 @@ export default function SettingsPage() {
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [editingBankAccounts, setEditingBankAccounts] = useState<BankAccount[]>([]);
+  const [editingThemeColors, setEditingThemeColors] = useState<string[]>(['#000000', '#fef08a', '#fef08a', '#22c55e']);
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -137,6 +138,7 @@ export default function SettingsPage() {
       setEditingBusinessEmail(businessProfile.email || '');
       setEditingBusinessPhone(businessProfile.phone || '');
       setEditingBankAccounts(businessProfile.bankAccounts || []);
+      setEditingThemeColors(businessProfile.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e']);
     }
   }, [businessProfile]);
   
@@ -187,6 +189,7 @@ export default function SettingsPage() {
         phone: editingBusinessPhone,
         logoUrl: logoUrl,
         bankAccounts: editingBankAccounts,
+        themeColors: editingThemeColors,
       };
 
       await updateBusinessProfile(profileData);
@@ -210,6 +213,12 @@ export default function SettingsPage() {
 
   const handleBankAccountChange = (id: string, field: keyof BankAccount, value: string) => {
     setEditingBankAccounts(prev => prev.map(a => a.id === id ? { ...a, [field]: value } : a));
+  };
+
+  const handleThemeColorChange = (index: number, value: string) => {
+    const newColors = [...editingThemeColors];
+    newColors[index] = value;
+    setEditingThemeColors(newColors);
   };
 
   // WorkFlow Stage Handlers
@@ -459,6 +468,31 @@ export default function SettingsPage() {
                                     <Trash2 className="mr-2 h-4 w-4" /> Remove Logo
                                 </Button>
                             )}
+                            </div>
+                        </div>
+
+                        <Separator className="my-6" />
+
+                        <div className="space-y-4">
+                            <h3 className="text-lg font-semibold">Print Theme Colors</h3>
+                            <p className="text-sm text-muted-foreground">Select colors to customize your generated PDF documents (Invoices, Quotes, etc.).</p>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <div className="space-y-2">
+                                    <Label>Business Name Color</Label>
+                                    <Input type="color" value={editingThemeColors[0]} onChange={e => handleThemeColorChange(0, e.target.value)} className="h-10 p-1" />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Table Header Background</Label>
+                                    <Input type="color" value={editingThemeColors[1]} onChange={e => handleThemeColorChange(1, e.target.value)} className="h-10 p-1" />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Quote Total Background</Label>
+                                    <Input type="color" value={editingThemeColors[2]} onChange={e => handleThemeColorChange(2, e.target.value)} className="h-10 p-1" />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Invoice Total Background</Label>
+                                    <Input type="color" value={editingThemeColors[3]} onChange={e => handleThemeColorChange(3, e.target.value)} className="h-10 p-1" />
+                                </div>
                             </div>
                         </div>
 

@@ -71,6 +71,7 @@ export type Business = {
     subscriptionEndDate?: string | null;
     subscriptionStartDate?: string | null;
     bankAccounts?: BankAccount[];
+    themeColors?: string[]; // Array of 4 hex colors: Business Name, Table Header BG, Quote Total BG, Invoice Total BG
 }
 
 export type SubscriptionRequest = {

@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -356,7 +355,6 @@ export default function RequisitionsPage() {
     const newItem = item ? { ...item } : { ...EMPTY_REQUISITION_ITEM, id: uid() };
     
     let initialIsManual = true;
-    // Default to 'From Inventory' if there are items and ALL are from inventory.
     if (editingRequisition?.items && editingRequisition.items.length > 0 && editingRequisition.items.every(i => i.inventoryItemId)) {
         initialIsManual = false;
     }
@@ -436,7 +434,6 @@ export default function RequisitionsPage() {
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
     if (manual && editingItem) {
-        // Give a clean slate
         setEditingItem(prev => ({
             ...prev!,
             name: '',
@@ -449,7 +446,6 @@ export default function RequisitionsPage() {
   
   const handleOpenUploadDialog = () => {
     if (!editingRequisition) return;
-    // Always pass the requisition object to the dialog from this page
     setUploadContext({ requisition: editingRequisition });
     setIsUploadDialogOpen(true);
   };
@@ -477,25 +473,45 @@ export default function RequisitionsPage() {
         const pdfWidth = pdf.internal.pageSize.getWidth();
         const pdfHeight = pdf.internal.pageSize.getHeight();
         
+        const margin = 12.7; // 0.5 inch
+        const usableWidth = pdfWidth - (margin * 2);
+        const usableHeight = pdfHeight - (margin * 2);
+        
         const imgProps = pdf.getImageProperties(imgData);
-        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+        const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
         
         let heightLeft = imgHeight;
-        let position = 0;
+        let position = margin;
+        let page = 1;
+
+        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
         
-        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-        heightLeft -= pdfHeight;
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(0, 0, pdfWidth, margin, 'F');
+        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+        pdf.rect(0, 0, margin, pdfHeight, 'F');
+        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+        heightLeft -= usableHeight;
 
         while (heightLeft > 0) {
-            position = heightLeft - imgHeight;
+            position = margin - (page * usableHeight);
             pdf.addPage();
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-            heightLeft -= pdfHeight;
+            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+            
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pdfWidth, margin, 'F');
+            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            pdf.rect(0, 0, margin, pdfHeight, 'F');
+            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+            
+            heightLeft -= usableHeight;
+            page++;
         }
 
         const pdfBlob = pdf.output('blob');
         
-        const fileName = `requisition-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+        const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
         const filePath = `generated_documents/${fileName}`;
 
         await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
@@ -590,7 +606,7 @@ export default function RequisitionsPage() {
   
   const handleAddPayment = () => {
     if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
+    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
     setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
   };
 
@@ -1014,7 +1030,6 @@ export default function RequisitionsPage() {
         </DialogContent>
       </Dialog>
       
-      {/* Add/Edit Item Dialog */}
       <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
           <DialogContent>
               <DialogHeader>
@@ -1151,7 +1166,6 @@ export default function RequisitionsPage() {
         onUploadComplete={handleUploadComplete}
       />
       
-        {/* Print Dialog */}
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
             <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
             <DialogHeader>
@@ -1175,7 +1189,6 @@ export default function RequisitionsPage() {
             </DialogContent>
       </Dialog>
       
-       {/* Preview Dialog */}
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
@@ -1300,7 +1313,6 @@ export default function RequisitionsPage() {
           </DialogContent>
       </Dialog>
 
-       {/* Document Preview Dialog */}
       <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
         <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
             {previewFile && (
@@ -1319,7 +1331,6 @@ export default function RequisitionsPage() {
         </DialogContent>
       </Dialog>
         
-        {/* Add New Vendor Dialog */}
         <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
             <DialogContent>
             <form onSubmit={handleSaveNewVendor}>
