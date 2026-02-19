@@ -63,19 +63,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice') return '';
         if (customInvoiceNumber) return customInvoiceNumber;
-        const jobDate = new Date(jobOrder.date);
-        const mm = format(jobDate, 'MM');
-        const yy = format(jobDate, 'yy');
-        const ourInitials = businessProfile?.name 
-            ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-            : 'OUR';
-        const custInitials = jobOrder.customerName
-            ? jobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-            : 'CUST';
-        const snMatches = jobOrder.jobOrderNumber.match(/\d+$/);
-        const sn = snMatches ? snMatches[0] : '000';
-        return `${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`;
-    }, [type, jobOrder.date, jobOrder.customerName, jobOrder.jobOrderNumber, businessProfile?.name, customInvoiceNumber]);
+        
+        // The Job Number now follows the required sequence by default.
+        return jobOrder.jobOrderNumber;
+    }, [type, jobOrder.jobOrderNumber, customInvoiceNumber]);
     
     const itemsToDisplay = items;
 

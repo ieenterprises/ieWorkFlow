@@ -328,19 +328,35 @@ export default function JobOrdersPage() {
         setSelectedJobOrder(jobOrder);
     };
 
-    const generateNewJobNumber = useCallback(() => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `${currentYear}-JO-`;
+    const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string) => {
+        const date = targetDate ? new Date(targetDate) : new Date();
+        const mm = format(date, 'MM');
+        const yy = format(date, 'yy');
+        
+        const ourInitials = businessProfile?.name 
+            ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+            : 'BUS';
+            
+        const customerToUse = targetCustomerName !== undefined ? targetCustomerName : (editingJobOrder?.customerName || '');
+        const custInitials = customerToUse
+            ? (customerToUse.split(/\s+/).length > 1 
+                ? customerToUse.split(/\s+/).map(w => w[0]).join('').toUpperCase().substring(0, 6)
+                : customerToUse.toUpperCase().replace(/[^A-Z0-9]/g, '').substring(0, 6))
+            : 'CUST';
 
-        const jobNumbersForYear = jobOrders
-            .map(jo => jo.jobOrderNumber)
-            .filter(num => num && num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+        const allSerials = jobOrders
+            .map(jo => {
+                const parts = jo.jobOrderNumber.split('-');
+                const lastPart = parts[parts.length - 1];
+                return parseInt(lastPart, 10);
+            })
             .filter(num => !isNaN(num));
 
-        const maxNumber = jobNumbersForYear.length > 0 ? Math.max(...jobNumbersForYear) : 0;
-        return `${yearPrefix}${(maxNumber + 1).toString().padStart(3, '0')}`;
-    }, [jobOrders]);
+        const maxNumber = allSerials.length > 0 ? Math.max(...allSerials) : 0;
+        const sn = (maxNumber + 1).toString().padStart(3, '0');
+
+        return `${ourInitials}-${custInitials}-${mm}-${yy}-${sn}`;
+    }, [businessProfile?.name, editingJobOrder?.customerName, jobOrders]);
 
     const handleGenerateJobNumber = useCallback(() => {
         setEditingJobOrder(prev => ({...prev, jobOrderNumber: generateNewJobNumber()}));
@@ -812,19 +828,7 @@ export default function JobOrdersPage() {
 
       // Calculate default invoice number if it's an invoice
       if (type === 'Invoice') {
-          const jobDate = new Date(selectedJobOrder.date);
-          const mm = format(jobDate, 'MM');
-          const yy = format(jobDate, 'yy');
-          const ourInitials = businessProfile?.name 
-              ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-              : 'OUR';
-          const custInitials = selectedJobOrder.customerName
-              ? selectedJobOrder.customerName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-              : 'CUST';
-          const snMatches = selectedJobOrder.jobOrderNumber.match(/\d+$/);
-          const sn = snMatches ? snMatches[0] : '000';
-          
-          setCustomInvoiceNumber(`${mm}-${yy}-${ourInitials}-${custInitials}-${sn}`);
+          setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
       } else {
           setCustomInvoiceNumber('');
       }
@@ -1075,7 +1079,14 @@ export default function JobOrdersPage() {
     const handleSelectCustomer = (customerId: string) => {
         const customer = customers.find(c => c.id === customerId);
         if (customer) {
-            setEditingJobOrder(prev => ({ ...prev, customerId: customer.id, customerName: customer.name }));
+            setEditingJobOrder(prev => {
+                if (!prev) return null;
+                let updatedJobNumber = prev.jobOrderNumber;
+                if (!prev.id) {
+                    updatedJobNumber = generateNewJobNumber(customer.name, prev.date);
+                }
+                return { ...prev, customerId: customer.id, customerName: customer.name, jobOrderNumber: updatedJobNumber };
+            });
         }
     };
     
@@ -1098,11 +1109,19 @@ export default function JobOrdersPage() {
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
                 : [...currentNames, customer.name];
+            
+            const updatedCustomerName = newNames.join(', ');
+            
+            let updatedJobNumber = prev.jobOrderNumber;
+            if (!prev.id) {
+                updatedJobNumber = generateNewJobNumber(updatedCustomerName, prev.date);
+            }
     
             return {
                 ...prev,
                 customerId: newIds.join(','),
-                customerName: newNames.join(', '),
+                customerName: updatedCustomerName,
+                jobOrderNumber: updatedJobNumber,
             };
         });
     };
