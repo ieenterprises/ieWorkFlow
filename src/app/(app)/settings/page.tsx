@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/lib/permissions";
-import { Alert, AlertTitle, AlertDescription } from "@/components/alert";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 
 const settingsNav = [

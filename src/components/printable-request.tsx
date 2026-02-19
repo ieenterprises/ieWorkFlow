@@ -146,7 +146,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 <TableHead className="border-r border-black text-black">Item Description</TableHead>
                 <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
                 <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
-                <TableHead className="text-right w-32 text-black">Total Price</TableHead>
+                <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -156,7 +156,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                   <TableCell className="border-r border-black font-medium">{item.name}</TableCell>
                   <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
                   <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price)}</TableCell>
-                  <TableCell className="text-right">{currency}{formatNumber(item.price * item.quantity)}</TableCell>
+                  <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price * item.quantity)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
