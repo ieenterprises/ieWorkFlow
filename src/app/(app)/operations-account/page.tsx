@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState, useRef, useEffect } from "react";
@@ -11,7 +10,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,8 +69,11 @@ export default function OperationsAccountPage() {
         to: endOfMonth(new Date()),
     });
 
-    // 1. Calculate the entire history chronologically to get accurate running balances
-    const allTransactionsWithBalance = useMemo(() => {
+    // Opening Balance State
+    const [manualOpeningBalance, setManualOpeningBalance] = useState<number>(0);
+
+    // 1. Compile all raw transactions
+    const allTransactions = useMemo(() => {
         const expenditures = requests
             .filter(r => !r.isStockRequisition && r.status !== 'Rejected')
             .map(r => ({
@@ -94,30 +96,29 @@ export default function OperationsAccountPage() {
             originalData: t
         }));
 
-        const all = [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-        
-        let runningBalance = 0;
-        return all.map((item) => {
-            runningBalance += (item.credit - item.debit);
-            return { ...item, balance: runningBalance };
-        });
+        return [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }, [requests, operationsTransactions]);
 
-    // 2. Identify the Opening Balance for the selected range
-    const openingBalance = useMemo(() => {
-        if (!dateRange?.from) return 0;
-        const from = new Date(dateRange.from);
-        from.setHours(0, 0, 0, 0);
-        
-        const lastBefore = [...allTransactionsWithBalance].reverse().find(t => new Date(t.date) < from);
-        return lastBefore ? lastBefore.balance : 0;
-    }, [allTransactionsWithBalance, dateRange]);
+    // Function to calculate the actual balance brought forward from history
+    const handleBroughtForward = () => {
+        if (!dateRange?.from) {
+            toast({ title: "Select a range first", description: "Pick a start date to calculate the balance prior to it.", variant: "destructive" });
+            return;
+        }
+        const fromDate = new Date(dateRange.from);
+        fromDate.setHours(0, 0, 0, 0);
 
-    // 3. Filter the rows for display
-    const displayedRows = useMemo(() => {
-        return allTransactionsWithBalance.filter(row => {
+        const priorTransactions = allTransactions.filter(t => new Date(t.date) < fromDate);
+        const bfBalance = priorTransactions.reduce((acc, t) => acc + (t.credit - t.debit), 0);
+        
+        setManualOpeningBalance(bfBalance);
+        toast({ title: "Balance Brought Forward", description: `Opening balance set to ${currency}${bfBalance.toFixed(2)} based on previous history.` });
+    };
+
+    // 2. Filter and calculate running balance for displayed rows
+    const { displayedRows, totals } = useMemo(() => {
+        const filtered = allTransactions.filter(row => {
             const matchesSearch = row.description.toLowerCase().includes(searchQuery.toLowerCase());
-            
             let matchesDate = true;
             if (dateRange?.from) {
                 const rowDate = new Date(row.date);
@@ -126,34 +127,25 @@ export default function OperationsAccountPage() {
                 const to = dateRange.to ? new Date(dateRange.to) : new Date(dateRange.from);
                 const toDate = new Date(to);
                 toDate.setHours(23, 59, 59, 999);
-                
                 matchesDate = isWithinInterval(rowDate, { start: from, end: toDate });
             }
-
             return matchesSearch && matchesDate;
         });
-    }, [allTransactionsWithBalance, searchQuery, dateRange]);
 
-    // 4. Calculate Totals
-    const totals = useMemo(() => {
-        const periodInflow = displayedRows.reduce((acc, row) => acc + row.credit, 0);
-        const periodOutflow = displayedRows.reduce((acc, row) => acc + row.debit, 0);
-        
-        let closingBalance = 0;
-        if (dateRange?.from) {
-            const to = dateRange.to || dateRange.from;
-            const toDate = new Date(to);
-            toDate.setHours(23, 59, 59, 999);
-            const lastInPeriod = [...allTransactionsWithBalance].reverse().find(t => new Date(t.date) <= toDate);
-            closingBalance = lastInPeriod ? lastInPeriod.balance : 0;
-        } else {
-            closingBalance = allTransactionsWithBalance.length > 0 
-                ? allTransactionsWithBalance[allTransactionsWithBalance.length - 1].balance 
-                : 0;
-        }
+        let running = manualOpeningBalance;
+        const rowsWithBalance = filtered.map(row => {
+            running += (row.credit - row.debit);
+            return { ...row, balance: running };
+        });
 
-        return { inflow: periodInflow, outflow: periodOutflow, balance: closingBalance };
-    }, [displayedRows, allTransactionsWithBalance, dateRange]);
+        const periodInflow = filtered.reduce((acc, row) => acc + row.credit, 0);
+        const periodOutflow = filtered.reduce((acc, row) => acc + row.debit, 0);
+
+        return { 
+            displayedRows: rowsWithBalance, 
+            totals: { inflow: periodInflow, outflow: periodOutflow, balance: running } 
+        };
+    }, [allTransactions, searchQuery, dateRange, manualOpeningBalance]);
 
     const handleAddInflow = async () => {
         if (!inflowDesc || inflowAmount <= 0 || !loggedInUser) return;
@@ -233,6 +225,15 @@ export default function OperationsAccountPage() {
             "Balance": row.balance.toFixed(2)
         }));
 
+        // Add opening balance row at start
+        data.unshift({
+            "Date": dateRange?.from ? format(new Date(dateRange.from), 'yyyy-MM-dd') : "",
+            "Particulars": "OPENING BALANCE",
+            "Debit (Outflow)": "",
+            "Credit (Inflow)": "",
+            "Balance": manualOpeningBalance.toFixed(2)
+        });
+
         const csv = Papa.unparse(data);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const fileName = `Operations_Account_Statement_${format(new Date(), 'yyyy-MM-dd')}.csv`;
@@ -292,7 +293,7 @@ export default function OperationsAccountPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Card className="bg-primary/5 border-primary/20">
                     <CardHeader className="pb-2">
-                        <CardDescription>Account Balance</CardDescription>
+                        <CardDescription>Closing Balance</CardDescription>
                         <CardTitle className="text-3xl">{currency}{totals.balance.toFixed(2)}</CardTitle>
                     </CardHeader>
                 </Card>
@@ -358,6 +359,20 @@ export default function OperationsAccountPage() {
                                 </PopoverContent>
                             </Popover>
 
+                            <div className="flex items-center gap-2 border rounded-md px-2 h-9">
+                                <Label htmlFor="opening-bal" className="text-xs whitespace-nowrap text-muted-foreground">Opening Bal:</Label>
+                                <Input 
+                                    id="opening-bal"
+                                    type="number"
+                                    className="h-7 w-24 border-none bg-transparent text-xs font-bold focus-visible:ring-0 px-1"
+                                    value={manualOpeningBalance}
+                                    onChange={(e) => setManualOpeningBalance(parseFloat(e.target.value) || 0)}
+                                />
+                                <Button variant="ghost" size="sm" className="h-7 px-2 text-[10px]" onClick={handleBroughtForward}>
+                                    <ArrowRightLeft className="mr-1 h-3 w-3" /> Brought Fwd
+                                </Button>
+                            </div>
+
                             <Separator orientation="vertical" className="h-8 hidden sm:block" />
 
                             <div className="flex items-center gap-2">
@@ -382,16 +397,14 @@ export default function OperationsAccountPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {!searchQuery && dateRange?.from && (
-                                    <TableRow className="bg-muted/20 italic">
-                                        <TableCell className="text-xs text-muted-foreground">{format(new Date(dateRange.from), 'MMM d, yyyy')}</TableCell>
-                                        <TableCell className="font-medium">OPENING BALANCE</TableCell>
-                                        <TableCell className="text-right">-</TableCell>
-                                        <TableCell className="text-right">-</TableCell>
-                                        <TableCell className="text-right font-bold">{currency}{openingBalance.toFixed(2)}</TableCell>
-                                        <TableCell className="text-right"></TableCell>
-                                    </TableRow>
-                                )}
+                                <TableRow className="bg-muted/20 italic">
+                                    <TableCell className="text-xs text-muted-foreground">{dateRange?.from ? format(new Date(dateRange.from), 'MMM d, yyyy') : "-"}</TableCell>
+                                    <TableCell className="font-medium">OPENING BALANCE</TableCell>
+                                    <TableCell className="text-right">-</TableCell>
+                                    <TableCell className="text-right">-</TableCell>
+                                    <TableCell className="text-right font-bold">{currency}{manualOpeningBalance.toFixed(2)}</TableCell>
+                                    <TableCell className="text-right"></TableCell>
+                                </TableRow>
                                 {displayedRows.length > 0 ? displayedRows.map((row) => (
                                     <TableRow key={row.id}>
                                         <TableCell className="text-xs text-muted-foreground">{format(new Date(row.date), 'MMM d, yyyy')}</TableCell>
