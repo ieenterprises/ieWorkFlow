@@ -1,17 +1,16 @@
-
 "use client";
 
-import { useMemo, useState, useRef } from "react";
-import { format } from "date-fns";
+import { useMemo, useState, useRef, useEffect } from "react";
+import { format, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
 import Papa from "papaparse";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { PageHeader } from "@/components/page-header";
 import { useSettings } from "@/hooks/use-settings";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Banknote, FileText } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +21,10 @@ import { PrintableRequest } from "@/components/printable-request";
 import { Request } from "@/lib/types";
 import { useRouter, usePathname } from "next/navigation";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import { cn } from "@/lib/utils";
+import { DateRange } from "react-day-picker";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -59,9 +62,15 @@ export default function OperationsAccountPage() {
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
 
+    // Filter & Search State
+    const [searchQuery, setSearchQuery] = useState("");
+    const [dateRange, setDateRange] = useState<DateRange | undefined>({
+        from: startOfMonth(new Date()),
+        to: endOfMonth(new Date()),
+    });
+
     const statementRows = useMemo(() => {
-        // Automatic posting: All expenditure requests that are not Stock Requisitions
-        // We include more statuses for full transparency, excluding only Rejected ones.
+        // 1. Gather all transactions
         const expenditures = requests
             .filter(r => !r.isStockRequisition && r.status !== 'Rejected')
             .map(r => ({
@@ -74,7 +83,6 @@ export default function OperationsAccountPage() {
                 originalData: r
             }));
 
-        // Manual inflows
         const manualInflows = operationsTransactions.map(t => ({
             id: t.id,
             date: t.date,
@@ -87,14 +95,33 @@ export default function OperationsAccountPage() {
 
         const all = [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         
+        // 2. Calculate running balance for ALL history
         let runningBalance = 0;
-        const processed = all.map((item, index) => {
+        const allWithBalance = all.map((item, index) => {
             runningBalance += (item.credit - item.debit);
-            return { ...item, sn: index + 1, balance: runningBalance };
+            return { ...item, balance: runningBalance };
         });
 
-        return processed.reverse(); // Latest at top
-    }, [requests, operationsTransactions]);
+        // 3. Filter by Search and Date Range
+        const filtered = allWithBalance.filter(row => {
+            const matchesSearch = row.description.toLowerCase().includes(searchQuery.toLowerCase());
+            
+            let matchesDate = true;
+            if (dateRange?.from) {
+                const rowDate = new Date(row.date);
+                const from = new Date(dateRange.from);
+                from.setHours(0, 0, 0, 0);
+                const to = dateRange.to ? new Date(dateRange.to) : new Date(dateRange.from);
+                to.setHours(23, 59, 59, 999);
+                
+                matchesDate = isWithinInterval(rowDate, { start: from, end: to });
+            }
+
+            return matchesSearch && matchesDate;
+        });
+
+        return filtered.reverse(); // Latest at top for viewing
+    }, [requests, operationsTransactions, searchQuery, dateRange]);
 
     const totals = useMemo(() => {
         const inflow = statementRows.reduce((acc, row) => acc + row.credit, 0);
@@ -127,7 +154,6 @@ export default function OperationsAccountPage() {
         if (!outflowDesc || outflowAmount <= 0 || !loggedInUser) return;
         setIsSaving(true);
         try {
-            // Create a completed request so it posts immediately
             const reqData: Omit<Request, 'id' | 'businessId'> = {
                 description: outflowDesc,
                 totalCost: outflowAmount,
@@ -174,7 +200,6 @@ export default function OperationsAccountPage() {
         if (!loggedInUser?.businessId) return;
         
         const data = statementRows.map(row => ({
-            "S/N": row.sn,
             "Date": format(new Date(row.date), 'yyyy-MM-dd'),
             "Particulars": row.description,
             "Debit (Outflow)": row.debit > 0 ? row.debit.toFixed(2) : "",
@@ -241,19 +266,19 @@ export default function OperationsAccountPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Card className="bg-primary/5 border-primary/20">
                     <CardHeader className="pb-2">
-                        <CardDescription>Current Balance</CardDescription>
+                        <CardDescription>Statement Balance</CardDescription>
                         <CardTitle className="text-3xl">{currency}{totals.balance.toFixed(2)}</CardTitle>
                     </CardHeader>
                 </Card>
                 <Card className="bg-green-500/5 border-green-500/20">
                     <CardHeader className="pb-2">
-                        <CardDescription>Total Inflow (Credits)</CardDescription>
+                        <CardDescription>Range Inflow (Credits)</CardDescription>
                         <CardTitle className="text-3xl text-green-600">+{currency}{totals.inflow.toFixed(2)}</CardTitle>
                     </CardHeader>
                 </Card>
                 <Card className="bg-red-500/5 border-red-500/20">
                     <CardHeader className="pb-2">
-                        <CardDescription>Total Outflow (Debits)</CardDescription>
+                        <CardDescription>Range Outflow (Debits)</CardDescription>
                         <CardTitle className="text-3xl text-red-600">-{currency}{totals.outflow.toFixed(2)}</CardTitle>
                     </CardHeader>
                 </Card>
@@ -261,15 +286,59 @@ export default function OperationsAccountPage() {
 
             <Card>
                 <CardHeader>
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                        <div>
+                    <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                        <div className="flex-1">
                             <CardTitle>Account Statement</CardTitle>
-                            <CardDescription>Recent transactions sorted by date.</CardDescription>
+                            <CardDescription>Viewing transactions for {dateRange?.from ? format(dateRange.from, 'MMM yyyy') : 'selected period'}.</CardDescription>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="outline" size="sm" onClick={handleExportExcel}><FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel</Button>
-                            <Button size="sm" onClick={() => setIsInflowDialogOpen(true)} className="bg-green-600 hover:bg-green-700 text-white"><ArrowUpCircle className="mr-2 h-4 w-4" /> Add Inflow</Button>
-                            <Button size="sm" onClick={() => setIsOutflowDialogOpen(true)} variant="destructive"><ArrowDownCircle className="mr-2 h-4 w-4" /> Add Outflow</Button>
+                        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+                            <div className="relative flex-1 min-w-[200px]">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <Input 
+                                    placeholder="Search particulars..." 
+                                    className="pl-9 h-9" 
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                />
+                            </div>
+                            
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                    <Button variant="outline" size="sm" className="h-9 justify-start text-left font-normal min-w-[240px]">
+                                        <CalendarIcon className="mr-2 h-4 w-4" />
+                                        {dateRange?.from ? (
+                                            dateRange.to ? (
+                                                <>
+                                                    {format(dateRange.from, "LLL dd, y")} -{" "}
+                                                    {format(dateRange.to, "LLL dd, y")}
+                                                </>
+                                            ) : (
+                                                format(dateRange.from, "LLL dd, y")
+                                            )
+                                        ) : (
+                                            <span>Pick a date range</span>
+                                        )}
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0" align="end">
+                                    <Calendar
+                                        initialFocus
+                                        mode="range"
+                                        defaultMonth={dateRange?.from}
+                                        selected={dateRange}
+                                        onSelect={setDateRange}
+                                        numberOfMonths={2}
+                                    />
+                                </PopoverContent>
+                            </Popover>
+
+                            <Separator orientation="vertical" className="h-8 hidden sm:block" />
+
+                            <div className="flex items-center gap-2">
+                                <Button variant="outline" size="sm" onClick={handleExportExcel} className="h-9"><FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel</Button>
+                                <Button size="sm" onClick={() => setIsInflowDialogOpen(true)} className="bg-green-600 hover:bg-green-700 text-white h-9"><ArrowUpCircle className="mr-2 h-4 w-4" /> Add Inflow</Button>
+                                <Button size="sm" onClick={() => setIsOutflowDialogOpen(true)} variant="destructive" className="h-9"><ArrowDownCircle className="mr-2 h-4 w-4" /> Add Outflow</Button>
+                            </div>
                         </div>
                     </div>
                 </CardHeader>
@@ -278,7 +347,6 @@ export default function OperationsAccountPage() {
                         <Table>
                             <TableHeader className="bg-muted/50">
                                 <TableRow>
-                                    <TableHead className="w-16">S/N</TableHead>
                                     <TableHead className="w-32">Date</TableHead>
                                     <TableHead>Particulars / Description</TableHead>
                                     <TableHead className="text-right w-32">Debit (Outflow)</TableHead>
@@ -290,7 +358,6 @@ export default function OperationsAccountPage() {
                             <TableBody>
                                 {statementRows.length > 0 ? statementRows.map((row) => (
                                     <TableRow key={row.id}>
-                                        <TableCell>{row.sn}</TableCell>
                                         <TableCell className="text-xs text-muted-foreground">{format(new Date(row.date), 'MMM d, yyyy')}</TableCell>
                                         <TableCell className="font-medium">{row.description}</TableCell>
                                         <TableCell className="text-right text-red-600">{row.debit > 0 ? `(${currency}${row.debit.toFixed(2)})` : ""}</TableCell>
@@ -306,7 +373,7 @@ export default function OperationsAccountPage() {
                                         </TableCell>
                                     </TableRow>
                                 )) : (
-                                    <TableRow><TableCell colSpan={7} className="h-24 text-center">No transactions found.</TableCell></TableRow>
+                                    <TableRow><TableCell colSpan={6} className="h-24 text-center">No transactions found for the selected criteria.</TableCell></TableRow>
                                 )}
                             </TableBody>
                         </Table>
