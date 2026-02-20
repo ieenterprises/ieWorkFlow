@@ -97,7 +97,7 @@ export default function OperationsAccountPage() {
         
         // 2. Calculate running balance for ALL history
         let runningBalance = 0;
-        const allWithBalance = all.map((item, index) => {
+        const allWithBalance = all.map((item) => {
             runningBalance += (item.credit - item.debit);
             return { ...item, balance: runningBalance };
         });
@@ -112,15 +112,17 @@ export default function OperationsAccountPage() {
                 const from = new Date(dateRange.from);
                 from.setHours(0, 0, 0, 0);
                 const to = dateRange.to ? new Date(dateRange.to) : new Date(dateRange.from);
-                to.setHours(23, 59, 59, 999);
+                const toDate = new Date(to);
+                toDate.setHours(23, 59, 59, 999);
                 
-                matchesDate = isWithinInterval(rowDate, { start: from, end: to });
+                matchesDate = isWithinInterval(rowDate, { start: from, end: toDate });
             }
 
             return matchesSearch && matchesDate;
         });
 
-        return filtered.reverse(); // Latest at top for viewing
+        // Return in chronological order (oldest first)
+        return filtered;
     }, [requests, operationsTransactions, searchQuery, dateRange]);
 
     const totals = useMemo(() => {
