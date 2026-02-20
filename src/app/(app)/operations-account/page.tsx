@@ -1,0 +1,406 @@
+
+"use client";
+
+import { useMemo, useState, useRef } from "react";
+import { format } from "date-fns";
+import Papa from "papaparse";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
+import { PageHeader } from "@/components/page-header";
+import { useSettings } from "@/hooks/use-settings";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Banknote, FileText } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
+import { Separator } from "@/components/ui/separator";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { PrintableRequest } from "@/components/printable-request";
+import { Request } from "@/lib/types";
+import { useRouter, usePathname } from "next/navigation";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+
+const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+export default function OperationsAccountPage() {
+    const { 
+        requests, 
+        operationsTransactions, 
+        currency, 
+        loggedInUser, 
+        addOperationsTransaction, 
+        deleteOperationsTransaction,
+        addRequest,
+        deleteRequest
+    } = useSettings();
+    
+    const { toast } = useToast();
+    const router = useRouter();
+    const pathname = usePathname();
+
+    const [isInflowDialogOpen, setIsInflowDialogOpen] = useState(false);
+    const [isOutflowDialogOpen, setIsOutflowDialogOpen] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+    
+    const [inflowDesc, setInflowDesc] = useState("");
+    const [inflowAmount, setInflowAmount] = useState(0);
+    const [inflowDate, setInflowDate] = useState(new Date().toISOString().split('T')[0]);
+
+    const [outflowDesc, setOutflowDesc] = useState("");
+    const [outflowAmount, setOutflowAmount] = useState(0);
+    const [outflowDate, setOutflowDate] = useState(new Date().toISOString().split('T')[0]);
+    const [outflowVendor, setOutflowVendor] = useState("");
+
+    const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+    const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
+    const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+    const printRef = useRef<HTMLDivElement>(null);
+
+    const statementRows = useMemo(() => {
+        // Automatic posting: All expenditure requests that are approved or completed
+        const expenditures = requests
+            .filter(r => !r.isStockRequisition && (r.status === 'Approved' || r.status === 'Completed'))
+            .map(r => ({
+                id: r.id,
+                date: r.date,
+                description: r.description || 'Expenditure',
+                debit: r.totalCost,
+                credit: 0,
+                type: 'Request' as const,
+                originalData: r
+            }));
+
+        // Manual inflows
+        const manualInflows = operationsTransactions.map(t => ({
+            id: t.id,
+            date: t.date,
+            description: t.description,
+            debit: 0,
+            credit: t.amount,
+            type: 'Inflow' as const,
+            originalData: t
+        }));
+
+        const all = [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        
+        let runningBalance = 0;
+        const processed = all.map((item, index) => {
+            runningBalance += (item.credit - item.debit);
+            return { ...item, sn: index + 1, balance: runningBalance };
+        });
+
+        return processed.reverse(); // Latest at top
+    }, [requests, operationsTransactions]);
+
+    const totals = useMemo(() => {
+        const inflow = statementRows.reduce((acc, row) => acc + row.credit, 0);
+        const outflow = statementRows.reduce((acc, row) => acc + row.debit, 0);
+        return { inflow, outflow, balance: inflow - outflow };
+    }, [statementRows]);
+
+    const handleAddInflow = async () => {
+        if (!inflowDesc || inflowAmount <= 0 || !loggedInUser) return;
+        setIsSaving(true);
+        try {
+            await addOperationsTransaction({
+                date: new Date(inflowDate).toISOString(),
+                description: inflowDesc,
+                amount: inflowAmount,
+                type: 'Inflow',
+                userId: loggedInUser.id,
+            });
+            toast({ title: "Inflow Recorded", description: "The funds have been added to the account." });
+            setIsInflowDialogOpen(false);
+            setInflowDesc(""); setInflowAmount(0);
+        } catch (error: any) {
+            toast({ title: "Error", description: error.message, variant: "destructive" });
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleAddOutflow = async () => {
+        if (!outflowDesc || outflowAmount <= 0 || !loggedInUser) return;
+        setIsSaving(true);
+        try {
+            // Create an approved request so it posts immediately
+            const reqData: Omit<Request, 'id' | 'businessId'> = {
+                description: outflowDesc,
+                totalCost: outflowAmount,
+                date: new Date(outflowDate).toISOString(),
+                status: 'Completed',
+                items: [{
+                    id: uid(),
+                    name: outflowDesc,
+                    quantity: 1,
+                    price: outflowAmount,
+                    inventoryItemId: null
+                }],
+                vendorName: outflowVendor,
+                requestedById: loggedInUser.id,
+                isStockRequisition: false,
+                paymentStatus: 'Fully Paid',
+                payments: [{ id: uid(), amount: outflowAmount, date: new Date(outflowDate).toISOString(), method: 'Cash' }]
+            };
+            await addRequest(reqData);
+            toast({ title: "Outflow Recorded", description: "The expenditure has been posted." });
+            setIsOutflowDialogOpen(false);
+            setOutflowDesc(""); setOutflowAmount(0); setOutflowVendor("");
+        } catch (error: any) {
+            toast({ title: "Error", description: error.message, variant: "destructive" });
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleDeleteRow = async (row: any) => {
+        try {
+            if (row.type === 'Inflow') {
+                await deleteOperationsTransaction(row.id);
+            } else {
+                await deleteRequest(row.id);
+            }
+            toast({ title: "Transaction Deleted", variant: "destructive" });
+        } catch (error: any) {
+            toast({ title: "Error", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handleExportExcel = async () => {
+        if (!loggedInUser?.businessId) return;
+        
+        const data = statementRows.map(row => ({
+            "S/N": row.sn,
+            "Date": format(new Date(row.date), 'yyyy-MM-dd'),
+            "Particulars": row.description,
+            "Debit (Outflow)": row.debit > 0 ? row.debit.toFixed(2) : "",
+            "Credit (Inflow)": row.credit > 0 ? row.credit.toFixed(2) : "",
+            "Balance": row.balance.toFixed(2)
+        }));
+
+        const csv = Papa.unparse(data);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const fileName = `Operations_Account_Statement_${format(new Date(), 'yyyy-MM-dd')}.csv`;
+        
+        try {
+            const file = new File([blob], fileName, { type: 'text/csv' });
+            await uploadFile(loggedInUser.businessId, 'generated_documents', file, () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, `generated_documents/${fileName}`);
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+        } catch (error: any) {
+            toast({ title: "Export Failed", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handlePrintExpenditure = (req: Request) => {
+        setRequisitionToPrint(req);
+        setIsPrintDialogOpen(true);
+    };
+
+    const handleGeneratePdf = async () => {
+        if (!printRef.current || !requisitionToPrint || !loggedInUser?.businessId) return;
+        setIsGeneratingPdf(true);
+        try {
+            const content = printRef.current;
+            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+            const margin = 12.7; // 0.5 inch
+            const usableWidth = pdfWidth - (margin * 2);
+            const imgProps = pdf.getImageProperties(imgData);
+            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+            
+            pdf.addImage(imgData, 'PNG', margin, margin, usableWidth, imgHeight);
+            const pdfBlob = pdf.output('blob');
+            const fileName = `expenditure-${requisitionToPrint.id.substring(0, 7)}.pdf`;
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, `generated_documents/${fileName}`);
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+        } catch (error: any) {
+            toast({ title: "Error", description: error.message, variant: "destructive" });
+        } finally {
+            setIsGeneratingPdf(false);
+            setIsPrintDialogOpen(false);
+        }
+    };
+
+    return (
+        <div className="space-y-8">
+            <PageHeader title="Operations Account" description="Track account inflows and expenditures for full transparency." />
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Card className="bg-primary/5 border-primary/20">
+                    <CardHeader className="pb-2">
+                        <CardDescription>Current Balance</CardDescription>
+                        <CardTitle className="text-3xl">{currency}{totals.balance.toFixed(2)}</CardTitle>
+                    </CardHeader>
+                </Card>
+                <Card className="bg-green-500/5 border-green-500/20">
+                    <CardHeader className="pb-2">
+                        <CardDescription>Total Inflow (Credits)</CardDescription>
+                        <CardTitle className="text-3xl text-green-600">+{currency}{totals.inflow.toFixed(2)}</CardTitle>
+                    </CardHeader>
+                </Card>
+                <Card className="bg-red-500/5 border-red-500/20">
+                    <CardHeader className="pb-2">
+                        <CardDescription>Total Outflow (Debits)</CardDescription>
+                        <CardTitle className="text-3xl text-red-600">-{currency}{totals.outflow.toFixed(2)}</CardTitle>
+                    </CardHeader>
+                </Card>
+            </div>
+
+            <Card>
+                <CardHeader>
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div>
+                            <CardTitle>Account Statement</CardTitle>
+                            <CardDescription>Recent transactions sorted by date.</CardDescription>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="outline" size="sm" onClick={handleExportExcel}><FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel</Button>
+                            <Button size="sm" onClick={() => setIsInflowDialogOpen(true)} className="bg-green-600 hover:bg-green-700 text-white"><ArrowUpCircle className="mr-2 h-4 w-4" /> Add Inflow</Button>
+                            <Button size="sm" onClick={() => setIsOutflowDialogOpen(true)} variant="destructive"><ArrowDownCircle className="mr-2 h-4 w-4" /> Add Outflow</Button>
+                        </div>
+                    </div>
+                </CardHeader>
+                <CardContent>
+                    <div className="rounded-md border overflow-hidden">
+                        <Table>
+                            <TableHeader className="bg-muted/50">
+                                <TableRow>
+                                    <TableHead className="w-16">S/N</TableHead>
+                                    <TableHead className="w-32">Date</TableHead>
+                                    <TableHead>Particulars / Description</TableHead>
+                                    <TableHead className="text-right w-32">Debit (Outflow)</TableHead>
+                                    <TableHead className="text-right w-32">Credit (Inflow)</TableHead>
+                                    <TableHead className="text-right w-40">Running Balance</TableHead>
+                                    <TableHead className="text-right w-20">Actions</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {statementRows.length > 0 ? statementRows.map((row) => (
+                                    <TableRow key={row.id}>
+                                        <TableCell>{row.sn}</TableCell>
+                                        <TableCell className="text-xs text-muted-foreground">{format(new Date(row.date), 'MMM d, yyyy')}</TableCell>
+                                        <TableCell className="font-medium">{row.description}</TableCell>
+                                        <TableCell className="text-right text-red-600">{row.debit > 0 ? `(${currency}${row.debit.toFixed(2)})` : ""}</TableCell>
+                                        <TableCell className="text-right text-green-600">{row.credit > 0 ? `${currency}${row.credit.toFixed(2)}` : ""}</TableCell>
+                                        <TableCell className="text-right font-bold">{currency}{row.balance.toFixed(2)}</TableCell>
+                                        <TableCell className="text-right">
+                                            <div className="flex justify-end gap-1">
+                                                {row.type === 'Request' && (
+                                                    <Button variant="ghost" size="icon" onClick={() => handlePrintExpenditure(row.originalData as Request)} title="Print Expenditure"><Printer className="h-4 w-4" /></Button>
+                                                )}
+                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteRow(row)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                )) : (
+                                    <TableRow><TableCell colSpan={7} className="h-24 text-center">No transactions found.</TableCell></TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            {/* Inflow Dialog */}
+            <Dialog open={isInflowDialogOpen} onOpenChange={setIsInflowDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Record Funds Received</DialogTitle>
+                        <DialogDescription>Add an inflow to the operations account (e.g., money sent by the MD).</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="inflow-date">Date</Label>
+                            <Input id="inflow-date" type="date" value={inflowDate} onChange={(e) => setInflowDate(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="inflow-desc">Description</Label>
+                            <Input id="inflow-desc" placeholder="e.g., Fund transfer from MD" value={inflowDesc} onChange={(e) => setInflowDesc(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="inflow-amount">Amount ({currency})</Label>
+                            <Input id="inflow-amount" type="number" step="0.01" value={inflowAmount || ""} onChange={(e) => setInflowAmount(parseFloat(e.target.value) || 0)} />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsInflowDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleAddInflow} disabled={isSaving} className="bg-green-600 hover:bg-green-700">
+                            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowUpCircle className="mr-2 h-4 w-4" />}
+                            Record Inflow
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Outflow Dialog */}
+            <Dialog open={isOutflowDialogOpen} onOpenChange={setIsOutflowDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Record Quick Expenditure</DialogTitle>
+                        <DialogDescription>Manually record an outflow from the account.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="outflow-date">Date</Label>
+                            <Input id="outflow-date" type="date" value={outflowDate} onChange={(e) => setOutflowDate(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="outflow-desc">Description</Label>
+                            <Input id="outflow-desc" placeholder="e.g., Diesel purchase for generator" value={outflowDesc} onChange={(e) => setOutflowDesc(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="outflow-vendor">Recipient / Vendor (Optional)</Label>
+                            <Input id="outflow-vendor" placeholder="e.g., Total Filling Station" value={outflowVendor} onChange={(e) => setOutflowVendor(e.target.value)} />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="outflow-amount">Amount ({currency})</Label>
+                            <Input id="outflow-amount" type="number" step="0.01" value={outflowAmount || ""} onChange={(e) => setOutflowAmount(parseFloat(e.target.value) || 0)} />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsOutflowDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleAddOutflow} disabled={isSaving} variant="destructive">
+                            {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowDownCircle className="mr-2 h-4 w-4" />}
+                            Record Expenditure
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Print Dialog */}
+            <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+                <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+                    <DialogHeader>
+                        <DialogTitle>Print Expenditure Record</DialogTitle>
+                    </DialogHeader>
+                    <div className="flex-1 min-h-0">
+                        <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                            <div className="flex justify-center">
+                                {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" />}
+                            </div>
+                        </ScrollArea>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileText className="mr-2 h-4 w-4"/>}
+                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}

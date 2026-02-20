@@ -1,12 +1,11 @@
 
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group } from "@/lib/types";
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group, OperationsTransaction } from "@/lib/types";
+import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
@@ -79,6 +78,7 @@ type SettingsContextType = {
     tasks: Task[];
     notes: Note[];
     assetReports: AssetReport[];
+    operationsTransactions: OperationsTransaction[];
     sales: Sale[];
     reservations: Reservation[];
     debts: Debt[];
@@ -137,6 +137,8 @@ type SettingsContextType = {
     deleteGeneralJournalLedgerEntry: (id: string) => Promise<void>;
     addGroup: (group: Omit<Group, 'id' | 'businessId'>) => Promise<void>;
     addJobOrder: (jobOrder: Omit<JobOrder, 'id' | 'businessId'>) => Promise<void>;
+    addOperationsTransaction: (transaction: Omit<OperationsTransaction, 'id' | 'businessId'>) => Promise<void>;
+    deleteOperationsTransaction: (id: string) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
     addComplaint: (complaint: Omit<Complaint, 'id' | 'businessId'>) => Promise<void>;
     updateComplaint: (id: string, complaint: Partial<Complaint>) => Promise<void>;
@@ -273,6 +275,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [tasks, setTasksState] = useState<Task[]>([]);
     const [notes, setNotesState] = useState<Note[]>([]);
     const [assetReports, setAssetReportsState] = useState<AssetReport[]>([]);
+    const [operationsTransactions, setOperationsTransactionsState] = useState<OperationsTransaction[]>([]);
     const [sales, setSalesState] = useState<Sale[]>([]);
     const [reservations, setReservationsState] = useState<Reservation[]>([]);
     const [debts, setDebtsState] = useState<Debt[]>([]);
@@ -549,6 +552,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         reminders: setRemindersState,
                         tasks: setTasksState,
                         asset_reports: setAssetReportsState,
+                        operations_account: setOperationsTransactionsState,
                         sales: setSalesState,
                         reservations: setReservationsState,
                         open_tickets: setOpenTicketsState,
@@ -612,7 +616,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setReceiptSettingsState, setPaymentTypesState, setTaxesState, setUsersState, setDepartmentsState, setGroupsState,
                     setProductsState, setInventoryState, setInventoryCategoriesState, setExpenseCategoriesState, setRequestsState, setGeneralJournalLedgerEntriesState,
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
-                    setNotesState, setAssetReportsState,
+                    setNotesState, setAssetReportsState, setOperationsTransactionsState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
                     setShiftsState, setAccessCodes, 
                 ];
@@ -939,6 +943,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addCertificateStatusOption = addDocFactory('certificate_status_options');
     const updateCertificateStatusOption = updateDocFactory('certificate_status_options');
     const deleteCertificateStatusOption = deleteDocFactory('certificate_status_options');
+    const addOperationsTransaction = addDocFactory('operations_account');
+    const deleteOperationsTransaction = deleteDocFactory('operations_account');
     
     const createSetter = <T extends {id?: string}>(collectionName: string, localSetter: React.Dispatch<React.SetStateAction<T[]>>) => 
         (value: React.SetStateAction<T[]>) => {
@@ -1101,6 +1107,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         deleteRequest,
         addGeneralJournalLedgerEntry, updateGeneralJournalLedgerEntry, deleteGeneralJournalLedgerEntry,
         addJobOrder,
+        addOperationsTransaction,
+        deleteOperationsTransaction,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
         suppliers, addSupplier, updateSupplier, deleteSupplier,
         jobOrders, setJobOrders: setJobOrdersState,
@@ -1109,6 +1117,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         tasks, addTask, updateTask,
         notes, setNotes: setNotesState, addNote, deleteNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
+        operationsTransactions,
         sales, setSales,
         reservations, setReservations,
         debts, setDebts,
@@ -1158,15 +1167,3 @@ export function useSettings() {
     }
     return context;
 }
-
-    
-
-    
-
-    
-
-
-
-
-  
-

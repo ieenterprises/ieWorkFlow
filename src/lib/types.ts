@@ -399,6 +399,16 @@ export type AccessCode = {
   businessId: string;
 };
 
+export type OperationsTransaction = {
+  id: string;
+  businessId: string;
+  date: string;
+  description: string;
+  amount: number;
+  type: 'Inflow';
+  userId: string;
+};
+
 export type Category = Database['public']['Tables']['categories']['Row'] & { businessId: string };
 export type Product = Omit<Database['public']['Tables']['products']['Row'], 'price' | 'stock'> & { 
   businessId: string;
@@ -620,7 +630,7 @@ export type Database = {
           name?: string
           phone?: string | null
           address?: string | null
-          businessId?: string
+          businessId: string
         }
         Relationships: []
       }
