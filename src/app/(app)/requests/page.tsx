@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -29,7 +30,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -126,6 +127,7 @@ export default function RequestsPage() {
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -535,6 +537,42 @@ export default function RequestsPage() {
     }
   };
 
+  const handleGenerateExcel = async () => {
+    if (!printRef.current || !requisitionToPrint) return;
+    
+    setIsGeneratingExcel(true);
+    try {
+        const content = printRef.current.innerHTML;
+        const excelHeader = `
+            <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+            <head>
+                <meta charset="utf-8">
+                <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+                <style>
+                    table { border-collapse: collapse; width: 100%; }
+                    th, td { border: 1px solid black; padding: 5px; }
+                    .no-border { border: none; }
+                </style>
+            </head>
+            <body>${content}</body>
+            </html>
+        `;
+        const blob = new Blob([excelHeader], { type: 'application/vnd.ms-excel' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `Request-${requisitionToPrint.id.substring(0,7)}.xls`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast({ title: "Excel Downloaded", description: "Your request has been exported to Excel." });
+    } catch (error: any) {
+        toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
+    } finally {
+        setIsGeneratingExcel(false);
+    }
+  };
+
   const handleExportTemplate = () => {
     const headers = ["Item Name", "Quantity", "Unit Price", "Total Price"];
     const csv = Papa.unparse([headers]);
@@ -830,7 +868,7 @@ export default function RequestsPage() {
                                                     key={jo.id}
                                                     value={`${jo.jobOrderNumber} ${jo.customerName}`}
                                                     onSelect={() => {
-                                                        setEditingRequisition(prev => ({prev, jobOrderId: jo.id}));
+                                                        setEditingRequisition(prev => ({...prev, jobOrderId: jo.id}));
                                                         setJobOrderPopover(false);
                                                     }}
                                                 >
@@ -977,8 +1015,14 @@ export default function RequestsPage() {
                     )}
                 </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
+            <DialogFooter className="flex-col sm:flex-row gap-2">
+                <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
+                    <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel || !editingRequisition?.id}>
+                        {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
+                        Download Excel
+                    </Button>
+                </div>
                 <Button onClick={handleSaveRequisition}>Save Requisition</Button>
             </DialogFooter>
             </>
@@ -1135,8 +1179,14 @@ export default function RequestsPage() {
                 </div>
                 </ScrollArea>
             </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+            <DialogFooter className="flex-col sm:flex-row gap-2">
+                <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                    <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
+                        {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
+                        Download Excel
+                    </Button>
+                </div>
                 <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
                     {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
                     {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
@@ -1287,7 +1337,6 @@ export default function RequestsPage() {
         </DialogContent>
       </Dialog>
         
-        {/* Add New Vendor Dialog */}
         <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
             <DialogContent>
             <form onSubmit={handleSaveNewVendor}>

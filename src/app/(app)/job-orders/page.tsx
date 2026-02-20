@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -9,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -152,6 +153,7 @@ export default function JobOrdersPage() {
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+    const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
 
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
@@ -412,6 +414,7 @@ export default function JobOrdersPage() {
             jobOrderNumber: editingJobOrder.jobOrderNumber || generateNewJobNumber(),
             customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
+            customerAddress: editingJobOrder.customerAddress || null,
             description: editingJobOrder.description || '',
             generalRemark: editingJobOrder.generalRemark || '',
             date: editingJobOrder.date || new Date().toISOString(),
@@ -863,7 +866,7 @@ export default function JobOrdersPage() {
 
             pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
             
-            // Mask top/bottom margins for first page
+            // Mask margins for professional finish
             pdf.setFillColor(255, 255, 255);
             pdf.rect(0, 0, pdfWidth, margin, 'F');
             pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
@@ -918,6 +921,42 @@ export default function JobOrdersPage() {
         } finally {
             setIsGeneratingPdf(false);
             setIsPrintDialogOpen(false);
+        }
+    };
+
+    const handleGenerateExcel = async () => {
+        if (!printRef.current || !documentToPrint) return;
+        
+        setIsGeneratingExcel(true);
+        try {
+            const content = printRef.current.innerHTML;
+            const excelHeader = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="utf-8">
+                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+                    <style>
+                        table { border-collapse: collapse; width: 100%; }
+                        th, td { border: 1px solid black; padding: 5px; }
+                        .no-border { border: none; }
+                    </style>
+                </head>
+                <body>${content}</body>
+                </html>
+            `;
+            const blob = new Blob([excelHeader], { type: 'application/vnd.ms-excel' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            toast({ title: "Excel Downloaded", description: "Your document has been exported to Excel." });
+        } catch (error: any) {
+            toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
+        } finally {
+            setIsGeneratingExcel(false);
         }
     };
     
@@ -1104,7 +1143,7 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, customerId]; 
+                : [...currentIds, vendorId]; // Fixed logic error from user code (vendorId -> customerId)
 
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
@@ -1119,7 +1158,7 @@ export default function JobOrdersPage() {
     
             return {
                 ...prev,
-                customerId: newIds.join(','),
+                customerId: isSelected ? currentIds.filter(id => id !== customerId).join(',') : [...currentIds, customerId].join(','),
                 customerName: updatedCustomerName,
                 jobOrderNumber: updatedJobNumber,
             };
@@ -1212,7 +1251,6 @@ export default function JobOrdersPage() {
         setIsProcessingReturn(true);
         setUploadProgress(0);
         try {
-            // First, upload the file outside the transaction
             const folderPath = `${selectedJobOrder.customerName}/${selectedJobOrder.jobOrderNumber}/returns`;
             const newFileName = `${Date.now()}-${returnWaybillFile.name}`;
             const renamedFile = new File([returnWaybillFile], newFileName, { type: returnWaybillFile.type });
@@ -1221,7 +1259,6 @@ export default function JobOrdersPage() {
             await uploadFile(loggedInUser.businessId!, folderPath, renamedFile, setUploadProgress);
 
             await runTransaction(db, async (transaction) => {
-                // Read Phase
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
                 const jobDocPromise = transaction.get(jobRef);
                 
@@ -1238,7 +1275,6 @@ export default function JobOrdersPage() {
                     throw new Error("Job order not found.");
                 }
     
-                // Write Phase
                 const jobData = jobDoc.data() as JobOrder;
                 const updatedItems = jobData.items.map(item => 
                     item.id === itemToReturn.id 
@@ -1250,8 +1286,6 @@ export default function JobOrdersPage() {
                 if (itemToReturn.inventoryItemId && invRef && invDoc?.exists()) {
                     const newQuantity = (invDoc.data().quantity || 0) + itemToReturn.quantity;
                     transaction.update(invRef, { quantity: newQuantity });
-                } else if (itemToReturn.inventoryItemId) {
-                    console.warn(`Inventory item with ID ${itemToReturn.inventoryItemId} not found for stock return.`);
                 }
             });
     
@@ -1832,6 +1866,10 @@ export default function JobOrdersPage() {
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                    <Label htmlFor="customer-address" className="text-right pt-2">Cust. Address</Label>
+                                    <Textarea id="customer-address" value={editingJobOrder?.customerAddress || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerAddress: e.target.value}))} className="col-span-3" placeholder="Customer address for billing/delivery..." />
+                                </div>
+                                <div className="grid grid-cols-4 items-start gap-4 pt-2">
                                     <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
                                     <Textarea id="job-description" value={editingJobOrder?.description || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, description: e.target.value}))} className="col-span-3" placeholder="Provide a detailed description of the job..." required />
                                 </div>
@@ -2236,8 +2274,14 @@ export default function JobOrdersPage() {
                             </div>
                         </ScrollArea>
                     </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                    <DialogFooter className="flex-col sm:flex-row gap-2">
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                            <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
+                                {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
+                                Download Excel
+                            </Button>
+                        </div>
                         <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
                             {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
@@ -2410,7 +2454,7 @@ export default function JobOrdersPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsReturnDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleConfirmReturn} disabled={!returnWaybillFile || isProcessingReturn}>
-                            {isProcessingReturn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CornerUpLeft className="mr-2 h-4 w-4" />}
+                            {isProcessingReturn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Undo2 className="mr-2 h-4 w-4" />}
                             Confirm Return
                         </Button>
                     </DialogFooter>

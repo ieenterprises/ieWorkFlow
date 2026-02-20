@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile, CustomCertificateSection } from "@/lib/types";
-import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, ListPlus } from "lucide-react";
+import { JobOrder, JobOrderItem, Certificate, CertificateFeature, CertificateStatusOption, CustomSupplierProfile, CustomCertificateSection, DocumentReference } from "@/lib/types";
+import { FileSignature, ChevronsUpDown, Check, Loader2, FileDown, PlusCircle, Edit, Trash2, ListPlus, FileSpreadsheet } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
@@ -143,6 +143,7 @@ export default function CertificatePage() {
     
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+    const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
     const router = useRouter();
     const pathname = usePathname();
@@ -417,13 +418,24 @@ export default function CertificatePage() {
             const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
             const pdfWidth = pdf.internal.pageSize.getWidth();
             const pdfHeight = pdf.internal.pageSize.getHeight();
-            const imgWidth = canvas.width;
-            const imgHeight = canvas.height;
-            const ratio = imgWidth / imgHeight;
-            const newImgWidth = pdfWidth;
+            
+            const margin = 12.7 * (96 / 25.4); // 0.5 inch in pixels (assuming 96 DPI)
+            const usableWidth = pdfWidth - (margin * 2);
+            const usableHeight = pdfHeight - (margin * 2);
+            
+            const ratio = canvas.width / canvas.height;
+            const newImgWidth = usableWidth;
             const newImgHeight = newImgWidth / ratio;
             
-            pdf.addImage(imgData, 'PNG', 0, 0, newImgWidth, newImgHeight);
+            pdf.addImage(imgData, 'PNG', margin, margin, newImgWidth, newImgHeight);
+            
+            // Mask margins
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pdfWidth, margin, 'F');
+            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            pdf.rect(0, 0, margin, pdfHeight, 'F');
+            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
             const pdfBlob = pdf.output('blob');
 
             const fileName = `certificate-${certDataForUpload.certificateNumber || Date.now()}.pdf`;
@@ -441,6 +453,42 @@ export default function CertificatePage() {
         } finally {
             setIsGeneratingPdf(false);
             setIsPrintDialogOpen(false);
+        }
+    };
+
+    const handleGenerateExcel = async () => {
+        if (!printRef.current) return;
+        
+        setIsGeneratingExcel(true);
+        try {
+            const content = printRef.current.innerHTML;
+            const excelHeader = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head>
+                    <meta charset="utf-8">
+                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+                    <style>
+                        table { border-collapse: collapse; width: 100%; }
+                        th, td { border: 1px solid black; padding: 5px; }
+                        .no-border { border: none; }
+                    </style>
+                </head>
+                <body>${content}</body>
+                </html>
+            `;
+            const blob = new Blob([excelHeader], { type: 'application/vnd.ms-excel' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Certificate-${certificateData.certificateNumber || Date.now()}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            toast({ title: "Excel Downloaded", description: "Your certificate has been exported to Excel." });
+        } catch (error: any) {
+            toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
+        } finally {
+            setIsGeneratingExcel(false);
         }
     };
     
@@ -933,8 +981,14 @@ export default function CertificatePage() {
                             </div>
                         </ScrollArea>
                     </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                    <DialogFooter className="flex-col sm:flex-row gap-2">
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                            <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
+                                {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
+                                Download Excel
+                            </Button>
+                        </div>
                         <Button onClick={handlePrepareAndGeneratePdf} disabled={isGeneratingPdf}>
                             {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
                             {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
