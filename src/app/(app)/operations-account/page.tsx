@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState, useRef, useEffect } from "react";
@@ -69,8 +70,8 @@ export default function OperationsAccountPage() {
         to: endOfMonth(new Date()),
     });
 
-    const statementRows = useMemo(() => {
-        // 1. Gather all transactions
+    // 1. Calculate the entire history chronologically to get accurate running balances
+    const allTransactionsWithBalance = useMemo(() => {
         const expenditures = requests
             .filter(r => !r.isStockRequisition && r.status !== 'Rejected')
             .map(r => ({
@@ -95,15 +96,26 @@ export default function OperationsAccountPage() {
 
         const all = [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         
-        // 2. Calculate running balance for ALL history
         let runningBalance = 0;
-        const allWithBalance = all.map((item) => {
+        return all.map((item) => {
             runningBalance += (item.credit - item.debit);
             return { ...item, balance: runningBalance };
         });
+    }, [requests, operationsTransactions]);
 
-        // 3. Filter by Search and Date Range
-        const filtered = allWithBalance.filter(row => {
+    // 2. Identify the Opening Balance for the selected range
+    const openingBalance = useMemo(() => {
+        if (!dateRange?.from) return 0;
+        const from = new Date(dateRange.from);
+        from.setHours(0, 0, 0, 0);
+        
+        const lastBefore = [...allTransactionsWithBalance].reverse().find(t => new Date(t.date) < from);
+        return lastBefore ? lastBefore.balance : 0;
+    }, [allTransactionsWithBalance, dateRange]);
+
+    // 3. Filter the rows for display
+    const displayedRows = useMemo(() => {
+        return allTransactionsWithBalance.filter(row => {
             const matchesSearch = row.description.toLowerCase().includes(searchQuery.toLowerCase());
             
             let matchesDate = true;
@@ -120,16 +132,28 @@ export default function OperationsAccountPage() {
 
             return matchesSearch && matchesDate;
         });
+    }, [allTransactionsWithBalance, searchQuery, dateRange]);
 
-        // Return in chronological order (oldest first)
-        return filtered;
-    }, [requests, operationsTransactions, searchQuery, dateRange]);
-
+    // 4. Calculate Totals
     const totals = useMemo(() => {
-        const inflow = statementRows.reduce((acc, row) => acc + row.credit, 0);
-        const outflow = statementRows.reduce((acc, row) => acc + row.debit, 0);
-        return { inflow, outflow, balance: inflow - outflow };
-    }, [statementRows]);
+        const periodInflow = displayedRows.reduce((acc, row) => acc + row.credit, 0);
+        const periodOutflow = displayedRows.reduce((acc, row) => acc + row.debit, 0);
+        
+        let closingBalance = 0;
+        if (dateRange?.from) {
+            const to = dateRange.to || dateRange.from;
+            const toDate = new Date(to);
+            toDate.setHours(23, 59, 59, 999);
+            const lastInPeriod = [...allTransactionsWithBalance].reverse().find(t => new Date(t.date) <= toDate);
+            closingBalance = lastInPeriod ? lastInPeriod.balance : 0;
+        } else {
+            closingBalance = allTransactionsWithBalance.length > 0 
+                ? allTransactionsWithBalance[allTransactionsWithBalance.length - 1].balance 
+                : 0;
+        }
+
+        return { inflow: periodInflow, outflow: periodOutflow, balance: closingBalance };
+    }, [displayedRows, allTransactionsWithBalance, dateRange]);
 
     const handleAddInflow = async () => {
         if (!inflowDesc || inflowAmount <= 0 || !loggedInUser) return;
@@ -201,7 +225,7 @@ export default function OperationsAccountPage() {
     const handleExportExcel = async () => {
         if (!loggedInUser?.businessId) return;
         
-        const data = statementRows.map(row => ({
+        const data = displayedRows.map(row => ({
             "Date": format(new Date(row.date), 'yyyy-MM-dd'),
             "Particulars": row.description,
             "Debit (Outflow)": row.debit > 0 ? row.debit.toFixed(2) : "",
@@ -268,7 +292,7 @@ export default function OperationsAccountPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Card className="bg-primary/5 border-primary/20">
                     <CardHeader className="pb-2">
-                        <CardDescription>Statement Balance</CardDescription>
+                        <CardDescription>Account Balance</CardDescription>
                         <CardTitle className="text-3xl">{currency}{totals.balance.toFixed(2)}</CardTitle>
                     </CardHeader>
                 </Card>
@@ -358,7 +382,17 @@ export default function OperationsAccountPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {statementRows.length > 0 ? statementRows.map((row) => (
+                                {!searchQuery && dateRange?.from && (
+                                    <TableRow className="bg-muted/20 italic">
+                                        <TableCell className="text-xs text-muted-foreground">{format(new Date(dateRange.from), 'MMM d, yyyy')}</TableCell>
+                                        <TableCell className="font-medium">OPENING BALANCE</TableCell>
+                                        <TableCell className="text-right">-</TableCell>
+                                        <TableCell className="text-right">-</TableCell>
+                                        <TableCell className="text-right font-bold">{currency}{openingBalance.toFixed(2)}</TableCell>
+                                        <TableCell className="text-right"></TableCell>
+                                    </TableRow>
+                                )}
+                                {displayedRows.length > 0 ? displayedRows.map((row) => (
                                     <TableRow key={row.id}>
                                         <TableCell className="text-xs text-muted-foreground">{format(new Date(row.date), 'MMM d, yyyy')}</TableCell>
                                         <TableCell className="font-medium">{row.description}</TableCell>
