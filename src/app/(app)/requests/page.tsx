@@ -782,7 +782,7 @@ export default function RequestsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requests." />
+      <PageHeader title="Request" description="Create and manage all material and service requests." />
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
@@ -1018,10 +1018,6 @@ export default function RequestsPage() {
             <DialogFooter className="flex-col sm:flex-row gap-2">
                 <div className="flex gap-2">
                     <Button variant="outline" onClick={() => setIsRequisitionDialogOpen(false)}>Cancel</Button>
-                    <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel || !editingRequisition?.id}>
-                        {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
-                        Download Excel
-                    </Button>
                 </div>
                 <Button onClick={handleSaveRequisition}>Save Requisition</Button>
             </DialogFooter>
