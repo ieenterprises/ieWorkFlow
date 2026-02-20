@@ -60,9 +60,10 @@ export default function OperationsAccountPage() {
     const printRef = useRef<HTMLDivElement>(null);
 
     const statementRows = useMemo(() => {
-        // Automatic posting: All expenditure requests that are approved or completed
+        // Automatic posting: All expenditure requests that are not Stock Requisitions
+        // We include more statuses for full transparency, excluding only Rejected ones.
         const expenditures = requests
-            .filter(r => !r.isStockRequisition && (r.status === 'Approved' || r.status === 'Completed'))
+            .filter(r => !r.isStockRequisition && r.status !== 'Rejected')
             .map(r => ({
                 id: r.id,
                 date: r.date,
@@ -126,7 +127,7 @@ export default function OperationsAccountPage() {
         if (!outflowDesc || outflowAmount <= 0 || !loggedInUser) return;
         setIsSaving(true);
         try {
-            // Create an approved request so it posts immediately
+            // Create a completed request so it posts immediately
             const reqData: Omit<Request, 'id' | 'businessId'> = {
                 description: outflowDesc,
                 totalCost: outflowAmount,

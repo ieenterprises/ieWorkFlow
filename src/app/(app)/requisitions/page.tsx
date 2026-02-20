@@ -644,7 +644,7 @@ export default function RequisitionsPage() {
   
   const handleAddPayment = () => {
     if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
+    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
     setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
   };
 
