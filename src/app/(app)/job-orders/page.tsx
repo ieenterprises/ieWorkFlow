@@ -1143,7 +1143,7 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, vendorId]; // Fixed logic error from user code (vendorId -> customerId)
+                : [...currentIds, customerId]; // Fixed logic error from user code (customerId -> customerId)
 
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
