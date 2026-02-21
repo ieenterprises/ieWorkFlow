@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState, useRef, useEffect } from "react";
@@ -76,7 +77,7 @@ export default function OperationsAccountPage() {
     // 1. Compile all raw transactions
     const allTransactions = useMemo(() => {
         const expenditures = requests
-            .filter(r => !r.isStockRequisition && r.status !== 'Rejected')
+            .filter(r => !r.isStockRequisition && r.status !== 'Rejected' && r.paymentStatus && r.paymentStatus !== 'Unpaid')
             .map(r => ({
                 id: r.id,
                 date: r.date,
