@@ -78,15 +78,19 @@ export default function OperationsAccountPage() {
     const allTransactions = useMemo(() => {
         const expenditures = requests
             .filter(r => !r.isStockRequisition && r.status !== 'Rejected' && r.paymentStatus && r.paymentStatus !== 'Unpaid')
-            .map(r => ({
-                id: r.id,
-                date: r.date,
-                description: r.description || 'Expenditure',
-                debit: r.totalCost,
-                credit: 0,
-                type: 'Request' as const,
-                originalData: r
-            }));
+            .map(r => {
+                // Calculate actual amount paid rather than total cost
+                const totalPaid = (r.payments || []).reduce((acc, p) => acc + p.amount, 0);
+                return {
+                    id: r.id,
+                    date: r.date,
+                    description: r.description || 'Expenditure',
+                    debit: totalPaid,
+                    credit: 0,
+                    type: 'Request' as const,
+                    originalData: r
+                };
+            });
 
         const manualInflows = operationsTransactions.map(t => ({
             id: t.id,
