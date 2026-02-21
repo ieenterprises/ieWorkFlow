@@ -10,7 +10,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { DateRange } from "react-day-picker";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -413,12 +414,27 @@ export default function OperationsAccountPage() {
                                         <TableCell className="text-right text-green-600">{row.credit > 0 ? `${currency}${row.credit.toFixed(2)}` : ""}</TableCell>
                                         <TableCell className="text-right font-bold">{currency}{row.balance.toFixed(2)}</TableCell>
                                         <TableCell className="text-right">
-                                            <div className="flex justify-end gap-1">
-                                                {row.type === 'Request' && (
-                                                    <Button variant="ghost" size="icon" onClick={() => handlePrintExpenditure(row.originalData as Request)} title="Print Expenditure"><Printer className="h-4 w-4" /></Button>
-                                                )}
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteRow(row)} className="text-destructive"><Trash2 className="h-4 w-4" /></Button>
-                                            </div>
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button variant="ghost" className="h-8 w-8 p-0">
+                                                        <span className="sr-only">Open menu</span>
+                                                        <MoreHorizontal className="h-4 w-4" />
+                                                    </Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                    {row.type === 'Request' && (
+                                                        <DropdownMenuItem onClick={() => handlePrintExpenditure(row.originalData as Request)}>
+                                                            <Printer className="mr-2 h-4 w-4" /> Print Expenditure
+                                                        </DropdownMenuItem>
+                                                    )}
+                                                    <DropdownMenuItem
+                                                        className="text-destructive focus:text-destructive"
+                                                        onClick={() => handleDeleteRow(row)}
+                                                    >
+                                                        <Trash2 className="mr-2 h-4 w-4" /> Delete Transaction
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
                                         </TableCell>
                                     </TableRow>
                                 )) : (
