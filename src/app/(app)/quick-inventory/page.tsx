@@ -3,7 +3,7 @@
 
 import * as React from 'react';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { format } from 'date-fns';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -82,6 +82,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 export default function QuickEntryPage() {
     const { inventoryCategories, loggedInUser, businessProfile, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests, addCustomer } = useSettings();
     const router = useRouter();
+    const pathname = usePathname();
     const { toast } = useToast();
 
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -440,17 +441,23 @@ export default function QuickEntryPage() {
         { type: 'requisition', label: 'New Purchase', icon: ShoppingCart },
     ] as const;
 
-    const handleExportTemplate = () => {
+    const handleExportTemplate = async () => {
+        if (!loggedInUser?.businessId) return;
         const headers = ["Item Name", "Description", "Quantity", "Price"];
-        const csv = Papa.unparse(headers);
+        const csv = Papa.unparse([headers]);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement("a");
-        const url = URL.createObjectURL(blob);
-        link.setAttribute("href", url);
-        link.setAttribute("download", "quick_add_items_template.csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        const fileName = "quick_add_items_template.csv";
+        const filePath = `generated_documents/${fileName}`;
+
+        try {
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+        } catch (error: any) {
+            toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
+        }
     };
 
     const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {

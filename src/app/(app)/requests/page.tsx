@@ -575,17 +575,23 @@ export default function RequestsPage() {
     }
   };
 
-  const handleExportTemplate = () => {
+  const handleExportTemplate = async () => {
+    if (!loggedInUser?.businessId) return;
     const headers = ["Item Name", "Quantity", "Unit Price", "Total Price"];
     const csv = Papa.unparse([headers]);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
-    link.setAttribute("href", url);
-    link.setAttribute("download", "requisition_items_template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const fileName = "requisition_items_template.csv";
+    const filePath = `generated_documents/${fileName}`;
+
+    try {
+        await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+        const url = await getPublicUrl(loggedInUser.businessId, filePath);
+        sessionStorage.setItem('pdfUrl', url);
+        sessionStorage.setItem('returnPath', pathname);
+        router.push('/pdf-viewer');
+    } catch (error: any) {
+        toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
+    }
   };
 
   const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -838,7 +844,7 @@ export default function RequestsPage() {
                                           if (id === 'FOR_STOCK') return "For Stock";
                                           if (id === 'GENERAL_EXPENSE') return "General Expense";
                                           if (id) {
-                                              const jo = jobOrders.find(jo => jo.id === id);
+                                              const jo = jobOrders.find(jo => jo.id === req.jobOrderId);
                                               return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
                                           }
                                           return "Select...";

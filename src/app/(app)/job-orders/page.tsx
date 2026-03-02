@@ -29,7 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
@@ -626,17 +626,23 @@ export default function JobOrdersPage() {
         toast({ title: "Item Removed", variant: "destructive" });
     }
     
-    const handleExportTemplate = () => {
+    const handleExportTemplate = async () => {
+        if (!loggedInUser?.businessId) return;
         const headers = ["S/N", "Equipment", "Quantity", "Price"];
-        const csv = Papa.unparse(headers);
+        const csv = Papa.unparse([headers]);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement("a");
-        const url = URL.createObjectURL(blob);
-        link.setAttribute("href", url);
-        link.setAttribute("download", "job_order_items_template.csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        const fileName = "job_order_items_template.csv";
+        const filePath = `generated_documents/${fileName}`;
+
+        try {
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+        } catch (error: any) {
+            toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
+        }
     };
 
     const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1754,7 +1760,7 @@ export default function JobOrdersPage() {
                                                         {(selectedJobOrder.payments || []).map(p => (
                                                             <div key={p.id} className="flex justify-between text-muted-foreground">
                                                                 <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
-                                                                <span>({currency}{p.amount.toFixed(2)})</span>
+                                                                <span>({currency}{formatNumber(p.amount)})</span>
                                                             </div>
                                                         ))}
                                                     </div>
