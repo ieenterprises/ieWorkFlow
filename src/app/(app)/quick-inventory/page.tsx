@@ -12,13 +12,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink, Download, Import } from "lucide-react";
-import { doc, collection, addDoc } from "firebase/firestore";
+import { Camera, RefreshCcw, RefreshCw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink, Download, Import } from "lucide-react";
+import { doc, collection, addDoc, setDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
-import { InventoryItem, Request, JobOrder, Customer, Supplier, DocumentReference } from '@/lib/types';
+import { InventoryItem, Request, JobOrder, Customer, Supplier, DocumentReference, RequestItem } from '@/lib/types';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
@@ -31,7 +31,7 @@ import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import Papa from "papaparse";
 import { Switch } from '@/components/ui/switch';
-
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 type EntryType = 'stock' | 'job' | 'requisition';
 
@@ -77,7 +77,6 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
         </div>
     );
 };
-
 
 export default function QuickEntryPage() {
     const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests, addCustomer } = useSettings();
@@ -125,7 +124,6 @@ export default function QuickEntryPage() {
     const [jobOrderNumber, setJobOrderNumber] = useState('');
     const [purchaseOrderNumber, setPurchaseOrderNumber] = useState('');
 
-
     const [isSaving, setIsSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isUploading, setIsUploading] = useState(false);
@@ -148,43 +146,36 @@ export default function QuickEntryPage() {
 
     const streamRef = useRef<MediaStream | null>(null);
     
-    const handleGenerateJobNumber = () => {
+    const handleGenerateJobNumber = useCallback(() => {
         const currentYear = new Date().getFullYear();
         const yearPrefix = `${currentYear}-JO-`;
-        
         const currentYearNumbers = jobOrders
             .map(jo => jo.jobOrderNumber)
             .filter(num => num.startsWith(yearPrefix))
             .map(num => parseInt(num.substring(yearPrefix.length), 10))
             .filter(num => !isNaN(num));
-
         const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        
-        const nextJobOrderNumber = `${yearPrefix}${nextNumber.toString().padStart(3, '0')}`;
+        const nextJobOrderNumber = `${yearPrefix}${(maxNumber + 1).toString().padStart(3, '0')}`;
         setJobOrderNumber(nextJobOrderNumber);
-    };
+    }, [jobOrders]);
 
-    const handleGeneratePurchaseNumber = () => {
+    const handleGeneratePurchaseNumber = useCallback(() => {
         const currentYear = new Date().getFullYear();
         const yearPrefix = `PO-${currentYear}-`;
-        
         const currentYearNumbers = requests
             .map(req => req.purchaseOrderNumber)
             .filter(num => num && num.startsWith(yearPrefix))
             .map(num => parseInt(num.substring(yearPrefix.length), 10))
             .filter(num => !isNaN(num));
-
         const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextNumber = maxNumber + 1;
-        const nextPoNumber = `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
+        const nextPoNumber = `${yearPrefix}${(maxNumber + 1).toString().padStart(4, '0')}`;
         setPurchaseOrderNumber(nextPoNumber);
-    };
+    }, [requests]);
 
     useEffect(() => {
         handleGenerateJobNumber();
         handleGeneratePurchaseNumber();
-    }, [jobOrders.length, requests.length]);
+    }, [handleGenerateJobNumber, handleGeneratePurchaseNumber]);
 
     const stopCamera = useCallback(() => {
         if (streamRef.current) {
@@ -198,7 +189,6 @@ export default function QuickEntryPage() {
 
     useEffect(() => {
         const isCaptureStep = step === 2 || step === 3;
-    
         const getCameraPermission = async () => {
           if (!isCaptureStep) {
               stopCamera();
@@ -208,11 +198,9 @@ export default function QuickEntryPage() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error('Camera not supported');
             }
-
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
             streamRef.current = stream;
             setHasCameraPermission(true);
-    
             if (videoRef.current) {
               videoRef.current.srcObject = stream;
             }
@@ -226,12 +214,8 @@ export default function QuickEntryPage() {
             });
           }
         };
-
         getCameraPermission();
-
-        return () => {
-           stopCamera();
-        };
+        return () => stopCamera();
     }, [step, toast, stopCamera, facingMode]);
     
     const handleSnap = () => {
@@ -265,16 +249,13 @@ export default function QuickEntryPage() {
     const handleUploadCapturedImage = async (stepToUpload: number) => {
         const dataUrl = stepToUpload === 2 ? capturedItemImage : capturedDocumentImage;
         const prefix = stepToUpload === 2 ? 'item_image' : 'document_image';
-
         if (!dataUrl || !loggedInUser?.businessId) {
             toast({ variant: 'destructive', title: 'Error', description: 'No image to upload.' });
             return;
         }
-
         setIsUploading(true);
         try {
             let finalPath = '';
-            
             if (entryType === 'job') {
                 const customerFolderName = (customerName || 'Anonymous').replace(/[^a-zA-Z0-9]/g, '_');
                 finalPath = `${customerFolderName}/${jobOrderNumber}`;
@@ -282,16 +263,12 @@ export default function QuickEntryPage() {
                 const vendorFolderName = (supplierName || 'Anonymous').replace(/[^a-zA-Z0-9]/g, '_');
                 finalPath = `${vendorFolderName}/${purchaseOrderNumber}`;
             }
-
             await createFolder(loggedInUser.businessId, finalPath);
-            
             const fileName = `${prefix}-${Date.now()}.jpg`;
             const file = dataURLtoFile(dataUrl, fileName);
             const relativePath = `${finalPath}/${fileName}`;
-
             await uploadFile(loggedInUser.businessId, finalPath, file, setUploadProgress);
             const publicUrl = await getPublicUrl(loggedInUser.businessId, relativePath);
-
             if (stepToUpload === 2) {
                 setUploadedItemImageUrl(publicUrl);
                 setUploadedItemImagePath(relativePath);
@@ -315,7 +292,6 @@ export default function QuickEntryPage() {
     
     const handleSaveItem = () => {
         if (!editingItem) return;
-
         setItems(prev => {
             const existingIndex = prev.findIndex(i => i.id === editingItem.id);
             if (existingIndex > -1) {
@@ -335,15 +311,11 @@ export default function QuickEntryPage() {
 
     const handleSave = async () => {
       if (!loggedInUser?.businessId) return;
-  
       setIsSaving(true);
-  
       const finalItems = isDirectAmount
         ? [{ id: `item_${Date.now()}`, name: description || 'Direct Amount Entry', description: description || 'Direct Amount Entry', quantity: 1, price: directAmount }]
         : items;
-  
       const totalCost = isDirectAmount ? directAmount : finalItems.reduce((acc, item) => acc + item.quantity * item.price, 0);
-  
       try {
         if (entryType === 'stock') {
           for (const item of finalItems) {
@@ -351,19 +323,17 @@ export default function QuickEntryPage() {
             if (!catId) {
                 catId = inventoryCategories.find(c => c.name.toLowerCase().includes('uncategorized'))?.id || inventoryCategories[0]?.id || '';
             }
-
             const newItemId = doc(collection(db, 'inventory')).id;
             const itemData: Omit<InventoryItem, 'id'> = {
               name: item.name || 'Unnamed Item', quantity: item.quantity, price: item.price, inventoryCategoryId: catId,
               imageUrl: uploadedItemImageUrl, invoicePath: uploadedDocumentImagePath, businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
-  
             await addRequest({
               requestedById: loggedInUser!.id, date: new Date().toISOString(), status: 'Pending',
               items: [{ id: `item_${Date.now()}`, name: item.name || 'Unnamed Item', quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
               totalCost: item.price * item.quantity, description: `Quick Entry: ${item.name || 'Stock Item'}`, requestDocuments: getSelectedDocuments(),
-              vendorName: supplierName, vendorId: supplierId, purchaseOrderNumber: purchaseOrderNumber,
+              vendorName: supplierName, vendorId: supplierId, purchaseOrderNumber: purchaseOrderNumber, paymentStatus: 'Unpaid', payments: []
             });
           }
           toast({ title: `${finalItems.length} Item(s) Saved to Inventory!` });
@@ -382,11 +352,10 @@ export default function QuickEntryPage() {
             assignedToIds: assigneeIds, jobOrderId: jobAssociationId, date: new Date().toISOString(), status: 'Pending',
             items: finalItems.map(item => ({ ...item, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
             totalCost: totalCost, description: description || `Quick Entry for ${finalItems.length} item(s)`,
-            requestDocuments: getSelectedDocuments(), isStockRequisition: jobAssociationId === 'FOR_STOCK',
+            requestDocuments: getSelectedDocuments(), isStockRequisition: jobAssociationId === 'FOR_STOCK', paymentStatus: 'Unpaid', payments: []
           });
           toast({ title: "Requisition Created!" });
         }
-  
         router.push(entryType === 'stock' ? '/inventory' : entryType === 'job' ? '/job-orders' : '/requisitions');
       } catch (error: any) {
         toast({ variant: 'destructive', title: 'Error Saving', description: error.message });
@@ -415,19 +384,10 @@ export default function QuickEntryPage() {
             prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
         );
     };
-    
 
-    const nextStep = () => {
-        setStep(prev => prev + 1);
-    };
-
-    const prevStep = () => {
-        if (step > 0) setStep(prev => prev - 1);
-    };
-
-    const isNextDisabled = () => {
-        return isUploading;
-    };
+    const nextStep = () => setStep(prev => prev + 1);
+    const prevStep = () => { if (step > 0) setStep(prev => prev - 1); };
+    const isNextDisabled = () => isUploading;
     
     const getStepTitle = () => {
       switch(step) {
@@ -460,7 +420,7 @@ export default function QuickEntryPage() {
 
     const handleExportTemplate = () => {
         const headers = ["Item Name", "Description", "Quantity", "Price"];
-        const csv = Papa.unparse([headers]);
+        const csv = Papa.unparse(headers);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
         const url = URL.createObjectURL(blob);
@@ -474,7 +434,6 @@ export default function QuickEntryPage() {
     const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
-
         Papa.parse(file, {
             header: true,
             skipEmptyLines: true,
@@ -485,18 +444,14 @@ export default function QuickEntryPage() {
                         const description = row["Description"] || '';
                         const quantity = parseInt(row["Quantity"], 10);
                         const price = parseFloat(row["Price"]);
-
                         if (!name || isNaN(quantity) || isNaN(price)) {
                             throw new Error(`Row ${index + 2}: 'Item Name', 'Quantity', and 'Price' are required.`);
                         }
-
                         return { id: `item_${Date.now()}_${index}`, name, description, quantity, price };
                     });
-
                     setItems(prev => [...prev, ...newItems]);
                     toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
                     setIsItemDialogOpen(false);
-
                 } catch (error: any) {
                     toast({ title: "Import Error", description: error.message, variant: "destructive" });
                 }
@@ -505,10 +460,7 @@ export default function QuickEntryPage() {
                 toast({ title: "Import Error", description: error.message, variant: "destructive" });
             }
         });
-
-        if (fileInputRef.current) {
-            fileInputRef.current.value = "";
-        }
+        if (fileInputRef.current) { fileInputRef.current.value = ""; }
     };
 
     const handleSaveNewCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -518,7 +470,6 @@ export default function QuickEntryPage() {
         const email = formData.get("email") as string;
         const phone = formData.get("phone") as string;
         const address = formData.get("address") as string;
-
         if (!name) return;
         try {
             await addCustomer({ name, email, phone, address });
@@ -539,7 +490,6 @@ export default function QuickEntryPage() {
         const email = formData.get("email") as string;
         const phone = formData.get("phone") as string;
         const address = formData.get("address") as string;
-
         if (!name) return;
         try {
             await addSupplier({ name, email, phone, address });
@@ -552,7 +502,6 @@ export default function QuickEntryPage() {
             toast({ variant: 'destructive', title: 'Error', description: error.message });
         }
     };
-
 
     return (
         <div className="space-y-8">
@@ -589,9 +538,7 @@ export default function QuickEntryPage() {
                                {hasCameraPermission === false && (
                                     <Alert variant="destructive">
                                         <AlertTitle>Camera Access Required</AlertTitle>
-                                        <AlertDescription>
-                                            Please allow camera access to use this feature.
-                                        </AlertDescription>
+                                        <AlertDescription>Please allow camera access in your browser settings.</AlertDescription>
                                     </Alert>
                                 )}
                                <video ref={videoRef} className={`w-full h-full object-cover ${getUploadedImageUrl() || getCapturedImage() || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
@@ -605,13 +552,7 @@ export default function QuickEntryPage() {
                                     <Button variant="outline" size="sm" onClick={() => setFrameOrientation(p => p === 'landscape' ? 'portrait' : 'landscape')}>
                                         {frameOrientation === 'landscape' ? 'Portrait' : 'Landscape'}
                                     </Button>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
-                                    >
-                                        <RefreshCcw className="h-4 w-4" />
-                                    </Button>
+                                    <Button variant="outline" size="sm" onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}><RefreshCcw className="h-4 w-4" /></Button>
                                 </div>
                             </div>
                         )}
@@ -635,14 +576,7 @@ export default function QuickEntryPage() {
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <Label>Job Type</Label>
-                                                <Select value={jobType} onValueChange={(v) => setJobType(v as any)}>
-                                                    <SelectTrigger><SelectValue/></SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectItem value="Order">Order</SelectItem>
-                                                        <SelectItem value="Quote">Quote</SelectItem>
-                                                        <SelectItem value="Rental">Rental</SelectItem>
-                                                    </SelectContent>
-                                                </Select>
+                                                <Select value={jobType} onValueChange={(v) => setJobType(v as any)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="Order">Order</SelectItem><SelectItem value="Quote">Quote</SelectItem><SelectItem value="Rental">Rental</SelectItem></SelectContent></Select>
                                             </div>
                                             <div className="space-y-2">
                                                 <Label>Job Number</Label>
@@ -654,7 +588,7 @@ export default function QuickEntryPage() {
                                         </div>
                                         <div className="space-y-2">
                                             <Label>Customer</Label>
-                                            <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => setIsNewCustomerDialogOpen(true)}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerAddress(c.address || ''); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                            <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" className="w-full" onClick={() => setIsNewCustomerDialogOpen(true)}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerAddress(c.address || ''); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
                                         </div>
                                         <div className="space-y-2">
                                             <Label>Cust. Address</Label>
@@ -681,7 +615,7 @@ export default function QuickEntryPage() {
                                         <h3 className="font-semibold text-lg">{entryType === 'stock' ? 'New Stock Details' : 'New Purchase Details'}</h3>
                                         <div className="space-y-2">
                                             <Label>Vendor / Supplier</Label>
-                                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>setIsNewVendorDialogOpen(true)}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setSupplierAddress(s.address || ''); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" className="w-full" onClick={()=>setIsNewVendorDialogOpen(true)}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setSupplierAddress(s.address || ''); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
                                         </div>
                                         <div className="space-y-2">
                                             <Label>Vendor Address</Label>
@@ -720,89 +654,44 @@ export default function QuickEntryPage() {
                                             <Label htmlFor="direct-amount-mode-quick" className="text-sm">Direct Amount</Label>
                                         </div>
                                         {!isDirectAmount && (
-                                            <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}>
-                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                            </Button>
+                                            <Button size="sm" variant="outline" onClick={() => handleOpenItemDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> Add Item</Button>
                                         )}
                                     </div>
                                 </div>
                                 {isDirectAmount ? (
                                     <div className="space-y-2 pt-2">
                                         <Label htmlFor="direct-amount-quick-input">Total Amount</Label>
-                                        <Input
-                                            id="direct-amount-quick-input"
-                                            type="number"
-                                            step="0.01"
-                                            placeholder="Enter total amount"
-                                            value={directAmount || ''}
-                                            onChange={(e) => setDirectAmount(parseFloat(e.target.value) || 0)}
-                                        />
+                                        <Input id="direct-amount-quick-input" type="number" step="0.01" placeholder="Enter total amount" value={directAmount || ''} onChange={(e) => setDirectAmount(parseFloat(e.target.value) || 0)} />
                                     </div>
                                 ) : (
                                     <div className="rounded-md border p-2 min-h-[150px] max-h-[250px] overflow-y-auto">
                                         {items.length > 0 ? (
                                             <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead>Item</TableHead>
-                                                        <TableHead className="text-right">Qty</TableHead>
-                                                        <TableHead className="text-right">Total</TableHead>
-                                                        <TableHead className="w-20"></TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
+                                                <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="w-20"></TableHead></TableRow></TableHeader>
                                                 <TableBody>
                                                     {items.map(item => (
-                                                        <TableRow key={item.id}>
-                                                            <TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell>
-                                                            <TableCell className="text-right">{item.quantity}</TableCell>
-                                                            <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
-                                                            <TableCell className="text-right">
-                                                                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                                            </TableCell>
-                                                        </TableRow>
+                                                        <TableRow key={item.id}><TableCell className="font-medium truncate max-w-xs">{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell><TableCell className="text-right"><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button><Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell></TableRow>
                                                     ))}
                                                 </TableBody>
                                             </Table>
                                         ) : (
-                                            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-                                                Click "Add Item" to start.
-                                            </div>
+                                            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">Click "Add Item" to start.</div>
                                         )}
                                     </div>
                                 )}
                              </div>
                          ) : step === 4 ? (
                             <div className="space-y-6">
-                                <div>
-                                    <h3 className="font-semibold text-lg">Summary</h3>
-                                    <p className="text-sm text-muted-foreground">Review the details before saving.</p>
-                                </div>
-                                <Separator/>
-                                <div className="text-sm space-y-2">
-                                    <div><span className="font-semibold">Entry Type:</span> <Badge>{entryType}</Badge></div>
-                                    {entryType === 'job' && <div><span className="font-semibold">Customer:</span> {customerName}</div>}
-                                    {(entryType === 'requisition' || entryType === 'stock') && <div><span className="font-semibold">Supplier:</span> {supplierName}</div>}
-                                    <div><span className="font-semibold">Description:</span> {description}</div>
-                                </div>
+                                <div><h3 className="font-semibold text-lg">Summary</h3><p className="text-sm text-muted-foreground">Review the details before saving.</p></div>
+                                <Separator/><div className="text-sm space-y-2"><div><span className="font-semibold">Entry Type:</span> <Badge>{entryType}</Badge></div>{entryType === 'job' && <div><span className="font-semibold">Customer:</span> {customerName}</div>}{(entryType === 'requisition' || entryType === 'stock') && <div><span className="font-semibold">Supplier:</span> {supplierName}</div>}<div><span className="font-semibold">Description:</span> {description}</div></div>
                                 <Separator/>
                                 <div>
                                     <h4 className="font-medium mb-2">Items</h4>
                                     <div className="border rounded-md max-h-48 overflow-y-auto">
                                         <Table>
-                                            <TableHeader>
-                                                <TableRow>
-                                                    <TableHead>Item</TableHead>
-                                                    <TableHead className="text-right">Details</TableHead>
-                                                </TableRow>
-                                            </TableHeader>
+                                            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Details</TableHead></TableRow></TableHeader>
                                             <TableBody>
-                                                {items.map(item => (
-                                                    <TableRow key={item.id}>
-                                                        <TableCell>{item.name}</TableCell>
-                                                        <TableCell className="text-right">{item.quantity} x {currency}{item.price.toFixed(2)}</TableCell>
-                                                    </TableRow>
-                                                ))}
+                                                {items.map(item => (<TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity} x {currency}{item.price.toFixed(2)}</TableCell></TableRow>))}
                                             </TableBody>
                                         </Table>
                                     </div>
@@ -816,10 +705,7 @@ export default function QuickEntryPage() {
                                             <div className="flex items-center gap-2 justify-between">
                                                 <div className="flex items-center gap-2">
                                                     <Checkbox id="select-item-img" checked={selectedDocuments.includes(uploadedItemImagePath)} onCheckedChange={() => handleToggleDocumentSelection(uploadedItemImagePath)} />
-                                                    <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
-                                                        <Image src={uploadedItemImageUrl!} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/>
-                                                        <span className="text-xs truncate">Item Image</span>
-                                                    </Label>
+                                                    <Label htmlFor="select-item-img" className="flex items-center gap-2 p-2 border rounded-md flex-1"><Image src={uploadedItemImageUrl!} alt="Item Preview" width={40} height={40} className="object-cover rounded-sm"/><span className="text-xs truncate">Item Image</span></Label>
                                                 </div>
                                                 <Button variant="outline" size="sm" onClick={() => handlePreview(uploadedItemImageUrl!, 'Item Image')}><Eye className="mr-2 h-4 w-4"/>Preview</Button>
                                             </div>
@@ -828,31 +714,22 @@ export default function QuickEntryPage() {
                                              <div className="flex items-center gap-2 justify-between">
                                                 <div className="flex items-center gap-2">
                                                     <Checkbox id="select-doc-img" checked={selectedDocuments.includes(uploadedDocumentImagePath)} onCheckedChange={() => handleToggleDocumentSelection(uploadedDocumentImagePath)} />
-                                                    <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1">
-                                                        <Image src={uploadedDocumentImageUrl!} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/>
-                                                        <span className="text-xs truncate">Document Image</span>
-                                                    </Label>
+                                                    <Label htmlFor="select-doc-img" className="flex items-center gap-2 p-2 border rounded-md flex-1"><Image src={uploadedDocumentImageUrl!} alt="Document Preview" width={40} height={40} className="object-cover rounded-sm"/><span className="text-xs truncate">Document Image</span></Label>
                                                 </div>
                                                 <Button variant="outline" size="sm" onClick={() => handlePreview(uploadedDocumentImageUrl!, 'Document Image')}><Eye className="mr-2 h-4 w-4"/>Preview</Button>
                                             </div>
                                         )}
-                                        {!uploadedItemImageUrl && !uploadedDocumentImageUrl && (
-                                            <p className="text-sm text-muted-foreground">No documents were uploaded.</p>
-                                        )}
+                                        {!uploadedItemImageUrl && !uploadedDocumentImageUrl && (<p className="text-sm text-muted-foreground">No documents were uploaded.</p>)}
                                     </div>
                                 </div>
                             </div>
                          ) : (
-                            <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">
-                                {step === 0 ? "Select an entry type to begin." : "Complete previous steps to continue."}
-                            </div>
+                            <div className="flex items-center justify-center h-full bg-muted/50 rounded-md text-muted-foreground text-center p-8">{step === 0 ? "Select an entry type to begin." : "Complete previous steps to continue."}</div>
                          )}
                     </div>
                 </CardContent>
                 <CardFooter className="p-4 md:p-6 border-t flex flex-row justify-between items-center">
-                    <Button variant="outline" onClick={prevStep} disabled={step === 0 || isSaving || isUploading}>
-                        <ArrowLeft className="mr-2 h-4 w-4" /> Previous
-                    </Button>
+                    <Button variant="outline" onClick={prevStep} disabled={step === 0 || isSaving || isUploading}><ArrowLeft className="mr-2 h-4 w-4" /> Previous</Button>
                     <div>
                         {step < 4 && <Button onClick={nextStep} disabled={isNextDisabled()}>Next <ArrowRight className="ml-2 h-4 w-4" /></Button>}
                         {step === 4 && <Button size="lg" onClick={handleSave} disabled={isSaving || isUploading}>{isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} {isSaving ? 'Saving...' : 'Save Entry'}</Button>}
@@ -860,7 +737,6 @@ export default function QuickEntryPage() {
                 </CardFooter>
             </Card>
 
-            {/* Add/Edit Item Dialog */}
             <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -875,14 +751,8 @@ export default function QuickEntryPage() {
                     </DialogHeader>
                     {editingItem && (
                         <div className="py-4 space-y-4">
-                             <div className="space-y-2">
-                                <Label>Item Name</Label>
-                                <Input value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} placeholder="e.g., Flange, Bolt" />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Description / Remarks</Label>
-                                <Textarea value={editingItem.description} onChange={(e) => setEditingItem(p => p ? {...p, description: e.target.value} : null)} placeholder="Add any relevant details..." />
-                            </div>
+                             <div className="space-y-2"><Label>Item Name</Label><Input value={editingItem.name} onChange={(e) => setEditingItem(p => p ? {...p, name: e.target.value} : null)} placeholder="e.g., Flange, Bolt" /></div>
+                            <div className="space-y-2"><Label>Description / Remarks</Label><Textarea value={editingItem.description} onChange={(e) => setEditingItem(p => p ? {...p, description: e.target.value} : null)} placeholder="Add any relevant details..." /></div>
                             {entryType === 'stock' && (
                                 <div className="space-y-2">
                                     <Label>Category</Label>
@@ -890,104 +760,50 @@ export default function QuickEntryPage() {
                                 </div>
                             )}
                              <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label>Quantity</Label>
-                                    <Input type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value, 10) || 0} : null)} />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label>Unit Price</Label>
-                                    <Input type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value) || 0} : null)} />
-                                </div>
+                                <div className="space-y-2"><Label>Quantity</Label><Input type="number" value={editingItem.quantity} onChange={(e) => setEditingItem(p => p ? {...p, quantity: parseInt(e.target.value, 10) || 0} : null)} /></div>
+                                <div className="space-y-2"><Label>Unit Price</Label><Input type="number" step="0.01" value={editingItem.price} onChange={(e) => setEditingItem(p => p ? {...p, price: parseFloat(e.target.value) || 0} : null)} /></div>
                             </div>
                         </div>
                     )}
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveItem}>Save Item</Button>
-                    </DialogFooter>
+                    <DialogFooter><Button variant="outline" onClick={() => setIsItemDialogOpen(false)}>Cancel</Button><Button onClick={handleSaveItem}>Save Item</Button></DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            {/* Create New Customer Dialog */}
             <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
               <DialogContent>
                 <form onSubmit={handleSaveNewCustomer}>
-                  <DialogHeader>
-                    <DialogTitle>Create New Customer</DialogTitle>
-                    <DialogDescription>Add a new customer to your client base.</DialogDescription>
-                  </DialogHeader>
+                  <DialogHeader><DialogTitle>Create New Customer</DialogTitle><DialogDescription>Add a new customer to your client base.</DialogDescription></DialogHeader>
                   <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-name">Name</Label>
-                        <Input id="new-customer-name" name="name" defaultValue={newCustomerName} required />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-email">Email</Label>
-                        <Input id="new-customer-email" name="email" type="email" />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-phone">Phone</Label>
-                        <Input id="new-customer-phone" name="phone" />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-address">Address</Label>
-                        <Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." />
-                    </div>
+                    <div className="space-y-2"><Label htmlFor="new-customer-name">Name</Label><Input id="new-customer-name" name="name" defaultValue={newCustomerName} required /></div>
+                    <div className="space-y-2"><Label htmlFor="new-customer-email">Email</Label><Input id="new-customer-email" name="email" type="email" /></div>
+                    <div className="space-y-2"><Label htmlFor="new-customer-phone">Phone</Label><Input id="new-customer-phone" name="phone" /></div>
+                    <div className="space-y-2"><Label htmlFor="new-customer-address">Address</Label><Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." /></div>
                   </div>
-                  <DialogFooter>
-                    <Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>Cancel</Button>
-                    <Button type="submit">Save Customer</Button>
-                  </DialogFooter>
+                  <DialogFooter><Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>Cancel</Button><Button type="submit">Save Customer</Button></DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
 
-            {/* Create New Vendor Dialog */}
             <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
               <DialogContent>
                 <form onSubmit={handleSaveNewVendor}>
-                  <DialogHeader>
-                    <DialogTitle>Create New Supplier</DialogTitle>
-                    <DialogDescription>Add a new supplier to your client base.</DialogDescription>
-                  </DialogHeader>
+                  <DialogHeader><DialogTitle>Create New Supplier</DialogTitle><DialogDescription>Add a new supplier to your client base.</DialogDescription></DialogHeader>
                   <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                        <Label htmlFor="new-vendor-name">Name</Label>
-                        <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-vendor-email">Email</Label>
-                        <Input id="new-vendor-email" name="email" type="email" />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-vendor-phone">Phone</Label>
-                        <Input id="new-vendor-phone" name="phone" />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-vendor-address">Address</Label>
-                        <Textarea id="new-vendor-address" name="address" placeholder="Vendor physical address..." />
-                    </div>
+                    <div className="space-y-2"><Label htmlFor="new-vendor-name">Name</Label><Input id="new-vendor-name" name="name" defaultValue={newVendorName} required /></div>
+                    <div className="space-y-2"><Label htmlFor="new-vendor-email">Email</Label><Input id="new-vendor-email" name="email" type="email" /></div>
+                    <div className="space-y-2"><Label htmlFor="new-vendor-phone">Phone</Label><Input id="new-vendor-phone" name="phone" /></div>
+                    <div className="space-y-2"><Label htmlFor="new-vendor-address">Address</Label><Textarea id="new-vendor-address" name="address" placeholder="Vendor physical address..." /></div>
                   </div>
-                  <DialogFooter>
-                    <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
-                    <Button type="submit">Save Supplier</Button>
-                  </DialogFooter>
+                  <DialogFooter><Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button><Button type="submit">Save Supplier</Button></DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
 
-            {/* Preview Dialog */}
             <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
-                <DialogContent className="max-w-2xl">
-                    <DialogHeader>
-                        <DialogTitle>{previewFile?.name}</DialogTitle>
-                    </DialogHeader>
-                    <div className="my-4">
-                        {previewFile && <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />}
-                    </div>
+                <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>{previewFile?.name}</DialogTitle></DialogHeader>
+                    <div className="my-4">{previewFile && <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />}</div>
                 </DialogContent>
             </Dialog>
-
         </div>
     );
 }
