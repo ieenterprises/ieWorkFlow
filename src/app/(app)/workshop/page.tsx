@@ -1,8 +1,7 @@
 
-
 "use client";
 
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User } from "@/lib/types";
@@ -11,10 +10,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +28,10 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { PrintableDocument } from "@/components/printable-document";
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
 const EMPTY_TASK: Partial<Task> = {
   description: "",
@@ -38,9 +41,10 @@ const EMPTY_TASK: Partial<Task> = {
 };
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask, businessProfile } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
+    const pathname = usePathname();
     const { toast } = useToast();
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
@@ -58,6 +62,16 @@ export default function WorkFlowPage() {
     const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
+
+    // Printing/Waybill States
+    const [isWaybillDialogOpen, setIsWaybillDialogOpen] = useState(false);
+    const [waybillJobOrder, setWaybillJobOrder] = useState<JobOrder | null>(null);
+    const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
+    const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
+    const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+    const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+    const printRef = useRef<HTMLDivElement>(null);
 
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
@@ -145,12 +159,6 @@ export default function WorkFlowPage() {
         fetchDocumentUrls(allPublicDocuments);
     }, [allPublicDocuments, fetchDocumentUrls]);
     
-    const navigateToJobOrderFolder = (job: JobOrder) => {
-        if (!job.customerName || !job.jobOrderNumber) return;
-        const path = `${job.customerName}/${job.jobOrderNumber}`;
-        router.push(`/file-manager?path=${encodeURIComponent(path)}`);
-    };
-    
     const handleOpenRequestDetails = (request: Request) => {
         setSelectedRequest(request);
         setRequestDetailsOpen(true);
@@ -191,7 +199,6 @@ export default function WorkFlowPage() {
     
                 transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
     
-                // If the requisition was completed, retroactively adjust inventory
                 if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
                     const q = query(
                         collection(db, "inventory"),
@@ -214,7 +221,6 @@ export default function WorkFlowPage() {
                         transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }
-                 // Optimistically update local state for immediate feedback
                 const updatedRequest = { ...currentRequestData, items: updatedItems, totalCost: newTotalCost };
                 setSelectedRequest(updatedRequest);
             });
@@ -248,7 +254,6 @@ export default function WorkFlowPage() {
             items: updatedItems,
         });
         
-        // Optimistically update local state
         setJobOrders(prev => prev.map(j => j.id === jobId ? {...j, items: updatedItems} : j));
     };
 
@@ -302,7 +307,6 @@ export default function WorkFlowPage() {
                     }
                     
                     if (newStatus === 'Completed') {
-                        // Now also handle requests associated with this job
                         const jobRequestsQuery = query(collection(db, "requests"), where("jobOrderId", "==", jobId));
                         const jobRequestsSnapshot = await getDocs(jobRequestsQuery);
                         
@@ -340,7 +344,6 @@ export default function WorkFlowPage() {
       const jobRef = doc(db, 'job_orders', selectedJobForUpload.id);
       const updatedDocs = [...(selectedJobForUpload.requestDocuments || []), ...uploadedPaths];
       updateDoc(jobRef, { requestDocuments: updatedDocs });
-      // Optimistic update
       setJobOrders(prev => prev.map(jo => jo.id === selectedJobForUpload.id ? { ...jo, requestDocuments: updatedDocs } : jo));
       toast({ title: 'Upload Complete', description: 'Your documents have been added to the job order.' });
     };
@@ -402,6 +405,122 @@ export default function WorkFlowPage() {
         toast({ title: "Task Called Back", description: "The task has been un-assigned and can be re-assigned." });
     };
 
+    const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
+        setWaybillJobOrder(jobOrder);
+        setSelectedWaybillItems({});
+        setIsWaybillDialogOpen(true);
+    };
+
+    const handleWaybillItemToggle = (itemId: string) => {
+        setSelectedWaybillItems(prev => ({
+            ...prev,
+            [itemId]: !prev[itemId]
+        }));
+    };
+
+    const handleConfirmWaybillGeneration = () => {
+        if (!waybillJobOrder) return;
+        const itemsToWaybill = waybillJobOrder.items.filter(item => selectedWaybillItems[item.id]);
+        if (itemsToWaybill.length === 0) {
+            toast({ title: "No Items Selected", description: "Please select at least one item to generate a waybill.", variant: "destructive" });
+            return;
+        }
+        setDocumentToPrint({ jobOrder: waybillJobOrder, type: 'Waybill', items: itemsToWaybill });
+        setIsPrintDialogOpen(true);
+    };
+
+    const handleGeneratePdf = async () => {
+        if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
+        setIsGeneratingPdf(true);
+        try {
+            const content = printRef.current;
+            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = pdf.internal.pageSize.getHeight();
+            const margin = 12.7;
+            const usableWidth = pdfWidth - (margin * 2);
+            const imgProps = pdf.getImageProperties(imgData);
+            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+            
+            let heightLeft = imgHeight;
+            let position = margin;
+            let page = 1;
+            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+            
+            pdf.setFillColor(255, 255, 255);
+            pdf.rect(0, 0, pdfWidth, margin, 'F');
+            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            pdf.rect(0, 0, margin, pdfHeight, 'F');
+            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+            heightLeft -= (pdfHeight - margin * 2);
+            while (heightLeft > 0) {
+                position = margin - (page * (pdfHeight - margin * 2));
+                pdf.addPage();
+                pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+                pdf.setFillColor(255, 255, 255);
+                pdf.rect(0, 0, pdfWidth, margin, 'F');
+                pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+                pdf.rect(0, 0, margin, pdfHeight, 'F');
+                pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+                heightLeft -= (pdfHeight - margin * 2);
+                page++;
+            }
+
+            const pdfBlob = pdf.output('blob');
+            const fileName = `Waybill-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
+            const filePath = `generated_documents/${fileName}`;
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
+            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            sessionStorage.setItem('pdfUrl', url);
+            sessionStorage.setItem('returnPath', pathname);
+            router.push('/pdf-viewer');
+
+            const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
+                if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
+                    return { ...jobItem, waybilled: true };
+                }
+                return jobItem;
+            });
+            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
+            setIsWaybillDialogOpen(false);
+            setWaybillJobOrder(null);
+        } catch (error: any) {
+            toast({ title: "Error Processing PDF", description: error.message, variant: "destructive" });
+        } finally {
+            setIsGeneratingPdf(false);
+            setIsPrintDialogOpen(false);
+        }
+    };
+
+    const handleGenerateExcel = async () => {
+        if (!printRef.current || !documentToPrint) return;
+        setIsGeneratingExcel(true);
+        try {
+            const content = printRef.current.innerHTML;
+            const excelHeader = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                <head><meta charset="utf-8"><style>table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid black; padding: 5px; } .no-border { border: none; }</style></head>
+                <body>${content}</body></html>
+            `;
+            const blob = new Blob([excelHeader], { type: 'application/vnd.ms-excel' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `Waybill-${documentToPrint.jobOrder.jobOrderNumber}.xls`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            toast({ title: "Excel Downloaded" });
+        } catch (error: any) {
+            toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
+        } finally {
+            setIsGeneratingExcel(false);
+        }
+    };
+
 
     return (
         <div className="space-y-8">
@@ -414,6 +533,7 @@ export default function WorkFlowPage() {
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
                         const allItemsIndividuallyCompleted = job.items.every(item => item.isCompleted);
+                        const hasCompletedItems = job.items.some(item => item.isCompleted);
                         return (
                             <Card key={job.id}>
                                 <CardHeader>
@@ -438,6 +558,9 @@ export default function WorkFlowPage() {
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
                                             )}
+                                            <Button variant="outline" size="sm" onClick={() => handleOpenWaybillDialog(job)} disabled={!hasCompletedItems}>
+                                                <FileText className="mr-2 h-4 w-4" /> Generate Waybill
+                                            </Button>
                                             <Button variant="outline" size="sm" onClick={() => handleOpenTaskDialog(job)}>
                                                 <ListChecks className="mr-2 h-4 w-4" /> Create Task
                                             </Button>
@@ -543,7 +666,7 @@ export default function WorkFlowPage() {
                                                                     </p>
                                                                 </div>
                                                                 <div className="text-right flex-shrink-0">
-                                                                     <Button size="xs" variant="outline" onClick={() => handleCallbackTask(task)} disabled={task.status !== 'Pending'}>
+                                                                     <Button size="sm" variant="outline" onClick={() => handleCallbackTask(task)} disabled={task.status !== 'Pending'}>
                                                                         <RotateCcw className="mr-2 h-3 w-3"/> Callback
                                                                     </Button>
                                                                 </div>
@@ -796,6 +919,79 @@ export default function WorkFlowPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsTaskDialogOpen(false)}>Cancel</Button>
                         <Button onClick={handleSaveTask}>Create Task</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Waybill Selection Dialog */}
+            <Dialog open={isWaybillDialogOpen} onOpenChange={setIsWaybillDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Generate Waybill</DialogTitle>
+                        <DialogDescription>Select the items to include in this waybill.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-2 max-h-80 overflow-y-auto">
+                        {waybillJobOrder?.items.filter(item => item.isCompleted).map(item => (
+                            <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
+                                <div className="flex items-center gap-2">
+                                  <Checkbox
+                                      id={`waybill-item-ws-${item.id}`}
+                                      checked={selectedWaybillItems[item.id] || false}
+                                      onCheckedChange={() => handleWaybillItemToggle(item.id)}
+                                  />
+                                  <label htmlFor={`waybill-item-ws-${item.id}`} className="text-sm font-medium leading-none flex-1">
+                                      {item.description}
+                                  </label>
+                                </div>
+                                {item.waybilled && (
+                                    <Badge variant="secondary">Waybilled</Badge>
+                                )}
+                            </div>
+                        ))}
+                        {waybillJobOrder?.items.filter(item => item.isCompleted).length === 0 && (
+                            <p className="text-sm text-muted-foreground text-center py-4">No completed items to waybill.</p>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsWaybillDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleConfirmWaybillGeneration}>Generate Waybill</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Print Preview Dialog */}
+            <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
+                <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+                    <DialogHeader>
+                        <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
+                        <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex-1 min-h-0">
+                        <ScrollArea className="h-full bg-secondary rounded-md p-4">
+                            <div className="flex justify-center">
+                                {documentToPrint && (
+                                    <PrintableDocument 
+                                        ref={printRef} 
+                                        data={documentToPrint.jobOrder} 
+                                        type={documentToPrint.type} 
+                                        items={documentToPrint.items} 
+                                    />
+                                )}
+                            </div>
+                        </ScrollArea>
+                    </div>
+                    <DialogFooter className="flex-col sm:flex-row gap-2">
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                            <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
+                                {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
+                                Download Excel
+                            </Button>
+                        </div>
+                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
