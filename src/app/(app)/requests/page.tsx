@@ -60,6 +60,7 @@ const EMPTY_REQUISITION: Partial<Request> = {
   assignedToIds: [],
   vendorName: "",
   vendorId: "",
+  vendorAddress: "",
   date: new Date().toISOString(),
   status: "Pending",
   paymentStatus: "Unpaid",
@@ -290,6 +291,7 @@ export default function RequestsPage() {
         assignedToIds: editingRequisition.assignedToIds || [],
         vendorName: editingRequisition.vendorName || "",
         vendorId: editingRequisition.vendorId || "",
+        vendorAddress: editingRequisition.vendorAddress || "",
         date: editingRequisition.date || new Date().toISOString(),
         status: editingRequisition.status || "Pending",
         paymentStatus,
@@ -561,7 +563,7 @@ export default function RequestsPage() {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `Request-${requisitionToPrint.id.substring(0,7)}.xls`;
+        link.download = `Request-${requisitionToPrint.id.substring(0, 7)}.xls`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -644,7 +646,7 @@ export default function RequestsPage() {
   
   const handleAddPayment = () => {
     if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
+    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_REQUISITION_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
     setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
   };
 
@@ -724,6 +726,7 @@ export default function RequestsPage() {
             
             const currentIds = (prev.vendorId?.split(',') || []).filter(Boolean);
             const currentNames = (prev.vendorName?.split(', ') || []).filter(Boolean);
+            const currentAddresses = (prev.vendorAddress?.split('; ') || []).filter(Boolean);
             
             const isSelected = currentIds.includes(vendorId);
 
@@ -734,11 +737,16 @@ export default function RequestsPage() {
             const newNames = isSelected
                 ? currentNames.filter(name => name !== vendor.name)
                 : [...currentNames, vendor.name];
+            
+            const newAddresses = isSelected
+                ? currentAddresses.filter(addr => addr !== vendor.address)
+                : [...currentAddresses, vendor.address || ''];
 
             return {
                 ...prev,
                 vendorId: newIds.join(','),
                 vendorName: newNames.join(', '),
+                vendorAddress: newAddresses.filter(Boolean).join('; '),
             };
         });
     }
@@ -755,13 +763,14 @@ export default function RequestsPage() {
     const name = formData.get("name") as string;
     const email = formData.get("email") as string;
     const phone = formData.get("phone") as string;
+    const address = formData.get("address") as string;
   
     if (!name) {
       toast({ title: "Name is required", variant: "destructive" });
       return;
     }
     try {
-      await addSupplier({ name, email, phone });
+      await addSupplier({ name, email, phone, address });
       
       toast({ title: "Supplier Created", description: `"${name}" has been added to your client base.` });
       
@@ -932,6 +941,16 @@ export default function RequestsPage() {
                                 </Command>
                             </PopoverContent>
                         </Popover>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="vendor-address">Vendor Address</Label>
+                        <Textarea 
+                            id="vendor-address" 
+                            value={editingRequisition.vendorAddress || ''} 
+                            onChange={(e) => setEditingRequisition(prev => ({...prev!, vendorAddress: e.target.value}))} 
+                            placeholder="Vendor physical address..."
+                            rows={2}
+                        />
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
@@ -1352,6 +1371,10 @@ export default function RequestsPage() {
                 <div className="space-y-2">
                     <Label htmlFor="new-vendor-phone">Phone</Label>
                     <Input id="new-vendor-phone" name="phone" />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="new-vendor-address">Address</Label>
+                    <Textarea id="new-vendor-address" name="address" placeholder="Vendor physical address..." />
                 </div>
                 </div>
                 <DialogFooter>
