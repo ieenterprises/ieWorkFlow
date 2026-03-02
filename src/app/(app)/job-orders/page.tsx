@@ -628,7 +628,7 @@ export default function JobOrdersPage() {
     
     const handleExportTemplate = () => {
         const headers = ["S/N", "Equipment", "Quantity", "Price"];
-        const csv = Papa.unparse([headers]);
+        const csv = Papa.unparse(headers);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
         const url = URL.createObjectURL(blob);
@@ -1124,7 +1124,13 @@ export default function JobOrdersPage() {
                 if (!prev.id) {
                     updatedJobNumber = generateNewJobNumber(customer.name, prev.date);
                 }
-                return { ...prev, customerId: customer.id, customerName: customer.name, jobOrderNumber: updatedJobNumber };
+                return { 
+                    ...prev, 
+                    customerId: customer.id, 
+                    customerName: customer.name, 
+                    customerAddress: customer.address || null,
+                    jobOrderNumber: updatedJobNumber 
+                };
             });
         }
     };
@@ -1143,7 +1149,7 @@ export default function JobOrdersPage() {
     
             const newIds = isSelected
                 ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, customerId]; // Fixed logic error from user code (customerId -> customerId)
+                : [...currentIds, customerId]; 
 
             const newNames = isSelected
                 ? currentNames.filter(name => name !== customer.name)
@@ -1158,8 +1164,9 @@ export default function JobOrdersPage() {
     
             return {
                 ...prev,
-                customerId: isSelected ? currentIds.filter(id => id !== customerId).join(',') : [...currentIds, customerId].join(','),
+                customerId: newIds.join(','),
                 customerName: updatedCustomerName,
+                customerAddress: isSelected ? prev.customerAddress : (customer.address || null),
                 jobOrderNumber: updatedJobNumber,
             };
         });
@@ -1176,23 +1183,21 @@ export default function JobOrdersPage() {
         const name = formData.get("name") as string;
         const email = formData.get("email") as string;
         const phone = formData.get("phone") as string;
+        const address = formData.get("address") as string;
 
         if (!name) {
             toast({ title: "Name is required", variant: "destructive" });
             return;
         }
         try {
-            await addCustomer({ name, email, phone });
+            await addCustomer({ name, email, phone, address });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
-            setTimeout(() => {
-                const newCustomer = customers.find(c => c.name === name);
-                if (newCustomer) {
-                    handleSelectCustomer(newCustomer.id);
-                }
-            }, 500); 
             
             setIsNewCustomerDialogOpen(false);
             setCustomerPopoverOpen(false);
+            
+            // We'll let the user select the newly created customer from the list 
+            // since customers list updates asynchronously
         } catch (error: any) {
             toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
         }
@@ -2480,6 +2485,10 @@ export default function JobOrdersPage() {
                     <div className="space-y-2">
                         <Label htmlFor="new-customer-phone">Phone</Label>
                         <Input id="new-customer-phone" name="phone" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-address">Address</Label>
+                        <Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." />
                     </div>
                   </div>
                   <DialogFooter>
