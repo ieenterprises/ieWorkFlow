@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useMemo } from "react";
@@ -17,10 +18,11 @@ type PrintableDocumentProps = {
   items: JobOrderItem[];
   customInvoiceNumber?: string;
   selectedBankAccounts?: BankAccount[];
+  hidePrices?: boolean;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, hidePrices }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
 
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
@@ -258,8 +260,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
                 <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
                 <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                {type !== 'Waybill' && <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>}
-                {type !== 'Waybill' && <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>}
+                {type !== 'Waybill' && !hidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>}
+                {type !== 'Waybill' && !hidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -271,19 +273,19 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
                   </TableCell>
                   <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
-                  {type !== 'Waybill' && <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>}
-                  {type !== 'Waybill' && <TableCell className="text-right border-r border-black">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>}
+                  {type !== 'Waybill' && !hidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>}
+                  {type !== 'Waybill' && !hidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>}
                 </TableRow>
               ))}
               {itemsToDisplay.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={type === 'Waybill' ? 3 : 5} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
+                  <TableCell colSpan={type === 'Waybill' || hidePrices ? 3 : 5} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
 
-          {type !== 'Waybill' && (
+          {type !== 'Waybill' && !hidePrices && (
             <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
@@ -314,7 +316,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
            )}
 
-           {type !== 'Waybill' && (
+           {type !== 'Waybill' && !hidePrices && (
                <div className="mt-4 text-sm italic">
                    <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost, currency)}</p>
                </div>

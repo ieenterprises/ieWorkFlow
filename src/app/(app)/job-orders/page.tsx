@@ -150,6 +150,7 @@ export default function JobOrdersPage() {
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
+    const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -834,6 +835,7 @@ export default function JobOrdersPage() {
       if (!selectedJobOrder) return;
       
       setSelectedBankIds(new Set()); // Reset selections when opening
+      setHidePricesInQuote(false); // Reset price toggle
 
       // Calculate default invoice number if it's an invoice
       if (type === 'Invoice') {
@@ -2243,6 +2245,17 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
+                        {documentToPrint?.type === 'Quote' && (
+                            <div className="flex items-center space-x-2">
+                                <Switch 
+                                    id="hide-prices-toggle" 
+                                    checked={hidePricesInQuote} 
+                                    onCheckedChange={setHidePricesInQuote} 
+                                />
+                                <Label htmlFor="hide-prices-toggle" className="font-semibold">Hide Unit and Total Prices (Show only Quantity)</Label>
+                            </div>
+                        )}
+
                         {documentToPrint?.type === 'Invoice' && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
                             <div className="space-y-2">
                                 <Label className="font-semibold">Select Bank Account(s) to display on invoice:</Label>
@@ -2280,6 +2293,7 @@ export default function JobOrdersPage() {
                                         items={documentToPrint.items} 
                                         customInvoiceNumber={customInvoiceNumber}
                                         selectedBankAccounts={selectedBankAccounts}
+                                        hidePrices={hidePricesInQuote}
                                     />
                                 )}
                             </div>
