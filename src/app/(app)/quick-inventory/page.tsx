@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import * as React from 'react';
@@ -25,8 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { DialogContent } from '@radix-ui/react-dialog';
+import { Dialog, DialogHeader, DialogTitle, DialogFooter, DialogContent, DialogDescription } from '@/components/ui/dialog';
 import Image from "next/image";
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
@@ -82,7 +80,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests } = useSettings();
+    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests, addCustomer } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -113,11 +111,13 @@ export default function QuickEntryPage() {
     const [description, setDescription] = useState("");
     const [customerId, setCustomerId] = useState('');
     const [customerName, setCustomerName] = useState('');
+    const [customerAddress, setCustomerAddress] = useState('');
     const [jobType, setJobType] = useState<'Order' | 'Quote' | 'Rental'>('Order');
     const [jobDate, setJobDate] = useState(new Date().toISOString().split('T')[0]);
     const [jobDeadline, setJobDeadline] = useState(new Date(new Date().setDate(new Date().getDate() + 7)).toISOString().split('T')[0]);
     const [supplierId, setSupplierId] = useState('');
     const [supplierName, setSupplierName] = useState('');
+    const [supplierAddress, setSupplierAddress] = useState('');
     const [jobAssociationId, setJobAssociationId] = useState("FOR_STOCK");
     const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
     const [selectedDocuments, setSelectedDocuments] = useState<string[]>([]);
@@ -132,9 +132,11 @@ export default function QuickEntryPage() {
     
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState('');
+    const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     
     const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
     const [newVendorName, setNewVendorName] = useState('');
+    const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
     
     const [jobOrderPopoverOpen, setJobOrderPopoverOpen] = useState(false);
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
@@ -274,12 +276,10 @@ export default function QuickEntryPage() {
             let finalPath = '';
             
             if (entryType === 'job') {
-                if (!customerName) throw new Error("Customer name must be set for job orders.");
-                const customerFolderName = customerName.replace(/[^a-zA-Z0-9]/g, '_');
+                const customerFolderName = (customerName || 'Anonymous').replace(/[^a-zA-Z0-9]/g, '_');
                 finalPath = `${customerFolderName}/${jobOrderNumber}`;
             } else if (entryType === 'requisition' || entryType === 'stock') {
-                 if (!supplierName) throw new Error("Supplier name must be set for purchases.");
-                const vendorFolderName = supplierName.replace(/[^a-zA-Z0-9]/g, '_');
+                const vendorFolderName = (supplierName || 'Anonymous').replace(/[^a-zA-Z0-9]/g, '_');
                 finalPath = `${vendorFolderName}/${purchaseOrderNumber}`;
             }
 
@@ -314,10 +314,7 @@ export default function QuickEntryPage() {
     };
     
     const handleSaveItem = () => {
-        if (!editingItem || !editingItem.name) {
-            toast({ variant: 'destructive', title: 'Item name is required.' });
-            return;
-        }
+        if (!editingItem) return;
 
         setItems(prev => {
             const existingIndex = prev.findIndex(i => i.id === editingItem.id);
@@ -337,10 +334,7 @@ export default function QuickEntryPage() {
     };
 
     const handleSave = async () => {
-      if ((items.length === 0 && !isDirectAmount) || !loggedInUser?.businessId) {
-        toast({ variant: 'destructive', title: 'Missing Information', description: 'Please add at least one item or enter a direct amount.' });
-        return;
-      }
+      if (!loggedInUser?.businessId) return;
   
       setIsSaving(true);
   
@@ -352,39 +346,39 @@ export default function QuickEntryPage() {
   
       try {
         if (entryType === 'stock') {
-          if (!supplierId) throw new Error("Supplier must be selected for stock entries.");
           for (const item of finalItems) {
-            if (!item.categoryId) throw new Error("Category must be selected for all stock items.");
+            let catId = item.categoryId;
+            if (!catId) {
+                catId = inventoryCategories.find(c => c.name.toLowerCase().includes('uncategorized'))?.id || inventoryCategories[0]?.id || '';
+            }
+
             const newItemId = doc(collection(db, 'inventory')).id;
             const itemData: Omit<InventoryItem, 'id'> = {
-              name: item.name, quantity: item.quantity, price: item.price, inventoryCategoryId: item.categoryId,
+              name: item.name || 'Unnamed Item', quantity: item.quantity, price: item.price, inventoryCategoryId: catId,
               imageUrl: uploadedItemImageUrl, invoicePath: uploadedDocumentImagePath, businessId: loggedInUser!.businessId,
             };
             await addInventoryItem(itemData, newItemId);
   
             await addRequest({
               requestedById: loggedInUser!.id, date: new Date().toISOString(), status: 'Pending',
-              items: [{ id: `item_${Date.now()}`, name: item.name, quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
-              totalCost: item.price * item.quantity, description: `Quick Entry: ${item.name}`, requestDocuments: getSelectedDocuments(),
+              items: [{ id: `item_${Date.now()}`, name: item.name || 'Unnamed Item', quantity: item.quantity, price: item.price, inventoryItemId: newItemId }],
+              totalCost: item.price * item.quantity, description: `Quick Entry: ${item.name || 'Stock Item'}`, requestDocuments: getSelectedDocuments(),
               vendorName: supplierName, vendorId: supplierId, purchaseOrderNumber: purchaseOrderNumber,
             });
           }
           toast({ title: `${finalItems.length} Item(s) Saved to Inventory!` });
         } else if (entryType === 'job') {
-          if (!customerId) throw new Error("Customer must be selected for Job Orders.");
           await addJobOrder({
-            jobOrderNumber, customerId, customerName, date: jobDate, deadline: jobDeadline,
-            description: description || `Quick job entry for ${customerName}`,
+            jobOrderNumber, customerId, customerName: customerName || 'Walk-in Customer', customerAddress: customerAddress || null, date: jobDate, deadline: jobDeadline,
+            description: description || `Quick job entry for ${customerName || 'customer'}`,
             type: jobType, status: 'Not Started', paymentStatus: 'Unpaid', payments: [],
             items: finalItems.map(item => ({ ...item, serialNumber: 'N/A', remark: item.description, imageUrl: uploadedItemImageUrl })),
             requestDocuments: getSelectedDocuments(), finalCost: totalCost,
           });
           toast({ title: "Job Order Created!" });
         } else if (entryType === 'requisition') {
-          if (!supplierId) throw new Error("Supplier must be selected for Requisitions.");
-          if (assigneeIds.length === 0) throw new Error("Please assign the requisition to at least one user.");
           await addRequest({
-            purchaseOrderNumber: purchaseOrderNumber, requestedById: loggedInUser!.id, vendorId: supplierId, vendorName: supplierName,
+            purchaseOrderNumber: purchaseOrderNumber, requestedById: loggedInUser!.id, vendorId: supplierId, vendorName: supplierName || 'Unknown Vendor', vendorAddress: supplierAddress || null,
             assignedToIds: assigneeIds, jobOrderId: jobAssociationId, date: new Date().toISOString(), status: 'Pending',
             items: finalItems.map(item => ({ ...item, inventoryItemId: null, imageUrl: uploadedItemImageUrl })),
             totalCost: totalCost, description: description || `Quick Entry for ${finalItems.length} item(s)`,
@@ -424,40 +418,23 @@ export default function QuickEntryPage() {
     
 
     const nextStep = () => {
-        const newStep = step + 1;
-        if (step === 0) setStep(1); 
-        else if (step === 1) setStep(2); 
-        else if (step === 2) setStep(3); 
-        else if (step === 3) setStep(4);
+        setStep(prev => prev + 1);
     };
 
     const prevStep = () => {
-        const newStep = step - 1;
-        if (step > 0) {
-            setStep(newStep);
-        }
+        if (step > 0) setStep(prev => prev - 1);
     };
 
     const isNextDisabled = () => {
-        if (isUploading) return true;
-        if (step === 1) {
-            if (!isDirectAmount && items.length === 0) return true;
-            if (isDirectAmount && directAmount <= 0) return true;
-            if (entryType==='stock' && (!supplierId || (!isDirectAmount && items.some(i => !i.categoryId)))) return true;
-            if (entryType==='job' && !customerId) return true;
-            if (entryType==='requisition' && (!supplierId || assigneeIds.length === 0)) return true;
-        }
-        if (step === 2 && !uploadedItemImageUrl) return true;
-        if (step === 3 && !uploadedDocumentImageUrl) return true;
-        return false;
+        return isUploading;
     };
     
     const getStepTitle = () => {
       switch(step) {
         case 0: return "Step 1: Select Entry Type";
         case 1: return "Step 2: Enter Details";
-        case 2: return "Step 3: Capture Main Item/Material Image";
-        case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'}`;
+        case 2: return "Step 3: Capture Main Item/Material Image (Optional)";
+        case 3: return `Step 4: Capture ${entryType === 'stock' ? 'Invoice' : entryType === 'job' ? 'Delivery Note' : 'Waybill'} (Optional)`;
         case 4: return "Step 5: Review and Confirm";
         default: return "";
       }
@@ -531,6 +508,48 @@ export default function QuickEntryPage() {
 
         if (fileInputRef.current) {
             fileInputRef.current.value = "";
+        }
+    };
+
+    const handleSaveNewCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const name = formData.get("name") as string;
+        const email = formData.get("email") as string;
+        const phone = formData.get("phone") as string;
+        const address = formData.get("address") as string;
+
+        if (!name) return;
+        try {
+            await addCustomer({ name, email, phone, address });
+            setCustomerName(name);
+            setCustomerAddress(address || '');
+            setIsNewCustomerDialogOpen(false);
+            setCustomerPopoverOpen(false);
+            toast({ title: "Customer Created" });
+        } catch (error: any) {
+            toast({ variant: 'destructive', title: 'Error', description: error.message });
+        }
+    };
+
+    const handleSaveNewVendor = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const name = formData.get("name") as string;
+        const email = formData.get("email") as string;
+        const phone = formData.get("phone") as string;
+        const address = formData.get("address") as string;
+
+        if (!name) return;
+        try {
+            await addSupplier({ name, email, phone, address });
+            setSupplierName(name);
+            setSupplierAddress(address || '');
+            setIsNewVendorDialogOpen(false);
+            setVendorPopoverOpen(false);
+            toast({ title: "Supplier Created" });
+        } catch (error: any) {
+            toast({ variant: 'destructive', title: 'Error', description: error.message });
         }
     };
 
@@ -629,13 +648,17 @@ export default function QuickEntryPage() {
                                                 <Label>Job Number</Label>
                                                 <div className="flex items-center gap-2">
                                                     <Input value={jobOrderNumber} onChange={e => setJobOrderNumber(e.target.value)} />
-                                                    <Button type="button" variant="outline" size="icon" onClick={handleGenerateJobNumber}><RefreshCcw className="h-4 w-4" /></Button>
+                                                    <Button type="button" variant="outline" size="icon" onClick={handleGenerateJobNumber}><RefreshCw className="h-4 w-4" /></Button>
                                                 </div>
                                             </div>
                                         </div>
                                         <div className="space-y-2">
                                             <Label>Customer</Label>
-                                            <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => addCustomer({name: newCustomerName}).then(() => setCustomerPopoverOpen(false))}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                            <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{customerName || "Select or create customer..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v, s) => v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewCustomerName} /><CommandList><CommandEmpty><Button variant="ghost" onClick={() => setIsNewCustomerDialogOpen(true)}>Create "{newCustomerName}"</Button></CommandEmpty><CommandGroup>{customers.map(c => <CommandItem key={c.id} value={c.name} onSelect={() => {setCustomerId(c.id); setCustomerName(c.name); setCustomerAddress(c.address || ''); setCustomerPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", customerId === c.id ? "opacity-100":"opacity-0")}/>{c.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label>Cust. Address</Label>
+                                            <Textarea value={customerAddress} onChange={e => setCustomerAddress(e.target.value)} placeholder="Customer address..."/>
                                         </div>
                                          <div className="space-y-2">
                                             <Label>Description</Label>
@@ -658,7 +681,11 @@ export default function QuickEntryPage() {
                                         <h3 className="font-semibold text-lg">{entryType === 'stock' ? 'New Stock Details' : 'New Purchase Details'}</h3>
                                         <div className="space-y-2">
                                             <Label>Vendor / Supplier</Label>
-                                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>addSupplier({name: newVendorName}).then(()=>setVendorPopoverOpen(false))}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{supplierName || "Select or create supplier..."}</span><ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command filter={(v,s)=>v.toLowerCase().includes(s.toLowerCase()) ? 1:0}><CommandInput onValueChange={setNewVendorName}/><CommandList><CommandEmpty><Button variant="ghost" onClick={()=>setIsNewVendorDialogOpen(true)}>Create "{newVendorName}"</Button></CommandEmpty><CommandGroup>{suppliers.map(s => <CommandItem key={s.id} value={s.name} onSelect={()=>{setSupplierId(s.id); setSupplierName(s.name); setSupplierAddress(s.address || ''); setVendorPopoverOpen(false);}}><Check className={cn("mr-2 h-4 w-4", supplierId === s.id ? "opacity-100":"opacity-0")}/>{s.name}</CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label>Vendor Address</Label>
+                                            <Textarea value={supplierAddress} onChange={e => setSupplierAddress(e.target.value)} placeholder="Vendor address..."/>
                                         </div>
                                         {entryType === 'requisition' && (
                                             <>
@@ -666,7 +693,7 @@ export default function QuickEntryPage() {
                                                     <Label>Purchase No.</Label>
                                                     <div className="flex items-center gap-2">
                                                         <Input value={purchaseOrderNumber} onChange={e => setPurchaseOrderNumber(e.target.value)} />
-                                                        <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCcw className="h-4 w-4" /></Button>
+                                                        <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
                                                     </div>
                                                 </div>
                                                 <div className="space-y-2">
@@ -833,6 +860,7 @@ export default function QuickEntryPage() {
                 </CardFooter>
             </Card>
 
+            {/* Add/Edit Item Dialog */}
             <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -880,6 +908,75 @@ export default function QuickEntryPage() {
                 </DialogContent>
             </Dialog>
 
+            {/* Create New Customer Dialog */}
+            <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
+              <DialogContent>
+                <form onSubmit={handleSaveNewCustomer}>
+                  <DialogHeader>
+                    <DialogTitle>Create New Customer</DialogTitle>
+                    <DialogDescription>Add a new customer to your client base.</DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-name">Name</Label>
+                        <Input id="new-customer-name" name="name" defaultValue={newCustomerName} required />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-email">Email</Label>
+                        <Input id="new-customer-email" name="email" type="email" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-phone">Phone</Label>
+                        <Input id="new-customer-phone" name="phone" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-customer-address">Address</Label>
+                        <Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." />
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>Cancel</Button>
+                    <Button type="submit">Save Customer</Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+
+            {/* Create New Vendor Dialog */}
+            <Dialog open={isNewVendorDialogOpen} onOpenChange={setIsNewVendorDialogOpen}>
+              <DialogContent>
+                <form onSubmit={handleSaveNewVendor}>
+                  <DialogHeader>
+                    <DialogTitle>Create New Supplier</DialogTitle>
+                    <DialogDescription>Add a new supplier to your client base.</DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-name">Name</Label>
+                        <Input id="new-vendor-name" name="name" defaultValue={newVendorName} required />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-email">Email</Label>
+                        <Input id="new-vendor-email" name="email" type="email" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-phone">Phone</Label>
+                        <Input id="new-vendor-phone" name="phone" />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="new-vendor-address">Address</Label>
+                        <Textarea id="new-vendor-address" name="address" placeholder="Vendor physical address..." />
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button variant="outline" type="button" onClick={() => setIsNewVendorDialogOpen(false)}>Cancel</Button>
+                    <Button type="submit">Save Supplier</Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+
+            {/* Preview Dialog */}
             <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
