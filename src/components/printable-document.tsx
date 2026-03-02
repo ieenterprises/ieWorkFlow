@@ -107,6 +107,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="grid grid-cols-2 gap-8 text-sm">
                         <div>
                             <p><span className="font-medium text-gray-600">Customer:</span> {jobOrder.customerName}</p>
+                            {jobOrder.customerAddress && <p className="text-gray-600 whitespace-pre-line pl-4 text-xs italic mb-1">{jobOrder.customerAddress}</p>}
                             <p><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
                         </div>
                         <div className="text-right">
