@@ -4,6 +4,7 @@
 import * as React from 'react';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { format } from 'date-fns';
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Camera, RefreshCcw, RefreshCw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink, Download, Import } from "lucide-react";
+import { Camera, RefreshCcw, RefreshCw, Save, Loader2, Image as ImageIcon, ArrowRight, ArrowLeft, Briefcase, ShoppingCart, Warehouse, ChevronsUpDown, Check, PlusCircle, Edit, Trash2, UploadCloud, Eye, ExternalLink, Download, Import, XCircle } from "lucide-react";
 import { doc, collection, addDoc, setDoc } from "firebase/firestore";
 import { db } from '@/lib/firebase';
 import { uploadFile, createFolder, getPublicUrl } from '@/lib/firebase-storage';
@@ -79,7 +80,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function QuickEntryPage() {
-    const { inventoryCategories, loggedInUser, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests, addCustomer } = useSettings();
+    const { inventoryCategories, loggedInUser, businessProfile, customers, suppliers, jobOrders, addRequest, addJobOrder, addInventoryItem, addSupplier, currency, users, requests, addCustomer } = useSettings();
     const router = useRouter();
     const { toast } = useToast();
 
@@ -146,18 +147,39 @@ export default function QuickEntryPage() {
 
     const streamRef = useRef<MediaStream | null>(null);
     
-    const handleGenerateJobNumber = useCallback(() => {
-        const currentYear = new Date().getFullYear();
-        const yearPrefix = `${currentYear}-JO-`;
-        const currentYearNumbers = jobOrders
-            .map(jo => jo.jobOrderNumber)
-            .filter(num => num.startsWith(yearPrefix))
-            .map(num => parseInt(num.substring(yearPrefix.length), 10))
+    const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string) => {
+        const date = targetDate ? new Date(targetDate) : new Date(jobDate);
+        const mm = format(date, 'MM');
+        const yy = format(date, 'yy');
+        
+        const ourInitials = businessProfile?.name 
+            ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
+            : 'BUS';
+            
+        const customerToUse = targetCustomerName !== undefined ? targetCustomerName : (customerName || '');
+        const custInitials = customerToUse
+            ? (customerToUse.split(/\s+/).length > 1 
+                ? customerToUse.split(/\s+/).map(w => w[0]).join('').toUpperCase().substring(0, 6)
+                : customerToUse.toUpperCase().replace(/[^A-Z0-9]/g, '').substring(0, 6))
+            : 'CUST';
+
+        const allSerials = jobOrders
+            .map(jo => {
+                const parts = jo.jobOrderNumber.split('-');
+                const lastPart = parts[parts.length - 1];
+                return parseInt(lastPart, 10);
+            })
             .filter(num => !isNaN(num));
-        const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-        const nextJobOrderNumber = `${yearPrefix}${(maxNumber + 1).toString().padStart(3, '0')}`;
-        setJobOrderNumber(nextJobOrderNumber);
-    }, [jobOrders]);
+
+        const maxNumber = allSerials.length > 0 ? Math.max(...allSerials) : 0;
+        const sn = (maxNumber + 1).toString().padStart(3, '0');
+
+        return `${ourInitials}-${custInitials}-${mm}-${yy}-${sn}`;
+    }, [businessProfile?.name, customerName, jobOrders, jobDate]);
+
+    const handleGenerateJobNumber = useCallback(() => {
+        setJobOrderNumber(generateNewJobNumber());
+    }, [generateNewJobNumber]);
 
     const handleGeneratePurchaseNumber = useCallback(() => {
         const currentYear = new Date().getFullYear();
