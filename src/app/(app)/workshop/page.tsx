@@ -1,16 +1,15 @@
-
 "use client";
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter, usePathname } from "next/navigation";
@@ -27,11 +26,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PrintableDocument } from "@/components/printable-document";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+
+const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_TASK: Partial<Task> = {
   description: "",
@@ -63,12 +65,16 @@ export default function WorkFlowPage() {
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
 
-    // Printing/Waybill States
+    // Waybill and Tracking States
     const [isWaybillDialogOpen, setIsWaybillDialogOpen] = useState(false);
     const [waybillJobOrder, setWaybillJobOrder] = useState<JobOrder | null>(null);
     const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
+    const [waybillRecipientType, setWaybillRecipientType] = useState<'Customer' | 'Partner'>('Customer');
+    const [waybillPartnerName, setWaybillPartnerName] = useState('');
+    const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
+
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[] } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string } | null>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
@@ -408,6 +414,9 @@ export default function WorkFlowPage() {
     const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
         setWaybillJobOrder(jobOrder);
         setSelectedWaybillItems({});
+        setWaybillRecipientType('Customer');
+        setWaybillPartnerName('');
+        setWaybillPartnerAddress('');
         setIsWaybillDialogOpen(true);
     };
 
@@ -425,7 +434,19 @@ export default function WorkFlowPage() {
             toast({ title: "No Items Selected", description: "Please select at least one item to generate a waybill.", variant: "destructive" });
             return;
         }
-        setDocumentToPrint({ jobOrder: waybillJobOrder, type: 'Waybill', items: itemsToWaybill });
+        
+        if (waybillRecipientType === 'Partner' && (!waybillPartnerName || !waybillPartnerAddress)) {
+            toast({ title: "Partner Details Required", description: "Please enter partner details.", variant: "destructive" });
+            return;
+        }
+
+        setDocumentToPrint({ 
+            jobOrder: waybillJobOrder, 
+            type: 'Waybill', 
+            items: itemsToWaybill,
+            recipientName: waybillRecipientType === 'Partner' ? waybillPartnerName : waybillJobOrder.customerName,
+            recipientAddress: waybillRecipientType === 'Partner' ? waybillPartnerAddress : (waybillJobOrder.customerAddress || 'N/A')
+        });
         setIsPrintDialogOpen(true);
     };
 
@@ -484,7 +505,20 @@ export default function WorkFlowPage() {
                 }
                 return jobItem;
             });
-            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems });
+
+            const movement: JobMovement = {
+                id: uid(),
+                date: new Date().toISOString(),
+                type: waybillRecipientType,
+                recipientName: documentToPrint.recipientName || documentToPrint.jobOrder.customerName,
+                recipientAddress: documentToPrint.recipientAddress || documentToPrint.jobOrder.customerAddress || 'N/A',
+                details: waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`,
+                items: documentToPrint.items.map(i => i.description),
+            };
+
+            const updatedMovements = [...(documentToPrint.jobOrder.movements || []), movement];
+
+            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems, movements: updatedMovements });
             setIsWaybillDialogOpen(false);
             setWaybillJobOrder(null);
         } catch (error: any) {
@@ -534,6 +568,8 @@ export default function WorkFlowPage() {
                     jobOrderDetails.map(job => {
                         const allItemsIndividuallyCompleted = job.items.every(item => item.isCompleted);
                         const hasCompletedItems = job.items.some(item => item.isCompleted);
+                        const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
+
                         return (
                             <Card key={job.id}>
                                 <CardHeader>
@@ -571,6 +607,21 @@ export default function WorkFlowPage() {
                                     </div>
                                 </CardHeader>
                                 <CardContent>
+                                    {lastMovement && (
+                                        <div className="mb-6 p-3 border rounded-md bg-primary/5 text-sm flex items-center justify-between">
+                                            <div className="flex items-center gap-3">
+                                                <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                                                    <Truck className="h-4 w-4" />
+                                                </div>
+                                                <div>
+                                                    <p className="font-semibold">Last Movement: Sent to {lastMovement.recipientName} ({lastMovement.type})</p>
+                                                    <p className="text-xs text-muted-foreground">{format(new Date(lastMovement.date), "PPP")}</p>
+                                                </div>
+                                            </div>
+                                            <Badge variant="outline" className="text-[10px]">{lastMovement.items.length} items moved</Badge>
+                                        </div>
+                                    )}
+
                                     {job.complaints.length > 0 && (
                                         <>
                                         <div>
@@ -703,7 +754,7 @@ export default function WorkFlowPage() {
                                                     </button>
                                                 ))
                                             ) : (
-                                                <p className="text-sm text-muted-foreground text-center pt-4">No requests for this job.</p>
+                                                <p className="text-sm text-muted-foreground text-center pt-4 italic">No requests for this job.</p>
                                             )}
                                         </div>
                                     </div>
@@ -731,7 +782,7 @@ export default function WorkFlowPage() {
                                                     </div>
                                                 ))
                                             ) : (
-                                                <p className="text-sm text-muted-foreground text-center pt-4">No public documents for this job.</p>
+                                                <p className="text-sm text-muted-foreground text-center pt-4 italic">No public documents for this job.</p>
                                             )}
                                         </div>
                                     </div>
@@ -923,38 +974,75 @@ export default function WorkFlowPage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Waybill Selection Dialog */}
+            {/* Waybill Tracking Dialog */}
             <Dialog open={isWaybillDialogOpen} onOpenChange={setIsWaybillDialogOpen}>
-                <DialogContent>
+                <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>Generate Waybill</DialogTitle>
-                        <DialogDescription>Select the items to include in this waybill.</DialogDescription>
+                        <DialogTitle>Generate Waybill & Track Movement</DialogTitle>
+                        <DialogDescription>Specify the recipient and items for this physical movement.</DialogDescription>
                     </DialogHeader>
-                    <div className="py-4 space-y-2 max-h-80 overflow-y-auto">
-                        {waybillJobOrder?.items.filter(item => item.isCompleted).map(item => (
-                            <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
-                                <div className="flex items-center gap-2">
-                                  <Checkbox
-                                      id={`waybill-item-ws-${item.id}`}
-                                      checked={selectedWaybillItems[item.id] || false}
-                                      onCheckedChange={() => handleWaybillItemToggle(item.id)}
-                                  />
-                                  <label htmlFor={`waybill-item-ws-${item.id}`} className="text-sm font-medium leading-none flex-1">
-                                      {item.description}
-                                  </label>
+                    <div className="py-4 space-y-6 max-h-[60vh] overflow-y-auto pr-2">
+                        <div className="space-y-4">
+                            <h4 className="font-semibold text-sm border-b pb-1">1. Recipient Information</h4>
+                            <RadioGroup value={waybillRecipientType} onValueChange={(v: any) => setWaybillRecipientType(v)} className="flex gap-4">
+                                <div className="flex items-center space-x-2">
+                                    <RadioGroupItem value="Customer" id="dest-customer-ws" />
+                                    <Label htmlFor="dest-customer-ws" className="font-normal">Original Customer</Label>
                                 </div>
-                                {item.waybilled && (
-                                    <Badge variant="secondary">Waybilled</Badge>
+                                <div className="flex items-center space-x-2">
+                                    <RadioGroupItem value="Partner" id="dest-partner-ws" />
+                                    <Label htmlFor="dest-partner-ws" className="font-normal">Third-Party Partner</Label>
+                                </div>
+                            </RadioGroup>
+
+                            {waybillRecipientType === 'Partner' ? (
+                                <div className="grid gap-4 p-4 border rounded-md bg-muted/30">
+                                    <div className="space-y-2">
+                                        <Label>Partner Name</Label>
+                                        <Input value={waybillPartnerName} onChange={e => setWaybillPartnerName(e.target.value)} placeholder="e.g., Specialized Machining Ltd" />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Partner Address</Label>
+                                        <Textarea value={waybillPartnerAddress} onChange={e => setWaybillPartnerAddress(e.target.value)} placeholder="Full delivery address..." rows={2} />
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="p-4 border rounded-md bg-muted/30 text-sm">
+                                    <p><span className="font-semibold">Recipient:</span> {waybillJobOrder?.customerName}</p>
+                                    <p className="text-muted-foreground mt-1"><MapPin className="h-3 w-3 inline mr-1" />{waybillJobOrder?.customerAddress || 'Address not set'}</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="space-y-4">
+                            <h4 className="font-semibold text-sm border-b pb-1">2. Select Items to Move</h4>
+                            <div className="space-y-2">
+                                {waybillJobOrder?.items.filter(item => item.isCompleted).map(item => (
+                                    <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
+                                        <div className="flex items-center gap-2">
+                                        <Checkbox
+                                            id={`waybill-item-ws-${item.id}`}
+                                            checked={selectedWaybillItems[item.id] || false}
+                                            onCheckedChange={() => handleWaybillItemToggle(item.id)}
+                                        />
+                                        <label htmlFor={`waybill-item-ws-${item.id}`} className="text-sm font-medium leading-none flex-1">
+                                            {item.description}
+                                        </label>
+                                        </div>
+                                        {item.waybilled && (
+                                            <Badge variant="secondary" className="text-[10px]">Previously Waybilled</Badge>
+                                        )}
+                                    </div>
+                                ))}
+                                {waybillJobOrder?.items.filter(item => item.isCompleted).length === 0 && (
+                                    <p className="text-sm text-muted-foreground text-center py-4">No completed items to waybill.</p>
                                 )}
                             </div>
-                        ))}
-                        {waybillJobOrder?.items.filter(item => item.isCompleted).length === 0 && (
-                            <p className="text-sm text-muted-foreground text-center py-4">No completed items to waybill.</p>
-                        )}
+                        </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsWaybillDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleConfirmWaybillGeneration}>Generate Waybill</Button>
+                        <Button onClick={handleConfirmWaybillGeneration}>Confirm Movement & Print</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -975,6 +1063,8 @@ export default function WorkFlowPage() {
                                         data={documentToPrint.jobOrder} 
                                         type={documentToPrint.type} 
                                         items={documentToPrint.items} 
+                                        recipientName={documentToPrint.recipientName}
+                                        recipientAddress={documentToPrint.recipientAddress}
                                     />
                                 )}
                             </div>

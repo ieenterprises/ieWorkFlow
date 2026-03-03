@@ -198,6 +198,16 @@ export type Payment = {
 
 export type PaymentStatus = 'Unpaid' | 'Partially Paid' | 'Fully Paid';
 
+export type JobMovement = {
+    id: string;
+    date: string;
+    type: 'Customer' | 'Partner';
+    recipientName: string;
+    recipientAddress: string;
+    details: string;
+    items: string[]; // List of item descriptions
+};
+
 export type JobOrder = {
     id: string;
     jobOrderNumber: string;
@@ -216,6 +226,7 @@ export type JobOrder = {
     finalCost?: number;
     isTreated?: boolean;
     generalRemark?: string;
+    movements?: JobMovement[];
 };
 
 export type InventoryCategory = {
@@ -934,9 +945,12 @@ export type Tables<
     | { schema: keyof Database },
   TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
     ? keyof (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
-        Database[PublicTableNameOrOptions["schema"]]["Views"])
-    : never = never
-> = PublicTableNameOrOptions extends { schema: keyof Database }
+        Database[PublicTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : PublicTableNameOrOptions extends { schema: keyof Database }
   ? (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
       Database[PublicTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
