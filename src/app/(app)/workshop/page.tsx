@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
@@ -90,7 +91,7 @@ export default function WorkFlowPage() {
     const inProgressJobs = useMemo(() => {
         return jobOrders
             .filter(jo => jo.status === 'In Progress')
-            .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+            .sort((a, b) => new Date(a.date).getTime() - new Date(a.date).getTime());
     }, [jobOrders]);
     
     const sortedWorkshopStages = useMemo(() => {
@@ -520,8 +521,17 @@ export default function WorkFlowPage() {
             };
 
             const updatedMovements = [...(documentToPrint.jobOrder.movements || []), movement];
+            
+            const updateData: any = { 
+                items: updatedItems, 
+                movements: updatedMovements 
+            };
+            
+            if (waybillRecipientType === 'Customer') {
+                updateData.status = documentToPrint.jobOrder.type === 'Rental' ? 'Rented Out' : 'Completed';
+            }
 
-            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems, movements: updatedMovements });
+            await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), updateData);
             setIsWaybillDialogOpen(false);
             setWaybillJobOrder(null);
         } catch (error: any) {

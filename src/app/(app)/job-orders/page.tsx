@@ -553,16 +553,24 @@ export default function JobOrdersPage() {
         }
 
         try {
-            const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
-                jobOrderId: jobToCallBack.id,
-                customerId: jobToCallBack.customerId,
-                customerName: jobToCallBack.customerName,
-                subject: complaintSubject,
-                complaint: complaintText,
-                date: new Date().toISOString(),
-                status: 'Open',
-            };
-            await addComplaint(complaintData);
+            const lastMovement = jobToCallBack.movements?.[jobToCallBack.movements.length - 1];
+            const isCompleted = ['Completed', 'Billed', 'Rented Out'].includes(jobToCallBack.status);
+            
+            // Only add complaint if return is from Customer or job was already completed
+            const shouldAddComplaint = isCompleted || (lastMovement && lastMovement.type === 'Customer');
+
+            if (shouldAddComplaint) {
+                const complaintData: Omit<Complaint, 'id' | 'businessId'> = {
+                    jobOrderId: jobToCallBack.id,
+                    customerId: jobToCallBack.customerId,
+                    customerName: jobToCallBack.customerName,
+                    subject: complaintSubject,
+                    complaint: complaintText,
+                    date: new Date().toISOString(),
+                    status: 'Open',
+                };
+                await addComplaint(complaintData);
+            }
 
             const updatedItems = jobToCallBack.items.map(item => ({
                 ...item,
@@ -576,7 +584,7 @@ export default function JobOrdersPage() {
                 isTreated: false, 
             });
 
-            toast({ title: "Job Called Back", description: "Complaint logged and workflow has been reset. The job will reappear in the tracker." });
+            toast({ title: "Job Called Back", description: shouldAddComplaint ? "Complaint logged and workflow reset." : "Workflow reset. Job returned from partner." });
             setIsCallbackDialogOpen(false);
             setJobToCallBack(null);
 
@@ -942,8 +950,17 @@ export default function JobOrdersPage() {
                 };
 
                 const updatedMovements = [...(documentToPrint.jobOrder.movements || []), movement];
+                
+                const updateData: any = { 
+                    items: updatedItems, 
+                    movements: updatedMovements 
+                };
+                
+                if (waybillRecipientType === 'Customer') {
+                    updateData.status = documentToPrint.jobOrder.type === 'Rental' ? 'Rented Out' : 'Completed';
+                }
 
-                await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), { items: updatedItems, movements: updatedMovements });
+                await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), updateData);
                 setIsWaybillDialogOpen(false);
                 setWaybillJobOrder(null);
             }
@@ -967,7 +984,7 @@ export default function JobOrdersPage() {
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
                 <head>
                     <meta charset="utf-8">
-                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+                    <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Sheet1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorkbook></xml><![endif]-->
                     <style>
                         table { border-collapse: collapse; width: 100%; }
                         th, td { border: 1px solid black; padding: 5px; }
@@ -1241,8 +1258,6 @@ export default function JobOrdersPage() {
             setIsNewCustomerDialogOpen(false);
             setCustomerPopoverOpen(false);
             
-            // We'll let the user select the newly created customer from the list 
-            // since customers list updates asynchronously
         } catch (error: any) {
             toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
         }
@@ -1938,7 +1953,7 @@ export default function JobOrdersPage() {
                                                     />
                                                     <CommandList>
                                                         <CommandEmpty>
-                                                            <Button variant="ghost" className="w-full" onClick={() => handleCreateNewCustomer(newCustomerName)}>
+                                                            <Button variant="ghost" className="w-full" onClick={() => setIsNewCustomerDialogOpen(true)}>
                                                                 Create "{newCustomerName}"
                                                             </Button>
                                                         </CommandEmpty>
