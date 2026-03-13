@@ -2,12 +2,13 @@
 
 import React, { useMemo } from "react";
 import { format } from "date-fns";
-import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint, BankAccount } from "@/lib/types";
+import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint, BankAccount, JobMovement } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 import { numberToWords } from "@/lib/utils";
+import { History, MapPin } from "lucide-react";
 
 type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report';
 
@@ -66,8 +67,6 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice') return '';
         if (customInvoiceNumber) return customInvoiceNumber;
-        
-        // The Job Number now follows the required sequence by default.
         return jobOrder.jobOrderNumber;
     }, [type, jobOrder.jobOrderNumber, customInvoiceNumber]);
     
@@ -108,7 +107,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="grid grid-cols-2 gap-8 text-sm">
                         <div>
                             <p><span className="font-medium text-gray-600">Customer:</span> {jobOrder.customerName}</p>
-                            {jobOrder.customerAddress && <p className="text-gray-600 whitespace-pre-line pl-4 text-xs italic mb-1">{jobOrder.customerAddress}</p>}
+                            {jobOrder.customerAddress && (
+                                <div className="text-gray-600 whitespace-pre-line pl-4 text-xs italic mb-1">
+                                    <p className="font-semibold not-italic">Address:</p>
+                                    <p>{jobOrder.customerAddress}</p>
+                                </div>
+                            )}
                             <p><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
                         </div>
                         <div className="text-right">
@@ -172,6 +176,22 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="mt-4 text-sm italic">
                         <p><span className="font-bold">Amount in words:</span> {numberToWords(totalCost, currency)}</p>
                     </div>
+                </section>
+
+                <section className="my-4">
+                    <h3 className="font-semibold text-lg mb-2 border-b pb-1">Movement Log</h3>
+                    {jobOrder.movements && jobOrder.movements.length > 0 ? (
+                        <div className="space-y-4 pt-2">
+                            {jobOrder.movements.map((mv, i) => (
+                                <div key={mv.id} className="text-xs border p-2 rounded bg-gray-50/50">
+                                    <p className="font-bold text-blue-700">{mv.type.toUpperCase()} MOVEMENT - {format(new Date(mv.date), "MMM d, yyyy h:mm a")}</p>
+                                    <p className="mt-1"><span className="font-semibold">Recipient:</span> {mv.recipientName}</p>
+                                    <p className="text-gray-500 italic">"{mv.details}"</p>
+                                    <p className="mt-1"><span className="font-semibold">Items:</span> {mv.items.join(', ')}</p>
+                                </div>
+                            ))}
+                        </div>
+                    ) : <p className="text-sm text-gray-500 italic">No physical movements recorded.</p>}
                 </section>
 
                  <section className="my-4">

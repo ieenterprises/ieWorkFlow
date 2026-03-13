@@ -148,7 +148,7 @@ export default function JobOrdersPage() {
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string; remark?: string } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
@@ -173,6 +173,7 @@ export default function JobOrdersPage() {
     const [waybillRecipientType, setWaybillRecipientType] = useState<'Customer' | 'Partner'>('Customer');
     const [waybillPartnerName, setWaybillPartnerName] = useState('');
     const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
+    const [waybillRemark, setWaybillRemark] = useState('');
 
     const [date, setDate] = useState<DateRange | undefined>({
       from: startOfMonth(new Date()),
@@ -935,7 +936,7 @@ export default function JobOrdersPage() {
                     type: waybillRecipientType,
                     recipientName: documentToPrint.recipientName || documentToPrint.jobOrder.customerName,
                     recipientAddress: documentToPrint.recipientAddress || documentToPrint.jobOrder.customerAddress || 'N/A',
-                    details: waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`,
+                    details: documentToPrint.remark || (waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
                     items: documentToPrint.items.map(i => i.description),
                 };
 
@@ -1121,6 +1122,7 @@ export default function JobOrdersPage() {
         setWaybillRecipientType('Customer');
         setWaybillPartnerName('');
         setWaybillPartnerAddress('');
+        setWaybillRemark('');
         setIsWaybillDialogOpen(true);
     };
 
@@ -1152,6 +1154,7 @@ export default function JobOrdersPage() {
             items: itemsToWaybill,
             recipientName: waybillRecipientType === 'Partner' ? waybillPartnerName : waybillJobOrder.customerName,
             recipientAddress: waybillRecipientType === 'Partner' ? waybillPartnerAddress : (waybillJobOrder.customerAddress || 'N/A'),
+            remark: waybillRemark,
         });
         setIsPrintDialogOpen(true);
     };
@@ -2431,6 +2434,16 @@ export default function JobOrdersPage() {
                                     <p className="text-muted-foreground mt-1"><MapPin className="h-3 w-3 inline mr-1" />{waybillJobOrder?.customerAddress || 'Address not set'}</p>
                                 </div>
                             )}
+                            
+                            <div className="space-y-2">
+                                <Label>Movement Remark / Comment</Label>
+                                <Textarea 
+                                    value={waybillRemark} 
+                                    onChange={e => setWaybillRemark(e.target.value)} 
+                                    placeholder="e.g., Sent for specialized calibration services." 
+                                    rows={2} 
+                                />
+                            </div>
                         </div>
 
                         <div className="space-y-4">

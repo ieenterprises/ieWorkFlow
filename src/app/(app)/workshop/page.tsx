@@ -72,9 +72,10 @@ export default function WorkFlowPage() {
     const [waybillRecipientType, setWaybillRecipientType] = useState<'Customer' | 'Partner'>('Customer');
     const [waybillPartnerName, setWaybillPartnerName] = useState('');
     const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
+    const [waybillRemark, setWaybillRemark] = useState('');
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string; remark?: string } | null>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
     const printRef = useRef<HTMLDivElement>(null);
@@ -417,6 +418,7 @@ export default function WorkFlowPage() {
         setWaybillRecipientType('Customer');
         setWaybillPartnerName('');
         setWaybillPartnerAddress('');
+        setWaybillRemark('');
         setIsWaybillDialogOpen(true);
     };
 
@@ -445,7 +447,8 @@ export default function WorkFlowPage() {
             type: 'Waybill', 
             items: itemsToWaybill,
             recipientName: waybillRecipientType === 'Partner' ? waybillPartnerName : waybillJobOrder.customerName,
-            recipientAddress: waybillRecipientType === 'Partner' ? waybillPartnerAddress : (waybillJobOrder.customerAddress || 'N/A')
+            recipientAddress: waybillRecipientType === 'Partner' ? waybillPartnerAddress : (waybillJobOrder.customerAddress || 'N/A'),
+            remark: waybillRemark,
         });
         setIsPrintDialogOpen(true);
     };
@@ -512,7 +515,7 @@ export default function WorkFlowPage() {
                 type: waybillRecipientType,
                 recipientName: documentToPrint.recipientName || documentToPrint.jobOrder.customerName,
                 recipientAddress: documentToPrint.recipientAddress || documentToPrint.jobOrder.customerAddress || 'N/A',
-                details: waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`,
+                details: documentToPrint.remark || (waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
                 items: documentToPrint.items.map(i => i.description),
             };
 
@@ -1012,6 +1015,16 @@ export default function WorkFlowPage() {
                                     <p className="text-muted-foreground mt-1"><MapPin className="h-3 w-3 inline mr-1" />{waybillJobOrder?.customerAddress || 'Address not set'}</p>
                                 </div>
                             )}
+                            
+                            <div className="space-y-2">
+                                <Label>Movement Remark / Comment</Label>
+                                <Textarea 
+                                    value={waybillRemark} 
+                                    onChange={e => setWaybillRemark(e.target.value)} 
+                                    placeholder="e.g., Sent for specialized calibration services." 
+                                    rows={2} 
+                                />
+                            </div>
                         </div>
 
                         <div className="space-y-4">
