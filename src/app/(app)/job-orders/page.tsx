@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -1598,7 +1599,10 @@ export default function JobOrdersPage() {
                                                     <DropdownMenuItem onSelect={() => handleOpenTaskDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'In Progress'}>
                                                         <ListChecks className="mr-2 h-4 w-4" /> Create Task
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed' && selectedJobOrder.status !== 'Rented Out'}>
+                                                    <DropdownMenuItem 
+                                                        onSelect={() => handleOpenCallbackDialog(selectedJobOrder)} 
+                                                        disabled={selectedJobOrder.status !== 'Completed' && selectedJobOrder.status !== 'Billed' && selectedJobOrder.status !== 'Rented Out' && (!selectedJobOrder.movements || selectedJobOrder.movements.length === 0)}
+                                                    >
                                                         <Repeat className="mr-2 h-4 w-4" /> Call Back Job
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => {setJobForUpload(selectedJobOrder); setIsUploadDialogOpen(true);}}>
