@@ -1,6 +1,5 @@
 
-
-import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings, Wrench, MessageSquare } from 'lucide-react';
+import { Briefcase, MessageSquareWarning, FileText, ShoppingCart, DollarSign, TrendingUp, Warehouse, Camera, Folder, Contact, Users, Settings, Wrench, MessageSquare, HandHelping } from 'lucide-react';
 
 export const fileManagementPermissions = {
     VIEW_FILES: { label: "View all files and folders" },
@@ -54,7 +53,9 @@ export const allFeatures = [
     { id: 'job-orders', label: 'Job Orders', icon: Briefcase, description: 'Manage and track all customer job orders.' },
     { id: 'workshop', label: 'WorkFlow', icon: Wrench, description: 'Visualize and manage your production or repair process.' },
     { id: 'complaints', label: 'Complaints', icon: MessageSquareWarning, description: 'Log and track customer complaints and callbacks.' },
+    { id: 'tasks', label: 'Tasks', icon: ClipboardList, description: 'Create, assign, and track tasks for jobs.' },
     { id: 'requests', label: 'Requests', icon: FileText, description: 'Handle internal requests for items from stock.' },
+    { id: 'issuance', label: 'Issuance', icon: HandHelping, description: 'Issue items and materials based on verbal or pending approvals.' },
     { id: 'requisitions', label: 'Requisitions', icon: ShoppingCart, description: 'Create and manage purchase requisitions for new stock.' },
     { id: 'financials', label: 'Financials', icon: DollarSign, description: 'Get an overview of income and expenditures.' },
     { id: 'operations-tracker', label: 'Operations Tracker', icon: TrendingUp, description: 'Track all paid and unpaid jobs and expenses.' },
@@ -65,3 +66,5 @@ export const allFeatures = [
     { id: 'client-base', label: 'Client Base', icon: Contact, description: 'Manage your customers and suppliers.' },
     { id: 'team', label: 'Team Management', icon: Users, description: 'Manage users, roles, and permissions.' },
 ];
+
+import { ClipboardList } from 'lucide-react';

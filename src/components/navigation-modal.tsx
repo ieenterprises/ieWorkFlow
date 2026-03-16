@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/hooks/use-settings";
 import type { AnyPermission } from "@/lib/permissions";
-import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Folder, Briefcase, Warehouse, FileText, Camera, Wrench, ShoppingCart, MessageSquareWarning, Bell, DollarSign, Contact, TrendingUp, Banknote, FileSignature, ClipboardList, BarChart, BookUser, ClipboardCheck, Building2, MessageSquare, RefreshCw, Loader2, Building, Star, LogOut, HandHelping } from "lucide-react";
 import { ScrollArea } from "./ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useOnlineStatus } from "@/hooks/use-online-status";
@@ -51,6 +51,7 @@ const allNavItems: NavItem[] = [
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
+  { href: "/issuance", icon: HandHelping, label: "Issuance", featureFlag: 'issuance' },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
@@ -151,7 +152,7 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     }
     
     if (loggedInUser.department === 'Staff' && !loggedInUser.isSuperAdmin) {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory', '/issuance'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
             .map(item => ({ ...item, label: getDynamicLabel(item) }));

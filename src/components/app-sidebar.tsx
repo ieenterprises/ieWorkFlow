@@ -44,6 +44,7 @@ import {
   Building2,
   MessageSquare,
   Building,
+  HandHelping,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -95,6 +96,7 @@ const allNavItems: NavItem[] = [
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
+  { href: "/issuance", icon: HandHelping, label: "Issuance", featureFlag: 'issuance' },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
@@ -215,7 +217,7 @@ export function AppSidebar() {
     }
     
     if (loggedInUser.department === 'Staff' && !loggedInUser.isSuperAdmin) {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory'];
+        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory', '/issuance'];
         return allNavItems
             .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
             .map(item => ({ ...item, label: getDynamicLabel(item) }));
