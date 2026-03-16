@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -12,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight } from "lucide-react";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, Tax } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -123,7 +122,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -152,6 +151,7 @@ export default function JobOrdersPage() {
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string; remark?: string } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
+    const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
 
     const printRef = useRef<HTMLDivElement>(null);
@@ -855,6 +855,7 @@ export default function JobOrdersPage() {
       if (!selectedJobOrder) return;
       
       setSelectedBankIds(new Set()); // Reset selections when opening
+      setSelectedTaxIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
 
       // Calculate default invoice number if it's an invoice
@@ -1092,10 +1093,10 @@ export default function JobOrdersPage() {
     };
     
     const handleToggleComplaintStatus = async (complaintId: string, currentStatus: 'Open' | 'Resolved') => {
-        const newStatus = currentStatus === 'Open' ? 'Resolved' : 'Open';
+        const nStatus = currentStatus === 'Open' ? 'Resolved' : 'Open';
         try {
-            await updateComplaint(complaintId, { status: newStatus });
-            toast({ title: `Complaint marked as ${newStatus}` });
+            await updateComplaint(complaintId, { status: nStatus });
+            toast({ title: `Complaint marked as ${nStatus}` });
         } catch (error: any) {
             toast({ title: "Error updating status", description: error.message, variant: "destructive" });
         }
@@ -1472,6 +1473,10 @@ export default function JobOrdersPage() {
         if (!businessProfile?.bankAccounts) return [];
         return businessProfile.bankAccounts.filter(acc => selectedBankIds.has(acc.id));
     }, [businessProfile?.bankAccounts, selectedBankIds]);
+
+    const selectedTaxesList = useMemo(() => {
+        return taxes.filter(tax => selectedTaxIds.has(tax.id));
+    }, [taxes, selectedTaxIds]);
 
 
     return (
@@ -2355,6 +2360,31 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
+                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Full Report') && taxes.length > 0 && (
+                            <div className="space-y-2">
+                                <Label className="font-semibold">Select Tax(es) to apply:</Label>
+                                <div className="flex flex-wrap gap-4">
+                                    {taxes.map(tax => (
+                                        <div key={tax.id} className="flex items-center space-x-2">
+                                            <Checkbox 
+                                                id={`tax-${tax.id}`}
+                                                checked={selectedTaxIds.has(tax.id)}
+                                                onCheckedChange={(checked) => {
+                                                    const newSet = new Set(selectedTaxIds);
+                                                    if (checked) newSet.add(tax.id);
+                                                    else newSet.delete(tax.id);
+                                                    setSelectedTaxIds(newSet);
+                                                }}
+                                            />
+                                            <Label htmlFor={`tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
+                                                {tax.name} ({tax.rate}%)
+                                            </Label>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
                         {documentToPrint?.type === 'Invoice' && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
                             <div className="space-y-2">
                                 <Label className="font-semibold">Select Bank Account(s) to display on invoice:</Label>
@@ -2392,6 +2422,7 @@ export default function JobOrdersPage() {
                                         items={documentToPrint.items} 
                                         customInvoiceNumber={customInvoiceNumber}
                                         selectedBankAccounts={selectedBankAccounts}
+                                        selectedTaxes={selectedTaxesList}
                                         hidePrices={hidePricesInQuote}
                                         recipientName={documentToPrint.recipientName}
                                         recipientAddress={documentToPrint.recipientAddress}

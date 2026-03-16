@@ -15,7 +15,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption, type BankAccount } from "@/hooks/use-settings";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -29,7 +35,7 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
   { id: "workshop", label: "WorkFlow", icon: Wrench },
-  { id: "taxes_currency", label: "Currency", icon: DollarSign },
+  { id: "taxes_currency", label: "Currency & Taxes", icon: DollarSign },
   { id: "payment_types", label: "Payment Types", icon: CreditCard },
   { id: "subscription", label: "Subscription", icon: ShoppingCart },
 ];
@@ -657,6 +663,57 @@ export default function SettingsPage() {
                                     </SelectContent>
                                 </Select>
                             </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader className="flex flex-row items-start justify-between">
+                            <div>
+                                <CardTitle>Taxes</CardTitle>
+                                <CardDescription>Manage taxes like VAT, WHT, etc. These can be applied to invoices.</CardDescription>
+                            </div>
+                            <Button size="sm" onClick={() => handleOpenTaxDialog(null)}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> Add Tax
+                            </Button>
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Tax Name</TableHead>
+                                        <TableHead>Rate (%)</TableHead>
+                                        <TableHead>Type</TableHead>
+                                        <TableHead>Default</TableHead>
+                                        <TableHead className="text-right">Actions</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {taxes.map((tax) => (
+                                        <TableRow key={tax.id}>
+                                            <TableCell className="font-medium">{tax.name}</TableCell>
+                                            <TableCell>{tax.rate}%</TableCell>
+                                            <TableCell><Badge variant="outline">{tax.type}</Badge></TableCell>
+                                            <TableCell>{tax.is_default ? <Badge>Default</Badge> : '-'}</TableCell>
+                                            <TableCell className="text-right">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger asChild>
+                                                        <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent align="end">
+                                                        <DropdownMenuItem onClick={() => handleOpenTaxDialog(tax)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
+                                                        <DropdownMenuItem className="text-destructive" onClick={() => handleDeleteTax(tax.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                    {taxes.length === 0 && (
+                                        <TableRow>
+                                            <TableCell colSpan={5} className="text-center py-4 text-muted-foreground">No taxes defined.</TableCell>
+                                        </TableRow>
+                                    )}
+                                </TableBody>
+                            </Table>
                         </CardContent>
                     </Card>
                  </div>
