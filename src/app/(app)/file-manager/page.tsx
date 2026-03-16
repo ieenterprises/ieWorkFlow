@@ -1,9 +1,8 @@
-
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -14,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
-import { FileItem, DocumentReference } from '@/lib/types';
+import { FileItem, DocumentReference, FileManagerTab } from '@/lib/types';
 import { formatBytes } from '@/lib/utils';
 import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl } from '@/lib/firebase-storage';
 import FileIcon from '@/components/file-icon';
@@ -74,11 +73,25 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function FileManagerPage() {
-    const { loggedInUser, loadingUser, users, addReminder } = useSettings();
+    const { loggedInUser, loadingUser, users, addReminder, fileManagerTabs, setFileManagerTabs } = useSettings();
     const isPrivileged = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Manager';
     const isStaff = loggedInUser?.department === 'Staff';
 
-    const [activeTab, setActiveTab] = useState<'normal' | 'shelve'>(isStaff ? 'shelve' : 'normal');
+    // System defined tabs
+    const systemTabs: FileManagerTab[] = [
+        { id: 'files', name: 'Files', path: '' }
+    ];
+
+    // Merge system tabs with user tabs
+    const allTabs = useMemo(() => {
+        // Ensure Shelve exists if no tabs are found (initial state)
+        if (fileManagerTabs.length === 0) {
+            return [...systemTabs, { id: 'shelve', name: 'Shelve', path: 'shelve' }];
+        }
+        return [...systemTabs, ...fileManagerTabs];
+    }, [fileManagerTabs]);
+
+    const [activeTabId, setActiveTabId] = useState<string>(isStaff ? (allTabs[1]?.id || 'shelve') : 'files');
     const [path, setPath] = useState<string>('');
     const [items, setItems] = useState<FileItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -93,8 +106,9 @@ export default function FileManagerPage() {
     const [selectedItems, setSelectedItems] = useState(new Set<string>());
     const [searchTerm, setSearchTerm] = useState('');
 
-    const [dialogOpen, setDialogOpen] = useState<{ create?: boolean; upload?: boolean; preview?: boolean; }>({});
+    const [dialogOpen, setDialogOpen] = useState<{ create?: boolean; upload?: boolean; preview?: boolean; manageTabs?: boolean; addTab?: boolean; }>({});
     const [previewFile, setPreviewFile] = useState<{ item: FileItem; url: string } | null>(null);
+    const [newTabName, setNewTabName] = useState('');
 
     const [shelveCompletions, setShelveCompletions] = useState<Record<string, any>>({});
 
@@ -112,12 +126,15 @@ export default function FileManagerPage() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
 
+    const currentTab = useMemo(() => allTabs.find(t => t.id === activeTabId) || allTabs[0], [allTabs, activeTabId]);
+
     const effectivePath = useMemo(() => {
-        if (activeTab === 'shelve') {
-            return `shelve${path ? '/' + path : ''}`;
+        const tabPath = currentTab.path;
+        if (tabPath) {
+            return `${tabPath}${path ? '/' + path : ''}`;
         }
         return path;
-    }, [activeTab, path]);
+    }, [currentTab, path]);
 
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
@@ -127,9 +144,10 @@ export default function FileManagerPage() {
         setError(null);
         try {
             let fetchedItems = await listItems(businessId, effectivePath);
-            // In Normal tab root, hide the shelve folder to prevent overlap
-            if (activeTab === 'normal' && path === '') {
-                fetchedItems = fetchedItems.filter(item => item.name.toLowerCase() !== 'shelve');
+            // If in the root 'Files' tab, hide folders that belong to other tabs
+            if (currentTab.id === 'files' && path === '') {
+                const otherTabPaths = allTabs.filter(t => t.id !== 'files').map(t => t.path.toLowerCase());
+                fetchedItems = fetchedItems.filter(item => !otherTabPaths.includes(item.name.toLowerCase()));
             }
             setItems(fetchedItems);
         } catch (err: any) {
@@ -138,7 +156,7 @@ export default function FileManagerPage() {
         } finally {
             setIsLoading(false);
         }
-    }, [effectivePath, activeTab, path, businessId, toast]);
+    }, [effectivePath, currentTab, path, businessId, toast, allTabs]);
 
     const stopCamera = useCallback(() => {
         if (streamRef.current) {
@@ -185,7 +203,7 @@ export default function FileManagerPage() {
     }, [fetchItems, loadingUser, businessId, stopCamera]);
 
     useEffect(() => {
-        if (!businessId || activeTab !== 'shelve') return;
+        if (!businessId) return;
         const q = query(collection(db, 'shelve_completions'), where('businessId', '==', businessId));
         const unsub = onSnapshot(q, (snapshot) => {
             const comps: Record<string, any> = {};
@@ -195,10 +213,10 @@ export default function FileManagerPage() {
             setShelveCompletions(comps);
         });
         return () => unsub();
-    }, [businessId, activeTab]);
+    }, [businessId]);
 
     const handleTabChange = (val: string) => {
-        setActiveTab(val as any);
+        setActiveTabId(val);
         setPath('');
         setSelectedItems(new Set());
     };
@@ -233,12 +251,13 @@ export default function FileManagerPage() {
                     (progress) => setUploadProgress(progress)
                 );
 
-                if (activeTab === 'shelve' && loggedInUser) {
+                // Any custom tab (not 'files') gets the notification logic
+                if (currentTab.id !== 'files' && loggedInUser) {
                     const managers = users.filter(u => ['Owner', 'Administrator', 'Manager'].includes(u.department));
                     for (const m of managers) {
                         await addReminder({
                             assignedTo: m.id,
-                            message: `New Shelve Document: ${file.name} (uploaded by ${loggedInUser.name})`,
+                            message: `New Filing (${currentTab.name}): ${file.name} (uploaded by ${loggedInUser.name})`,
                             dueDate: new Date().toISOString(),
                             status: 'Pending',
                             createdBy: loggedInUser.id,
@@ -380,6 +399,29 @@ export default function FileManagerPage() {
         }
     };
 
+    const handleAddTab = () => {
+        if (!newTabName.trim()) return;
+        const id = newTabName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const newTab: FileManagerTab = {
+            id,
+            name: newTabName.trim(),
+            path: id
+        };
+        setFileManagerTabs(prev => [...prev, newTab]);
+        setNewTabName('');
+        setDialogOpen({ ...dialogOpen, addTab: false });
+        toast({ title: 'Tab Added', description: `New filing area "${newTab.name}" is now available.` });
+    };
+
+    const handleDeleteTab = (tabId: string) => {
+        if (tabId === 'files') return;
+        setFileManagerTabs(prev => prev.filter(t => t.id !== tabId));
+        if (activeTabId === tabId) {
+            setActiveTabId('files');
+        }
+        toast({ title: 'Tab Removed', variant: 'destructive' });
+    };
+
     const pathSegments = useMemo(() => {
         const segments = path.split('/').filter(Boolean);
         return segments.map((segment, index) => ({ name: segment, path: segments.slice(0, index + 1).join('/') }));
@@ -400,6 +442,13 @@ export default function FileManagerPage() {
     const isAllSelected = filteredAndSortedItems.length > 0 && selectedItems.size === filteredAndSortedItems.length;
     const showLoading = isLoading || loadingUser;
 
+    const visibleTabs = useMemo(() => {
+        if (isStaff) {
+            return allTabs.filter(t => t.id !== 'files');
+        }
+        return allTabs;
+    }, [allTabs, isStaff]);
+
     return (
         <div className="space-y-8">
             <PageHeader 
@@ -412,18 +461,25 @@ export default function FileManagerPage() {
                             <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
                         </Button>
                     )}
+                    {isPrivileged && (
+                        <Button variant="outline" size="sm" onClick={() => setDialogOpen({ ...dialogOpen, manageTabs: true })}>
+                            <Settings2 className="mr-2 h-4 w-4" /> Manage Tabs
+                        </Button>
+                    )}
                     <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading} size="sm"><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
                     <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading} size="sm"><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
                 </div>
             </PageHeader>
 
-            <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-                {isPrivileged && !isStaff && (
-                    <TabsList className="mb-4">
-                        <TabsTrigger value="normal"><Folder className="h-4 w-4 mr-2"/> Files</TabsTrigger>
-                        <TabsTrigger value="shelve"><ListChecks className="h-4 w-4 mr-2"/> Shelve</TabsTrigger>
-                    </TabsList>
-                )}
+            <Tabs value={activeTabId} onValueChange={handleTabChange} className="w-full">
+                <TabsList className="mb-4 overflow-x-auto h-auto flex flex-wrap justify-start">
+                    {visibleTabs.map(tab => (
+                        <TabsTrigger key={tab.id} value={tab.id} className="min-w-[100px]">
+                            {tab.id === 'files' ? <Folder className="h-4 w-4 mr-2"/> : <ListChecks className="h-4 w-4 mr-2"/>}
+                            {tab.name}
+                        </TabsTrigger>
+                    ))}
+                </TabsList>
 
                 <Card className="w-full shadow-lg flex-1 flex flex-col">
                     <CardContent className="flex-1 flex flex-col pt-6">
@@ -465,7 +521,7 @@ export default function FileManagerPage() {
                                         <TableHead className="w-[40%]">Name</TableHead>
                                         <TableHead>Size</TableHead>
                                         <TableHead>Last Modified</TableHead>
-                                        {activeTab === 'shelve' && <TableHead>Status</TableHead>}
+                                        {currentTab.id !== 'files' && <TableHead>Status</TableHead>}
                                         <TableHead className="text-right">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -477,7 +533,7 @@ export default function FileManagerPage() {
                                                 <TableCell><Skeleton className="h-5 w-48" /></TableCell>
                                                 <TableCell><Skeleton className="h-5 w-20" /></TableCell>
                                                 <TableCell><Skeleton className="h-5 w-32" /></TableCell>
-                                                {activeTab === 'shelve' && <TableCell><Skeleton className="h-5 w-24" /></TableCell>}
+                                                {currentTab.id !== 'files' && <TableCell><Skeleton className="h-5 w-24" /></TableCell>}
                                                 <TableCell><Skeleton className="h-8 w-8 ml-auto" /></TableCell>
                                             </TableRow>
                                         ))
@@ -506,7 +562,7 @@ export default function FileManagerPage() {
                                                     <TableCell>{item.type === 'file' ? formatBytes(item.metadata.size) : '-'}</TableCell>
                                                     <TableCell>{new Date(item.metadata.updated || item.metadata.timeCreated).toLocaleDateString()}</TableCell>
                                                     
-                                                    {activeTab === 'shelve' && (
+                                                    {currentTab.id !== 'files' && (
                                                         <TableCell>
                                                             {item.type === 'file' && (
                                                                 <div className="flex items-center gap-2">
@@ -647,6 +703,73 @@ export default function FileManagerPage() {
                             <DialogFooter className="mt-4 flex-shrink-0"><Button onClick={() => handleDownload(previewFile.item)}><Download className="mr-2 h-4 w-4" />Download</Button><Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, preview: false })}>Close</Button></DialogFooter>
                         </>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Manage Tabs Dialog */}
+            <Dialog open={dialogOpen.manageTabs} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, manageTabs: open })}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Manage Filing Tabs</DialogTitle>
+                        <DialogDescription>Add or remove manual filing areas.</DialogDescription>
+                    </DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <Button className="w-full" onClick={() => setDialogOpen({ ...dialogOpen, addTab: true, manageTabs: false })}>
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add New Filing Tab
+                        </Button>
+                        <div className="space-y-2">
+                            {allTabs.map(tab => (
+                                <div key={tab.id} className="flex items-center justify-between p-2 rounded-md bg-secondary/50">
+                                    <div className="flex items-center gap-2">
+                                        {tab.id === 'files' ? <Folder className="h-4 w-4" /> : <ListChecks className="h-4 w-4" />}
+                                        <span className="font-medium">{tab.name}</span>
+                                        {tab.id === 'files' && <Badge variant="outline" className="text-[10px]">System</Badge>}
+                                    </div>
+                                    {tab.id !== 'files' && (
+                                        <AlertDialog>
+                                            <AlertDialogTrigger asChild>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </AlertDialogTrigger>
+                                            <AlertDialogContent>
+                                                <AlertDialogHeader>
+                                                    <AlertDialogTitle>Delete Tab?</AlertDialogTitle>
+                                                    <AlertDialogDescription>
+                                                        Are you sure you want to remove the "{tab.name}" tab? This will hide the tab but will NOT delete any files stored in the cloud.
+                                                    </AlertDialogDescription>
+                                                </AlertDialogHeader>
+                                                <AlertDialogFooter>
+                                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                    <AlertDialogAction onClick={() => handleDeleteTab(tab.id)} className="bg-destructive hover:bg-destructive/90">Delete</AlertDialogAction>
+                                                </AlertDialogFooter>
+                                            </AlertDialogContent>
+                                        </AlertDialog>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={dialogOpen.addTab} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, addTab: open })}>
+                <DialogContent>
+                    <DialogHeader><DialogTitle>Add New Filing Tab</DialogTitle></DialogHeader>
+                    <div className="py-4 space-y-4">
+                        <div className="space-y-2">
+                            <Label>Tab Name</Label>
+                            <Input 
+                                placeholder="e.g., Workshop B, Incoming Logs" 
+                                value={newTabName} 
+                                onChange={(e) => setNewTabName(e.target.value)} 
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, addTab: false, manageTabs: true })}>Cancel</Button>
+                        <Button onClick={handleAddTab} disabled={!newTabName.trim()}>Add Tab</Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </div>

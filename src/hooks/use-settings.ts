@@ -1,10 +1,9 @@
-
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group, OperationsTransaction } from "@/lib/types";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group, OperationsTransaction, FileManagerTab } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -87,6 +86,7 @@ type SettingsContextType = {
     shifts: Shift[];
     accessCodes: AccessCode[];
     workshopSettings: BusinessSettings['workshopSettings'];
+    fileManagerTabs: FileManagerTab[];
     unreadChatCount: number;
     dashboardNotificationCount: number;
     workflowNotificationCount: number;
@@ -100,6 +100,7 @@ type SettingsContextType = {
     updateBusinessProfile: (data: Partial<Business>) => Promise<void>;
     submitSubscriptionRequest: (requestData: Omit<SubscriptionRequest, 'id' | 'businessName' | 'status' | 'date'>, proofOfPayment: File) => Promise<void>;
     setWorkshopSettings: (value: React.SetStateAction<BusinessSettings['workshopSettings']>) => void;
+    setFileManagerTabs: (value: React.SetStateAction<FileManagerTab[]>) => void;
     addPosDevice: (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => Promise<void>;
     updatePosDevice: (id: string, device: Partial<PosDeviceType>) => Promise<void>;
     deletePosDevice: (id: string) => Promise<void>;
@@ -285,6 +286,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [currency, setCurrencyState] = useState<string>('$');
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
     const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'WorkFlow' });
+    const [fileManagerTabs, setFileManagerTabsState] = useState<FileManagerTab[]>([]);
     const [unreadChatCount, setUnreadChatCount] = useState(0);
     const [dashboardNotificationCount, setDashboardNotificationCount] = useState(0);
     const [workflowNotificationCount, setWorkflowNotificationCount] = useState(0);
@@ -594,6 +596,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                             setReceiptSettingsState(settingsData.receiptSettings || {});
                             setCurrencyState(settingsData.currency || '$');
                             setWorkshopSettingsState(settingsData.workshopSettings || { pageTitle: 'WorkFlow' });
+                            setFileManagerTabsState(settingsData.fileManagerTabs || []);
                         }
                     });
                     subscriptions.push(settingsUnsub);
@@ -618,7 +621,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     setCustomersState, setSuppliersState, setJobOrdersState, setComplaintsState, setRemindersState, setTasksState,
                     setNotesState, setAssetReportsState, setOperationsTransactionsState,
                     setSalesState, setReservationsState, setDebtsState, setVoidedLogsState, setOpenTicketsState,
-                    setShiftsState, setAccessCodes, 
+                    setShiftsState, setAccessCodes, setFileManagerTabsState,
                 ];
                 allSetters.forEach(setter => (setter as any)([]));
                 setPlatformSettings({}); setBusinessProfile(null);
@@ -711,6 +714,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setReceiptSettings = createSetterWithDbSync(receiptSettings, setReceiptSettingsState, 'receiptSettings');
     const setCurrency = createSetterWithDbSync(currency, setCurrencyState, 'currency');
     const setWorkshopSettings = createSetterWithDbSync(workshopSettings, setWorkshopSettingsState, 'workshopSettings');
+    const setFileManagerTabs = createSetterWithDbSync(fileManagerTabs, setFileManagerTabsState, 'fileManagerTabs');
     
     const generateAccessCode = async (): Promise<AccessCode | null> => {
         if (!loggedInUser?.businessId) return null;
@@ -1126,6 +1130,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         shifts,
         accessCodes,
         workshopSettings, setWorkshopSettings,
+        fileManagerTabs, setFileManagerTabs,
         unreadChatCount,
         dashboardNotificationCount,
         workflowNotificationCount,

@@ -420,6 +420,12 @@ export type OperationsTransaction = {
   userId: string;
 };
 
+export type FileManagerTab = {
+    id: string;
+    name: string;
+    path: string;
+};
+
 export type Category = Database['public']['Tables']['categories']['Row'] & { businessId: string };
 export type Product = Omit<Database['public']['Tables']['products']['Row'], 'price' | 'stock'> & { 
   businessId: string;
@@ -526,7 +532,8 @@ export type BusinessSettings = {
     currency: string;
     workshopSettings?: {
         pageTitle?: string;
-    }
+    };
+    fileManagerTabs?: FileManagerTab[];
 };
 
 export type Tax = {
