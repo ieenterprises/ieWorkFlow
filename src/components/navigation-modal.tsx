@@ -79,7 +79,10 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
     dashboardNotificationCount,
     workflowNotificationCount,
     complaintsNotificationCount,
-    outOfStockCount 
+    outOfStockCount,
+    issuanceNotificationCount,
+    fileManagerNotificationCount,
+    operationsAccountNotificationCount
   } = useSettings();
   const [isSyncing, setIsSyncing] = useState(false);
   const { toast } = useToast();
@@ -188,6 +191,12 @@ export function NavigationModal({ open, onOpenChange }: { open: boolean, onOpenC
                     badgeCount = complaintsNotificationCount;
                 } else if (item.href === '/inventory') {
                     badgeCount = outOfStockCount;
+                } else if (item.href === '/issuance') {
+                    badgeCount = issuanceNotificationCount;
+                } else if (item.href === '/file-manager') {
+                    badgeCount = fileManagerNotificationCount;
+                } else if (item.href === '/operations-account') {
+                    badgeCount = operationsAccountNotificationCount;
                 }
                 const showBadge = badgeCount > 0;
                 

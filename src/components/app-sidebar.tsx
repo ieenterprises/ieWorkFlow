@@ -125,7 +125,10 @@ export function AppSidebar() {
     dashboardNotificationCount,
     workflowNotificationCount,
     complaintsNotificationCount,
-    outOfStockCount
+    outOfStockCount,
+    issuanceNotificationCount,
+    fileManagerNotificationCount,
+    operationsAccountNotificationCount
   } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
@@ -256,6 +259,12 @@ export function AppSidebar() {
                 badgeCount = complaintsNotificationCount;
             } else if (item.href === '/inventory') {
                 badgeCount = outOfStockCount;
+            } else if (item.href === '/issuance') {
+                badgeCount = issuanceNotificationCount;
+            } else if (item.href === '/file-manager') {
+                badgeCount = fileManagerNotificationCount;
+            } else if (item.href === '/operations-account') {
+                badgeCount = operationsAccountNotificationCount;
             }
             const showBadge = badgeCount > 0;
             

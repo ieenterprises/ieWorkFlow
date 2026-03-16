@@ -1,3 +1,4 @@
+
 "use client";
 
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
@@ -92,6 +93,9 @@ type SettingsContextType = {
     workflowNotificationCount: number;
     complaintsNotificationCount: number;
     outOfStockCount: number;
+    issuanceNotificationCount: number;
+    fileManagerNotificationCount: number;
+    operationsAccountNotificationCount: number;
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
@@ -292,6 +296,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [workflowNotificationCount, setWorkflowNotificationCount] = useState(0);
     const [complaintsNotificationCount, setComplaintsNotificationCount] = useState(0);
     const [outOfStockCount, setOutOfStockCount] = useState(0);
+    const [issuanceNotificationCount, setIssuanceNotificationCount] = useState(0);
+    const [fileManagerNotificationCount, setFileManagerNotificationCount] = useState(0);
+    const [operationsAccountNotificationCount, setOperationsAccountNotificationCount] = useState(0);
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -396,6 +403,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             setWorkflowNotificationCount(0);
             setComplaintsNotificationCount(0);
             setOutOfStockCount(0);
+            setIssuanceNotificationCount(0);
+            setFileManagerNotificationCount(0);
+            setOperationsAccountNotificationCount(0);
             return;
         }
 
@@ -429,6 +439,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         // Out of Stock Count
         const outOfStockItemsCount = inventory.filter(item => item.quantity <= 0).length;
         setOutOfStockCount(outOfStockItemsCount);
+
+        // Issuance Count
+        const pendingIssuances = requests.filter(r => r.status === 'Pending' || r.status === 'For Review').length;
+        setIssuanceNotificationCount(pendingIssuances);
+
+        // File Manager Count (Workshop reports for office review)
+        const submittedReports = assetReports.filter(r => r.status === 'Submitted').length;
+        setFileManagerNotificationCount(submittedReports);
+
+        // Operations Account Count (Completed requests that might need posting)
+        const pendingAccountPostings = requests.filter(r => r.status === 'Completed' && r.paymentStatus === 'Fully Paid').length;
+        setOperationsAccountNotificationCount(pendingAccountPostings);
         
     }, [loggedInUser, requests, assetReports, jobOrders, complaints, inventory]);
     
@@ -671,12 +693,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setter: React.Dispatch<React.SetStateAction<T>>,
         dbField: string
     ) => {
-        return (newValue: React.SetStateAction<T>) => {
-            const updatedValue = typeof newValue === 'function'
-                ? (newValue as (prevState: T) => T)(state)
-                : newValue;
-            setter(updatedValue);
-            setSettingsDoc({ [dbField]: updatedValue });
+        return (updatedValue: T | ((prev: T) => T)) => {
+            const finalValue = typeof updatedValue === 'function'
+                ? (updatedValue as (prevState: T) => T)(state)
+                : updatedValue;
+            setter(finalValue);
+            setSettingsDoc({ [dbField]: finalValue });
         };
     };
 
@@ -1136,6 +1158,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         workflowNotificationCount,
         complaintsNotificationCount,
         outOfStockCount,
+        issuanceNotificationCount,
+        fileManagerNotificationCount,
+        operationsAccountNotificationCount,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem, updateInventoryItem,
