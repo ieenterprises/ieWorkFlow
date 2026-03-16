@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, HandHelping, Check, UserCheck, Search, Loader2, ArrowRight, XCircle, ShoppingCart, Warehouse, ChevronsUpDown } from "lucide-react";
+import { PlusCircle, HandHelping, Check, UserCheck, Search, Loader2, ArrowRight, XCircle, ShoppingCart, Warehouse, ChevronsUpDown, Edit, Trash2, Send } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,10 +21,11 @@ import { doc, runTransaction, collection, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Request, RequestItem, InventoryItem } from "@/lib/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Textarea } from "@/components/ui/textarea";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -47,6 +48,7 @@ export default function IssuancePage() {
     
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
+    const [isManualItem, setIsManualItem] = useState(true);
     const [inventoryPopoverOpen, setInventoryPopoverOpen] = useState(false);
     const [inventorySearch, setInventorySearch] = useState("");
 
@@ -311,7 +313,6 @@ export default function IssuancePage() {
                 </TabsContent>
             </Tabs>
 
-            {/* Existing Issuance Dialog */}
             <Dialog open={isIssuanceDialogOpen} onOpenChange={setIsIssuanceDialogOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
@@ -367,7 +368,6 @@ export default function IssuancePage() {
                 </DialogContent>
             </Dialog>
 
-            {/* New Direct Issuance Dialog */}
             <Dialog open={isNewIssuanceDialogOpen} onOpenChange={setIsNewIssuanceDialogOpen}>
                 <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
                     <DialogHeader>
@@ -448,7 +448,6 @@ export default function IssuancePage() {
                 </DialogContent>
             </Dialog>
 
-            {/* Quick Item Add Dialog */}
             <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader><DialogTitle>Select Stock Item</DialogTitle></DialogHeader>
