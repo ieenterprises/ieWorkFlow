@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
-import { FileItem } from '@/lib/types';
+import { FileItem, DocumentReference } from '@/lib/types';
 import { formatBytes } from '@/lib/utils';
 import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl } from '@/lib/firebase-storage';
 import FileIcon from '@/components/file-icon';
@@ -23,7 +23,10 @@ import { useSettings } from '@/hooks/use-settings';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { PageHeader } from '@/components/page-header';
-
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { db } from '@/lib/firebase';
+import { collection, query, where, onSnapshot, setDoc, doc } from 'firebase/firestore';
 
 const dataURLtoFile = (dataurl: string, filename: string): File => {
     const arr = dataurl.split(',');
@@ -38,7 +41,6 @@ const dataURLtoFile = (dataurl: string, filename: string): File => {
     }
     return new File([u8arr], filename, { type: mime });
 };
-
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
     const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
@@ -71,8 +73,12 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
     );
 };
 
-
 export default function FileManagerPage() {
+    const { loggedInUser, loadingUser, users, addReminder } = useSettings();
+    const isPrivileged = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Manager';
+    const isStaff = loggedInUser?.department === 'Staff';
+
+    const [activeTab, setActiveTab] = useState<'normal' | 'shelve'>(isStaff ? 'shelve' : 'normal');
     const [path, setPath] = useState<string>('');
     const [items, setItems] = useState<FileItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -90,8 +96,9 @@ export default function FileManagerPage() {
     const [dialogOpen, setDialogOpen] = useState<{ create?: boolean; upload?: boolean; preview?: boolean; }>({});
     const [previewFile, setPreviewFile] = useState<{ item: FileItem; url: string } | null>(null);
 
+    const [shelveCompletions, setShelveCompletions] = useState<Record<string, any>>({});
+
     const { toast } = useToast();
-    const { loggedInUser, loadingUser } = useSettings();
     const router = useRouter();
     const pathname = usePathname();
     const businessId = loggedInUser?.businessId;
@@ -105,7 +112,13 @@ export default function FileManagerPage() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
 
-    
+    const effectivePath = useMemo(() => {
+        if (activeTab === 'shelve') {
+            return `shelve${path ? '/' + path : ''}`;
+        }
+        return path;
+    }, [activeTab, path]);
+
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
     const fetchItems = useCallback(async () => {
@@ -113,7 +126,11 @@ export default function FileManagerPage() {
         setIsLoading(true);
         setError(null);
         try {
-            const fetchedItems = await listItems(businessId, path);
+            let fetchedItems = await listItems(businessId, effectivePath);
+            // In Normal tab root, hide the shelve folder to prevent overlap
+            if (activeTab === 'normal' && path === '') {
+                fetchedItems = fetchedItems.filter(item => item.name.toLowerCase() !== 'shelve');
+            }
             setItems(fetchedItems);
         } catch (err: any) {
             setError(err.message);
@@ -121,7 +138,7 @@ export default function FileManagerPage() {
         } finally {
             setIsLoading(false);
         }
-    }, [path, toast, businessId]);
+    }, [effectivePath, activeTab, path, businessId, toast]);
 
     const stopCamera = useCallback(() => {
         if (streamRef.current) {
@@ -136,7 +153,7 @@ export default function FileManagerPage() {
     useEffect(() => {
         const startCamera = async () => {
             if (isCameraOpen) {
-                stopCamera(); // Ensure previous stream is stopped before starting a new one
+                stopCamera();
                 try {
                     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                         throw new Error('Camera not supported');
@@ -148,9 +165,8 @@ export default function FileManagerPage() {
                         videoRef.current.srcObject = stream;
                     }
                 } catch (error) {
-                    console.error("Camera access error:", error);
                     setHasCameraPermission(false);
-                    toast({ title: "Camera Error", description: "Could not access camera. Please check permissions.", variant: 'destructive'});
+                    toast({ title: "Camera Error", description: "Could not access camera.", variant: 'destructive'});
                 }
             } else {
                 stopCamera();
@@ -167,12 +183,30 @@ export default function FileManagerPage() {
             stopCamera();
         };
     }, [fetchItems, loadingUser, businessId, stopCamera]);
-    
+
+    useEffect(() => {
+        if (!businessId || activeTab !== 'shelve') return;
+        const q = query(collection(db, 'shelve_completions'), where('businessId', '==', businessId));
+        const unsub = onSnapshot(q, (snapshot) => {
+            const comps: Record<string, any> = {};
+            snapshot.docs.forEach(doc => {
+                comps[doc.data().fileId] = doc.data();
+            });
+            setShelveCompletions(comps);
+        });
+        return () => unsub();
+    }, [businessId, activeTab]);
+
+    const handleTabChange = (val: string) => {
+        setActiveTab(val as any);
+        setPath('');
+        setSelectedItems(new Set());
+    };
 
     const handleCreateFolder = async () => {
         if (!createFolderName || !businessId) return;
         try {
-            await createFolder(businessId, `${path ? path + '/' : ''}${createFolderName}`);
+            await createFolder(businessId, `${effectivePath ? effectivePath + '/' : ''}${createFolderName}`);
             toast({ title: 'Folder created', description: `Successfully created "${createFolderName}".` });
             setCreateFolderName('');
             setDialogOpen({ ...dialogOpen, create: false });
@@ -194,14 +228,28 @@ export default function FileManagerPage() {
             try {
                 await uploadFile(
                     businessId,
-                    path,
+                    effectivePath,
                     file,
                     (progress) => setUploadProgress(progress)
                 );
-                toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded`, description: `Successfully uploaded "${file.name}".` });
+
+                if (activeTab === 'shelve' && loggedInUser) {
+                    const managers = users.filter(u => ['Owner', 'Administrator', 'Manager'].includes(u.department));
+                    for (const m of managers) {
+                        await addReminder({
+                            assignedTo: m.id,
+                            message: `New Shelve Document: ${file.name} (uploaded by ${loggedInUser.name})`,
+                            dueDate: new Date().toISOString(),
+                            status: 'Pending',
+                            createdBy: loggedInUser.id,
+                            createdAt: new Date().toISOString(),
+                        });
+                    }
+                }
+
+                toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded` });
             } catch (err: any) {
                 toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: err.message });
-                // Optionally decide whether to continue or stop on error
             }
         }
 
@@ -214,8 +262,8 @@ export default function FileManagerPage() {
     const handleDelete = async (item: FileItem) => {
         if (!businessId) return;
         try {
-            await deleteItem(businessId, item, path);
-            toast({ title: 'Item deleted', description: `Successfully deleted "${item.name}".` });
+            await deleteItem(businessId, item, effectivePath);
+            toast({ title: 'Item deleted' });
             fetchItems();
         } catch (err: any) {
             toast({ variant: 'destructive', title: 'Error deleting item', description: err.message });
@@ -224,14 +272,12 @@ export default function FileManagerPage() {
 
     const handleBulkDelete = async () => {
         if (!businessId || selectedItems.size === 0) return;
-        
         const itemsToDelete = items.filter(item => selectedItems.has(item.name));
-
         try {
-            await Promise.all(itemsToDelete.map(item => deleteItem(businessId, item, path)));
+            await Promise.all(itemsToDelete.map(item => deleteItem(businessId, item, effectivePath)));
             toast({ title: `${itemsToDelete.length} item(s) deleted`, variant: "destructive" });
             setSelectedItems(new Set());
-            fetchItems(); // Refresh the list
+            fetchItems();
         } catch (err: any) {
             toast({ variant: 'destructive', title: 'Error deleting items', description: err.message });
         }
@@ -248,7 +294,7 @@ export default function FileManagerPage() {
     const handlePreview = async (item: FileItem) => {
         if (!businessId) return;
         try {
-            const itemPath = `${path ? path + '/' : ''}${item.name}`;
+            const itemPath = `${effectivePath ? effectivePath + '/' : ''}${item.name}`;
             const url = await getPublicUrl(businessId, itemPath);
             setPreviewFile({ item, url });
             setDialogOpen({ ...dialogOpen, preview: true });
@@ -260,7 +306,7 @@ export default function FileManagerPage() {
     const handleDownload = async (item: FileItem) => {
         if (!businessId) return;
         try {
-            const itemPath = `${path ? path + '/' : ''}${item.name}`;
+            const itemPath = `${effectivePath ? effectivePath + '/' : ''}${item.name}`;
             const url = await getPublicUrl(businessId, itemPath);
             sessionStorage.setItem('pdfUrl', url);
             sessionStorage.setItem('returnPath', pathname);
@@ -269,31 +315,46 @@ export default function FileManagerPage() {
             toast({ variant: 'destructive', title: 'Error getting file link', description: err.message });
         }
     };
+
+    const handleMarkComplete = async (item: FileItem) => {
+        if (!businessId || !loggedInUser) return;
+        const fileId = `${effectivePath ? effectivePath + '/' : ''}${item.name}`;
+        try {
+            await setDoc(doc(db, 'shelve_completions', `${businessId}_${fileId.replace(/\//g, '_')}`), {
+                businessId,
+                fileId,
+                completed: true,
+                completedAt: new Date().toISOString(),
+                completedBy: loggedInUser.name
+            });
+            toast({ title: "Marked as complete" });
+        } catch (e: any) {
+            toast({ variant: 'destructive', title: "Error", description: e.message });
+        }
+    };
     
+    const isNew = (timeCreated: string) => {
+        if (!timeCreated) return false;
+        const created = new Date(timeCreated).getTime();
+        const now = new Date().getTime();
+        const diff = now - created;
+        return diff < 72 * 60 * 60 * 1000;
+    };
+
     const handleSelectionChange = (itemName: string, isSelected: boolean) => {
         setSelectedItems(prev => {
             const newSelection = new Set(prev);
-            if (isSelected) {
-                newSelection.add(itemName);
-            } else {
-                newSelection.delete(itemName);
-            }
+            if (isSelected) newSelection.add(itemName); else newSelection.delete(itemName);
             return newSelection;
         });
     };
 
     const handleSelectAll = (isChecked: boolean) => {
-        if (isChecked) {
-            setSelectedItems(new Set(filteredAndSortedItems.map(item => item.name)));
-        } else {
-            setSelectedItems(new Set());
-        }
+        if (isChecked) setSelectedItems(new Set(filteredAndSortedItems.map(item => item.name)));
+        else setSelectedItems(new Set());
     };
 
-    const handleOpenCapture = () => {
-        setIsCameraOpen(true);
-        setCapturedImage(null);
-    };
+    const handleOpenCapture = () => { setIsCameraOpen(true); setCapturedImage(null); };
 
     const handleSnap = () => {
         if (videoRef.current && canvasRef.current) {
@@ -355,105 +416,146 @@ export default function FileManagerPage() {
                     <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading} size="sm"><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
                 </div>
             </PageHeader>
-            <Card className="w-full shadow-lg flex-1 flex flex-col">
-                <CardContent className="flex-1 flex flex-col pt-6">
-                    <div className="flex items-center justify-between gap-4 mb-4">
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground overflow-x-auto whitespace-nowrap">
-                            <button onClick={() => setPath('')} className="flex items-center gap-1 hover:text-primary" disabled={showLoading}><Home className="h-4 w-4" /></button>
-                            {pathSegments.length > 0 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
-                            {pathSegments.map((segment, index) => (
-                                <div key={segment.path} className="flex items-center gap-2">
-                                    <button onClick={() => setPath(segment.path)} className="hover:text-primary" disabled={showLoading}>{segment.name}</button>
-                                    {index < pathSegments.length - 1 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
-                                </div>
-                            ))}
-                        </div>
-                        <div className="relative flex-1 sm:flex-auto max-w-sm">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                placeholder="Search in folder..."
-                                className="pl-9"
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                            />
-                        </div>
-                    </div>
 
-                    <div className="rounded-lg border flex-1 overflow-auto">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    {canBulkDelete && (
-                                        <TableHead className="w-12">
-                                            <Checkbox
-                                                checked={isAllSelected}
-                                                onCheckedChange={(checked) => handleSelectAll(!!checked)}
-                                                aria-label="Select all"
-                                            />
-                                        </TableHead>
+            <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
+                {isPrivileged && !isStaff && (
+                    <TabsList className="mb-4">
+                        <TabsTrigger value="normal"><Folder className="h-4 w-4 mr-2"/> Files</TabsTrigger>
+                        <TabsTrigger value="shelve"><ListChecks className="h-4 w-4 mr-2"/> Shelve</TabsTrigger>
+                    </TabsList>
+                )}
+
+                <Card className="w-full shadow-lg flex-1 flex flex-col">
+                    <CardContent className="flex-1 flex flex-col pt-6">
+                        <div className="flex items-center justify-between gap-4 mb-4">
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground overflow-x-auto whitespace-nowrap">
+                                <button onClick={() => setPath('')} className="flex items-center gap-1 hover:text-primary" disabled={showLoading}><Home className="h-4 w-4" /></button>
+                                {pathSegments.length > 0 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
+                                {pathSegments.map((segment, index) => (
+                                    <div key={segment.path} className="flex items-center gap-2">
+                                        <button onClick={() => setPath(segment.path)} className="hover:text-primary" disabled={showLoading}>{segment.name}</button>
+                                        {index < pathSegments.length - 1 && <ChevronRight className="h-4 w-4 flex-shrink-0" />}
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="relative flex-1 sm:flex-auto max-w-sm">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <Input
+                                    placeholder="Search in folder..."
+                                    className="pl-9"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="rounded-lg border flex-1 overflow-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        {canBulkDelete && (
+                                            <TableHead className="w-12">
+                                                <Checkbox
+                                                    checked={isAllSelected}
+                                                    onCheckedChange={(checked) => handleSelectAll(!!checked)}
+                                                    aria-label="Select all"
+                                                />
+                                            </TableHead>
+                                        )}
+                                        <TableHead className="w-[40%]">Name</TableHead>
+                                        <TableHead>Size</TableHead>
+                                        <TableHead>Last Modified</TableHead>
+                                        {activeTab === 'shelve' && <TableHead>Status</TableHead>}
+                                        <TableHead className="text-right">Actions</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {showLoading ? (
+                                        Array.from({ length: 5 }).map((_, i) => (
+                                            <TableRow key={i}>
+                                                {canBulkDelete && <TableCell><Skeleton className="h-5 w-5" /></TableCell>}
+                                                <TableCell><Skeleton className="h-5 w-48" /></TableCell>
+                                                <TableCell><Skeleton className="h-5 w-20" /></TableCell>
+                                                <TableCell><Skeleton className="h-5 w-32" /></TableCell>
+                                                {activeTab === 'shelve' && <TableCell><Skeleton className="h-5 w-24" /></TableCell>}
+                                                <TableCell><Skeleton className="h-8 w-8 ml-auto" /></TableCell>
+                                            </TableRow>
+                                        ))
+                                    ) : filteredAndSortedItems.length > 0 ? (
+                                        filteredAndSortedItems.map((item) => {
+                                            const fileKey = `${effectivePath}/${item.name}`;
+                                            const completion = shelveCompletions[fileKey];
+                                            const isCompleted = completion?.completed;
+                                            const newlyUploaded = item.type === 'file' && isNew(item.metadata.timeCreated);
+
+                                            return (
+                                                <TableRow key={item.name} data-state={selectedItems.has(item.name) && "selected"}>
+                                                    {canBulkDelete && (
+                                                        <TableCell>
+                                                            <Checkbox
+                                                                checked={selectedItems.has(item.name)}
+                                                                onCheckedChange={(checked) => handleSelectionChange(item.name, !!checked)}
+                                                                aria-label="Select row"
+                                                            />
+                                                        </TableCell>
+                                                    )}
+                                                    <TableCell className="font-medium flex items-center gap-2 cursor-pointer hover:text-primary" onClick={() => handleItemClick(item)}>
+                                                        <FileIcon item={item} />
+                                                        <span>{item.name}</span>
+                                                    </TableCell>
+                                                    <TableCell>{item.type === 'file' ? formatBytes(item.metadata.size) : '-'}</TableCell>
+                                                    <TableCell>{new Date(item.metadata.updated || item.metadata.timeCreated).toLocaleDateString()}</TableCell>
+                                                    
+                                                    {activeTab === 'shelve' && (
+                                                        <TableCell>
+                                                            {item.type === 'file' && (
+                                                                <div className="flex items-center gap-2">
+                                                                    {isCompleted ? (
+                                                                        <Badge variant="default">Completed</Badge>
+                                                                    ) : (
+                                                                        <>
+                                                                            {newlyUploaded && <Badge variant="secondary" className="bg-blue-500 text-white animate-pulse">New</Badge>}
+                                                                            {isPrivileged && (
+                                                                                <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => handleMarkComplete(item)}>
+                                                                                    <CheckSquare className="h-3.5 w-3.5 mr-1"/> Complete
+                                                                                </Button>
+                                                                            )}
+                                                                        </>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </TableCell>
+                                                    )}
+
+                                                    <TableCell className="text-right">
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
+                                                            <DropdownMenuContent>
+                                                                {item.type === 'file' && <DropdownMenuItem onSelect={() => handlePreview(item)}><ExternalLink className="mr-2 h-4 w-4" /> Preview</DropdownMenuItem>}
+                                                                {item.type === 'file' && <DropdownMenuItem onSelect={() => handleDownload(item)}><Download className="mr-2 h-4 w-4" /> Download</DropdownMenuItem>}
+                                                                <DropdownMenuSeparator />
+                                                                <AlertDialog>
+                                                                    <AlertDialogTrigger asChild><DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive hover:!text-destructive focus:!text-destructive"><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem></AlertDialogTrigger>
+                                                                    <AlertDialogContent>
+                                                                        <AlertDialogHeader><AlertDialogTitle>Are you sure?</AlertDialogTitle><AlertDialogDescription>This action cannot be undone. This will permanently delete "{item.name}".</AlertDialogDescription></AlertDialogHeader>
+                                                                        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDelete(item)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction></AlertDialogFooter>
+                                                                    </AlertDialogContent>
+                                                                </AlertDialog>
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })
+                                    ) : (
+                                        <TableRow><TableCell colSpan={canBulkDelete ? 6 : 5} className="h-24 text-center text-muted-foreground">This folder is empty.</TableCell></TableRow>
                                     )}
-                                    <TableHead className="w-[50%]">Name</TableHead>
-                                    <TableHead>Size</TableHead>
-                                    <TableHead>Last Modified</TableHead>
-                                    <TableHead className="text-right">Actions</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {showLoading ? (
-                                    Array.from({ length: 5 }).map((_, i) => (
-                                        <TableRow key={i}>
-                                            {canBulkDelete && <TableCell><Skeleton className="h-5 w-5" /></TableCell>}
-                                            <TableCell><Skeleton className="h-5 w-48" /></TableCell>
-                                            <TableCell><Skeleton className="h-5 w-20" /></TableCell>
-                                            <TableCell><Skeleton className="h-5 w-32" /></TableCell>
-                                            <TableCell><Skeleton className="h-8 w-8 ml-auto" /></TableCell>
-                                        </TableRow>
-                                    ))
-                                ) : filteredAndSortedItems.length > 0 ? (
-                                    filteredAndSortedItems.map((item) => (
-                                        <TableRow key={item.name} data-state={selectedItems.has(item.name) && "selected"}>
-                                            {canBulkDelete && (
-                                                <TableCell>
-                                                    <Checkbox
-                                                        checked={selectedItems.has(item.name)}
-                                                        onCheckedChange={(checked) => handleSelectionChange(item.name, !!checked)}
-                                                        aria-label="Select row"
-                                                    />
-                                                </TableCell>
-                                            )}
-                                            <TableCell className="font-medium flex items-center gap-2 cursor-pointer hover:text-primary" onClick={() => handleItemClick(item)}>
-                                                <FileIcon item={item} />
-                                                <span>{item.name}</span>
-                                            </TableCell>
-                                            <TableCell>{item.type === 'file' ? formatBytes(item.metadata.size) : '-'}</TableCell>
-                                            <TableCell>{new Date(item.metadata.updated || item.metadata.timeCreated).toLocaleDateString()}</TableCell>
-                                            <TableCell className="text-right">
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger>
-                                                    <DropdownMenuContent>
-                                                        {item.type === 'file' && <DropdownMenuItem onSelect={() => handlePreview(item)}><ExternalLink className="mr-2 h-4 w-4" /> Preview</DropdownMenuItem>}
-                                                        {item.type === 'file' && <DropdownMenuItem onSelect={() => handleDownload(item)}><Download className="mr-2 h-4 w-4" /> Download</DropdownMenuItem>}
-                                                        <DropdownMenuSeparator />
-                                                        <AlertDialog>
-                                                            <AlertDialogTrigger asChild><DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive hover:!text-destructive focus:!text-destructive"><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem></AlertDialogTrigger>
-                                                            <AlertDialogContent>
-                                                                <AlertDialogHeader><AlertDialogTitle>Are you sure?</AlertDialogTitle><AlertDialogDescription>This action cannot be undone. This will permanently delete "{item.name}".</AlertDialogDescription></AlertDialogHeader>
-                                                                <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => handleDelete(item)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction></AlertDialogFooter>
-                                                            </AlertDialogContent>
-                                                        </AlertDialog>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                ) : (
-                                    <TableRow><TableCell colSpan={canBulkDelete ? 5 : 4} className="h-24 text-center text-muted-foreground">This folder is empty.</TableCell></TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                </CardContent>
-            </Card>
+                                </TableBody>
+                            </Table>
+                        </div>
+                    </CardContent>
+                </Card>
+            </Tabs>
 
             {/* Dialogs */}
             <Dialog open={dialogOpen.create} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, create: open })}>
@@ -468,7 +570,7 @@ export default function FileManagerPage() {
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>{isCameraOpen ? "Capture Document" : "Upload Files"}</DialogTitle>
-                        {!isCameraOpen && <DialogDescription>Select one or more files to upload to the current folder.</DialogDescription>}
+                        {!isCameraOpen && <DialogDescription>Select one or more files to upload.</DialogDescription>}
                     </DialogHeader>
                     {isCameraOpen ? (
                         <div className="py-4 space-y-4">
@@ -476,7 +578,7 @@ export default function FileManagerPage() {
                                 {hasCameraPermission === false && (
                                     <Alert variant="destructive">
                                         <AlertTitle>Camera Access Required</AlertTitle>
-                                        <AlertDescription>Please allow camera access in your browser settings.</AlertDescription>
+                                        <AlertDescription>Please allow camera access.</AlertDescription>
                                     </Alert>
                                 )}
                                 <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
@@ -511,14 +613,6 @@ export default function FileManagerPage() {
                                 <div className="space-y-2">
                                     <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
                                     <Progress value={uploadProgress} />
-                                </div>
-                            )}
-                            {uploadFiles && uploadFiles.length > 0 && !isUploading && (
-                                <div className="space-y-2 text-sm text-muted-foreground">
-                                    <p>Selected files:</p>
-                                    <ul className="list-disc pl-5">
-                                        {Array.from(uploadFiles).map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                                    </ul>
                                 </div>
                             )}
                         </div>
