@@ -805,7 +805,7 @@ export default function RequestsPage() {
           onDelete={handleBulkDelete}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Request</Button>
             </div>
         </DataTableToolbar>
       </DataTable>
@@ -814,8 +814,8 @@ export default function RequestsPage() {
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Requisition"}</DialogTitle>
-             <DialogDescription>Create a requisition for items or services.</DialogDescription>
+            <DialogTitle>{editingRequisition?.id ? "Edit Requisition" : "Create New Request"}</DialogTitle>
+             <DialogDescription>Create a request for items or services.</DialogDescription>
           </DialogHeader>
           {editingRequisition && (
             <>
