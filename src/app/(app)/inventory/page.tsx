@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -67,6 +66,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
+import { cn } from "@/lib/utils";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -127,7 +127,7 @@ const InventoryTable = ({
                 <TableHead className="w-12">
                    <Checkbox
                         checked={isAllSelected}
-                        onCheckedChange={(checked) => handleSelectAll(!!checked)}
+                        onCheckedChange={(value) => handleSelectAll(!!value)}
                         aria-label="Select all"
                     />
                 </TableHead>
