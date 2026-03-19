@@ -1,5 +1,4 @@
 
-
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
@@ -21,7 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,12 +60,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import FileIconComponent from '@/components/file-icon';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 
 
 const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
@@ -95,6 +95,7 @@ const InventoryTable = ({
     onMove,
     onMoveToRequisition,
     onPreviewInvoice,
+    onPreviewImage,
     onPreview,
     isOutOfStock 
 }: { 
@@ -107,6 +108,7 @@ const InventoryTable = ({
     onMove: (item: InventoryItem) => void,
     onMoveToRequisition: (item: InventoryItem) => void,
     onPreviewInvoice: (item: InventoryItem) => void,
+    onPreviewImage: (item: InventoryItem) => void,
     onPreview: (item: InventoryItem) => void,
     isOutOfStock?: boolean;
 }) => {
@@ -149,7 +151,7 @@ const InventoryTable = ({
                             aria-label="Select row"
                         />
                     </TableCell>
-                    <TableCell>
+                    <TableCell onClick={() => item.imageUrl && onPreviewImage(item)} className={cn(item.imageUrl && "cursor-pointer hover:opacity-80 transition-opacity")}>
                         <Avatar>
                             <AvatarImage src={item.imageUrl || "https://placehold.co/40x40.png"} alt={item.name} />
                             <AvatarFallback>{item.name.charAt(0)}</AvatarFallback>
@@ -289,6 +291,9 @@ export default function InventoryPage() {
   const [previewImageFile, setPreviewImageFile] = useState<File | null>(null);
   const [previewInvoiceFile, setPreviewInvoiceFile] = useState<File | null>(null);
   const [isUpdatingPreview, setIsUpdatingPreview] = useState(false);
+
+  const [isCameraCaptureOpen, setIsCameraCaptureOpen] = useState(false);
+  const [cameraCaptureTarget, setCameraCaptureTarget] = useState<'image' | 'invoice' | null>(null);
 
   // New states for multi-move to requisition
   const [isMultiMoveToReqDialogOpen, setIsMultiMoveToReqDialogOpen] = useState(false);
@@ -646,6 +651,16 @@ export default function InventoryPage() {
           toast({ variant: 'destructive', title: 'Error loading invoice', description: error.message });
       }
   };
+
+  const handlePreviewImage = async (item: InventoryItem) => {
+      if (!item.imageUrl) return;
+      setPreviewFile({
+          url: item.imageUrl,
+          name: item.name,
+          type: 'image/jpeg', 
+      });
+      setIsPreviewDialogOpen(true);
+  };
   
     const handleOpenItemPreview = (item: InventoryItem) => {
         setItemToPreview(item);
@@ -985,6 +1000,15 @@ export default function InventoryPage() {
         }
     };
 
+    const handleCapturedFile = (file: File) => {
+        if (cameraCaptureTarget === 'image') {
+            setUploadFileState(file);
+        } else if (cameraCaptureTarget === 'invoice') {
+            setInvoiceFileState(file);
+        }
+        setCameraCaptureTarget(null);
+    };
+
 
   return (
     <div className="space-y-8">
@@ -1095,6 +1119,7 @@ export default function InventoryPage() {
                                 onMove={handleOpenMoveDialog}
                                 onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
+                                onPreviewImage={handlePreviewImage}
                                 onPreview={handleOpenItemPreview}
                             />
                         </TabsContent>
@@ -1134,6 +1159,7 @@ export default function InventoryPage() {
                                 onMove={handleOpenMoveDialog}
                                 onMoveToRequisition={handleOpenMoveToRequisitionDialog}
                                 onPreviewInvoice={handlePreviewInvoice}
+                                onPreviewImage={handlePreviewImage}
                                 onPreview={handleOpenItemPreview}
                                 isOutOfStock={true}
                             />
@@ -1185,9 +1211,12 @@ export default function InventoryPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="item-image">Item Image</Label>
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
                             {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={64} height={64} className="rounded-md object-contain border p-1" />}
                             <Input id="item-image" name="image" type="file" accept="image/*" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                            <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('image'); setIsCameraCaptureOpen(true); }}>
+                                <Camera className="h-4 w-4" />
+                            </Button>
                              {editingItem?.imageUrl && (
                                 <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}>
                                     <Trash2 className="mr-2 h-4 w-4 text-destructive" /> Remove
@@ -1197,9 +1226,12 @@ export default function InventoryPage() {
               </div>
                <div className="space-y-2">
                 <Label htmlFor="item-invoice">Item Invoice</Label>
-                 <div className="flex items-center gap-4">
-                    {editingItem?.invoicePath && <Button variant="outline" size="sm" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
+                 <div className="flex items-center gap-2">
+                    {editingItem?.invoicePath && <Button variant="outline" size="sm" type="button" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
                     <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                    <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('invoice'); setIsCameraCaptureOpen(true); }}>
+                        <Camera className="h-4 w-4" />
+                    </Button>
                     {editingItem?.invoicePath && <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="mr-2 h-4 w-4 text-destructive" /></Button>}
                 </div>
               </div>
@@ -1335,7 +1367,7 @@ export default function InventoryPage() {
                   <DialogTitle>Move Multiple Items to Requisition</DialogTitle>
                   <DialogDescription>Create a single purchase requisition for re-ordering multiple selected stock items.</DialogDescription>
               </DialogHeader>
-              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto pr-2">
                   <div className="space-y-2">
                       <Label htmlFor="multi-req-desc">Requisition Description</Label>
                       <Input id="multi-req-desc" value={multiReqDescription} onChange={(e) => setMultiReqDescription(e.target.value)} />
@@ -1687,13 +1719,19 @@ export default function InventoryPage() {
                 onUploadComplete={handleWaybillUploadComplete}
             />
         )}
+
+        <CameraCaptureDialog
+            open={isCameraCaptureOpen}
+            onOpenChange={setIsCameraCaptureOpen}
+            onCapture={handleCapturedFile}
+        />
     </div>
   );
 }
 
 // Minimal Avatar components for this page to avoid extra imports if not needed elsewhere
-const Avatar = ({ children, className }: { children: React.ReactNode, className?: string }) => (
-    <div className={`relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full ${className}`}>
+const Avatar = ({ children, className, onClick }: { children: React.ReactNode, className?: string, onClick?: () => void }) => (
+    <div className={`relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full ${className}`} onClick={onClick}>
         {children}
     </div>
 );
