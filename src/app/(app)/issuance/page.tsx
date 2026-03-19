@@ -29,12 +29,15 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { useRouter, usePathname } from "next/navigation";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 export default function IssuancePage() {
     const { requests, users, jobOrders, inventory, inventoryCategories, loggedInUser, currency, addRequest } = useSettings();
     const { toast } = useToast();
+    const router = useRouter();
+    const pathname = usePathname();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const [isIssuanceDialogOpen, setIsIssuanceDialogOpen] = useState(false);
@@ -264,7 +267,7 @@ export default function IssuancePage() {
             await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
             const url = await getPublicUrl(loggedInUser.businessId, filePath);
             sessionStorage.setItem('pdfUrl', url);
-            sessionStorage.setItem('returnPath', window.location.pathname);
+            sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (error: any) {
             toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
