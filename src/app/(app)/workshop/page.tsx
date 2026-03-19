@@ -716,6 +716,30 @@ export default function WorkFlowPage() {
                                     <Separator className="my-6" />
 
                                     <div>
+                                        <h3 className="text-lg font-semibold mb-4 flex items-center gap-2"><History className="h-5 w-5" /> Movement Log</h3>
+                                        <div className="space-y-4">
+                                            {job.movements && job.movements.length > 0 ? (
+                                                job.movements.map((mv, i) => (
+                                                    <div key={mv.id} className="relative pl-6 border-l-2 border-primary/20 pb-4 last:pb-0">
+                                                        <div className="absolute -left-[9px] top-0 h-4 w-4 rounded-full bg-primary flex items-center justify-center">
+                                                            <div className="h-2 w-2 rounded-full bg-white" />
+                                                        </div>
+                                                        <div className="text-xs font-semibold uppercase text-primary">{mv.type} MOVEMENT - {format(new Date(mv.date), "MMM d, yyyy h:mm a")}</div>
+                                                        <p className="text-sm font-bold mt-1">Recipient: {mv.recipientName}</p>
+                                                        <p className="text-xs text-muted-foreground"><MapPin className="h-3 w-3 inline mr-1" />{mv.recipientAddress}</p>
+                                                        <p className="text-sm mt-2 p-2 bg-muted/50 rounded italic">"{mv.details}"</p>
+                                                        <div className="mt-2 flex flex-wrap gap-1">
+                                                            {mv.items.map((it, idx) => <Badge key={idx} variant="outline" className="text-[10px]">{it}</Badge>)}
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            ) : <p className="text-sm text-muted-foreground text-center py-4 italic">No movements recorded yet. Generate a Waybill to track movement.</p>}
+                                        </div>
+                                    </div>
+
+                                    <Separator className="my-6" />
+
+                                    <div>
                                         <h3 className="text-lg font-semibold mb-4">Task History</h3>
                                         <div className="space-y-2">
                                             {job.tasks.length > 0 ? (
