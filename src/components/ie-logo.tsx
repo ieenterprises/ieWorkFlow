@@ -9,7 +9,7 @@ export function IELogo({ className }: IELogoProps) {
   return (
     <div className={cn("relative rounded-full overflow-hidden", className)} data-ai-logo-container>
       <Image
-        src="https://i.im.ge/2025/06/09/vewzUc.Company-Logo-3-1.th.png"
+        src="https://raw.githubusercontent.com/ieenterprises/logo/main/Company%20Logo%203.png"
         alt="ieWorkFlow Logo"
         fill
         style={{ objectFit: 'contain' }}
