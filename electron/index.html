@@ -274,6 +274,218 @@
     webview.active {
       display: flex;
     }
+
+    /* 5. FLOATING SIDEBAR PILL & SLIDEOUT DRAWER (OVERLAYS ALL WEBVIEWS) */
+    #floating-sidebar-pill {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(9, 9, 11, 0.95);
+      border: 2px solid #FF9500;
+      border-radius: 999px;
+      padding: 8px 16px;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: transform 0.2s, background 0.2s;
+      outline: none;
+      color: #ffffff;
+      user-select: none;
+    }
+    #floating-sidebar-pill:hover {
+      transform: scale(1.05);
+      background: #18181b;
+    }
+    #floating-sidebar-pill img {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    #floating-sidebar-pill span {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: #FF9500;
+      box-shadow: 0 0 8px #FF9500;
+      display: inline-block;
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    #floating-sidebar-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 99998;
+      display: none;
+      backdrop-filter: blur(2px);
+    }
+    #floating-sidebar-backdrop.open {
+      display: block;
+    }
+
+    #floating-sidebar-drawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 320px;
+      max-width: 85vw;
+      background: #09090b;
+      border-right: 1px solid #27272a;
+      z-index: 99999;
+      transform: translateX(-100%);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      box-shadow: 25px 0 50px -12px rgba(0, 0, 0, 0.7);
+    }
+    #floating-sidebar-drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      padding: 16px;
+      border-bottom: 1px solid #27272a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(24, 24, 27, 0.6);
+    }
+    .drawer-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .drawer-header-left img {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid #FF9500;
+    }
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .drawer-subtitle {
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    .drawer-close {
+      background: transparent;
+      border: none;
+      color: #a1a1aa;
+      font-size: 20px;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .drawer-close:hover {
+      background: #27272a;
+      color: #ffffff;
+    }
+
+    .drawer-primary-btn {
+      margin: 12px;
+      background: #FF9500;
+      color: #09090b;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.15s;
+    }
+    .drawer-primary-btn:hover {
+      background: #ffaa33;
+    }
+
+    .drawer-search-container {
+      padding: 0 12px 10px 12px;
+    }
+    .drawer-search-input {
+      width: 100%;
+      background: #18181b;
+      border: 1px solid #27272a;
+      border-radius: 6px;
+      color: #f4f4f5;
+      padding: 8px 12px;
+      font-size: 12px;
+      outline: none;
+    }
+    .drawer-search-input:focus {
+      border-color: #FF9500;
+    }
+
+    .drawer-nav-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .drawer-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-radius: 6px;
+      color: #d4d4d8;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: background 0.15s, color 0.15s;
+    }
+    .drawer-nav-item:hover {
+      background: #27272a;
+      color: #ffffff;
+    }
+    .drawer-nav-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .drawer-nav-icon {
+      font-size: 15px;
+      width: 18px;
+      text-align: center;
+    }
+    .drawer-badge {
+      font-size: 10px;
+      background: #27272a;
+      color: #a1a1aa;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid #3f3f46;
+    }
   </style>
 </head>
 <body>
@@ -316,6 +528,38 @@
 
   <!-- 3. WEBVIEW CONTAINER -->
   <div id="webview-container"></div>
+
+  <!-- 4. FLOATING SIDEBAR PILL & SLIDEOUT DRAWER (OVERLAYS ALL BROWSER TABS) -->
+  <button id="floating-sidebar-pill" title="Click to open ieWorkFlow Sidebar Menu">
+    <img src="../public/logo.png" alt="ieWorkFlow" />
+    <span>ieWorkFlow Menu</span>
+    <span class="pill-pulse"></span>
+  </button>
+
+  <div id="floating-sidebar-backdrop"></div>
+  <aside id="floating-sidebar-drawer">
+    <div class="drawer-header">
+      <div class="drawer-header-left">
+        <img src="../public/logo.png" alt="Logo" />
+        <div>
+          <div class="drawer-title">ieWorkFlow</div>
+          <div class="drawer-subtitle">Workspace Navigation</div>
+        </div>
+      </div>
+      <button class="drawer-close" id="drawer-close-btn" title="Close Menu">&times;</button>
+    </div>
+
+    <button class="drawer-primary-btn" id="drawer-home-btn">
+      <span>🏢</span>
+      <span>Return to ieWorkFlow Dashboard</span>
+    </button>
+
+    <div class="drawer-search-container">
+      <input type="text" id="drawer-search-input" class="drawer-search-input" placeholder="Search modules..." />
+    </div>
+
+    <div class="drawer-nav-list" id="drawer-nav-list"></div>
+  </aside>
 
   <script>
     let tabs = [];
@@ -672,6 +916,111 @@
       partition: "persist:ieworkflow_app",
       icon: "../public/logo.png"
     });
+
+    // FLOATING SIDEBAR DRAWER LOGIC (ALWAYS FLOATS OVER ALL BROWSER TABS)
+    const floatingSidebarPill = document.getElementById("floating-sidebar-pill");
+    const floatingSidebarDrawer = document.getElementById("floating-sidebar-drawer");
+    const floatingSidebarBackdrop = document.getElementById("floating-sidebar-backdrop");
+    const drawerCloseBtn = document.getElementById("drawer-close-btn");
+    const drawerHomeBtn = document.getElementById("drawer-home-btn");
+    const drawerSearchInput = document.getElementById("drawer-search-input");
+    const drawerNavList = document.getElementById("drawer-nav-list");
+
+    const drawerNavItems = [
+      { href: "/dashboard", icon: "📊", label: "Dashboard" },
+      { href: "/chat", icon: "💬", label: "Chat" },
+      { href: "/job-orders", icon: "📋", label: "Job Orders" },
+      { href: "/workshop", icon: "🔧", label: "WorkFlow" },
+      { href: "/tasks", icon: "📝", label: "Tasks" },
+      { href: "/work-performance", icon: "📈", label: "Work Performance" },
+      { href: "/certificate", icon: "📜", label: "Certificate" },
+      { href: "/complaints", icon: "⚠️", label: "Complaints" },
+      { href: "/requests", icon: "📄", label: "Requests" },
+      { href: "/stockmovement", icon: "🔄", label: "Stock In & Out" },
+      { href: "/accountant-workflow-desk", icon: "⚡", label: "Accountant Desk" },
+      { href: "/requisitions", icon: "🛒", label: "Requisitions" },
+      { href: "/general-journal-ledger", icon: "📖", label: "Journal Ledger" },
+      { href: "/financials", icon: "💲", label: "Financials" },
+      { href: "/accounting", icon: "💵", label: "Accounting" },
+      { href: "/operations-account", icon: "🏦", label: "Operations Account" },
+      { href: "/operations-tracker", icon: "🎯", label: "Operations Tracker" },
+      { href: "/asset-inspection", icon: "🏢", label: "Asset Inspection" },
+      { href: "/usage-inspection", icon: "✅", label: "Usage Inspection" },
+      { href: "/inventory", icon: "📦", label: "Inventory" },
+      { href: "/quick-inventory", icon: "📑", label: "Daily Logs" },
+      { href: "/file-manager", icon: "📁", label: "File Manager & Contracts", badge: "Files" },
+      { href: "/web-browser", icon: "🌐", label: "Web Browser & Mails" },
+      { href: "/client-base", icon: "👥", label: "Client Base" },
+      { href: "/team", icon: "🤝", label: "Team" },
+      { href: "/settings", icon: "⚙️", label: "Settings" }
+    ];
+
+    function toggleFloatingSidebar(open) {
+      if (open) {
+        floatingSidebarDrawer.classList.add("open");
+        floatingSidebarBackdrop.classList.add("open");
+        drawerSearchInput.focus();
+      } else {
+        floatingSidebarDrawer.classList.remove("open");
+        floatingSidebarBackdrop.classList.remove("open");
+      }
+    }
+
+    function renderDrawerNav(filter = "") {
+      drawerNavList.innerHTML = "";
+      const filtered = drawerNavItems.filter(item => item.label.toLowerCase().includes(filter.toLowerCase().trim()));
+      
+      filtered.forEach(item => {
+        const itemEl = document.createElement("div");
+        itemEl.className = "drawer-nav-item";
+        itemEl.innerHTML = `
+          <div class="drawer-nav-item-left">
+            <span class="drawer-nav-icon">${item.icon}</span>
+            <span>${item.label}</span>
+          </div>
+          ${item.badge ? `<span class="drawer-badge">${item.badge}</span>` : ""}
+        `;
+
+        itemEl.addEventListener("click", () => {
+          toggleFloatingSidebar(false);
+          activateTab("tab-ieworkflow");
+          const mainTab = tabs.find(t => t.id === "tab-ieworkflow");
+          if (mainTab && mainTab.webview) {
+            mainTab.webview.loadURL(serverBaseUrl + item.href);
+          }
+        });
+
+        drawerNavList.appendChild(itemEl);
+      });
+    }
+
+    floatingSidebarPill.addEventListener("click", () => {
+      toggleFloatingSidebar(true);
+    });
+
+    drawerCloseBtn.addEventListener("click", () => {
+      toggleFloatingSidebar(false);
+    });
+
+    floatingSidebarBackdrop.addEventListener("click", () => {
+      toggleFloatingSidebar(false);
+    });
+
+    drawerHomeBtn.addEventListener("click", () => {
+      toggleFloatingSidebar(false);
+      activateTab("tab-ieworkflow");
+      const mainTab = tabs.find(t => t.id === "tab-ieworkflow");
+      if (mainTab && mainTab.webview) {
+        mainTab.webview.loadURL(serverBaseUrl + "/dashboard");
+      }
+    });
+
+    drawerSearchInput.addEventListener("input", (e) => {
+      renderDrawerNav(e.target.value);
+    });
+
+    // Initial drawer render
+    renderDrawerNav();
   </script>
 </body>
 </html>
