@@ -144,6 +144,7 @@ export default function SuperAdminDashboardPage() {
         toast({ title: "Success", description: "Business subscription updated successfully." });
         setIsManageDialogOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error", description: `Failed to update subscription: ${error.message}`, variant: 'destructive' });
     } finally {
         setIsSaving(false);

@@ -41,14 +41,15 @@ export const PrintableReceipt = React.forwardRef<HTMLDivElement, PrintableReceip
     return (
       <div ref={ref} className="bg-white text-black font-sans text-xs w-[302px] p-2 flex flex-col">
         <div className="text-center space-y-1 w-full">
-          {currentReceiptSettings.printedLogo && (
+          {(businessProfile?.logoUrl || currentReceiptSettings.printedLogo) && (
             <div className="flex justify-center mb-2">
-              <Image
-                src={currentReceiptSettings.printedLogo}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={businessProfile?.logoUrl || currentReceiptSettings.printedLogo!}
                 alt={`${currentBranch?.name || 'Branch'} Logo`}
-                width={80}
-                height={80}
-                className="object-contain"
+                className="max-h-16 max-w-[120px] object-contain"
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
               />
             </div>
           )}

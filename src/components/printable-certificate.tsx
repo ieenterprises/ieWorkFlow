@@ -17,9 +17,9 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
   ({ data, inspectionStatusOptions }, ref) => {
     const { businessProfile, loggedInUser } = useSettings();
 
-    const displayProfile: Partial<CustomSupplierProfile & {logoUrl?: string | null}> = data.useBusinessProfile
-        ? businessProfile
-        : data.customSupplierProfile || {};
+    const displayProfile: Partial<CustomSupplierProfile & {logoUrl?: string | null}> = (data.useBusinessProfile
+        ? (businessProfile || {})
+        : data.customSupplierProfile) || {};
 
     const renderFeatureTable = (title: string, features: CertificateFeature[]) => {
         if (!features || features.length === 0) return null;
@@ -73,8 +73,15 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
         <header className="flex justify-between items-start mb-4">
             <div className="flex items-center gap-2">
                 {displayProfile?.logoUrl && (
-                    <div className="relative w-24 h-12">
-                        <Image src={displayProfile.logoUrl} alt={`${displayProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                    <div className="relative h-12 w-auto shrink-0 flex items-center justify-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={displayProfile.logoUrl}
+                            alt={`${displayProfile.name || 'Company'} Logo`}
+                            className="max-h-12 max-w-[120px] object-contain shrink-0"
+                            crossOrigin="anonymous"
+                            referrerPolicy="no-referrer"
+                        />
                     </div>
                 )}
                  <div>

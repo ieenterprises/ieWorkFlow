@@ -20,7 +20,8 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Complaint } from "@/lib/types";
-import { PlusCircle, Edit, Trash2, Check, ChevronsUpDown } from "lucide-react";
+import { PlusCircle, Edit, Trash2, Check, ChevronsUpDown, AlertCircle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
@@ -42,7 +43,7 @@ const EMPTY_COMPLAINT: Partial<Complaint> = {
 };
 
 export default function ComplaintsPage() {
-  const { complaints, addComplaint, updateComplaint, deleteComplaint, jobOrders, customers, loggedInUser } = useSettings();
+  const { complaints, addComplaint, updateComplaint, deleteComplaint, jobOrders, customers, loggedInUser, complaintsNotificationCount } = useSettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingComplaint, setEditingComplaint] = useState<Partial<Complaint> | null>(null);
   const [jobOrderPopover, setJobOrderPopover] = useState(false);
@@ -68,7 +69,7 @@ export default function ComplaintsPage() {
         customerName: selectedJob?.customerName || '',
         subject: editingComplaint.subject,
         complaint: editingComplaint.complaint,
-        date: editingComplaint.id ? editingComplaint.date : new Date().toISOString(),
+        date: (editingComplaint.id && editingComplaint.date) ? editingComplaint.date : new Date().toISOString(),
         status: editingComplaint.status || 'Open',
     };
 
@@ -83,6 +84,7 @@ export default function ComplaintsPage() {
         setIsDialogOpen(false);
         setEditingComplaint(null);
     } catch(error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error saving complaint", description: error.message, variant: "destructive" });
     }
   };
@@ -92,6 +94,7 @@ export default function ComplaintsPage() {
         await deleteComplaint(id);
         toast({ title: "Complaint Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error deleting complaint", description: error.message, variant: "destructive" });
     }
   };
@@ -109,6 +112,7 @@ export default function ComplaintsPage() {
         variant: "destructive",
       });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({
         title: "Error deleting complaints",
         description: error.message,
@@ -140,7 +144,14 @@ export default function ComplaintsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Customer Complaints" description="Track and manage customer feedback and job issues." />
+      <PageHeader title="Customer Complaints" description="Track and manage customer feedback and job issues.">
+        {complaintsNotificationCount > 0 && (
+          <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Open customer complaints awaiting resolution">
+            <AlertCircle className="h-3.5 w-3.5 text-rose-600 animate-pulse" />
+            <span>{complaintsNotificationCount} Open Complaints</span>
+          </Badge>
+        )}
+      </PageHeader>
       
       <DataTable
         columns={columns}

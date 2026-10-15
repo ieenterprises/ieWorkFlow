@@ -1,0 +1,919 @@
+"use client";
+
+import { useState, useRef, useId } from "react";
+import Image from "next/image";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
+import { useSettings } from "@/hooks/use-settings";
+import { useToast } from "@/hooks/use-toast";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { db } from "@/lib/firebase";
+import { collection, doc, setDoc } from "firebase/firestore";
+import { InventoryItem } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import {
+  Plus,
+  PlusCircle,
+  Trash2,
+  Copy,
+  Camera,
+  Upload,
+  FileText,
+  Loader2,
+  Package,
+  ImageIcon,
+  Boxes,
+  FileCheck,
+  Paperclip,
+  Check,
+  ReceiptText,
+  X
+} from "lucide-react";
+
+export interface NewStockItemRow {
+  localId: string;
+  name: string;
+  inventoryCategoryId: string;
+  quantity: number | "";
+  price: number | "";
+  imageFile: File | null;
+  imagePreviewUrl: string | null;
+  invoiceFile: File | null; // used when invoiceMode === 'individual'
+}
+
+interface AddMultipleInventoryItemsDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  defaultCategoryId?: string;
+  onItemsAdded?: (newItems: InventoryItem[]) => void;
+}
+
+export function AddMultipleInventoryItemsDialog({
+  isOpen,
+  onClose,
+  defaultCategoryId,
+  onItemsAdded,
+}: AddMultipleInventoryItemsDialogProps) {
+  const { loggedInUser, inventoryCategories, currency } = useSettings();
+  const { toast } = useToast();
+
+  const createInitialRow = (): NewStockItemRow => ({
+    localId: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    name: "",
+    inventoryCategoryId: defaultCategoryId || (inventoryCategories[0]?.id ?? ""),
+    quantity: 1,
+    price: 0,
+    imageFile: null,
+    imagePreviewUrl: null,
+    invoiceFile: null,
+  });
+
+  const [items, setItems] = useState<NewStockItemRow[]>([createInitialRow()]);
+  const [invoiceMode, setInvoiceMode] = useState<"single" | "individual" | "none">("single");
+  const [singleInvoiceFile, setSingleInvoiceFile] = useState<File | null>(null);
+
+  // Camera capture state
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraTarget, setCameraTarget] = useState<{
+    type: "single_invoice" | "item_image" | "item_invoice";
+    localId?: string;
+  } | null>(null);
+
+  // Saving & Upload progress
+  const [isSaving, setIsSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [progressStatus, setProgressStatus] = useState("");
+
+  const singleInvoiceInputRef = useRef<HTMLInputElement>(null);
+
+  // Reset state when closed
+  const handleDialogClose = () => {
+    if (isSaving) return;
+    setItems([createInitialRow()]);
+    setSingleInvoiceFile(null);
+    setInvoiceMode("single");
+    setUploadProgress(0);
+    setProgressStatus("");
+    onClose();
+  };
+
+  // Add another item row
+  const handleAddRow = () => {
+    const lastCategory = items[items.length - 1]?.inventoryCategoryId || defaultCategoryId || (inventoryCategories[0]?.id ?? "");
+    setItems((prev) => [
+      ...prev,
+      {
+        localId: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        name: "",
+        inventoryCategoryId: lastCategory,
+        quantity: 1,
+        price: 0,
+        imageFile: null,
+        imagePreviewUrl: null,
+        invoiceFile: null,
+      },
+    ]);
+  };
+
+  // Duplicate an item row
+  const handleDuplicateRow = (index: number) => {
+    const target = items[index];
+    if (!target) return;
+    setItems((prev) => [
+      ...prev.slice(0, index + 1),
+      {
+        ...target,
+        localId: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        name: target.name ? `${target.name} (Copy)` : "",
+        imageFile: target.imageFile,
+        imagePreviewUrl: target.imagePreviewUrl,
+        invoiceFile: target.invoiceFile,
+      },
+      ...prev.slice(index + 1),
+    ]);
+    toast({
+      title: "Item Duplicated",
+      description: "Added a copy to the list with the same category and pricing.",
+    });
+  };
+
+  // Remove an item row
+  const handleRemoveRow = (localId: string) => {
+    if (items.length <= 1) {
+      toast({
+        title: "Minimum One Item Required",
+        description: "You must have at least one item entry in the form.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setItems((prev) => prev.filter((r) => r.localId !== localId));
+  };
+
+  // Update specific row field
+  const handleUpdateField = <K extends keyof NewStockItemRow>(
+    localId: string,
+    field: K,
+    value: NewStockItemRow[K]
+  ) => {
+    setItems((prev) =>
+      prev.map((row) => (row.localId === localId ? { ...row, [field]: value } : row))
+    );
+  };
+
+  // Apply a category to all rows
+  const handleApplyCategoryToAll = (categoryId: string) => {
+    setItems((prev) => prev.map((row) => ({ ...row, inventoryCategoryId: categoryId })));
+    const catName = inventoryCategories.find((c) => c.id === categoryId)?.name || "selected";
+    toast({
+      title: "Category Applied to All",
+      description: `All items set to "${catName}".`,
+    });
+  };
+
+  // Camera capture trigger
+  const handleTriggerCamera = (
+    type: "single_invoice" | "item_image" | "item_invoice",
+    localId?: string
+  ) => {
+    setCameraTarget({ type, localId });
+    setIsCameraOpen(true);
+  };
+
+  // Camera file captured
+  const handleCapturedFile = (file: File) => {
+    if (!cameraTarget) return;
+
+    if (cameraTarget.type === "single_invoice") {
+      setSingleInvoiceFile(file);
+      toast({ title: "Invoice Captured", description: "Camera invoice photo attached." });
+    } else if (cameraTarget.localId) {
+      const targetId = cameraTarget.localId;
+      if (cameraTarget.type === "item_image") {
+        const previewUrl = URL.createObjectURL(file);
+        handleUpdateField(targetId, "imageFile", file);
+        handleUpdateField(targetId, "imagePreviewUrl", previewUrl);
+        toast({ title: "Item Photo Captured", description: "Image preview attached." });
+      } else if (cameraTarget.type === "item_invoice") {
+        handleUpdateField(targetId, "invoiceFile", file);
+        toast({ title: "Item Invoice Captured", description: "Invoice photo attached." });
+      }
+    }
+    setCameraTarget(null);
+  };
+
+  // Total summary calculations
+  const totalUnits = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const totalEstimatedCost = items.reduce(
+    (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.price) || 0),
+    0
+  );
+
+  // Save all items to Firebase
+  const handleSaveAllItems = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!loggedInUser?.businessId) {
+      toast({
+        title: "Authentication Error",
+        description: "You must be logged in with a valid business account.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    // Validation: Names and categories
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it.name.trim()) {
+        toast({
+          title: `Item #${i + 1} Name Required`,
+          description: "Please enter a descriptive name for each item.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!it.inventoryCategoryId) {
+        toast({
+          title: `Item #${i + 1} Category Required`,
+          description: "Please select an inventory category for each item.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (Number(it.quantity) < 0 || isNaN(Number(it.quantity))) {
+        toast({
+          title: `Item #${i + 1} Invalid Quantity`,
+          description: "Quantity must be a valid number greater than or equal to 0.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (Number(it.price) < 0 || isNaN(Number(it.price))) {
+        toast({
+          title: `Item #${i + 1} Invalid Unit Price`,
+          description: "Unit price must be a valid number greater than or equal to 0.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+
+    setIsSaving(true);
+    setUploadProgress(10);
+    setProgressStatus("Preparing batch creation...");
+
+    try {
+      const businessId = loggedInUser.businessId;
+      let sharedInvoicePath: string | null = null;
+
+      // 1. Upload single shared invoice if applicable
+      if (invoiceMode === "single" && singleInvoiceFile) {
+        setProgressStatus("Uploading shared supplier invoice...");
+        const batchFolder = `inventory_invoices/batch_${Date.now()}`;
+        await uploadFile(businessId, batchFolder, singleInvoiceFile, (pct) => {
+          setUploadProgress(10 + pct * 0.25);
+        });
+        sharedInvoicePath = `${batchFolder}/${singleInvoiceFile.name}`;
+      }
+
+      setUploadProgress(40);
+      const createdItems: InventoryItem[] = [];
+
+      // 2. Loop through each item, upload images/individual invoices, and save doc
+      for (let idx = 0; idx < items.length; idx++) {
+        const row = items[idx];
+        const itemId = doc(collection(db, "inventory")).id;
+        setProgressStatus(`Processing item ${idx + 1} of ${items.length}: "${row.name}"...`);
+
+        let itemImageUrl: string | null = null;
+        let itemInvoicePath: string | null = sharedInvoicePath;
+
+        // Upload item image
+        if (row.imageFile) {
+          const imageFolder = `inventory_images/${itemId}`;
+          await uploadFile(businessId, imageFolder, row.imageFile, () => {});
+          itemImageUrl = await getPublicUrl(businessId, `${imageFolder}/${row.imageFile.name}`);
+        }
+
+        // Upload individual invoice if mode === 'individual'
+        if (invoiceMode === "individual" && row.invoiceFile) {
+          const invoiceFolder = `inventory_invoices/${itemId}`;
+          await uploadFile(businessId, invoiceFolder, row.invoiceFile, () => {});
+          itemInvoicePath = `${invoiceFolder}/${row.invoiceFile.name}`;
+        }
+
+        const newItemData: Omit<InventoryItem, "id"> = {
+          name: row.name.trim(),
+          quantity: Number(row.quantity) || 0,
+          price: Number(row.price) || 0,
+          inventoryCategoryId: row.inventoryCategoryId,
+          imageUrl: itemImageUrl,
+          invoicePath: itemInvoicePath,
+          businessId,
+          createdAt: new Date().toISOString(),
+        };
+
+        await setDoc(doc(db, "inventory", itemId), newItemData);
+
+        createdItems.push({
+          id: itemId,
+          ...newItemData,
+        });
+
+        const loopPct = 40 + ((idx + 1) / items.length) * 55;
+        setUploadProgress(Math.min(95, loopPct));
+      }
+
+      setUploadProgress(100);
+      setProgressStatus("Done!");
+
+      toast({
+        title: "Stock Items Added Successfully!",
+        description: `Added ${createdItems.length} item${createdItems.length > 1 ? "s" : ""} (${totalUnits} total units) to your inventory.`,
+      });
+
+      // Call callback with the created items
+      if (onItemsAdded) {
+        onItemsAdded(createdItems);
+      }
+
+      // Reset and close
+      handleDialogClose();
+    } catch (error: any) {
+      console.error("Error creating multiple inventory items:", error);
+      toast({
+        title: "Failed to Add Stock Items",
+        description: error.message || "An unexpected error occurred while saving items.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+      setUploadProgress(0);
+      setProgressStatus("");
+    }
+  };
+
+  return (
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleDialogClose(); }}>
+        <DialogContent className="max-w-4xl w-[96vw] max-h-[92vh] flex flex-col p-0 overflow-hidden bg-background border shadow-2xl">
+          {/* Header */}
+          <DialogHeader className="px-6 py-4 border-b bg-muted/40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shadow-xs">
+                  <Boxes className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div>
+                  <DialogTitle className="text-xl font-bold flex items-center gap-2">
+                    Add Items to Stock
+                    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs font-semibold">
+                      Multiple Entry Mode
+                    </Badge>
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                    Add single or multiple stock items at once with shared or individual invoices and images.
+                  </DialogDescription>
+                </div>
+              </div>
+
+              {/* Quick Counter Badges */}
+              <div className="flex items-center gap-2 self-start sm:self-center">
+                <Badge variant="secondary" className="text-xs font-mono">
+                  {items.length} {items.length === 1 ? "Item" : "Items"}
+                </Badge>
+                <Badge variant="outline" className="text-xs font-mono">
+                  {totalUnits} Units
+                </Badge>
+                <Badge variant="default" className="text-xs font-mono bg-emerald-600 text-white">
+                  {currency}{totalEstimatedCost.toFixed(2)}
+                </Badge>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {/* Form Content Scrollable */}
+          <form id="multi-item-stock-form" onSubmit={handleSaveAllItems} className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
+            {/* Global Settings Card: Invoice Mode & Global Category Helper */}
+            <div className="p-4 bg-muted/30 rounded-xl border space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <ReceiptText className="w-4 h-4 text-primary" />
+                  Supplier Invoice Upload Option
+                </Label>
+                <span className="text-[11px] text-muted-foreground">
+                  Choose how supplier invoices should be linked to these items
+                </span>
+              </div>
+
+              {/* Mode Selectors */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceMode("single")}
+                  className={cn(
+                    "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                    invoiceMode === "single"
+                      ? "border-primary bg-primary/5 text-primary shadow-xs ring-1 ring-primary/20"
+                      : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <div className="flex items-center justify-between w-full mb-1">
+                    <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                      <FileCheck className="w-3.5 h-3.5 text-primary" />
+                      Single Invoice for All Items
+                    </span>
+                    {invoiceMode === "single" && <Check className="w-3.5 h-3.5 text-primary" />}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    One receipt / invoice applied to all items in this batch.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInvoiceMode("individual")}
+                  className={cn(
+                    "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                    invoiceMode === "individual"
+                      ? "border-primary bg-primary/5 text-primary shadow-xs ring-1 ring-primary/20"
+                      : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <div className="flex items-center justify-between w-full mb-1">
+                    <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                      Separate Invoice Per Item
+                    </span>
+                    {invoiceMode === "individual" && <Check className="w-3.5 h-3.5 text-primary" />}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Upload an individual receipt for each separate item below.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInvoiceMode("none")}
+                  className={cn(
+                    "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                    invoiceMode === "none"
+                      ? "border-primary bg-primary/5 text-primary shadow-xs ring-1 ring-primary/20"
+                      : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <div className="flex items-center justify-between w-full mb-1">
+                    <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                      <X className="w-3.5 h-3.5 text-muted-foreground" />
+                      No Invoice (Skip for Now)
+                    </span>
+                    {invoiceMode === "none" && <Check className="w-3.5 h-3.5 text-primary" />}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Add stock without attaching supplier invoice documents.
+                  </span>
+                </button>
+              </div>
+
+              {/* Single Shared Invoice Upload Box */}
+              {invoiceMode === "single" && (
+                <div className="p-3 bg-background rounded-lg border border-dashed border-primary/40 flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 w-full sm:w-auto">
+                    <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <FileText className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">
+                        {singleInvoiceFile ? singleInvoiceFile.name : "Attach Shared Supplier Invoice"}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {singleInvoiceFile
+                          ? `${(singleInvoiceFile.size / 1024).toFixed(1)} KB — Will be attached to all ${items.length} items`
+                          : "Upload PDF, invoice image, or take a camera snapshot"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                    <input
+                      ref={singleInvoiceInputRef}
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) setSingleInvoiceFile(f);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs gap-1.5"
+                      onClick={() => singleInvoiceInputRef.current?.click()}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {singleInvoiceFile ? "Change File" : "Choose File"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs gap-1.5"
+                      onClick={() => handleTriggerCamera("single_invoice")}
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      Camera
+                    </Button>
+                    {singleInvoiceFile && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 text-xs text-destructive hover:bg-destructive/10"
+                        onClick={() => setSingleInvoiceFile(null)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Bulk Category Applicator */}
+              {items.length > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1 font-medium">
+                    Apply Category to all {items.length} items:
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Select onValueChange={(val) => handleApplyCategoryToAll(val)}>
+                      <SelectTrigger className="h-8 text-xs w-48">
+                        <SelectValue placeholder="Quick category apply..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {inventoryCategories.map((c) => (
+                          <SelectItem key={c.id} value={c.id} className="text-xs">
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* List of Item Entries */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-emerald-600" />
+                  Stock Item List ({items.length} {items.length === 1 ? "Item" : "Items"})
+                </Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddRow}
+                  className="h-8 text-xs gap-1.5 border-dashed border-emerald-400 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Another Item
+                </Button>
+              </div>
+
+              {items.map((row, index) => {
+                const rowQty = Number(row.quantity) || 0;
+                const rowPrice = Number(row.price) || 0;
+                const rowTotal = rowQty * rowPrice;
+
+                return (
+                  <div
+                    key={row.localId}
+                    className="p-4 rounded-xl border bg-card hover:border-primary/40 transition-all shadow-xs space-y-4 relative group"
+                  >
+                    {/* Item Card Header */}
+                    <div className="flex items-center justify-between border-b pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold font-mono">
+                          {index + 1}
+                        </span>
+                        <span className="text-xs font-semibold text-foreground">
+                          {row.name ? row.name : `New Item #${index + 1}`}
+                        </span>
+                        {rowTotal > 0 && (
+                          <Badge variant="secondary" className="text-[11px] font-mono">
+                            Subtotal: {currency}{rowTotal.toFixed(2)}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDuplicateRow(index)}
+                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+                          title="Duplicate this item row"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span className="hidden sm:inline">Duplicate</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={items.length <= 1}
+                          onClick={() => handleRemoveRow(row.localId)}
+                          className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10"
+                          title="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Main Row Inputs Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3.5">
+                      {/* 1. Item Name */}
+                      <div className="sm:col-span-2 md:col-span-4 space-y-1">
+                        <Label className="text-xs font-medium">Item Name *</Label>
+                        <Input
+                          placeholder="e.g. Safety Boots Size 42"
+                          value={row.name}
+                          onChange={(e) => handleUpdateField(row.localId, "name", e.target.value)}
+                          className="h-9 text-xs"
+                          required
+                        />
+                      </div>
+
+                      {/* 2. Category */}
+                      <div className="sm:col-span-1 md:col-span-3 space-y-1">
+                        <Label className="text-xs font-medium">Category *</Label>
+                        <Select
+                          value={row.inventoryCategoryId}
+                          onValueChange={(val) => handleUpdateField(row.localId, "inventoryCategoryId", val)}
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Select Category..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {inventoryCategories.map((c) => (
+                              <SelectItem key={c.id} value={c.id} className="text-xs">
+                                {c.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* 3. Quantity in Stock */}
+                      <div className="sm:col-span-1 md:col-span-2 space-y-1">
+                        <Label className="text-xs font-medium">Quantity *</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="1"
+                          value={row.quantity}
+                          onChange={(e) =>
+                            handleUpdateField(
+                              row.localId,
+                              "quantity",
+                              e.target.value === "" ? "" : Math.max(0, parseInt(e.target.value) || 0)
+                            )
+                          }
+                          className="h-9 text-xs font-mono"
+                          required
+                        />
+                      </div>
+
+                      {/* 4. Unit Price */}
+                      <div className="sm:col-span-1 md:col-span-3 space-y-1">
+                        <Label className="text-xs font-medium">Unit Price ({currency}) *</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={row.price}
+                          onChange={(e) =>
+                            handleUpdateField(
+                              row.localId,
+                              "price",
+                              e.target.value === "" ? "" : Math.max(0, parseFloat(e.target.value) || 0)
+                            )
+                          }
+                          className="h-9 text-xs font-mono"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {/* Media Attachments Sub-Row (Image & Individual Invoice) */}
+                    <div className="pt-2 border-t flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs bg-muted/20 p-2.5 rounded-lg">
+                      {/* Item Image Upload */}
+                      <div className="flex items-center gap-3">
+                        <div className="relative w-12 h-12 rounded-lg bg-muted border overflow-hidden shrink-0 flex items-center justify-center">
+                          {row.imagePreviewUrl ? (
+                            <Image
+                              src={row.imagePreviewUrl}
+                              alt={row.name || "Item image"}
+                              fill
+                              className="object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="w-5 h-5 text-muted-foreground/60" />
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-medium text-foreground block">
+                            Item Image {row.imageFile ? `(${row.imageFile.name})` : "(Optional)"}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <label className="cursor-pointer">
+                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-[11px] font-medium border text-foreground">
+                                <Upload className="w-3 h-3" />
+                                {row.imageFile ? "Change" : "Upload"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    handleUpdateField(row.localId, "imageFile", f);
+                                    handleUpdateField(row.localId, "imagePreviewUrl", URL.createObjectURL(f));
+                                  }
+                                }}
+                              />
+                            </label>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-6 px-2 text-[11px] gap-1"
+                              onClick={() => handleTriggerCamera("item_image", row.localId)}
+                            >
+                              <Camera className="w-3 h-3" />
+                              Snap
+                            </Button>
+                            {row.imageFile && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-1.5 text-destructive"
+                                onClick={() => {
+                                  handleUpdateField(row.localId, "imageFile", null);
+                                  handleUpdateField(row.localId, "imagePreviewUrl", null);
+                                }}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Individual Item Invoice Upload (if mode === 'individual') */}
+                      {invoiceMode === "individual" && (
+                        <div className="flex items-center gap-2 border-t md:border-t-0 md:border-l pt-2 md:pt-0 md:pl-3">
+                          <FileText className="w-4 h-4 text-primary shrink-0" />
+                          <div className="space-y-1">
+                            <span className="font-medium text-foreground block">
+                              {row.invoiceFile ? row.invoiceFile.name : "Individual Invoice"}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <label className="cursor-pointer">
+                                <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-[11px] font-medium border text-foreground">
+                                  <Upload className="w-3 h-3" />
+                                  {row.invoiceFile ? "Change" : "Invoice"}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*,application/pdf"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) handleUpdateField(row.localId, "invoiceFile", f);
+                                  }}
+                                />
+                              </label>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[11px] gap-1"
+                                onClick={() => handleTriggerCamera("item_invoice", row.localId)}
+                              >
+                                <Camera className="w-3 h-3" />
+                                Snap
+                              </Button>
+                              {row.invoiceFile && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-1.5 text-destructive"
+                                  onClick={() => handleUpdateField(row.localId, "invoiceFile", null)}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Bottom Add Row Button */}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleAddRow}
+                className="w-full h-11 border-dashed border-2 text-xs font-semibold text-primary hover:bg-primary/5 gap-2"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Add Another Item to Stock
+              </Button>
+            </div>
+
+            {/* Upload Progress Bar if Saving */}
+            {isSaving && (
+              <div className="p-3.5 rounded-lg bg-muted/60 border space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-foreground flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    {progressStatus}
+                  </span>
+                  <span className="font-mono text-muted-foreground">{Math.round(uploadProgress)}%</span>
+                </div>
+                <Progress value={uploadProgress} className="h-2" />
+              </div>
+            )}
+          </form>
+
+          {/* Footer Summary & Confirmation */}
+          <DialogFooter className="px-6 py-3 border-t bg-muted/40 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="text-xs text-muted-foreground flex items-center gap-3">
+              <span>
+                Total Batch Value: <strong className="text-foreground font-mono">{currency}{totalEstimatedCost.toFixed(2)}</strong>
+              </span>
+              <span>•</span>
+              <span>
+                Total Items: <strong className="text-foreground">{items.length}</strong>
+              </span>
+              <span>•</span>
+              <span>
+                Total Units: <strong className="text-foreground">{totalUnits}</strong>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDialogClose}
+                disabled={isSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="multi-item-stock-form"
+                size="sm"
+                disabled={isSaving}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+              >
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlusCircle className="w-4 h-4" />}
+                Save {items.length} {items.length === 1 ? "Item" : "Items"} to Stock
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Camera Capture Dialog */}
+      <CameraCaptureDialog
+        open={isCameraOpen}
+        onOpenChange={setIsCameraOpen}
+        onCapture={handleCapturedFile}
+      />
+    </>
+  );
+}

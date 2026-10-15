@@ -43,9 +43,9 @@ export function PageHeader({ title, description, className, children }: PageHead
         </div>
         <div className="flex items-center gap-2">
             {children}
-            <Button onClick={handleSync} variant="outline" size="sm" disabled={isSyncing}>
-                {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-                Sync Data
+            <Button onClick={handleSync} variant="outline" size="sm" disabled={isSyncing} title="Sync Data">
+                {isSyncing ? <Loader2 className="h-4 w-4 animate-spin mr-0 lg:mr-2" /> : <RefreshCw className="h-4 w-4 mr-0 lg:mr-2" />}
+                <span className="hidden lg:inline">Sync Data</span>
             </Button>
         </div>
     </div>

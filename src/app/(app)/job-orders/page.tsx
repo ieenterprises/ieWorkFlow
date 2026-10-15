@@ -9,9 +9,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink } from "lucide-react";
+import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, Tax } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, Tax } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +28,9 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { Separator } from "@/components/ui/separator";
 import { PrintableDocument } from "@/components/printable-document";
+import { generateJobOrderNumber } from "@/lib/numbering";
+import { isUserAdmin, canUserViewFinancials, executeUnmergeJobOrder } from "@/lib/merge-utils";
+import { hasActionPermission } from "@/lib/permissions";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -46,9 +51,20 @@ import { Switch } from "@/components/ui/switch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
+
+const calculateRentalDaysFromDates = (start?: string, end?: string): number => {
+    if (!start || !end) return 1;
+    const s = new Date(start);
+    const e = new Date(end);
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return 1;
+    const diffTime = e.getTime() - s.getTime();
+    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    return Math.max(1, diffDays >= 0 ? diffDays + 1 : 1);
+};
 
 const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     jobOrderNumber: '',
@@ -59,6 +75,11 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     type: 'Order',
+    rentalDays: 1,
+    rentalStartDate: new Date().toISOString().split('T')[0],
+    rentalEndDate: new Date().toISOString().split('T')[0],
+    rentalRatePerDay: 0,
+    rentalCharges: [],
     status: 'Not Started',
     paymentStatus: 'Unpaid',
     payments: [],
@@ -66,6 +87,8 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     requestDocuments: [],
     finalCost: 0,
     movements: [],
+    poNumber: '',
+    contactPerson: '',
 };
 
 const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
@@ -75,6 +98,7 @@ const EMPTY_JOB_ORDER_ITEM: JobOrderItem = {
     quantity: 1,
     remark: 'Pending',
     price: 0,
+    rentalDays: 1,
 };
 
 const EMPTY_PAYMENT: Payment = {
@@ -93,20 +117,14 @@ const EMPTY_TASK: Partial<Task> = {
 
 
 const JobTypeBadge = ({ type }: { type: JobOrder['type'] }) => {
-    const isQuote = type === 'Quote';
     const isRental = type === 'Rental';
-    
-    let variant: "outline" | "secondary" = isQuote ? 'outline' : 'secondary';
-    let Icon = isQuote ? FileSignature : Briefcase;
-    if (isRental) {
-        variant = 'secondary';
-        Icon = Truck;
-    }
+    const label = isRental ? 'Rental Order' : 'Non-Rental Order';
+    const Icon = isRental ? Truck : Briefcase;
 
     return (
-        <Badge variant={variant} className="flex items-center gap-1.5">
+        <Badge variant="secondary" className="flex items-center gap-1.5 font-medium">
             <Icon className="h-3 w-3" />
-            {type}
+            {label}
         </Badge>
     );
 };
@@ -122,7 +140,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -134,6 +152,7 @@ export default function JobOrdersPage() {
     const [inventorySearch, setInventorySearch] = useState("");
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isDirectAmount, setIsDirectAmount] = useState(false);
+    const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -185,6 +204,7 @@ export default function JobOrdersPage() {
     const [newCustomerName, setNewCustomerName] = useState('');
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
+    const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     
     const [isReturnDialogOpen, setIsReturnDialogOpen] = useState(false);
@@ -198,6 +218,8 @@ export default function JobOrdersPage() {
     const [assigneePopoverOpen, setAssigneePopoverOpen] = useState(false);
     const [dueTime, setDueTime] = useState("17:00");
     const [selectedJobForTask, setSelectedJobForTask] = useState<JobOrder | null>(null);
+    const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
+    const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
 
 
     const { toast } = useToast();
@@ -211,7 +233,81 @@ export default function JobOrdersPage() {
         return privilegedRoles.includes(loggedInUser.department);
     }, [loggedInUser]);
     
+    const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
+    const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
+    const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
+    const canManageJobOrders = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_JOB_ORDERS', userRole), [loggedInUser, userRole]);
+    const canManageTasks = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_TASKS', userRole), [loggedInUser, userRole]);
     const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
+
+    const handleOpenMergeDialog = () => {
+        if (!isAdmin) {
+            toast({
+                title: "Access Restricted",
+                description: "Only Administrators are allowed to merge job orders.",
+                variant: "destructive",
+            });
+            return;
+        }
+        const selectedJobs = jobOrders.filter(j => selectedJobOrderIds.has(j.id));
+        const uncompletedJobs = selectedJobs.filter(j => j.status !== 'Completed');
+        if (uncompletedJobs.length > 0) {
+            toast({
+                title: "Only Completed Job Orders Can Be Merged",
+                description: `The following job order(s) are not completed: ${uncompletedJobs.map(j => `#${j.jobOrderNumber} (${j.status})`).join(', ')}. All selected job orders must be Completed before merging.`,
+                variant: "destructive",
+            });
+            return;
+        }
+        setIsMergeDialogOpen(true);
+    };
+
+    const handleUnmergeJobOrder = async (jobToUnmerge: JobOrder) => {
+        if (!isAdmin) {
+            toast({
+                title: "Access Restricted",
+                description: "Only Administrators are allowed to unmerge job orders.",
+                variant: "destructive",
+            });
+            return;
+        }
+
+        if (!jobToUnmerge.mergedFromJobOrders || jobToUnmerge.mergedFromJobOrders.length < 2) {
+            toast({
+                title: "Cannot Unmerge",
+                description: "No original job order history found to restore.",
+                variant: "destructive",
+            });
+            return;
+        }
+
+        const count = jobToUnmerge.mergedFromJobOrders.length;
+        if (!window.confirm(`Are you sure you want to unmerge Job Order #${jobToUnmerge.jobOrderNumber}? This will restore the ${count} original separate job orders.`)) {
+            return;
+        }
+
+        try {
+            const restored = await executeUnmergeJobOrder(jobToUnmerge, loggedInUser?.businessId || "");
+            setJobOrders(prev => [
+                ...prev.filter(j => j.id !== jobToUnmerge.id && !restored.some(r => r.id === j.id)),
+                ...restored,
+            ]);
+            if (restored.length > 0) {
+                setSelectedJobOrder(restored[0]);
+            }
+            toast({
+                title: "Job Order Unmerged",
+                description: `Successfully restored ${restored.length} original separate job orders.`,
+            });
+        } catch (err: any) {
+            console.error("Failed to unmerge job order:", err);
+            toast({
+                title: "Unmerge Failed",
+                description: err.message || "Failed to unmerge job order.",
+                variant: "destructive",
+            });
+        }
+    };
 
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -250,12 +346,19 @@ export default function JobOrdersPage() {
 
     useEffect(() => {
         if (editingJobOrder) {
-          const total = (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-          if (!editingJobOrder.finalCost || editingJobOrder.finalCost < total) {
-              setEditingJobOrder(prev => ({...prev, finalCost: total}));
+          const isRental = editingJobOrder.type === 'Rental';
+          const defaultDays = (editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1;
+          const itemsTotal = (editingJobOrder.items || []).reduce((acc, item) => {
+            const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
+            return acc + (item.price || 0) * (item.quantity || 1) * (isRental ? itemDays : 1);
+          }, 0);
+          const chargesTotal = isRental ? (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0) : 0;
+          const total = itemsTotal + chargesTotal;
+          if (!isDirectAmount) {
+              setEditingJobOrder(prev => (prev && prev.finalCost !== total) ? ({...prev, finalCost: total}) : prev);
           }
         }
-    }, [editingJobOrder?.items]);
+    }, [editingJobOrder?.items, editingJobOrder?.rentalCharges, editingJobOrder?.rentalDays, editingJobOrder?.type, isDirectAmount]);
 
 
     const sortedJobOrders = useMemo(() => {
@@ -263,7 +366,10 @@ export default function JobOrdersPage() {
             .filter(jo => {
                 const lowercasedQuery = searchQuery.toLowerCase();
                 const matchesSearch = searchQuery 
-                    ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || jo.customerName.toLowerCase().includes(lowercasedQuery)
+                    ? jo.jobOrderNumber.toLowerCase().includes(lowercasedQuery) || 
+                      jo.customerName.toLowerCase().includes(lowercasedQuery) ||
+                      (jo.poNumber && jo.poNumber.toLowerCase().includes(lowercasedQuery)) ||
+                      (jo.contactPerson && jo.contactPerson.toLowerCase().includes(lowercasedQuery))
                     : true;
                     
                 if (!matchesSearch) return false;
@@ -289,11 +395,32 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder) return 0;
         return jobOrderRequests.reduce((acc, req) => acc + req.usedCost, 0);
     }, [selectedJobOrder, jobOrderRequests]);
+
+    const selectedJobEquipmentSubtotal = useMemo(() => {
+        if (!selectedJobOrder) return 0;
+        const isRental = selectedJobOrder.type === 'Rental';
+        const defaultDays = (selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1;
+        return (selectedJobOrder.items || []).reduce((acc, item) => {
+            const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
+            return acc + (item.price || 0) * (item.quantity || 1) * (isRental ? itemDays : 1);
+        }, 0);
+    }, [selectedJobOrder]);
+
+    const selectedJobChargesSubtotal = useMemo(() => {
+        if (!selectedJobOrder || selectedJobOrder.type !== 'Rental') return 0;
+        return (selectedJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0);
+    }, [selectedJobOrder]);
     
     const finalBilledCost = useMemo(() => {
         if (!selectedJobOrder) return 0;
-        return selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-    }, [selectedJobOrder]);
+        if (selectedJobOrder.type === 'Rental') {
+            return selectedJobEquipmentSubtotal + selectedJobChargesSubtotal;
+        }
+        if (selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0) {
+            return selectedJobOrder.finalCost;
+        }
+        return (selectedJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+    }, [selectedJobOrder, selectedJobEquipmentSubtotal, selectedJobChargesSubtotal]);
     
     const totalPaid = useMemo(() => {
         if (!selectedJobOrder?.payments) return 0;
@@ -343,43 +470,90 @@ export default function JobOrdersPage() {
     };
 
     const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string) => {
-        const date = targetDate ? new Date(targetDate) : new Date();
-        const mm = format(date, 'MM');
-        const yy = format(date, 'yy');
-        
-        const ourInitials = businessProfile?.name 
-            ? businessProfile.name.split(/\s+/).filter(Boolean).map(word => word[0]).join('').toUpperCase().substring(0, 3)
-            : 'BUS';
-            
-        const customerToUse = targetCustomerName !== undefined ? targetCustomerName : (editingJobOrder?.customerName || '');
-        const custInitials = customerToUse
-            ? (customerToUse.split(/\s+/).length > 1 
-                ? customerToUse.split(/\s+/).map(w => w[0]).join('').toUpperCase().substring(0, 6)
-                : customerToUse.toUpperCase().replace(/[^A-Z0-9]/g, '').substring(0, 6))
-            : 'CUST';
-
-        const allSerials = jobOrders
-            .map(jo => {
-                const parts = jo.jobOrderNumber.split('-');
-                const lastPart = parts[parts.length - 1];
-                return parseInt(lastPart, 10);
-            })
-            .filter(num => !isNaN(num));
-
-        const maxNumber = allSerials.length > 0 ? Math.max(...allSerials) : 0;
-        const sn = (maxNumber + 1).toString().padStart(3, '0');
-
-        return `${ourInitials}-${custInitials}-${mm}-${yy}-${sn}`;
-    }, [businessProfile?.name, editingJobOrder?.customerName, jobOrders]);
+        return generateJobOrderNumber({
+            businessName: businessProfile?.name || (loggedInUser as any)?.businessName,
+            customerName: targetCustomerName !== undefined ? targetCustomerName : (editingJobOrder?.customerName || ''),
+            date: targetDate,
+            existingJobOrders: jobOrders,
+        });
+    }, [businessProfile?.name, loggedInUser, editingJobOrder?.customerName, jobOrders]);
 
     const handleGenerateJobNumber = useCallback(() => {
-        setEditingJobOrder(prev => ({...prev, jobOrderNumber: generateNewJobNumber()}));
+        setEditingJobOrder(prev => ({
+            ...prev,
+            jobOrderNumber: generateNewJobNumber(prev?.customerName, prev?.date)
+        }));
     }, [generateNewJobNumber]);
 
+    const jobOrderFileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploadingJobOrderDoc, setIsUploadingJobOrderDoc] = useState(false);
+
+    const handleJobOrderFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+
+        setIsUploadingJobOrderDoc(true);
+        const folder = `job_orders/${editingJobOrder?.jobOrderNumber || 'drafts'}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({ path: `${folder}/${file.name}`, isPrivate: false });
+            }
+            setEditingJobOrder(prev => prev ? ({
+                ...prev,
+                requestDocuments: [...(prev.requestDocuments || []), ...uploaded]
+            }) : null);
+            toast({ title: "Document(s) Attached", description: `${files.length} file(s) attached to this job order.` });
+        } catch (err: any) {
+            toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+        } finally {
+            setIsUploadingJobOrderDoc(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleRemoveJobOrderDocument = (index: number) => {
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            requestDocuments: (prev.requestDocuments || []).filter((_, i) => i !== index)
+        }) : null);
+    };
+
     const handleOpenJobOrderDialog = (job: Partial<JobOrder> | null) => {
+        if (!canManageJobOrders) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to create or edit job orders.",
+                variant: "destructive",
+            });
+            return;
+        }
         const jobIsDirect = job?.items?.length === 1 && job.finalCost && job.items[0].price === job.finalCost;
         setIsDirectAmount(jobIsDirect || false);
-        setEditingJobOrder(job ? { ...job } : { ...EMPTY_JOB_ORDER, jobOrderNumber: generateNewJobNumber() });
+        const todayStr = new Date().toISOString().split('T')[0];
+        setEditingJobOrder(job ? {
+            ...job,
+            type: job.type || 'Order',
+            rentalDays: job.rentalDays || 1,
+            rentalStartDate: job.rentalStartDate ? job.rentalStartDate.split('T')[0] : (job.date ? job.date.split('T')[0] : todayStr),
+            rentalEndDate: job.rentalEndDate ? job.rentalEndDate.split('T')[0] : (job.deadline ? job.deadline.split('T')[0] : todayStr),
+            rentalRatePerDay: job.rentalRatePerDay || (job.items && job.items[0]?.price) || 0,
+            rentalCharges: job.rentalCharges || [],
+            requestDocuments: job.requestDocuments || []
+        } : {
+            ...EMPTY_JOB_ORDER,
+            jobOrderNumber: generateNewJobNumber(),
+            type: 'Order',
+            rentalDays: 1,
+            rentalStartDate: todayStr,
+            rentalEndDate: todayStr,
+            rentalRatePerDay: 0,
+            rentalCharges: [],
+            requestDocuments: []
+        });
         setIsJobOrderDialogOpen(true);
     };
 
@@ -397,7 +571,37 @@ export default function JobOrdersPage() {
         let finalItems = editingJobOrder.items || [];
         let finalCost;
 
-        if (isDirectAmount) {
+        const isRental = editingJobOrder.type === 'Rental';
+        const orderRentalDays = (editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : undefined;
+        const defaultDays = orderRentalDays || 1;
+        const orderRatePerDay = editingJobOrder.rentalRatePerDay || 0;
+
+        if (isRental && finalItems.length === 0 && orderRatePerDay > 0) {
+            finalItems = [{
+                id: uid(),
+                serialNumber: '1',
+                description: editingJobOrder.description || 'Rental Equipment',
+                quantity: 1,
+                price: orderRatePerDay,
+                rentalDays: orderRentalDays,
+                remark: 'Rental',
+            }];
+        }
+
+        const calculatedEquipmentTotal = isRental
+            ? finalItems.reduce((acc, item) => {
+                const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
+                return acc + (item.price || 0) * (item.quantity || 1) * itemDays;
+              }, 0)
+            : finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+
+        const rentalChargesTotal = isRental
+            ? (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
+            : 0;
+
+        const calculatedTotal = calculatedEquipmentTotal + rentalChargesTotal;
+
+        if (canViewFinancials && isDirectAmount) {
             finalCost = editingJobOrder.finalCost || 0;
             finalItems = [{
                 id: finalItems[0]?.id || uid(), // reuse id if editing
@@ -408,7 +612,7 @@ export default function JobOrdersPage() {
                 remark: 'Direct Amount Entry',
             }];
         } else {
-             finalCost = editingJobOrder.finalCost || finalItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+            finalCost = calculatedTotal;
         }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -422,8 +626,23 @@ export default function JobOrdersPage() {
             paymentStatus = 'Unpaid';
         }
 
-        const jobOrderData: Omit<JobOrder, 'id'> = {
-            jobOrderNumber: editingJobOrder.jobOrderNumber || generateNewJobNumber(),
+        let finalJobNumber = editingJobOrder.jobOrderNumber;
+        if (!finalJobNumber || finalJobNumber.includes('-CUST-')) {
+            finalJobNumber = generateNewJobNumber(editingJobOrder.customerName, editingJobOrder.date);
+        }
+
+        const sanitizedItems = finalItems.map(it => {
+            const clean: Record<string, any> = { ...it };
+            clean.rentalDays = isRental ? (it.rentalDays || orderRentalDays || null) : null;
+            clean.inventoryItemId = it.inventoryItemId || null;
+            for (const [k, v] of Object.entries(clean)) {
+                if (v === undefined) clean[k] = null;
+            }
+            return clean as JobOrderItem;
+        });
+
+        const rawJobOrderData: Record<string, any> = {
+            jobOrderNumber: finalJobNumber,
             customerId: editingJobOrder.customerId || '',
             customerName: editingJobOrder.customerName || 'N/A',
             customerAddress: editingJobOrder.customerAddress || null,
@@ -432,20 +651,32 @@ export default function JobOrdersPage() {
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
+            rentalDays: isRental ? (orderRentalDays || null) : null,
+            rentalStartDate: isRental ? (editingJobOrder.rentalStartDate || editingJobOrder.date || null) : null,
+            rentalEndDate: isRental ? (editingJobOrder.rentalEndDate || null) : null,
+            rentalRatePerDay: isRental ? (editingJobOrder.rentalRatePerDay || 0) : null,
+            rentalCharges: isRental ? (editingJobOrder.rentalCharges || []) : [],
             status: editingJobOrder.status || 'Not Started',
             paymentStatus: paymentStatus,
             payments: editingJobOrder.payments || [],
-            items: finalItems,
+            items: sanitizedItems,
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
             finalCost: finalCost,
             movements: editingJobOrder.movements || [],
+            poNumber: editingJobOrder.poNumber || '',
+            contactPerson: editingJobOrder.contactPerson || '',
         };
+
+        const jobOrderData: Record<string, any> = {};
+        for (const [key, val] of Object.entries(rawJobOrderData)) {
+            jobOrderData[key] = val === undefined ? null : val;
+        }
     
         try {
             if (editingJobOrder.id) {
                 const jobOrderId = editingJobOrder.id;
-                await updateDoc(doc(db, 'job_orders', jobOrderId), jobOrderData as any);
+                await updateDoc(doc(db, 'job_orders', jobOrderId), jobOrderData);
                 const updatedJobOrder = { ...jobOrderData, id: jobOrderId } as JobOrder;
                 setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? updatedJobOrder : jo));
                 setSelectedJobOrder(updatedJobOrder);
@@ -460,6 +691,7 @@ export default function JobOrdersPage() {
             setIsJobOrderDialogOpen(false);
             setEditingJobOrder(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error saving Job Order", description: error.message, variant: "destructive" });
         }
     };
@@ -490,9 +722,9 @@ export default function JobOrdersPage() {
                         const invRef = doc(db, 'inventory', item.inventoryItemId);
                         const invDoc = await transaction.get(invRef);
                         if (!invDoc.exists()) { throw new Error(`Inventory item "${item.description}" not found.`); }
-                        const inventoryItem = invDoc.data() as InventoryItem;
-                        if (inventoryItem.quantity < item.quantity) { throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`); }
-                        return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
+                        const invData = invDoc.data();
+                        // Allow stock deduction even if quantity drops below zero (deficit stock)
+                        return { ref: invRef, newQuantity: (invData.quantity || 0) - item.quantity };
                     })
                 );
 
@@ -517,6 +749,7 @@ export default function JobOrdersPage() {
             });
             toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
         }
     };
@@ -525,18 +758,31 @@ export default function JobOrdersPage() {
         handleJobAction(jobId, 'In Progress');
     };
 
-    const handleConvertToOrder = async (jobOrderId: string) => {
-        if (jobOrders.find(jo => jo.id === jobOrderId)?.type === 'Order') return;
-        try {
-            await updateDoc(doc(db, 'job_orders', jobOrderId), { type: 'Order' });
-            setJobOrders(prev => prev.map(jo => jo.id === jobOrderId ? { ...jo, type: 'Order' } : jo));
-            if (selectedJobOrder?.id === jobOrderId) {
-                setSelectedJobOrder(prev => prev ? { ...prev, type: 'Order' } : null);
-            }
-            toast({ title: "Converted to Order", description: "This quote is now a confirmed order." });
-        } catch (error: any) {
-            toast({ title: "Error Converting", description: error.message, variant: "destructive" });
-        }
+    const handleAddRentalCharge = () => {
+        if (!editingJobOrder) return;
+        const newCharge: RentalCharge = {
+            id: uid(),
+            name: '',
+            amount: 0,
+        };
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            rentalCharges: [...(prev.rentalCharges || []), newCharge]
+        }) : null);
+    };
+
+    const handleRentalChargeChange = (chargeId: string, field: 'name' | 'amount', value: string | number) => {
+        if (!editingJobOrder) return;
+        const updatedCharges = (editingJobOrder.rentalCharges || []).map(c =>
+            c.id === chargeId ? { ...c, [field]: value } : c
+        );
+        setEditingJobOrder(prev => prev ? ({ ...prev, rentalCharges: updatedCharges }) : null);
+    };
+
+    const handleRemoveRentalCharge = (chargeId: string) => {
+        if (!editingJobOrder) return;
+        const updatedCharges = (editingJobOrder.rentalCharges || []).filter(c => c.id !== chargeId);
+        setEditingJobOrder(prev => prev ? ({ ...prev, rentalCharges: updatedCharges }) : null);
     };
 
     const handleOpenCallbackDialog = (job: JobOrder) => {
@@ -589,6 +835,7 @@ export default function JobOrdersPage() {
             setJobToCallBack(null);
 
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Calling Back Job", description: error.message, variant: "destructive" });
         }
     };
@@ -603,6 +850,7 @@ export default function JobOrdersPage() {
                 setSelectedJobOrder(null);
             }
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error deleting Job Order", description: error.message, variant: "destructive" });
         }
     };
@@ -610,7 +858,8 @@ export default function JobOrdersPage() {
     const handleOpenItemDialog = (item: JobOrderItem | null) => {
         if (!editingJobOrder) return;
         const serialNumber = ((editingJobOrder.items?.length || 0) + 1).toString();
-        const newItem = item ? { ...item } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber };
+        const defaultDays = editingJobOrder.rentalDays || 1;
+        const newItem = item ? { ...item, rentalDays: item.rentalDays || defaultDays } : { ...EMPTY_JOB_ORDER_ITEM, id: uid(), serialNumber, rentalDays: defaultDays };
         setEditingItem(newItem);
         setIsManualItem(!newItem.inventoryItemId);
         setIsItemDialogOpen(true);
@@ -646,6 +895,50 @@ export default function JobOrdersPage() {
         setEditingJobOrder(prev => ({...prev, items: newItems}));
         toast({ title: "Item Removed", variant: "destructive" });
     }
+
+    const handleConfirmPosPicks = (picks: SelectedInventoryPick[]) => {
+        if (!editingJobOrder) return;
+        const existing = editingJobOrder.items || [];
+        const baseIndex = existing.length;
+        const isRental = editingJobOrder.type === 'Rental';
+        const defaultDays = (editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 0;
+
+        const newItems: JobOrderItem[] = picks.map((p, idx) => ({
+            id: uid(),
+            serialNumber: (baseIndex + idx + 1).toString(),
+            description: p.name,
+            quantity: p.quantity,
+            // For Rental orders: inventory sale price is NOT rental price. Default to Rate / Day if set, else 0!
+            price: isRental ? (editingJobOrder.rentalRatePerDay || 0) : (p.price || 0),
+            rentalDays: isRental ? (defaultDays > 0 ? defaultDays : undefined) : undefined,
+            remark: isRental ? 'For Rent' : 'Pending',
+            inventoryItemId: p.inventoryItemId || null,
+        }));
+
+        const combined = [...existing, ...newItems];
+        setEditingJobOrder(prev => prev ? ({ ...prev, items: combined }) : null);
+        setIsInventoryPosOpen(false);
+        toast({
+            title: isRental ? "Rental Items Added" : "Items Added",
+            description: isRental 
+                ? `Added ${newItems.length} item(s). Please enter the Rate / Day for each rental item.`
+                : `Added ${newItems.length} item(s) from inventory catalog.`,
+        });
+    };
+
+    const handleUpdateItemPrice = (itemId: string, newPrice: number) => {
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            items: (prev.items || []).map(it => it.id === itemId ? { ...it, price: newPrice } : it)
+        }) : null);
+    };
+
+    const handleUpdateItemRentalDays = (itemId: string, newDays: number) => {
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            items: (prev.items || []).map(it => it.id === itemId ? { ...it, rentalDays: newDays } : it)
+        }) : null);
+    };
     
     const handleExportTemplate = async () => {
         if (!loggedInUser?.businessId) return;
@@ -662,6 +955,7 @@ export default function JobOrdersPage() {
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
         }
     };
@@ -702,6 +996,7 @@ export default function JobOrdersPage() {
                     setIsItemDialogOpen(false);
 
                 } catch (error: any) {
+                      console.error("Application error:", error);
                     toast({ title: "Import Error", description: error.message, variant: "destructive" });
                 }
             },
@@ -720,19 +1015,88 @@ export default function JobOrdersPage() {
     const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
         if (!jobForUpload) return;
         
-        const jobRef = doc(db, 'job_orders', jobForUpload.id);
         const updatedDocs = [...(jobForUpload.requestDocuments || []), ...uploadedPaths];
-        updateDoc(jobRef, { requestDocuments: updatedDocs });
+        if (jobForUpload.id) {
+            const jobRef = doc(db, 'job_orders', jobForUpload.id);
+            updateDoc(jobRef, { requestDocuments: updatedDocs }).catch(e => console.error("Error updating job docs:", e));
+        }
         
         setJobOrders(prev => prev.map(jo => 
-            jo.id === jobForUpload.id ? { ...jo, requestDocuments: updatedDocs } : jo
+            jo.id === jobForUpload.id ? { ...jo, requestDocuments: updatedDocs, isFiled: true } : jo
         ));
-         if (selectedJobOrder?.id === jobForUpload.id) {
-            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+        if (selectedJobOrder?.id === jobForUpload.id) {
+            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled: true } : null);
+        }
+        if (editingJobOrder && (editingJobOrder.id === jobForUpload.id || !jobForUpload.id)) {
+            setEditingJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled: true } : null);
         }
 
-        toast({ title: 'Uploads Complete!', description: 'Your documents have been added to the job order.'});
+        toast({ title: 'Uploads & Filing Complete!', description: 'Your documents have been filed and linked to the job order.'});
         setJobForUpload(null);
+    };
+
+    const handleUnlinkComplete = (updatedDocs: DocumentReference[]) => {
+        if (!jobForUpload) return;
+        const isFiled = updatedDocs.length > 0;
+        setJobOrders(prev => prev.map(jo => 
+            jo.id === jobForUpload.id ? { ...jo, requestDocuments: updatedDocs, isFiled } : jo
+        ));
+        if (selectedJobOrder?.id === jobForUpload.id) {
+            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled } : null);
+        }
+        if (editingJobOrder && (editingJobOrder.id === jobForUpload.id || !jobForUpload.id)) {
+            setEditingJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled } : null);
+        }
+    };
+
+    const renderFilingStatus = (job: JobOrder) => {
+        const docsCount = job.requestDocuments?.length || 0;
+        if (job.isFiled) {
+            return (
+                <Badge
+                    variant="outline"
+                    className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1 px-1.5 py-0.5 shrink-0"
+                    title={`Filed into: ${job.filedFolderPath || 'File Manager'}`}
+                >
+                    <FolderCheck className="h-3 w-3 text-emerald-600" />
+                    <span>Filed {docsCount > 0 ? `(${docsCount})` : ''}</span>
+                </Badge>
+            );
+        }
+        if (docsCount > 0) {
+            return (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setJobForUpload(job);
+                        setIsUploadDialogOpen(true);
+                    }}
+                    className="h-5 text-[10px] px-1.5 text-amber-700 border-amber-300 bg-amber-50/60 hover:bg-amber-100 gap-1 font-medium shrink-0"
+                    title="Attached documents not yet filed. Click to file into File Manager."
+                >
+                    <FolderUp className="h-3 w-3 text-amber-600" />
+                    <span>File Docs ({docsCount})</span>
+                </Button>
+            );
+        }
+        return (
+            <Button
+                size="sm"
+                variant="ghost"
+                onClick={(e) => {
+                    e.stopPropagation();
+                    setJobForUpload(job);
+                    setIsUploadDialogOpen(true);
+                }}
+                className="h-5 text-[10px] px-1.5 text-muted-foreground hover:text-foreground gap-1 border border-dashed border-border hover:border-foreground/40 shrink-0"
+                title="Link from File Manager or Upload new"
+            >
+                <Paperclip className="h-3 w-3" />
+                <span>Link File</span>
+            </Button>
+        );
     };
 
     const handleToggleDocumentPrivacy = async (docPath: string) => {
@@ -770,7 +1134,54 @@ export default function JobOrdersPage() {
             toast({ title: "Document Deleted", description: "The document has been permanently deleted.", variant: "destructive" });
 
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Deleting Document", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handleUnlinkDocument = async (docPath: string) => {
+        if (!selectedJobOrder) return;
+
+        try {
+            const updatedDocs = (selectedJobOrder.requestDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+            const isFiled = updatedDocs.length > 0;
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), { 
+                requestDocuments: updatedDocs,
+                isFiled: isFiled ? (selectedJobOrder.isFiled ?? true) : false,
+                filedFolderPath: isFiled ? selectedJobOrder.filedFolderPath : null,
+            });
+
+            setSelectedJobOrder(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled } : null);
+            setJobOrders(prev => prev.map(jo => jo.id === selectedJobOrder.id ? { ...jo, requestDocuments: updatedDocs, isFiled } : jo));
+
+            toast({ title: "Document Unlinked / Unattached", description: "The document has been detached from this job order. The original file remains in File Manager." });
+        } catch (error: any) {
+            console.error("Application error:", error);
+            toast({ title: "Error Unlinking Document", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handlePreviewDocument = async (docRef: DocumentReference | string) => {
+        if (!loggedInUser?.businessId) return;
+        try {
+            const pathStr = typeof docRef === 'string' ? docRef : docRef.path;
+            const nameStr = (typeof docRef === 'object' && docRef.name) || pathStr.split('/').pop() || 'Document';
+            let url = (typeof docRef === 'object' && docRef.url && docRef.url.startsWith('http')) ? docRef.url : (documentUrls[pathStr] || '');
+            if (!url) {
+                url = await getPublicUrl(loggedInUser.businessId, pathStr);
+            }
+            const ext = pathStr.split('.').pop()?.toLowerCase();
+            let fileType = 'application/octet-stream';
+            if (ext === 'pdf') fileType = 'application/pdf';
+            else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext || '')) fileType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+            else if (['doc', 'docx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            else if (['xls', 'xlsx'].includes(ext || '')) fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+            setPreviewFile({ url, name: nameStr, type: fileType });
+            setIsDocPreviewOpen(true);
+        } catch (err: any) {
+            console.error("Error previewing document:", err);
+            toast({ variant: 'destructive', title: 'Error Loading Document', description: err.message });
         }
     };
     
@@ -847,6 +1258,7 @@ export default function JobOrdersPage() {
             toast({ title: "Item usage updated" });
     
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
@@ -1005,6 +1417,7 @@ export default function JobOrdersPage() {
             document.body.removeChild(link);
             toast({ title: "Excel Downloaded", description: "Your document has been exported to Excel." });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsGeneratingExcel(false);
@@ -1061,6 +1474,7 @@ export default function JobOrdersPage() {
             toast({ title: "Costs Updated", description: `The final cost for this job has been set to ${currency}${totalCost.toFixed(2)}.` });
             setIsCostingDialogOpen(false);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Saving Costs", description: error.message, variant: "destructive" });
         }
     };
@@ -1084,6 +1498,7 @@ export default function JobOrdersPage() {
             setSelectedJobOrder(updatedJobOrder);
             setJobOrders(prev => prev.map(jo => jo.id === updatedJobOrder.id ? updatedJobOrder : jo));
         } catch (error) {
+              console.error("Application error:", error);
             toast({
                 title: "Error Saving Remark",
                 description: "Could not save the change. Please try again.",
@@ -1098,6 +1513,7 @@ export default function JobOrdersPage() {
             await updateComplaint(complaintId, { status: nStatus });
             toast({ title: `Complaint marked as ${nStatus}` });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error updating status", description: error.message, variant: "destructive" });
         }
     };
@@ -1256,10 +1672,23 @@ export default function JobOrdersPage() {
             await addCustomer({ name, email, phone, address });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
             
+            setEditingJobOrder(prev => {
+                if (!prev) return null;
+                const updatedJobNum = !prev.id ? generateNewJobNumber(name, prev.date) : prev.jobOrderNumber;
+                return {
+                    ...prev,
+                    customerId: `cust_${Date.now()}`,
+                    customerName: name,
+                    customerAddress: address || null,
+                    jobOrderNumber: updatedJobNum,
+                };
+            });
+
             setIsNewCustomerDialogOpen(false);
             setCustomerPopoverOpen(false);
             
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
         }
     };
@@ -1297,6 +1726,7 @@ export default function JobOrdersPage() {
             setSelectedJobOrderIds(new Set());
     
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error during bulk delete", description: error.message, variant: "destructive" });
         }
     };
@@ -1359,6 +1789,7 @@ export default function JobOrdersPage() {
             setIsReturnDialogOpen(false);
             setItemToReturn(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error Processing Return', description: error.message, variant: 'destructive' });
         } finally {
             setIsProcessingReturn(false);
@@ -1381,10 +1812,12 @@ export default function JobOrdersPage() {
 
     const handleInventoryItemSelect = (invItem: InventoryItem) => {
         if (editingItem) {
+            const isRental = editingJobOrder?.type === 'Rental';
             const updatedItem: JobOrderItem = {
                 ...editingItem,
                 description: invItem.name,
-                price: invItem.price,
+                price: isRental ? (editingJobOrder?.rentalRatePerDay || 0) : invItem.price,
+                rentalDays: isRental ? (editingJobOrder?.rentalDays || undefined) : undefined,
                 inventoryItemId: invItem.id,
             };
             setEditingItem(updatedItem);
@@ -1421,6 +1854,7 @@ export default function JobOrdersPage() {
             router.push('/pdf-viewer');
 
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Export Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsExporting(false);
@@ -1428,6 +1862,14 @@ export default function JobOrdersPage() {
     }
     
     const handleOpenTaskDialog = (job: JobOrder) => {
+        if (!canManageTasks) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to manage or create tasks.",
+                variant: "destructive",
+            });
+            return;
+        }
         if (job.status !== 'In Progress') {
             toast({ title: "Action Not Allowed", description: "Tasks can only be added to jobs that are in progress.", variant: 'destructive'});
             return;
@@ -1465,6 +1907,7 @@ export default function JobOrdersPage() {
             setEditingTask(null);
             setSelectedJobForTask(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
         }
     };
@@ -1481,7 +1924,14 @@ export default function JobOrdersPage() {
 
     return (
         <div className="space-y-8">
-            <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders." />
+            <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders.">
+                {jobOrdersNotificationCount > 0 && (
+                    <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Active and ongoing job orders">
+                        <Wrench className="h-3.5 w-3.5 text-blue-600" />
+                        <span>{jobOrdersNotificationCount} Active Jobs</span>
+                    </Badge>
+                )}
+            </PageHeader>
             <ResizablePanelGroup
                 direction="horizontal"
                 className="h-full max-h-[calc(100vh-theme(spacing.32))] w-full rounded-lg border"
@@ -1490,17 +1940,36 @@ export default function JobOrdersPage() {
                     <div className="flex h-full flex-col">
                         <CardHeader className="flex flex-col sm:flex-row items-start justify-between gap-4">
                             <div className="flex-1">
-                                <CardTitle>Job Orders & Quotes</CardTitle>
+                                <CardTitle className="flex items-center gap-2">
+                                    <span>Job Orders</span>
+                                    {jobOrdersNotificationCount > 0 && (
+                                        <Badge variant="secondary" className="text-xs font-semibold bg-blue-100 text-blue-800">
+                                            {jobOrdersNotificationCount} Active
+                                        </Badge>
+                                    )}
+                                </CardTitle>
                                 <CardDescription>All jobs for your company.</CardDescription>
                             </div>
-                            <div className="flex flex-col items-end gap-2">
-                                <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="shrink-0 w-full"><PlusCircle className="mr-2 h-4 w-4" /> New Job</Button>
-                                <Button onClick={handleExport} variant="outline" size="sm" className="w-full" disabled={isExporting}>
-                                    {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-2 h-4 w-4" />} Export
+                            <div className="flex flex-col sm:flex-row items-end gap-2">
+                                <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="shrink-0 w-full sm:w-auto" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
+                                    <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">New Job</span>
                                 </Button>
+                                <Button onClick={handleExport} variant="outline" size="sm" className="w-full sm:w-auto" disabled={isExporting} title="Export">
+                                    {isExporting ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-0 lg:mr-2 h-4 w-4" />} <span className="hidden lg:inline">Export</span>
+                                </Button>
+                                {isAdmin && selectedJobOrderIds.size >= 2 && (
+                                    <Button
+                                        onClick={handleOpenMergeDialog}
+                                        size="sm"
+                                        className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
+                                        title={`Merge Selected (${selectedJobOrderIds.size})`}
+                                    >
+                                        <GitMerge className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Merge ({selectedJobOrderIds.size})</span>
+                                    </Button>
+                                )}
                                 {canBulkDelete && selectedJobOrderIds.size > 0 && (
-                                    <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full">
-                                        <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedJobOrderIds.size})
+                                    <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full sm:w-auto" title={`Delete (${selectedJobOrderIds.size})`}>
+                                        <Trash2 className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Delete ({selectedJobOrderIds.size})</span>
                                     </Button>
                                 )}
                             </div>
@@ -1557,29 +2026,41 @@ export default function JobOrdersPage() {
                                 <div className="divide-y">
                                     {sortedJobOrders.map(job => (
                                         <div key={job.id} className={`flex items-center gap-2 p-2 pr-4 hover:bg-accent/50 ${selectedJobOrder?.id === job.id ? 'bg-accent/80' : ''}`}>
-                                            {canBulkDelete && (
-                                                <Checkbox
-                                                    checked={selectedJobOrderIds.has(job.id)}
-                                                    onCheckedChange={(checked) => handleJobSelectionChange(job.id, !!checked)}
-                                                    onClick={(e) => e.stopPropagation()}
-                                                    aria-label={`Select job order ${job.jobOrderNumber}`}
-                                                    className="ml-2"
-                                                />
-                                            )}
-                                            <button onClick={() => handleSelectJobOrder(job)} className="flex-1 text-left p-2 rounded-md">
+                                            <Checkbox
+                                                checked={selectedJobOrderIds.has(job.id)}
+                                                onCheckedChange={(checked) => handleJobSelectionChange(job.id, !!checked)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                aria-label={`Select job order ${job.jobOrderNumber}`}
+                                                className="ml-2"
+                                            />
+                                            <div 
+                                                role="button" 
+                                                tabIndex={0} 
+                                                onClick={() => handleSelectJobOrder(job)} 
+                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectJobOrder(job); } }}
+                                                className="flex-1 text-left p-2 rounded-md cursor-pointer select-none"
+                                            >
                                                 <div className="flex justify-between items-start">
                                                     <div className="font-semibold truncate">{job.customerName}</div>
                                                     <div className="text-xs text-muted-foreground whitespace-nowrap">{format(new Date(job.date), 'MMM d, yyyy')}</div>
                                                 </div>
-                                                <div className="flex justify-between items-center mt-1">
-                                                    <div className="text-sm text-muted-foreground">#{job.jobOrderNumber}</div>
-                                                    <div className="flex items-center gap-2">
+                                                <div className="flex justify-between items-center mt-1 gap-2">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <div className="text-sm text-muted-foreground truncate">#{job.jobOrderNumber}</div>
+                                                        {renderFilingStatus(job)}
+                                                    </div>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        {job.isMerged && (
+                                                            <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
+                                                                Merged
+                                                            </Badge>
+                                                        )}
                                                         <JobTypeBadge type={job.type || 'Order'} />
                                                         <PaymentStatusBadge status={job.paymentStatus} />
                                                         <JobStatusBadge job={job} />
                                                     </div>
                                                 </div>
-                                            </button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
@@ -1595,11 +2076,45 @@ export default function JobOrdersPage() {
                                 <CardHeader>
                                     <div className="flex justify-between items-start">
                                         <div>
-                                            <CardTitle className="text-2xl">{selectedJobOrder.type} #{selectedJobOrder.jobOrderNumber}</CardTitle>
-                                            <CardDescription>For {selectedJobOrder.customerName} on {format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}</CardDescription>
+                                            <CardTitle className="text-2xl">{selectedJobOrder.type === 'Rental' ? 'Rental Order' : 'Non-Rental Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
+                                            <CardDescription>
+                                                For {selectedJobOrder.customerName}
+                                                {selectedJobOrder.contactPerson ? <span className="font-medium text-foreground"> • Contact: {selectedJobOrder.contactPerson}</span> : null}
+                                                {selectedJobOrder.poNumber ? <span className="font-semibold text-primary"> • PO #: {selectedJobOrder.poNumber}</span> : null}
+                                                {` on ${format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}`}
+                                            </CardDescription>
                                             {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
+                                            {selectedJobOrder.type === 'Rental' && (
+                                                <CardDescription className="text-primary font-medium flex items-center gap-1.5 mt-0.5">
+                                                    <CalendarIcon className="h-3.5 w-3.5" />
+                                                    {selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0 && selectedJobOrder.rentalEndDate ? (
+                                                        `Rental Period: ${format(new Date(selectedJobOrder.rentalStartDate || selectedJobOrder.date), 'MMM dd, yyyy')} – ${format(new Date(selectedJobOrder.rentalEndDate), 'MMM dd, yyyy')} (${selectedJobOrder.rentalDays} ${selectedJobOrder.rentalDays === 1 ? 'day' : 'days'})`
+                                                    ) : selectedJobOrder.rentalStartDate ? (
+                                                        `Rental Period: From ${format(new Date(selectedJobOrder.rentalStartDate), 'MMM dd, yyyy')} (Open-ended / Blank Days)`
+                                                    ) : (
+                                                        `Rental Period: Open-ended (Return date unknown)`
+                                                    )}
+                                                </CardDescription>
+                                            )}
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            {renderFilingStatus(selectedJobOrder)}
+                                            {selectedJobOrder.isMerged && (
+                                                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+                                                    Merged ({selectedJobOrder.mergedFromJobOrders?.length || 2} jobs)
+                                                </Badge>
+                                            )}
+                                            {isAdmin && selectedJobOrder.isMerged && (
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handleUnmergeJobOrder(selectedJobOrder)}
+                                                    className="text-amber-700 border-amber-300 hover:bg-amber-50 h-7 text-xs font-medium"
+                                                    title="Restore original separate job orders"
+                                                >
+                                                    <Undo2 className="mr-1 h-3.5 w-3.5" /> Unmerge
+                                                </Button>
+                                            )}
                                             <JobStatusBadge job={selectedJobOrder} />
                                             <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
                                             <DropdownMenu>
@@ -1610,10 +2125,7 @@ export default function JobOrdersPage() {
                                                     <DropdownMenuItem onSelect={() => handleOpenJobOrderDialog(selectedJobOrder)}>
                                                         <Edit className="mr-2 h-4 w-4" /> Edit Details
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleConvertToOrder(selectedJobOrder.id)} disabled={selectedJobOrder.type === 'Order' || selectedJobOrder.type === 'Rental'}>
-                                                        <CheckCircle className="mr-2 h-4 w-4" /> Convert to Order
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleJobAction(selectedJobOrder.id, 'In Progress')} disabled={selectedJobOrder.status !== 'Not Started' || selectedJobOrder.type === 'Quote'}>
+                                                    <DropdownMenuItem onSelect={() => handleJobAction(selectedJobOrder.id, 'In Progress')} disabled={selectedJobOrder.status !== 'Not Started'}>
                                                         <Wrench className="mr-2 h-4 w-4" /> Move to {workshopSettings?.pageTitle || 'WorkFlow'}
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenTaskDialog(selectedJobOrder)} disabled={selectedJobOrder.status !== 'In Progress'}>
@@ -1638,12 +2150,23 @@ export default function JobOrdersPage() {
                                                     <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                         <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)} disabled={selectedJobOrder.type === 'Quote'}>
+                                                    <DropdownMenuItem onSelect={() => handleOpenWaybillDialog(selectedJobOrder)}>
                                                         <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Full Report')}>
                                                         <FileText className="mr-2 h-4 w-4" /> Generate Full Report
                                                     </DropdownMenuItem>
+                                                    {isAdmin && selectedJobOrder.isMerged && (
+                                                        <>
+                                                            <DropdownMenuSeparator />
+                                                            <DropdownMenuItem
+                                                                className="text-amber-600 focus:text-amber-600 font-medium"
+                                                                onSelect={() => handleUnmergeJobOrder(selectedJobOrder)}
+                                                            >
+                                                                <Undo2 className="mr-2 h-4 w-4" /> Unmerge Job Order
+                                                            </DropdownMenuItem>
+                                                        </>
+                                                    )}
                                                     <DropdownMenuSeparator />
                                                     <DropdownMenuItem className="text-destructive" onSelect={() => handleDeleteJobOrder(selectedJobOrder)}>
                                                         <Trash2 className="mr-2 h-4 w-4" /> Delete
@@ -1654,23 +2177,23 @@ export default function JobOrdersPage() {
                                     </div>
                                     <div className="flex items-center gap-4 py-4 px-2">
                                         <div className="flex flex-col items-center gap-1">
-                                            <Badge variant={selectedJobOrder.type === 'Quote' ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">1</Badge>
-                                            <span className="text-[10px] font-semibold">QUOTE</span>
+                                            <Badge variant="default" className="rounded-full h-8 w-8 p-0 flex items-center justify-center">1</Badge>
+                                            <span className="text-[10px] font-semibold uppercase">Order Created</span>
                                         </div>
                                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
                                         <div className="flex flex-col items-center gap-1">
-                                            <Badge variant={selectedJobOrder.type === 'Order' && selectedJobOrder.status === 'Not Started' ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">2</Badge>
-                                            <span className="text-[10px] font-semibold">ORDER</span>
+                                            <Badge variant={selectedJobOrder.status === 'In Progress' ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">2</Badge>
+                                            <span className="text-[10px] font-semibold uppercase">Workflow</span>
                                         </div>
                                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
                                         <div className="flex flex-col items-center gap-1">
-                                            <Badge variant={selectedJobOrder.status === 'In Progress' ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">3</Badge>
-                                            <span className="text-[10px] font-semibold">WORKFLOW</span>
+                                            <Badge variant={selectedJobOrder.movements && selectedJobOrder.movements.length > 0 ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">3</Badge>
+                                            <span className="text-[10px] font-semibold uppercase">Move / Waybill</span>
                                         </div>
                                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
                                         <div className="flex flex-col items-center gap-1">
-                                            <Badge variant={selectedJobOrder.movements && selectedJobOrder.movements.length > 0 ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">4</Badge>
-                                            <span className="text-[10px] font-semibold">MOVE</span>
+                                            <Badge variant={['Completed', 'Billed', 'Rented Out'].includes(selectedJobOrder.status) ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">4</Badge>
+                                            <span className="text-[10px] font-semibold uppercase">Completed</span>
                                         </div>
                                     </div>
                                 </CardHeader>
@@ -1682,9 +2205,10 @@ export default function JobOrdersPage() {
                                                 <TableHead className="w-16">S/N</TableHead>
                                                 <TableHead>Equipment Description</TableHead>
                                                 <TableHead className="text-center w-20">Qty</TableHead>
+                                                {selectedJobOrder.type === 'Rental' && <TableHead className="text-center w-20">Days</TableHead>}
                                                 <TableHead className="w-48">Remark</TableHead>
-                                                <TableHead className="text-right w-32">Unit Price</TableHead>
-                                                <TableHead className="text-right w-32">Total</TableHead>
+                                                {canViewFinancials && <TableHead className="text-right w-32">{selectedJobOrder.type === 'Rental' ? 'Rate / Day' : 'Unit Price'}</TableHead>}
+                                                {canViewFinancials && <TableHead className="text-right w-32">Total</TableHead>}
                                                 {selectedJobOrder.type === 'Rental' && <TableHead className="text-right w-32">Actions</TableHead>}
                                             </TableRow>
                                         </TableHeader>
@@ -1694,6 +2218,11 @@ export default function JobOrdersPage() {
                                                     <TableCell>{item.serialNumber}</TableCell>
                                                     <TableCell className="font-medium">{item.description}</TableCell>
                                                     <TableCell className="text-center">{item.quantity}</TableCell>
+                                                    {selectedJobOrder.type === 'Rental' && (
+                                                        <TableCell className="text-center font-medium">
+                                                            {(item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : '—')}
+                                                        </TableCell>
+                                                    )}
                                                     <TableCell>
                                                         <Textarea
                                                             value={item.remark}
@@ -1701,31 +2230,74 @@ export default function JobOrdersPage() {
                                                             className="w-full min-h-[40px] text-xs"
                                                         />
                                                     </TableCell>
-                                                    <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>
-                                                    <TableCell className="text-right font-mono">{currency}{((item.price || 0) * item.quantity).toFixed(2)}</TableCell>
+                                                    {canViewFinancials && <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>}
+                                                    {canViewFinancials && (
+                                                        <TableCell className="text-right font-mono">
+                                                            {currency}{((item.price || 0) * item.quantity * (selectedJobOrder.type === 'Rental' ? ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1)) : 1)).toFixed(2)}
+                                                        </TableCell>
+                                                    )}
                                                     {selectedJobOrder.type === 'Rental' && (
                                                         <TableCell className="text-right">
                                                             {item.returned ? (
                                                                 <Badge variant="default">Returned</Badge>
                                                             ) : (
-                                                                <Button size="sm" variant="outline" onClick={() => handleOpenReturnDialog(item)}>
-                                                                    <Undo2 className="mr-2 h-4 w-4" /> Mark Return
+                                                                <Button size="sm" variant="outline" onClick={() => handleOpenReturnDialog(item)} title="Mark Return">
+                                                                    <Undo2 className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Mark Return</span>
                                                                 </Button>
                                                             )}
                                                         </TableCell>
                                                     )}
                                                 </TableRow>
                                             )) : (
-                                                <TableRow><TableCell colSpan={selectedJobOrder.type === 'Rental' ? 7 : 6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
+                                                <TableRow><TableCell colSpan={selectedJobOrder.type === 'Rental' ? 8 : 6} className="h-24 text-center">No items added to this job order.</TableCell></TableRow>
                                             )}
                                         </TableBody>
-                                        <TableFooter>
-                                            <TableRow>
-                                                <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold">Grand Total</TableCell>
-                                                <TableCell className="text-right font-bold font-mono">{currency}{finalBilledCost.toFixed(2)}</TableCell>
-                                            </TableRow>
-                                        </TableFooter>
+                                        {canViewFinancials && (
+                                            <TableFooter>
+                                                <TableRow>
+                                                    <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold">
+                                                        {selectedJobOrder.type === 'Rental' && (selectedJobOrder.rentalCharges || []).length > 0 ? 'Equipment Subtotal' : 'Grand Total'}
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-bold font-mono">
+                                                        {currency}{(selectedJobOrder.type === 'Rental' && (selectedJobOrder.rentalCharges || []).length > 0 ? selectedJobEquipmentSubtotal : finalBilledCost).toFixed(2)}
+                                                    </TableCell>
+                                                    {selectedJobOrder.type === 'Rental' && <TableCell />}
+                                                </TableRow>
+                                            </TableFooter>
+                                        )}
                                     </Table>
+
+                                    {selectedJobOrder.type === 'Rental' && (selectedJobOrder.rentalCharges || []).length > 0 && (
+                                        <div className="my-6">
+                                            <h3 className="text-lg font-semibold mb-2">Additional Rental Charges</h3>
+                                            <Table className="border rounded-md">
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="w-16">S/N</TableHead>
+                                                        <TableHead>Charge Description</TableHead>
+                                                        {canViewFinancials && <TableHead className="text-right w-36">Amount</TableHead>}
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {(selectedJobOrder.rentalCharges || []).map((charge, idx) => (
+                                                        <TableRow key={charge.id || idx}>
+                                                            <TableCell>{idx + 1}</TableCell>
+                                                            <TableCell className="font-medium">{charge.name}</TableCell>
+                                                            {canViewFinancials && <TableCell className="text-right font-mono">{currency}{(charge.amount || 0).toFixed(2)}</TableCell>}
+                                                        </TableRow>
+                                                    ))}
+                                                </TableBody>
+                                                {canViewFinancials && (
+                                                    <TableFooter>
+                                                        <TableRow>
+                                                            <TableCell colSpan={2} className="text-right font-bold">Total Additional Charges</TableCell>
+                                                            <TableCell className="text-right font-bold font-mono">{currency}{selectedJobChargesSubtotal.toFixed(2)}</TableCell>
+                                                        </TableRow>
+                                                    </TableFooter>
+                                                )}
+                                            </Table>
+                                        </div>
+                                    )}
                                     
                                     {selectedJobOrder.generalRemark && (
                                         <div className="my-6">
@@ -1817,7 +2389,35 @@ export default function JobOrdersPage() {
 
                                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                         <div>
-                                            <h3 className="text-lg font-semibold mb-2">All Documents</h3>
+                                            <div className="flex items-center justify-between mb-2">
+                                                <div className="flex items-center gap-2">
+                                                    <h3 className="text-lg font-semibold">All Documents</h3>
+                                                    {selectedJobOrder.isFiled ? (
+                                                        <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1">
+                                                            <FolderCheck className="h-3 w-3 text-emerald-600" />
+                                                            <span>Filed: {selectedJobOrder.filedFolderPath}</span>
+                                                        </Badge>
+                                                    ) : (allPublicDocuments.length > 0) ? (
+                                                        <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1">
+                                                            <FolderUp className="h-3 w-3 text-amber-600" />
+                                                            <span>Unfiled Documents</span>
+                                                        </Badge>
+                                                    ) : null}
+                                                </div>
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() => {
+                                                        setJobForUpload(selectedJobOrder);
+                                                        setIsUploadDialogOpen(true);
+                                                    }}
+                                                    className="h-7 text-xs gap-1.5"
+                                                    title="Upload, link from File Manager, or file attached documents"
+                                                >
+                                                    <FolderUp className="h-3.5 w-3.5 text-primary" />
+                                                    <span>Upload & File / Link</span>
+                                                </Button>
+                                            </div>
                                             {allPublicDocuments.length > 0 ? (
                                                 <div className="space-y-2">
                                                     {allPublicDocuments.map(doc => {
@@ -1832,18 +2432,32 @@ export default function JobOrdersPage() {
                                                                     <span className="text-xs text-muted-foreground">{doc.source}</span>
                                                                 </div>
                                                                 </div>
-                                                                <div className="flex items-center flex-shrink-0">
-                                                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleToggleDocumentPrivacy(docPath)}>
+                                                                <div className="flex items-center flex-shrink-0 gap-0.5">
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        className="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                                                                        title="Unlink from Job Order (keeps file in File Manager)"
+                                                                        onClick={() => handleUnlinkDocument(docPath)}
+                                                                    >
+                                                                        <Unlink className="h-4 w-4" />
+                                                                    </Button>
+                                                                    <Button variant="ghost" size="icon" className="h-7 w-7" title={isPrivate ? "Make document public" : "Make document private"} onClick={() => handleToggleDocumentPrivacy(docPath)}>
                                                                         {isPrivate ? <Eye className="h-4 w-4"/> : <EyeOff className="h-4 w-4" />}
                                                                     </Button>
-                                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDeleteDocument(docPath)}>
+                                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" title="Delete file permanently" onClick={() => handleDeleteDocument(docPath)}>
                                                                         <Trash2 className="h-4 w-4" />
                                                                     </Button>
-                                                                    {documentUrls[docPath] ? (
-                                                                        <Button variant="ghost" size="sm" asChild>
-                                                                            <a href={documentUrls[docPath]} target="_blank" rel="noopener noreferrer"><LinkIcon className="mr-2 h-4 w-4" /> View</a>
-                                                                        </Button>
-                                                                    ) : <Loader2 className="h-4 w-4 animate-spin"/>}
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        className="h-7 px-2 text-xs gap-1"
+                                                                        onClick={() => handlePreviewDocument(doc)}
+                                                                        title="Preview document within web application"
+                                                                    >
+                                                                        <Eye className="h-3.5 w-3.5" />
+                                                                        <span>Preview</span>
+                                                                    </Button>
                                                                 </div>
                                                             </div>
                                                         )
@@ -1851,43 +2465,61 @@ export default function JobOrdersPage() {
                                                 </div>
                                             ) : <p className="text-sm text-muted-foreground">No documents uploaded for this job.</p> }
                                         </div>
-                                        <div>
-                                            <h3 className="text-lg font-semibold mb-2">Cost & Payment Summary</h3>
-                                            <div className="p-4 border rounded-md space-y-3">
-                                                <div className="flex justify-between items-center text-sm text-muted-foreground">
-                                                    <span>Total Associated Cost (Internal)</span>
-                                                    <span>{currency}{associatedCost.toFixed(2)}</span>
-                                                </div>
-
-                                                {(selectedJobOrder.payments || []).length > 0 && (
-                                                    <>
-                                                    <Separator/>
-                                                    <div className="space-y-1 text-sm">
-                                                        {(selectedJobOrder.payments || []).map(p => (
-                                                            <div key={p.id} className="flex justify-between text-muted-foreground">
-                                                                <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
-                                                                <span>({currency}{formatNumber(p.amount)})</span>
-                                                            </div>
-                                                        ))}
+                                        {canViewFinancials && (
+                                            <div>
+                                                <h3 className="text-lg font-semibold mb-2">Cost & Payment Summary</h3>
+                                                <div className="p-4 border rounded-md space-y-3">
+                                                    <div className="flex justify-between items-center text-sm text-muted-foreground">
+                                                        <span>Total Associated Cost (Internal)</span>
+                                                        <span>{currency}{associatedCost.toFixed(2)}</span>
                                                     </div>
-                                                    </>
-                                                )}
 
-                                                <Separator/>
-                                                <div className="flex justify-between items-center font-semibold">
-                                                    <span>Total Paid</span>
-                                                    <span>{currency}{totalPaid.toFixed(2)}</span>
-                                                </div>
-                                                <div className="flex justify-between items-center font-bold text-lg pt-1">
-                                                    <span>Final Billed Cost</span>
-                                                    <span>{currency}{finalBilledCost.toFixed(2)}</span>
-                                                </div>
-                                                <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
-                                                    <span>Balance Due</span>
-                                                    <span>{currency}{balanceDue.toFixed(2)}</span>
+                                                    {selectedJobOrder.type === 'Rental' && (
+                                                        <>
+                                                            <Separator/>
+                                                            <div className="flex justify-between items-center text-sm">
+                                                                <span>Equipment Rental {(selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? `(${selectedJobOrder.rentalDays} day(s))` : '(Daily Rate)'}</span>
+                                                                <span className="font-mono font-medium">{currency}{selectedJobEquipmentSubtotal.toFixed(2)}</span>
+                                                            </div>
+                                                            {(selectedJobOrder.rentalCharges || []).map((ch, idx) => (
+                                                                <div key={ch.id || idx} className="flex justify-between items-center text-xs text-muted-foreground pl-2">
+                                                                    <span>• {ch.name || 'Additional Charge'}</span>
+                                                                    <span className="font-mono">{currency}{(ch.amount || 0).toFixed(2)}</span>
+                                                                </div>
+                                                            ))}
+                                                        </>
+                                                    )}
+
+                                                    {(selectedJobOrder.payments || []).length > 0 && (
+                                                        <>
+                                                        <Separator/>
+                                                        <div className="space-y-1 text-sm">
+                                                            {(selectedJobOrder.payments || []).map(p => (
+                                                                <div key={p.id} className="flex justify-between text-muted-foreground">
+                                                                    <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
+                                                                    <span>({currency}{formatNumber(p.amount)})</span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                        </>
+                                                    )}
+
+                                                    <Separator/>
+                                                    <div className="flex justify-between items-center font-semibold">
+                                                        <span>Total Paid</span>
+                                                        <span>{currency}{totalPaid.toFixed(2)}</span>
+                                                    </div>
+                                                    <div className="flex justify-between items-center font-bold text-lg pt-1">
+                                                        <span>Final Billed Cost</span>
+                                                        <span>{currency}{finalBilledCost.toFixed(2)}</span>
+                                                    </div>
+                                                    <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
+                                                        <span>Balance Due</span>
+                                                        <span>{currency}{balanceDue.toFixed(2)}</span>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
+                                        )}
                                     </div>
                                 </CardContent>
                             </Card>
@@ -1912,21 +2544,59 @@ export default function JobOrdersPage() {
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-type" className="text-right">Job Type</Label>
                                     <Select
-                                        value={editingJobOrder.type}
-                                        onValueChange={(value: 'Quote' | 'Order' | 'Rental') =>
-                                            setEditingJobOrder((prev) => ({ ...prev, type: value }))
+                                        value={editingJobOrder.type === 'Rental' ? 'Rental' : 'Order'}
+                                        onValueChange={(value: 'Order' | 'Rental') =>
+                                            setEditingJobOrder((prev) => ({
+                                                ...prev,
+                                                type: value,
+                                                rentalDays: value === 'Rental' ? (prev?.rentalDays || 1) : undefined
+                                            }))
                                         }
                                     >
                                         <SelectTrigger id="job-type" className="col-span-3">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectItem value="Order">Order</SelectItem>
-                                            <SelectItem value="Quote">Quote</SelectItem>
-                                            <SelectItem value="Rental">Rental</SelectItem>
+                                            <SelectItem value="Order">Non-Rental Order</SelectItem>
+                                            <SelectItem value="Rental">Rental Order</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
+                                {editingJobOrder.type === 'Rental' && (
+                                    <RentalPeriodRatePicker
+                                        startDate={editingJobOrder.rentalStartDate || undefined}
+                                        endDate={editingJobOrder.rentalEndDate || undefined}
+                                        rentalDays={editingJobOrder.rentalDays ?? undefined}
+                                        ratePerDay={editingJobOrder.rentalRatePerDay ?? undefined}
+                                        currency={currency}
+                                        onRangeChange={(start, end, days) => {
+                                            setEditingJobOrder(prev => prev ? ({
+                                                ...prev,
+                                                rentalStartDate: start,
+                                                rentalEndDate: end,
+                                                rentalDays: days,
+                                                items: (prev.items || []).map(it => ({
+                                                    ...it,
+                                                    rentalDays: days > 0 ? days : undefined,
+                                                }))
+                                            }) : null);
+                                        }}
+                                        onRateChange={(rate) => {
+                                            setEditingJobOrder(prev => {
+                                                if (!prev) return null;
+                                                const prevRate = prev.rentalRatePerDay || 0;
+                                                return {
+                                                    ...prev,
+                                                    rentalRatePerDay: rate,
+                                                    items: (prev.items || []).map(it => ({
+                                                        ...it,
+                                                        price: it.price === undefined || it.price === 0 || it.price === prevRate ? rate : it.price
+                                                    }))
+                                                };
+                                            });
+                                        }}
+                                    />
+                                )}
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-number" className="text-right">Job #</Label>
                                     <div className="col-span-3 flex items-center gap-2">
@@ -1984,7 +2654,27 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
                                     <Label htmlFor="customer-address" className="text-right pt-2">Cust. Address</Label>
-                                    <Textarea id="customer-address" value={editingJobOrder?.customerAddress || ''} onChange={(e) => setEditingJobOrder(prev => ({...prev, customerAddress: e.target.value}))} className="col-span-3" placeholder="Customer address for billing/delivery..." />
+                                    <Textarea id="customer-address" value={editingJobOrder?.customerAddress || ''} onChange={(e) => setEditingJobOrder(prev => prev ? ({...prev, customerAddress: e.target.value}) : null)} className="col-span-3" placeholder="Customer address for billing/delivery..." />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="contact-person" className="text-right">Contact Person</Label>
+                                    <Input
+                                        id="contact-person"
+                                        value={editingJobOrder?.contactPerson || ''}
+                                        onChange={(e) => setEditingJobOrder(prev => prev ? ({...prev, contactPerson: e.target.value}) : null)}
+                                        className="col-span-3"
+                                        placeholder="e.g. Engr. Johnson / Mrs. Sarah"
+                                    />
+                                </div>
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="po-number" className="text-right">PO No.</Label>
+                                    <Input
+                                        id="po-number"
+                                        value={editingJobOrder?.poNumber || ''}
+                                        onChange={(e) => setEditingJobOrder(prev => prev ? ({...prev, poNumber: e.target.value}) : null)}
+                                        className="col-span-3"
+                                        placeholder="e.g. PO-9824 (Client Purchase Order No.)"
+                                    />
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
                                     <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
@@ -1996,21 +2686,222 @@ export default function JobOrdersPage() {
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="date" className="text-right">Date</Label>
-                                    <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, date: new Date(e.target.value).toISOString()}))} className="col-span-3" />
+                                    <Input id="date" type="date" value={format(new Date(editingJobOrder?.date || new Date()), 'yyyy-MM-dd')} onChange={(e) => {
+                                        const newDateStr = new Date(e.target.value).toISOString();
+                                        setEditingJobOrder(prev => {
+                                            if (!prev) return null;
+                                            const updatedJobNum = !prev.id ? generateNewJobNumber(prev.customerName, newDateStr) : prev.jobOrderNumber;
+                                            return { ...prev, date: newDateStr, jobOrderNumber: updatedJobNum };
+                                        });
+                                    }} className="col-span-3" />
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="deadline" className="text-right">Deadline</Label>
                                     <Input id="deadline" type="date" value={format(new Date(editingJobOrder?.deadline || new Date()), 'yyyy-MM-dd')} onChange={(e) => setEditingJobOrder(prev => ({...prev, deadline: new Date(e.target.value).toISOString()}))} className="col-span-3" />
                                 </div>
-                                <div className="grid grid-cols-4 items-center gap-4">
-                                    <Label htmlFor="payment-status" className="text-right">Payment Status</Label>
+                            </div>
+
+                            <div className="space-y-4">
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center">
+                                        <Label>Items</Label>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                size="sm"
+                                                type="button"
+                                                variant="outline"
+                                                className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
+                                                onClick={() => setIsInventoryPosOpen(true)}
+                                            >
+                                                <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                                <span className="hidden sm:inline">Pick (POS)</span>
+                                            </Button>
+                                            <div className="flex items-center space-x-2">
+                                                <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                                <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
+                                            </div>
+                                            {!isDirectAmount && (
+                                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    {isDirectAmount ? (
+                                        <div className="space-y-2 pt-2">
+                                            <Label htmlFor="direct-amount-job">Total Billed Cost</Label>
+                                            <Input
+                                                id="direct-amount-job"
+                                                type="number"
+                                                step="0.01"
+                                                placeholder="Enter total job cost"
+                                                value={editingJobOrder.finalCost || ''}
+                                                onChange={(e) => setEditingJobOrder(prev => ({...prev, finalCost: parseFloat(e.target.value) || 0}))}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="rounded-md border min-h-[180px] max-h-[250px] overflow-auto">
+                                                <Table>
+                                                    <TableHeader>
+                                                        <TableRow>
+                                                            <TableHead className="w-12">S/N</TableHead>
+                                                            <TableHead>Description</TableHead>
+                                                            <TableHead className="w-14 text-center">Qty</TableHead>
+                                                            {editingJobOrder.type === 'Rental' ? (
+                                                                <>
+                                                                    <TableHead className="w-28 text-right">Rate / Day ({currency})</TableHead>
+                                                                    <TableHead className="w-16 text-center">Days</TableHead>
+                                                                    <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                                </>
+                                                            ) : (
+                                                                canViewFinancials && (
+                                                                    <>
+                                                                        <TableHead className="w-24 text-right">Price ({currency})</TableHead>
+                                                                        <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                                    </>
+                                                                )
+                                                            )}
+                                                            <TableHead className="text-right w-16">Actions</TableHead>
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {(editingJobOrder.items || []).length > 0 ? (
+                                                            (editingJobOrder.items || []).map(item => (
+                                                                <TableRow key={item.id}>
+                                                                    <TableCell className="text-xs">{item.serialNumber}</TableCell>
+                                                                    <TableCell className="text-xs font-medium">{item.description}</TableCell>
+                                                                    <TableCell className="text-xs text-center">{item.quantity}</TableCell>
+                                                                    {editingJobOrder.type === 'Rental' ? (
+                                                                        <>
+                                                                            <TableCell className="text-right">
+                                                                                <Input
+                                                                                    type="number"
+                                                                                    min="0"
+                                                                                    step="0.01"
+                                                                                    value={item.price || ''}
+                                                                                    onChange={(e) => handleUpdateItemPrice(item.id, parseFloat(e.target.value) || 0)}
+                                                                                    placeholder="0.00"
+                                                                                    className="h-7 w-24 text-right text-xs ml-auto"
+                                                                                />
+                                                                            </TableCell>
+                                                                            <TableCell className="text-center">
+                                                                                <Input
+                                                                                    type="number"
+                                                                                    min="0"
+                                                                                    placeholder="—"
+                                                                                    value={item.rentalDays !== undefined && item.rentalDays !== null && item.rentalDays > 0 ? item.rentalDays : (editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0 ? editingJobOrder.rentalDays : '')}
+                                                                                    onChange={(e) => handleUpdateItemRentalDays(item.id, e.target.value === '' ? 0 : (parseInt(e.target.value) || 0))}
+                                                                                    className="h-7 w-14 text-center text-xs mx-auto"
+                                                                                />
+                                                                            </TableCell>
+                                                                            <TableCell className="text-right text-xs font-semibold">
+                                                                                {currency}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1))).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                            </TableCell>
+                                                                        </>
+                                                                    ) : (
+                                                                        canViewFinancials && (
+                                                                            <>
+                                                                                <TableCell className="text-right text-xs">{currency}{(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                                <TableCell className="text-right text-xs font-semibold">{currency}{((item.price || 0) * item.quantity).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                            </>
+                                                                        )
+                                                                    )}
+                                                                    <TableCell className="text-right">
+                                                                        <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                                        <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            ))
+                                                        ) : (
+                                                            <TableRow>
+                                                                <TableCell colSpan={editingJobOrder.type === 'Rental' ? 7 : (canViewFinancials ? 6 : 4)} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
+                                                            </TableRow>
+                                                        )}
+                                                    </TableBody>
+                                                </Table>
+                                            </div>
+                                            {canViewFinancials && (
+                                                <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
+                                                    {editingJobOrder.type === 'Rental' ? (
+                                                        <>
+                                                            <div>Equipment Rental {(editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? `(${editingJobOrder.rentalDays} day(s))` : '(Daily Rate)'}: {currency}{((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)).toFixed(2)}</div>
+                                                            {(editingJobOrder.rentalCharges || []).map((ch, idx) => (
+                                                                <div key={ch.id || idx}>• {ch.name || 'Additional Charge'}: {currency}{(ch.amount || 0).toFixed(2)}</div>
+                                                            ))}
+                                                            <div className="font-bold text-base text-foreground">
+                                                                Total: {currency}{(((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)) + (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
+                                                            </div>
+                                                        </>
+                                                    ) : (
+                                                        <div className="font-bold text-base text-foreground">Total: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+
+                                {editingJobOrder.type === 'Rental' && (
+                                    <div className="space-y-2 pt-2 border-t">
+                                        <div className="flex justify-between items-center">
+                                            <Label className="font-semibold text-sm">Other Charges (e.g. LIH, Redress, Mob/Demob)</Label>
+                                            <Button size="sm" variant="outline" type="button" onClick={handleAddRentalCharge}>
+                                                <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Charge
+                                            </Button>
+                                        </div>
+                                        <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[180px] overflow-y-auto bg-muted/10">
+                                            {(editingJobOrder.rentalCharges || []).length > 0 ? (
+                                                (editingJobOrder.rentalCharges || []).map(charge => (
+                                                    <div key={charge.id} className="flex items-center gap-2">
+                                                        <Input
+                                                            placeholder="Charge Name (e.g. LIH / Replacement Cost)"
+                                                            value={charge.name}
+                                                            onChange={(e) => handleRentalChargeChange(charge.id, 'name', e.target.value)}
+                                                            className="h-8 flex-1 text-xs"
+                                                        />
+                                                        <Input
+                                                            type="number"
+                                                            step="0.01"
+                                                            placeholder="Amount"
+                                                            value={charge.amount || ''}
+                                                            onChange={(e) => handleRentalChargeChange(charge.id, 'amount', parseFloat(e.target.value) || 0)}
+                                                            className="h-8 w-28 text-xs font-mono"
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="h-8 w-8 text-destructive"
+                                                            onClick={() => handleRemoveRentalCharge(charge.id)}
+                                                            title="Remove Charge"
+                                                        >
+                                                            <Trash2 className="h-4 w-4" />
+                                                        </Button>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <p className="text-xs text-center text-muted-foreground p-2">
+                                                    No other charges added. Click &ldquo;Add Charge&rdquo; to input charge name and amount.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {canViewFinancials && (
+                                    <>
+                                        <Separator />
+
+                                        <div className="space-y-2">
+                                            <Label htmlFor="payment-status">Payment Status</Label>
                                     <Select
                                         value={editingJobOrder.paymentStatus}
                                         onValueChange={(value: PaymentStatus) =>
                                             setEditingJobOrder((prev) => ({ ...prev, paymentStatus: value }))
                                         }
                                     >
-                                        <SelectTrigger id="payment-status" className="col-span-3">
+                                        <SelectTrigger id="payment-status">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -2020,8 +2911,7 @@ export default function JobOrdersPage() {
                                         </SelectContent>
                                     </Select>
                                 </div>
-                                
-                                <Separator />
+
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center">
                                         <Label>Payment History</Label>
@@ -2029,7 +2919,7 @@ export default function JobOrdersPage() {
                                             <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
                                         </Button>
                                     </div>
-                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[160px] overflow-y-auto">
                                         {(editingJobOrder.payments || []).length > 0 ? (
                                             (editingJobOrder.payments || []).map(p => (
                                                 <div key={p.id} className="flex items-center gap-2">
@@ -2047,71 +2937,80 @@ export default function JobOrdersPage() {
                                         ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
                                     </div>
                                 </div>
-                            </div>
+                            </>
+                        )}
 
-                            <div className="space-y-2">
-                                <div className="flex justify-between items-center">
-                                    <Label>Items</Label>
-                                    <div className="flex items-center gap-2">
-                                        <div className="flex items-center space-x-2">
-                                            <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
-                                            <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
-                                        </div>
-                                        {!isDirectAmount && (
-                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                <Separator />
+
+                                {/* Attached Documents / Files */}
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center">
+                                        <Label className="font-semibold text-sm flex items-center gap-1.5">
+                                            <Paperclip className="h-4 w-4 text-primary" /> Attached Documents / Files
+                                        </Label>
+                                        <div className="flex items-center gap-1.5">
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                type="button"
+                                                onClick={() => {
+                                                    setJobForUpload(editingJobOrder as JobOrder);
+                                                    setIsUploadDialogOpen(true);
+                                                }}
+                                                className="gap-1 text-xs h-8"
+                                                title="Link from File Manager or Upload & File"
+                                            >
+                                                <FolderUp className="h-3.5 w-3.5 text-primary" />
+                                                <span className="hidden sm:inline">File Manager / Link</span>
                                             </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                type="button"
+                                                onClick={() => jobOrderFileInputRef.current?.click()}
+                                                disabled={isUploadingJobOrderDoc}
+                                                className="gap-1 text-xs h-8"
+                                                title="Attach Local File"
+                                            >
+                                                {isUploadingJobOrderDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                                                <span className="hidden sm:inline">{isUploadingJobOrderDoc ? "Uploading..." : "Attach File"}</span>
+                                            </Button>
+                                        </div>
+                                        <input
+                                            type="file"
+                                            ref={jobOrderFileInputRef}
+                                            onChange={handleJobOrderFileUpload}
+                                            multiple
+                                            className="hidden"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5 rounded-md border p-2 min-h-[50px] max-h-[140px] overflow-y-auto bg-muted/20">
+                                        {(editingJobOrder.requestDocuments || []).length > 0 ? (
+                                            (editingJobOrder.requestDocuments || []).map((doc, idx) => (
+                                                <div key={idx} className="flex items-center justify-between text-xs p-1.5 bg-background rounded border">
+                                                    <span className="truncate max-w-[280px] font-mono">
+                                                        {typeof doc === 'string' ? (doc as string).split("/").pop() : doc.path.split("/").pop()}
+                                                    </span>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/10 gap-1 shrink-0"
+                                                        onClick={() => handleRemoveJobOrderDocument(idx)}
+                                                        title="Unlink this document from job order"
+                                                    >
+                                                        <Unlink className="h-3 w-3" />
+                                                        <span className="hidden sm:inline">Unlink</span>
+                                                    </Button>
+                                                </div>
+                                            ))
+                                        ) : (
+                                            <p className="text-[11px] text-center text-muted-foreground p-2">
+                                                No documents attached. You can attach drawings, customer PO, delivery notes, or job photos.
+                                            </p>
                                         )}
                                     </div>
                                 </div>
-                                {isDirectAmount ? (
-                                    <div className="space-y-2 pt-2">
-                                        <Label htmlFor="direct-amount-job">Total Billed Cost</Label>
-                                        <Input
-                                            id="direct-amount-job"
-                                            type="number"
-                                            step="0.01"
-                                            placeholder="Enter total job cost"
-                                            value={editingJobOrder.finalCost || ''}
-                                            onChange={(e) => setEditingJobOrder(prev => ({...prev, finalCost: parseFloat(e.target.value) || 0}))}
-                                        />
-                                    </div>
-                                ) : (
-                                    <>
-                                        <div className="rounded-md border min-h-[200px] overflow-auto">
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead>S/N</TableHead>
-                                                        <TableHead>Description</TableHead>
-                                                        <TableHead>Qty</TableHead>
-                                                        <TableHead className="text-right">Actions</TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {(editingJobOrder.items || []).length > 0 ? (
-                                                        (editingJobOrder.items || []).map(item => (
-                                                            <TableRow key={item.id}>
-                                                                <TableCell>{item.serialNumber}</TableCell>
-                                                                <TableCell className="text-xs">{item.description}</TableCell>
-                                                                <TableCell>{item.quantity}</TableCell>
-                                                                <TableCell className="text-right">
-                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4" /></Button>
-                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                                                </TableCell>
-                                                            </TableRow>
-                                                        ))
-                                                    ) : (
-                                                        <TableRow>
-                                                            <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
-                                                        </TableRow>
-                                                    )}
-                                                </TableBody>
-                                            </Table>
-                                        </div>
-                                        <div className="flex justify-end font-bold text-lg pr-2">Total: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
-                                    </>
-                                )}
                             </div>
                         </div>
                         <DialogFooter>
@@ -2231,15 +3130,41 @@ export default function JobOrdersPage() {
                             </div>
                         </>
                       )}
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className={cn("grid gap-4", 
+                            editingJobOrder?.type === 'Rental' 
+                                ? (canViewFinancials || isManualItem ? "grid-cols-3" : "grid-cols-2")
+                                : (canViewFinancials || isManualItem ? "grid-cols-2" : "grid-cols-1")
+                        )}>
                             <div className="space-y-2">
                                 <Label htmlFor="item-qty">Quantity</Label>
-                                <Input id="item-qty" type="number" value={editingItem?.quantity || 1} onChange={(e) => setEditingItem(prev => prev ? {...prev, quantity: parseInt(e.target.value)} : null)} />
+                                <Input id="item-qty" type="number" min="1" value={editingItem?.quantity || 1} onChange={(e) => setEditingItem(prev => prev ? {...prev, quantity: parseInt(e.target.value) || 1} : null)} />
                             </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="item-price">Price</Label>
-                                <Input id="item-price" type="number" step="0.01" value={editingItem?.price || 0} onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value)} : null)} disabled={!isManualItem} />
-                            </div>
+                            {editingJobOrder?.type === 'Rental' && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-days">Rental Days</Label>
+                                    <Input
+                                        id="item-days"
+                                        type="number"
+                                        min="0"
+                                        placeholder="Blank / Open"
+                                        value={editingItem?.rentalDays !== undefined && editingItem?.rentalDays !== null && editingItem.rentalDays > 0 ? editingItem.rentalDays : ''}
+                                        onChange={(e) => setEditingItem(prev => prev ? {...prev, rentalDays: e.target.value === '' ? undefined : (parseInt(e.target.value) || undefined)} : null)}
+                                    />
+                                </div>
+                            )}
+                            {(canViewFinancials || isManualItem || editingJobOrder?.type === 'Rental') && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="item-price">{editingJobOrder?.type === 'Rental' ? 'Rate / Day (₦)' : 'Price (₦)'}</Label>
+                                    <Input
+                                        id="item-price"
+                                        type="number"
+                                        step="0.01"
+                                        value={editingItem?.price || 0}
+                                        onChange={(e) => setEditingItem(prev => prev ? {...prev, price: parseFloat(e.target.value) || 0} : null)}
+                                        disabled={!isManualItem && editingJobOrder?.type !== 'Rental'}
+                                    />
+                                </div>
+                            )}
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="item-remark">Remark</Label>
@@ -2259,7 +3184,62 @@ export default function JobOrdersPage() {
                 onOpenChange={setIsUploadDialogOpen}
                 jobOrder={jobForUpload}
                 onUploadComplete={handleUploadComplete}
+                onUnlinkComplete={handleUnlinkComplete}
             />
+
+            {/* In-App Document Preview Modal */}
+            <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
+                <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
+                    {previewFile && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle className="truncate">{previewFile.name}</DialogTitle>
+                                <DialogDescription>Document Preview</DialogDescription>
+                            </DialogHeader>
+                            <div className="mt-4 flex-1 overflow-auto flex items-center justify-center p-2 bg-muted/20 rounded-md">
+                                {previewFile.type.startsWith("image/") ? (
+                                    <img
+                                        src={previewFile.url}
+                                        alt={previewFile.name}
+                                        className="max-w-full max-h-[75vh] object-contain rounded shadow-xs"
+                                    />
+                                ) : previewFile.type === "application/pdf" ? (
+                                    <iframe
+                                        src={previewFile.url}
+                                        className="w-full h-full min-h-[70vh] border-0 rounded"
+                                        title={previewFile.name}
+                                    />
+                                ) : previewFile.type.includes("officedocument") || previewFile.type.includes("msword") || previewFile.type.includes("msexcel") ? (
+                                    <iframe
+                                        src={`https://docs.google.com/gview?url=${encodeURIComponent(previewFile.url)}&embedded=true`}
+                                        className="w-full h-full min-h-[70vh] border-0 rounded"
+                                        title={previewFile.name}
+                                    />
+                                ) : (
+                                    <div className="text-center p-6 space-y-3">
+                                        <p className="text-sm font-semibold">Preview not directly available for this format.</p>
+                                        <Button asChild size="sm">
+                                            <a href={previewFile.url} target="_blank" rel="noopener noreferrer">
+                                                <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                                            </a>
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                            <DialogFooter className="mt-4 flex justify-between items-center">
+                                <Button variant="outline" size="sm" asChild>
+                                    <a href={previewFile.url} target="_blank" rel="noopener noreferrer">
+                                        <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open in New Tab
+                                    </a>
+                                </Button>
+                                <Button variant="outline" size="sm" onClick={() => setIsDocPreviewOpen(false)}>
+                                    Close
+                                </Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
             
              <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
@@ -2798,6 +3778,41 @@ export default function JobOrdersPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <InventoryPosPickerModal
+                isOpen={isInventoryPosOpen}
+                onClose={() => setIsInventoryPosOpen(false)}
+                onConfirm={handleConfirmPosPicks}
+                hidePrice={!canViewFinancials}
+                title={
+                    editingJobOrder?.type === 'Rental'
+                        ? "Select Rental Equipment from Inventory (POS)"
+                        : "Select Order Items from Inventory (POS)"
+                }
+                description={
+                    editingJobOrder?.type === 'Rental'
+                        ? "Browse warehouse equipment and tools to add for rental."
+                        : "Browse warehouse items, choose quantities and unit prices for this order."
+                }
+                initialItems={
+                    editingJobOrder?.items?.map(it => ({
+                        inventoryItemId: it.inventoryItemId || null,
+                        name: it.description,
+                        quantity: it.quantity,
+                        price: it.price || 0,
+                    })) || []
+                }
+            />
+
+            <MergeJobOrdersDialog
+                open={isMergeDialogOpen}
+                onOpenChange={setIsMergeDialogOpen}
+                selectedJobOrders={jobOrders.filter(j => selectedJobOrderIds.has(j.id))}
+                onSuccess={(mergedJob) => {
+                    setSelectedJobOrder(mergedJob);
+                    setSelectedJobOrderIds(new Set());
+                }}
+            />
         </div>
     );
 }

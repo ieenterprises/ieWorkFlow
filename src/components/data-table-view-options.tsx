@@ -27,10 +27,11 @@ export function DataTableViewOptions<TData>({
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto hidden h-8 lg:flex"
+          className="ml-auto flex h-8"
+          title="Toggle columns"
         >
-          <Settings2 className="mr-2 h-4 w-4" />
-          View
+          <Settings2 className="mr-0 lg:mr-2 h-4 w-4" />
+          <span className="hidden lg:inline">View</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[150px]">

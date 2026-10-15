@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ieWorkFlow Desktop Workstation</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* 1. TOP TAB BAR */
+    #tab-bar-container {
+      background-color: #09090b;
+      display: flex;
+      align-items: center;
+      height: 40px;
+      padding: 4px 8px 0 8px;
+      border-bottom: 1px solid #27272a;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    #tab-bar-container::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background-color: #18181b;
+      color: #a1a1aa;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 8px 8px 0 0;
+      cursor: pointer;
+      min-width: 120px;
+      max-width: 200px;
+      height: 36px;
+      border: 1px solid transparent;
+      border-bottom: none;
+      position: relative;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .tab:hover {
+      background-color: #27272a;
+      color: #e4e4e7;
+    }
+
+    .tab.active {
+      background-color: #18181b;
+      color: #ffffff;
+      border-color: #27272a;
+      border-top: 2px solid #FF9500;
+    }
+
+    .tab.pinned {
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .tab-icon {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+
+    .tab-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .tab-close {
+      width: 16px;
+      height: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: #a1a1aa;
+      font-size: 13px;
+      line-height: 1;
+      opacity: 0.6;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    .tab-close:hover {
+      background-color: #3f3f46;
+      color: #ffffff;
+      opacity: 1;
+    }
+
+    .tab-loading {
+      width: 12px;
+      height: 12px;
+      border: 2px solid #FF9500;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+
+    .tab.loading .tab-loading {
+      display: inline-block;
+    }
+    .tab.loading .tab-icon {
+      display: none;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #btn-new-tab {
+      background: transparent;
+      border: none;
+      color: #a1a1aa;
+      font-size: 18px;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    #btn-new-tab:hover {
+      background-color: #27272a;
+      color: #ffffff;
+    }
+
+    /* 2. NAVIGATION & OMNIBOX TOOLBAR */
+    #nav-bar {
+      background-color: #18181b;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      padding: 0 10px;
+      gap: 8px;
+      border-bottom: 1px solid #27272a;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: #d4d4d8;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .nav-btn:hover:not(:disabled) {
+      background-color: #27272a;
+      color: #ffffff;
+    }
+
+    .nav-btn:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+
+    #omnibox-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background-color: #09090b;
+      border: 1px solid #27272a;
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 32px;
+      transition: border-color 0.15s;
+    }
+
+    #omnibox-container:focus-within {
+      border-color: #FF9500;
+      box-shadow: 0 0 0 1px #FF9500;
+    }
+
+    #omnibox-icon {
+      font-size: 13px;
+      color: #71717a;
+      margin-right: 8px;
+    }
+
+    #omnibox {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #f4f4f5;
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    /* 3. QUICK BOOKMARK LAUNCHERS */
+    #quick-bookmarks {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .bookmark-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background-color: #27272a;
+      border: 1px solid #3f3f46;
+      color: #e4e4e7;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .bookmark-btn:hover {
+      background-color: #3f3f46;
+      border-color: #FF9500;
+      color: #ffffff;
+    }
+
+    .bookmark-btn img {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* 4. WEBVIEW CONTAINER */
+    #webview-container {
+      flex: 1;
+      position: relative;
+      background-color: #09090b;
+      overflow: hidden;
+    }
+
+    webview {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: none;
+    }
+
+    webview.active {
+      display: flex;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. TOP TABS -->
+  <div id="tab-bar-container">
+    <div id="tabs-list" style="display:flex; gap:4px; align-items:center;"></div>
+    <button id="btn-new-tab" title="Open New Tab (Ctrl+T)">+</button>
+  </div>
+
+  <!-- 2. NAVIGATION & OMNIBOX TOOLBAR -->
+  <div id="nav-bar">
+    <button class="nav-btn" id="btn-back" title="Back">◀</button>
+    <button class="nav-btn" id="btn-forward" title="Forward">▶</button>
+    <button class="nav-btn" id="btn-reload" title="Refresh (Ctrl+R)">🔄</button>
+    <button class="nav-btn" id="btn-home" title="Go to ieWorkFlow">🏢</button>
+
+    <!-- Address / Search Omnibox -->
+    <div id="omnibox-container">
+      <span id="omnibox-icon">🔒</span>
+      <input type="text" id="omnibox" placeholder="Search Google or enter web address..." spellcheck="false" autocomplete="off" />
+    </div>
+
+    <!-- Quick Launch Bookmarks -->
+    <div id="quick-bookmarks">
+      <button class="bookmark-btn" id="bm-google" title="Google Search">
+        <span>🔍 Google</span>
+      </button>
+      <button class="bookmark-btn" id="bm-gmail" title="Open Google Mail">
+        <span>✉️ Gmail</span>
+      </button>
+      <button class="bookmark-btn" id="bm-outlook" title="Open Microsoft Outlook">
+        <span>📬 Outlook</span>
+      </button>
+      <button class="bookmark-btn" id="bm-yahoo" title="Open Yahoo Mail">
+        <span>🟣 Yahoo Mail</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. WEBVIEW CONTAINER -->
+  <div id="webview-container"></div>
+
+  <script>
+    let tabs = [];
+    let activeTabId = null;
+    let serverBaseUrl = "http://localhost:3000";
+
+    const tabsListEl = document.getElementById("tabs-list");
+    const webviewContainerEl = document.getElementById("webview-container");
+    const omniboxEl = document.getElementById("omnibox");
+    const btnBack = document.getElementById("btn-back");
+    const btnForward = document.getElementById("btn-forward");
+    const btnReload = document.getElementById("btn-reload");
+    const btnHome = document.getElementById("btn-home");
+    const btnNewTab = document.getElementById("btn-new-tab");
+
+    // Initialize Server URL from Electron bridge if available
+    if (window.desktopAPI && window.desktopAPI.getServerUrl) {
+      window.desktopAPI.getServerUrl().then(url => {
+        if (url) {
+          serverBaseUrl = url;
+          // Update primary tab URL if needed
+          const mainTab = tabs.find(t => t.id === 'tab-ieworkflow');
+          if (mainTab && mainTab.webview) {
+            mainTab.webview.src = serverBaseUrl;
+          }
+        }
+      });
+    }
+
+    // Create a new tab
+    function createTab({ id, title, url, isPinned = false, partition = "persist:ieworkflow_browser", icon = null }) {
+      const tabId = id || "tab-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+
+      // Create Webview
+      const webview = document.createElement("webview");
+      webview.id = "wv-" + tabId;
+      webview.src = url;
+      webview.setAttribute("partition", partition);
+      webview.setAttribute("allowpopups", "true");
+      webview.setAttribute("webpreferences", "contextIsolation=yes");
+
+      // Default icon
+      const defaultIcon = isPinned ? "../public/logo.png" : "https://www.google.com/favicon.ico";
+      const tabIconSrc = icon || defaultIcon;
+
+      const tabData = {
+        id: tabId,
+        title: title || "New Tab",
+        url: url,
+        isPinned: isPinned,
+        icon: tabIconSrc,
+        webview: webview
+      };
+
+      tabs.push(tabData);
+      webviewContainerEl.appendChild(webview);
+
+      // Setup Webview event listeners
+      setupWebviewEvents(tabData);
+
+      // Render tab in top bar
+      renderTabs();
+
+      // Activate the newly created tab
+      activateTab(tabId);
+
+      return tabData;
+    }
+
+    // Attach listeners to webview
+    function setupWebviewEvents(tabData) {
+      const wv = tabData.webview;
+
+      wv.addEventListener("did-start-loading", () => {
+        const tabEl = document.getElementById("tab-el-" + tabData.id);
+        if (tabEl) tabEl.classList.add("loading");
+        if (tabData.id === activeTabId) {
+          btnReload.textContent = "✖";
+          btnReload.title = "Stop";
+        }
+      });
+
+      wv.addEventListener("did-stop-loading", () => {
+        const tabEl = document.getElementById("tab-el-" + tabData.id);
+        if (tabEl) tabEl.classList.remove("loading");
+        if (tabData.id === activeTabId) {
+          btnReload.textContent = "🔄";
+          btnReload.title = "Refresh";
+          updateNavButtons();
+        }
+      });
+
+      wv.addEventListener("page-title-updated", (e) => {
+        if (tabData.isPinned) return; // Keep "ieWorkFlow" for pinned tab
+        tabData.title = e.title || tabData.title;
+        const titleEl = document.querySelector(`#tab-el-${tabData.id} .tab-title`);
+        if (titleEl) titleEl.textContent = tabData.title;
+      });
+
+      wv.addEventListener("page-favicon-updated", (e) => {
+        if (e.favicons && e.favicons.length > 0 && !tabData.isPinned) {
+          tabData.icon = e.favicons[0];
+          const iconEl = document.querySelector(`#tab-el-${tabData.id} .tab-icon`);
+          if (iconEl) iconEl.src = tabData.icon;
+        }
+      });
+
+      const handleNav = (e) => {
+        tabData.url = e.url;
+        if (tabData.id === activeTabId) {
+          omniboxEl.value = e.url;
+          updateNavButtons();
+        }
+      };
+
+      wv.addEventListener("did-navigate", handleNav);
+      wv.addEventListener("did-navigate-in-page", handleNav);
+
+      // When links open in new window (target="_blank"), open them in a tab
+      wv.addEventListener("new-window", (e) => {
+        e.preventDefault();
+        createTab({
+          title: "Loading...",
+          url: e.url,
+          partition: "persist:ieworkflow_browser"
+        });
+      });
+    }
+
+    // Switch active tab
+    function activateTab(tabId) {
+      activeTabId = tabId;
+
+      // Update Webviews visibility
+      tabs.forEach(t => {
+        if (t.id === tabId) {
+          t.webview.classList.add("active");
+          omniboxEl.value = t.url || t.webview.getURL?.() || "";
+        } else {
+          t.webview.classList.remove("active");
+        }
+      });
+
+      // Update Tab DOM classes
+      document.querySelectorAll(".tab").forEach(el => {
+        if (el.dataset.tabId === tabId) {
+          el.classList.add("active");
+          el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+        } else {
+          el.classList.remove("active");
+        }
+      });
+
+      updateNavButtons();
+    }
+
+    // Close tab
+    function closeTab(tabId) {
+      const idx = tabs.findIndex(t => t.id === tabId);
+      if (idx === -1) return;
+
+      const tabToClose = tabs[idx];
+      if (tabToClose.isPinned) return; // Cannot close pinned workflow tab
+
+      // Remove webview from DOM
+      if (tabToClose.webview && tabToClose.webview.parentNode) {
+        tabToClose.webview.parentNode.removeChild(tabToClose.webview);
+      }
+
+      tabs.splice(idx, 1);
+
+      // If active tab closed, switch to adjacent tab
+      if (activeTabId === tabId) {
+        const nextActive = tabs[Math.max(0, idx - 1)];
+        if (nextActive) {
+          activateTab(nextActive.id);
+        }
+      }
+
+      renderTabs();
+    }
+
+    // Render Tab list in top bar
+    function renderTabs() {
+      tabsListEl.innerHTML = "";
+
+      tabs.forEach(t => {
+        const tabEl = document.createElement("div");
+        tabEl.className = "tab" + (t.id === activeTabId ? " active" : "") + (t.isPinned ? " pinned" : "");
+        tabEl.id = "tab-el-" + t.id;
+        tabEl.dataset.tabId = t.id;
+
+        // Favicon
+        const iconImg = document.createElement("img");
+        iconImg.className = "tab-icon";
+        iconImg.src = t.icon;
+        iconImg.onerror = () => { iconImg.src = "https://www.google.com/favicon.ico"; };
+
+        // Loading spinner
+        const loadingEl = document.createElement("span");
+        loadingEl.className = "tab-loading";
+
+        // Title
+        const titleEl = document.createElement("span");
+        titleEl.className = "tab-title";
+        titleEl.textContent = t.title;
+
+        tabEl.appendChild(iconImg);
+        tabEl.appendChild(loadingEl);
+        tabEl.appendChild(titleEl);
+
+        // Close button (not on pinned tab)
+        if (!t.isPinned) {
+          const closeEl = document.createElement("span");
+          closeEl.className = "tab-close";
+          closeEl.innerHTML = "&times;";
+          closeEl.title = "Close tab";
+          closeEl.addEventListener("click", (e) => {
+            e.stopPropagation();
+            closeTab(t.id);
+          });
+          tabEl.appendChild(closeEl);
+        }
+
+        tabEl.addEventListener("click", () => {
+          activateTab(t.id);
+        });
+
+        tabsListEl.appendChild(tabEl);
+      });
+    }
+
+    // Update Back/Forward button states
+    function updateNavButtons() {
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (!activeTab || !activeTab.webview) return;
+
+      try {
+        btnBack.disabled = !activeTab.webview.canGoBack();
+        btnForward.disabled = !activeTab.webview.canGoForward();
+      } catch (e) {
+        btnBack.disabled = false;
+        btnForward.disabled = false;
+      }
+    }
+
+    // Handle Omnibox input (URL or Search)
+    function handleOmniboxSubmit() {
+      let query = omniboxEl.value.trim();
+      if (!query) return;
+
+      let targetUrl = query;
+
+      // Check if it's already a URL
+      if (query.startsWith("http://") || query.startsWith("https://")) {
+        targetUrl = query;
+      } else if (query.includes(".") && !query.includes(" ")) {
+        targetUrl = "https://" + query;
+      } else {
+        // Query Google search
+        targetUrl = "https://www.google.com/search?q=" + encodeURIComponent(query);
+      }
+
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab && activeTab.webview) {
+        activeTab.webview.loadURL(targetUrl);
+      } else {
+        createTab({
+          title: "Search",
+          url: targetUrl
+        });
+      }
+    }
+
+    // Helper: Open or switch to existing service tab
+    function openOrSwitchService(serviceName, url, icon) {
+      const existing = tabs.find(t => t.url && t.url.includes(new URL(url).hostname));
+      if (existing) {
+        activateTab(existing.id);
+      } else {
+        createTab({
+          title: serviceName,
+          url: url,
+          icon: icon
+        });
+      }
+    }
+
+    // EVENT LISTENERS
+    omniboxEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        handleOmniboxSubmit();
+      }
+    });
+
+    btnBack.addEventListener("click", () => {
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab && activeTab.webview && activeTab.webview.canGoBack()) {
+        activeTab.webview.goBack();
+      }
+    });
+
+    btnForward.addEventListener("click", () => {
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab && activeTab.webview && activeTab.webview.canGoForward()) {
+        activeTab.webview.goForward();
+      }
+    });
+
+    btnReload.addEventListener("click", () => {
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (!activeTab || !activeTab.webview) return;
+      if (activeTab.webview.isLoading()) {
+        activeTab.webview.stop();
+      } else {
+        activeTab.webview.reload();
+      }
+    });
+
+    btnHome.addEventListener("click", () => {
+      activateTab("tab-ieworkflow");
+    });
+
+    btnNewTab.addEventListener("click", () => {
+      createTab({
+        title: "Google Search",
+        url: "https://www.google.com"
+      });
+    });
+
+    // Quick Bookmarks Listeners
+    document.getElementById("bm-google").addEventListener("click", () => {
+      openOrSwitchService("Google", "https://www.google.com", "https://www.google.com/favicon.ico");
+    });
+
+    document.getElementById("bm-gmail").addEventListener("click", () => {
+      openOrSwitchService("Gmail", "https://mail.google.com", "https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico");
+    });
+
+    document.getElementById("bm-outlook").addEventListener("click", () => {
+      openOrSwitchService("Outlook", "https://outlook.live.com/mail/", "https://res-h3.public.cdn.office.net/assets/mail/pwa/v1/pngs/apple-touch-icon.png");
+    });
+
+    document.getElementById("bm-yahoo").addEventListener("click", () => {
+      openOrSwitchService("Yahoo Mail", "https://mail.yahoo.com", "https://s.yimg.com/rz/l/favicon.ico");
+    });
+
+    // INITIAL SETUP: Create Primary Pinned ieWorkFlow Tab
+    createTab({
+      id: "tab-ieworkflow",
+      title: "ieWorkFlow",
+      url: serverBaseUrl,
+      isPinned: true,
+      partition: "persist:ieworkflow_app",
+      icon: "../public/logo.png"
+    });
+  </script>
+</body>
+</html>

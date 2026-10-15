@@ -16,9 +16,10 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSettings } from "@/hooks/use-settings";
+import { canUserViewFinancials } from "@/lib/merge-utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
-import { getJobColumns, getExpenseColumns, getUsageColumns, getTrackerColumns, getStockRequestColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
+import { getJobColumns, getExpenseColumns, getUsageColumns, type JobOrderRow, type ExpenseRow, type UsageRow, type TrackerRow } from "./columns";
 import { DataTable } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/data-table-pagination";
@@ -104,39 +105,93 @@ export default function OperationsTrackerPage() {
 
   const allJobs = useMemo<JobOrderRow[]>(() => {
     return jobOrders.map(jo => {
-      const amountPaid = (jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-      const totalBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+      const paymentsSum = (jo.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0);
+      let amountPaid = paymentsSum;
+      if (amountPaid === 0) {
+        if (typeof (jo as any).amountPaid === 'number' && (jo as any).amountPaid > 0) {
+          amountPaid = (jo as any).amountPaid;
+        } else if (jo.paymentStatus === 'Fully Paid') {
+          amountPaid = totalBilled;
+        }
+      }
+
+      const isCleared = jo.paymentStatus === 'Fully Paid' ||
+        (jo.paymentStatus as string) === 'Paid' ||
+        (totalBilled > 0 && amountPaid >= totalBilled) ||
+        (amountPaid > 0 && totalBilled - amountPaid <= 0);
+
+      const effectivePaymentStatus: PaymentStatus = isCleared
+        ? 'Fully Paid'
+        : (amountPaid > 0 ? 'Partially Paid' : (jo.paymentStatus || 'Unpaid'));
+
+      const balanceDue = isCleared ? 0 : Math.max(0, totalBilled - amountPaid);
+
       return {
         ...jo,
-        amountPaid,
-        balanceDue: totalBilled - amountPaid,
+        amountPaid: isCleared && amountPaid === 0 ? totalBilled : amountPaid,
+        balanceDue,
+        paymentStatus: effectivePaymentStatus,
       };
     });
   }, [jobOrders]);
 
   const allExpenses = useMemo<ExpenseRow[]>(() => {
-    const newPurchases = requests.filter(req => {
-        const isFromStock = (req.items || []).length > 0 && (req.items || []).every(item => item.inventoryItemId);
-        return !isFromStock;
-    });
+    const isForStock = (req: Request) =>
+      req.requestAssociation === 'FOR_STOCK' ||
+      (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
+
+    const isFromStock = (req: Request) => {
+      if (isForStock(req)) return false;
+      return (
+        req.requestAssociation === 'FROM_STOCK' ||
+        req.jobOrderId === 'FROM_STOCK' ||
+        Boolean(req.isStockRequisition) ||
+        Boolean(req.isMovedFromStock)
+      );
+    };
+
+    const newPurchases = requests.filter(req => !isFromStock(req));
 
     return newPurchases.map(req => {
-      const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
-      let jobAssociation = '';
-      if (req.jobOrderId === 'FOR_STOCK') {
-          jobAssociation = 'For Stock';
-      } else if (req.jobOrderId === 'GENERAL_EXPENSE') {
-          jobAssociation = 'General Expense';
-      } else if (req.jobOrderId) {
-          jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
+      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalCost = Number(req.totalCost) || 0;
+      let amountPaid = paymentsSum;
+      if (amountPaid === 0) {
+        if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
+          amountPaid = (req as any).amountPaid;
+        } else if (req.paymentStatus === 'Fully Paid') {
+          amountPaid = totalCost;
+        }
       }
+
+      let jobAssociation = '';
+      if (isForStock(req)) {
+        jobAssociation = 'For Stock';
+      } else if (req.requestAssociation === 'GENERAL_EXPENSE' || req.jobOrderId === 'GENERAL_EXPENSE') {
+        jobAssociation = 'General Expense';
+      } else if (req.jobOrderId) {
+        jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId || jo.jobOrderNumber === req.jobOrderId)?.jobOrderNumber || req.jobOrderId;
+      }
+
+      const isCleared = req.paymentStatus === 'Fully Paid' ||
+        (req.paymentStatus as string) === 'Paid' ||
+        (totalCost > 0 && amountPaid >= totalCost) ||
+        (amountPaid > 0 && totalCost - amountPaid <= 0);
+
+      const effectivePaymentStatus: PaymentStatus = isCleared
+        ? 'Fully Paid'
+        : (amountPaid > 0 ? 'Partially Paid' : (req.paymentStatus || 'Unpaid'));
+
+      const balanceDue = isCleared ? 0 : Math.max(0, totalCost - amountPaid);
 
       return {
         ...req,
         jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-        amountPaid,
-        balanceDue: req.totalCost - amountPaid,
+        amountPaid: isCleared && amountPaid === 0 ? totalCost : amountPaid,
+        balanceDue,
+        paymentStatus: effectivePaymentStatus,
       };
     });
   }, [requests, users, jobOrders]);
@@ -150,7 +205,7 @@ export default function OperationsTrackerPage() {
             date: jo.date,
             number: jo.jobOrderNumber,
             customerOrVendor: jo.customerName,
-            description: jo.description,
+            description: jo.description || '',
             status: jo.status,
             total: jo.finalCost || 0,
             originalData: jo,
@@ -163,7 +218,7 @@ export default function OperationsTrackerPage() {
             date: req.date,
             number: req.id.substring(0, 7),
             customerOrVendor: req.vendorName || 'N/A',
-            description: req.description,
+            description: req.description || '',
             status: req.status,
             total: req.totalCost,
             originalData: req,
@@ -187,42 +242,113 @@ export default function OperationsTrackerPage() {
                 approverName: approver?.name || 'N/A',
                 requestedQty: item.quantity,
                 utilizedQty: item.utilizedQuantity!,
+                variance: (item.quantity || 0) - (item.utilizedQuantity || 0),
                 inspectedQty: item.inspectedQuantity,
             }));
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
 
   const paidJobs = useMemo(() => allJobs.filter(j => j.paymentStatus === 'Fully Paid'), [allJobs]);
-  const unpaidJobs = useMemo(() => allJobs.filter(j => j.paymentStatus === 'Unpaid' || j.paymentStatus === 'Partially Paid'), [allJobs]);
+  const unpaidJobs = useMemo(() => allJobs.filter(j => j.paymentStatus !== 'Fully Paid'), [allJobs]);
   
   const paidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Fully Paid'), [allExpenses]);
-  const unpaidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus === 'Unpaid' || e.paymentStatus === 'Partially Paid'), [allExpenses]);
+  const unpaidExpenses = useMemo(() => allExpenses.filter(e => e.paymentStatus !== 'Fully Paid'), [allExpenses]);
 
-  const quoteJobs = useMemo(() => allJobs.filter(j => j.type === 'Quote'), [allJobs]);
-  const orderJobs = useMemo(() => allJobs.filter(j => j.type === 'Order'), [allJobs]);
+  const orderJobs = useMemo(() => allJobs.filter(j => j.type !== 'Rental'), [allJobs]);
   const rentalJobs = useMemo(() => allJobs.filter(j => j.type === 'Rental'), [allJobs]);
 
-  const forStockExpenses = useMemo(() => allExpenses.filter(e => e.jobOrderNumber === 'For Stock'), [allExpenses]);
-  const generalExpenses = useMemo(() => allExpenses.filter(e => e.jobOrderNumber === 'General Expense'), [allExpenses]);
-  const jobRequisitionsData = useMemo(() => allExpenses.filter(e => e.jobOrderId && e.jobOrderId !== 'FOR_STOCK' && e.jobOrderId !== 'GENERAL_EXPENSE'), [allExpenses]);
-  
-  const purchaseRequisitionsData = useMemo(() => {
-    return requests.filter(req => (req.items || []).some(item => !item.inventoryItemId)).map(req => ({
+  const fromStockExpenses = useMemo<ExpenseRow[]>(() => {
+    return requests.filter(req => {
+      const isForStockReq = req.requestAssociation === 'FOR_STOCK' ||
+        (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
+      if (isForStockReq) return false;
+      return (
+        req.requestAssociation === 'FROM_STOCK' ||
+        req.jobOrderId === 'FROM_STOCK' ||
+        Boolean(req.isStockRequisition) ||
+        Boolean(req.isMovedFromStock) ||
+        (!req.requestAssociation && Boolean(req.items && req.items.length > 0 && req.items.some(i => Boolean(i.inventoryItemId))))
+      );
+    }).map(req => {
+      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalCost = Number(req.totalCost) || 0;
+      let amountPaid = paymentsSum;
+      if (amountPaid === 0 && req.paymentStatus === 'Fully Paid') {
+        amountPaid = totalCost;
+      }
+      let jobAssociation = 'From Stock';
+      if (req.jobOrderId && req.jobOrderId !== 'FROM_STOCK') {
+        jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || req.jobOrderId;
+      }
+      return {
         ...req,
-        amountPaid: (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
-        balanceDue: req.totalCost - (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-    }));
-  }, [requests, users]);
-  
-  const stockRequisitionsData = useMemo(() => {
-    return requests.filter(req => (req.items || []).length > 0 && (req.items || []).every(item => item.inventoryItemId)).map(req => ({
+        amountPaid,
+        balanceDue: Math.max(0, totalCost - amountPaid),
+      };
+    });
+  }, [requests, users, jobOrders]);
+
+  const forStockExpenses = useMemo(() => allExpenses.filter(e => {
+    const isForStockReq = e.requestAssociation === 'FOR_STOCK' ||
+      (!e.requestAssociation && (e.jobOrderId === 'FOR_STOCK' || Boolean(e.isPurchaseForStock)));
+    return isForStockReq || e.jobOrderNumber === 'For Stock';
+  }), [allExpenses]);
+
+  const generalExpenses = useMemo(() => allExpenses.filter(e => {
+    const isForStockReq = e.requestAssociation === 'FOR_STOCK' ||
+      (!e.requestAssociation && (e.jobOrderId === 'FOR_STOCK' || Boolean(e.isPurchaseForStock)));
+    return (
+      e.requestAssociation === 'GENERAL_EXPENSE' ||
+      e.jobOrderId === 'GENERAL_EXPENSE' ||
+      (!e.jobOrderId && !isForStockReq)
+    );
+  }), [allExpenses]);
+
+  const jobRequisitionsData = useMemo<ExpenseRow[]>(() => {
+    return requests.filter(req => {
+      const hasJob = Boolean(
+        req.jobOrderId &&
+        req.jobOrderId !== 'FOR_STOCK' &&
+        req.jobOrderId !== 'GENERAL_EXPENSE' &&
+        req.jobOrderId !== 'FROM_STOCK'
+      ) || req.requestAssociation === 'JOB_ORDER' || req.requestAssociation === 'JOB';
+      return hasJob;
+    }).map(req => {
+      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalCost = Number(req.totalCost) || 0;
+      let amountPaid = paymentsSum;
+      if (amountPaid === 0) {
+        if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
+          amountPaid = (req as any).amountPaid;
+        } else if (req.paymentStatus === 'Fully Paid') {
+          amountPaid = totalCost;
+        }
+      }
+      const job = jobOrders.find(jo => jo.id === req.jobOrderId || jo.jobOrderNumber === req.jobOrderId);
+      const jobAssociation = job ? job.jobOrderNumber : (req.jobOrderId || 'N/A');
+      const isCleared = req.paymentStatus === 'Fully Paid' ||
+        (req.paymentStatus as string) === 'Paid' ||
+        (totalCost > 0 && amountPaid >= totalCost) ||
+        (amountPaid > 0 && totalCost - amountPaid <= 0);
+
+      const effectivePaymentStatus: PaymentStatus = isCleared
+        ? 'Fully Paid'
+        : (amountPaid > 0 ? 'Partially Paid' : (req.paymentStatus || 'Unpaid'));
+
+      const balanceDue = isCleared ? 0 : Math.max(0, totalCost - amountPaid);
+
+      return {
         ...req,
-        amountPaid: (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
-        balanceDue: req.totalCost - (req.payments || []).reduce((acc, p) => acc + p.amount, 0),
+        jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-    }));
-  }, [requests, users]);
+        amountPaid: isCleared && amountPaid === 0 ? totalCost : amountPaid,
+        balanceDue,
+        paymentStatus: effectivePaymentStatus,
+      };
+    });
+  }, [requests, users, jobOrders]);
 
 
   const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
@@ -288,7 +414,7 @@ export default function OperationsTrackerPage() {
     const docRef = doc(db, collectionName, editingItem.id);
     
     const totalPaid = payments.reduce((acc, p) => acc + p.amount, 0);
-    const totalCost = 'finalCost' in editingItem ? (editingItem.finalCost || 0) : editingItem.totalCost;
+    const totalCost = 'finalCost' in editingItem ? (editingItem.finalCost || 0) : ((editingItem as ExpenseRow).totalCost || 0);
 
     let newPaymentStatus: PaymentStatus = paymentStatus;
     if (totalCost > 0 && totalPaid >= totalCost) {
@@ -311,6 +437,7 @@ export default function OperationsTrackerPage() {
         toast({ title: 'Payment Updated Successfully' });
         setIsPaymentDialogOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: 'Error Updating Payment', description: error.message, variant: 'destructive' });
     } finally {
       setIsSaving(false);
@@ -326,6 +453,7 @@ export default function OperationsTrackerPage() {
       await batch.commit();
       toast({ title: `${selectedIds.length} job order(s) deleted`, variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting job orders", description: error.message, variant: "destructive" });
     }
   };
@@ -339,6 +467,7 @@ export default function OperationsTrackerPage() {
       await batch.commit();
       toast({ title: `${selectedIds.length} expense(s) deleted`, variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting expenses", description: error.message, variant: "destructive" });
     }
   };
@@ -360,6 +489,7 @@ export default function OperationsTrackerPage() {
         setIsReviewDialogOpen(false);
         setItemToReview(null);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error", description: `Could not mark item as treated: ${error.message}`, variant: "destructive" });
     }
   };
@@ -381,51 +511,45 @@ export default function OperationsTrackerPage() {
         });
         setIsPreviewDialogOpen(true);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
   };
 
 
-  const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog), [currency]);
-  const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog), [currency]);
-  const stockRequestColumns = useMemo(() => getStockRequestColumns(currency, handleOpenPaymentDialog), [currency]);
+  const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
+
+  const jobColumns = useMemo(() => getJobColumns(currency, handleOpenPaymentDialog, canViewFinancials), [currency, canViewFinancials]);
+  const expenseColumns = useMemo(() => getExpenseColumns(currency, handleOpenPaymentDialog, canViewFinancials), [currency, canViewFinancials]);
   const usageColumns = useMemo(() => getUsageColumns(), []);
-  const trackerColumns = useMemo(() => getTrackerColumns(currency, handleOpenReviewDialog), [currency]);
-  
+
   const unpaidJobsTable = useReactTable({ data: unpaidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const unpaidExpensesTable = useReactTable({ data: unpaidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const paidJobsTable = useReactTable({ data: paidJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const paidExpensesTable = useReactTable({ data: paidExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const usageTable = useReactTable({ data: usageData, columns: usageColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const quoteJobsTable = useReactTable({ data: quoteJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const orderJobsTable = useReactTable({ data: orderJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const rentalJobsTable = useReactTable({ data: rentalJobs, columns: jobColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
+  const fromStockTable = useReactTable({ data: fromStockExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const forStockTable = useReactTable({ data: forStockExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const generalExpenseTable = useReactTable({ data: generalExpenses, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
   const jobRequisitionsTable = useReactTable({ data: jobRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const trackerTable = useReactTable({ data: allTrackableItems, columns: trackerColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const purchasesTable = useReactTable({ data: purchaseRequisitionsData, columns: expenseColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-  const stockRequestsTable = useReactTable({ data: stockRequisitionsData, columns: stockRequestColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
-
+  const usageTable = useReactTable({ data: usageData, columns: usageColumns, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(), getSortedRowModel: getSortedRowModel(), getFacetedRowModel: getFacetedRowModel(), getFacetedUniqueValues: getFacetedUniqueValues(), });
 
   return (
     <div className="space-y-8">
       <PageHeader title="Operations Tracker" description="Track all paid and unpaid jobs and expenses." />
 
       <Tabs defaultValue="unpaid">
-        <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-6 lg:grid-cols-12 h-auto">
+        <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-9 h-auto">
             <TabsTrigger value="unpaid">Unpaid</TabsTrigger>
             <TabsTrigger value="paid">Paid</TabsTrigger>
-            <TabsTrigger value="quotes">Quotes</TabsTrigger>
-            <TabsTrigger value="orders">Job Orders</TabsTrigger>
-            <TabsTrigger value="rentals">Rentals</TabsTrigger>
-            <TabsTrigger value="stock">For Stock</TabsTrigger>
-            <TabsTrigger value="general">General</TabsTrigger>
-            <TabsTrigger value="job-requisitions">Job Requisitions</TabsTrigger>
-            <TabsTrigger value="purchases">Purchases</TabsTrigger>
-            <TabsTrigger value="stock-requests">Stock Requests</TabsTrigger>
+            <TabsTrigger value="orders">Non-Rental Job</TabsTrigger>
+            <TabsTrigger value="rentals">Rental Job</TabsTrigger>
+            <TabsTrigger value="from-stock">From Stock</TabsTrigger>
+            <TabsTrigger value="for-stock">For Stock</TabsTrigger>
+            <TabsTrigger value="general">General Expense</TabsTrigger>
+            <TabsTrigger value="job-association">Job Association</TabsTrigger>
             <TabsTrigger value="usage">Usage</TabsTrigger>
-            <TabsTrigger value="tracker">Tracker</TabsTrigger>
         </TabsList>
         
         <TabsContent value="unpaid" className="space-y-6">
@@ -638,58 +762,11 @@ export default function OperationsTrackerPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="quotes">
-          <Card>
-            <CardHeader>
-                <CardTitle>All Quotes</CardTitle>
-                <CardDescription>A list of all quotes created for potential jobs.</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-4">
-                    <DataTableToolbar table={quoteJobsTable} onDelete={canBulkDelete ? handleBulkDeleteJobs : undefined} />
-                    <div className="rounded-md border">
-                        <Table>
-                            <TableHeader>
-                                {quoteJobsTable.getHeaderGroups().map((headerGroup) => (
-                                <TableRow key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                    <TableHead key={header.id}>
-                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                                    </TableHead>
-                                    ))}
-                                </TableRow>
-                                ))}
-                            </TableHeader>
-                            <TableBody>
-                                {quoteJobsTable.getRowModel().rows?.length ? (
-                                quoteJobsTable.getRowModel().rows.map((row) => (
-                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <TableCell key={cell.id}>
-                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </TableCell>
-                                    ))}
-                                    </TableRow>
-                                ))
-                                ) : (
-                                <TableRow>
-                                    <TableCell colSpan={jobColumns.length} className="h-24 text-center">No quotes found.</TableCell>
-                                </TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                    <DataTablePagination table={quoteJobsTable} />
-                </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-        
         <TabsContent value="orders">
           <Card>
             <CardHeader>
-                <CardTitle>All Job Orders</CardTitle>
-                <CardDescription>A list of all confirmed job orders.</CardDescription>
+                <CardTitle>Non-Rental Jobs (Job Orders)</CardTitle>
+                <CardDescription>A list of all confirmed non-rental job orders.</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-4">
@@ -735,8 +812,8 @@ export default function OperationsTrackerPage() {
         <TabsContent value="rentals">
           <Card>
             <CardHeader>
-                <CardTitle>All Rentals</CardTitle>
-                <CardDescription>A list of all equipment and item rentals.</CardDescription>
+                <CardTitle>Rental Jobs</CardTitle>
+                <CardDescription>A list of all equipment and tool rental job orders.</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-4">
@@ -778,12 +855,59 @@ export default function OperationsTrackerPage() {
             </CardContent>
           </Card>
         </TabsContent>
-        
-        <TabsContent value="stock">
+
+        <TabsContent value="from-stock">
           <Card>
             <CardHeader>
-                <CardTitle>Requisitions for Stock</CardTitle>
-                <CardDescription>All requisitions made to replenish inventory.</CardDescription>
+                <CardTitle>From Stock Requests</CardTitle>
+                <CardDescription>All requests for items issued from existing warehouse stock.</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="space-y-4">
+                    <DataTableToolbar table={fromStockTable} onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined} />
+                    <div className="rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                {fromStockTable.getHeaderGroups().map((headerGroup) => (
+                                <TableRow key={headerGroup.id}>
+                                    {headerGroup.headers.map((header) => (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                    ))}
+                                </TableRow>
+                                ))}
+                            </TableHeader>
+                            <TableBody>
+                                {fromStockTable.getRowModel().rows?.length ? (
+                                fromStockTable.getRowModel().rows.map((row) => (
+                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                                    {row.getVisibleCells().map((cell) => (
+                                        <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                        </TableCell>
+                                    ))}
+                                    </TableRow>
+                                ))
+                                ) : (
+                                <TableRow>
+                                    <TableCell colSpan={expenseColumns.length} className="h-24 text-center">No from-stock requests found.</TableCell>
+                                </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                    <DataTablePagination table={fromStockTable} />
+                </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+        
+        <TabsContent value="for-stock">
+          <Card>
+            <CardHeader>
+                <CardTitle>For Stock Requests</CardTitle>
+                <CardDescription>All purchase requisitions made to replenish inventory.</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-4">
@@ -830,7 +954,7 @@ export default function OperationsTrackerPage() {
             <Card>
                 <CardHeader>
                     <CardTitle>General Expenses</CardTitle>
-                    <CardDescription>All non-stock, operational expenses.</CardDescription>
+                    <CardDescription>All non-stock, operational and administrative expenses.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="space-y-4">
@@ -873,11 +997,11 @@ export default function OperationsTrackerPage() {
             </Card>
         </TabsContent>
 
-        <TabsContent value="job-requisitions">
+        <TabsContent value="job-association">
             <Card>
                 <CardHeader>
-                    <CardTitle>Job Requisitions</CardTitle>
-                    <CardDescription>All requisitions associated with a specific job order.</CardDescription>
+                    <CardTitle>Job Association</CardTitle>
+                    <CardDescription>All requisitions and expenses associated with specific job orders.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="space-y-4">
@@ -908,95 +1032,13 @@ export default function OperationsTrackerPage() {
                                     ))
                                     ) : (
                                     <TableRow>
-                                        <TableCell colSpan={expenseColumns.length} className="h-24 text-center">No job requisitions found.</TableCell>
+                                        <TableCell colSpan={expenseColumns.length} className="h-24 text-center">No job association requests found.</TableCell>
                                     </TableRow>
                                     )}
                                 </TableBody>
                             </Table>
                         </div>
                         <DataTablePagination table={jobRequisitionsTable} />
-                    </div>
-                </CardContent>
-            </Card>
-        </TabsContent>
-
-        <TabsContent value="purchases">
-          <Card>
-            <CardHeader>
-                <CardTitle>All Purchases</CardTitle>
-                <CardDescription>A list of all requisitions for items that are purchased (not from stock).</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-4">
-                    <DataTableToolbar table={purchasesTable} onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined} />
-                    <div className="rounded-md border">
-                        <Table>
-                            <TableHeader>
-                                {purchasesTable.getHeaderGroups().map((headerGroup) => (
-                                <TableRow key={headerGroup.id}>
-                                    {headerGroup.headers.map((header) => (
-                                    <TableHead key={header.id}>{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</TableHead>
-                                    ))}
-                                </TableRow>
-                                ))}
-                            </TableHeader>
-                            <TableBody>
-                                {purchasesTable.getRowModel().rows?.length ? (
-                                purchasesTable.getRowModel().rows.map((row) => (
-                                    <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                                    ))}
-                                    </TableRow>
-                                ))
-                                ) : (
-                                <TableRow><TableCell colSpan={expenseColumns.length} className="h-24 text-center">No purchases found.</TableCell></TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                    <DataTablePagination table={purchasesTable} />
-                </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="stock-requests">
-            <Card>
-                <CardHeader>
-                    <CardTitle>All Stock Requests</CardTitle>
-                    <CardDescription>A list of all requisitions for items taken from inventory.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="space-y-4">
-                        <DataTableToolbar table={stockRequestsTable} onDelete={canBulkDelete ? handleBulkDeleteExpenses : undefined} />
-                        <div className="rounded-md border">
-                            <Table>
-                                <TableHeader>
-                                    {stockRequestsTable.getHeaderGroups().map((headerGroup) => (
-                                    <TableRow key={headerGroup.id}>
-                                        {headerGroup.headers.map((header) => (
-                                        <TableHead key={header.id}>{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</TableHead>
-                                        ))}
-                                    </TableRow>
-                                    ))}
-                                </TableHeader>
-                                <TableBody>
-                                    {stockRequestsTable.getRowModel().rows?.length ? (
-                                    stockRequestsTable.getRowModel().rows.map((row) => (
-                                        <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                                        {row.getVisibleCells().map((cell) => (
-                                            <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                                        ))}
-                                        </TableRow>
-                                    ))
-                                    ) : (
-                                    <TableRow><TableCell colSpan={stockRequestColumns.length} className="h-24 text-center">No stock requests found.</TableCell></TableRow>
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-                        <DataTablePagination table={stockRequestsTable} />
                     </div>
                 </CardContent>
             </Card>
@@ -1049,20 +1091,6 @@ export default function OperationsTrackerPage() {
                 </div>
             </CardContent>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="tracker">
-            <Card>
-                <CardHeader>
-                    <CardTitle>Tracker</CardTitle>
-                    <CardDescription>A combined view of all job orders and requisitions that have not been marked as treated.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <DataTable columns={trackerColumns} data={allTrackableItems}>
-                      <DataTableToolbar table={trackerTable} />
-                    </DataTable>
-                </CardContent>
-            </Card>
         </TabsContent>
 
       </Tabs>

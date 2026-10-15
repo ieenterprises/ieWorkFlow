@@ -3,11 +3,12 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
 import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Button } from "@/components/ui/button"
 import {
@@ -30,6 +31,7 @@ export type RequisitionRow = Request & {
   approvedByName?: string;
   amountPaid: number;
   currentAssigneeNames?: string[];
+  movementSteps?: { name: string; isFinalApprover: boolean }[];
 }
 
 type GetColumnsProps = {
@@ -40,7 +42,10 @@ type GetColumnsProps = {
     handleOpenPrintDialog: (req: Request) => void;
     handleDeleteRequisition: (id: string) => void;
     onPreviewRequest: (request: Request) => void;
-    onMoveToInventory: (requisitionId: string) => void;
+    onMoveToInventory?: (requisitionId: string) => void;
+    onToggleOperationsAccount?: (request: Request) => void;
+    onGenerateRestock?: (request: Request) => void;
+    onUploadDocuments?: (request: Request) => void;
 }
 
 export const getColumns = ({
@@ -52,6 +57,9 @@ export const getColumns = ({
     handleDeleteRequisition,
     onPreviewRequest,
     onMoveToInventory,
+    onToggleOperationsAccount,
+    onGenerateRestock,
+    onUploadDocuments,
 }: GetColumnsProps): ColumnDef<RequisitionRow>[] => {
     
     const columns: ColumnDef<RequisitionRow>[] = [
@@ -92,18 +100,83 @@ export const getColumns = ({
         {
             accessorKey: "purchaseOrderNumber",
             header: ({ column }) => <DataTableColumnHeader column={column} title="PO No." />,
+            cell: ({ row }) => {
+                const req = row.original;
+                return (
+                    <button
+                        type="button"
+                        onClick={() => onPreviewRequest(req)}
+                        className="font-mono font-semibold text-xs text-primary hover:underline hover:text-primary/80 flex items-center gap-1 text-left cursor-pointer"
+                        title="Click to preview requisition details"
+                    >
+                        <span>{req.purchaseOrderNumber || `#${req.id.substring(0, 7)}`}</span>
+                        <Eye className="h-3 w-3 opacity-60 inline" />
+                    </button>
+                );
+            }
         },
         {
             id: "source",
-            header: "Source",
+            header: "Request Type",
             cell: ({ row }) => {
-                const isFromStock = row.original.isStockRequisition;
-                return isFromStock ? (
-                    <Badge variant="secondary"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>
-                ) : (
-                    <Badge><ShoppingCart className="mr-1 h-3 w-3"/>Expenditure</Badge>
-                );
+                const req = row.original;
+                const isForStock = req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
+                const isFromStock = !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+                if (isForStock) {
+                    return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200"><PackagePlus className="mr-1 h-3 w-3"/>For Stock</Badge>;
+                }
+                if (isFromStock) {
+                    return <Badge variant="secondary" className="bg-amber-100 text-amber-800 border-amber-200"><Warehouse className="mr-1 h-3 w-3"/>From Stock</Badge>;
+                }
+                return <Badge variant="outline"><ShoppingCart className="mr-1 h-3 w-3"/>General Expense</Badge>;
             }
+        },
+        {
+            id: "itemsList",
+            header: "Stock In / Out Items",
+            cell: ({ row }) => {
+                const req = row.original;
+                const isForStock = req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
+                const isFromStock = !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+                const items = req.items || [];
+
+                if (items.length === 0) {
+                    if (isForStock || isFromStock) {
+                        return <span className="text-xs text-muted-foreground italic">No items listed</span>;
+                    }
+                    return <span className="text-muted-foreground">—</span>;
+                }
+
+                return (
+                    <div className="flex flex-col gap-1 max-w-[210px] min-w-[150px]">
+                        {items.slice(0, 3).map((item, idx) => (
+                            <div
+                                key={item.id || idx}
+                                className={cn(
+                                    "text-xs flex items-center justify-between gap-1.5 rounded px-2 py-0.5 border text-left",
+                                    isForStock
+                                        ? "bg-blue-50/80 border-blue-200 text-blue-900 dark:bg-blue-950/40 dark:border-blue-900/60 dark:text-blue-300"
+                                        : isFromStock
+                                        ? "bg-amber-50/80 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-900/60 dark:text-amber-300"
+                                        : "bg-muted/40 border-muted-foreground/15 text-foreground"
+                                )}
+                            >
+                                <span className="truncate font-medium text-[11px]" title={item.name}>
+                                    {item.name}
+                                </span>
+                                <span className="text-[11px] font-bold opacity-80 shrink-0">
+                                    x{item.quantity}
+                                </span>
+                            </div>
+                        ))}
+                        {items.length > 3 && (
+                            <span className="text-[10px] text-muted-foreground font-medium pl-1">
+                                +{items.length - 3} more item{items.length - 3 > 1 ? "s" : ""}
+                            </span>
+                        )}
+                    </div>
+                );
+            },
         },
         {
             id: "origin",
@@ -125,6 +198,11 @@ export const getColumns = ({
         {
             accessorKey: "vendorName",
             header: "Vendor",
+            cell: ({ row }) => {
+                const req = row.original;
+                const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
+                return isFromStock ? "—" : (req.vendorName || "—");
+            },
         },
         {
             accessorKey: "description",
@@ -141,10 +219,109 @@ export const getColumns = ({
         {
             accessorKey: "assigneeName",
             header: "Assigned To",
+            cell: ({ row }) => {
+                const steps = (row.original as any).movementSteps as { name: string; isFinalApprover: boolean }[] | undefined;
+                if (!steps || steps.length === 0) {
+                    return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
+                }
+                return (
+                    <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
+                        {steps.map((step, idx) => {
+                            const firstName = step.name.trim().split(/\s+/)[0] || step.name;
+                            return (
+                                <div key={idx} className="flex items-center gap-1">
+                                    {idx > 0 && (
+                                        <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
+                                            <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                                        </span>
+                                    )}
+                                    <Badge
+                                        variant={step.isFinalApprover ? "default" : "outline"}
+                                        className={cn(
+                                            "text-[11px] font-normal py-0 px-1.5 h-5",
+                                            step.isFinalApprover
+                                                ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                                                : "bg-muted/40 border-muted-foreground/30 text-foreground"
+                                        )}
+                                        title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
+                                    >
+                                        {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
+                                        {firstName}
+                                    </Badge>
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+            }
         },
          {
             accessorKey: "approvedByName",
             header: "Approved By",
+            cell: ({ row }) => {
+                const name = row.original.approvedByName;
+                if (!name || name === "Pending" || name === "Nobody" || name === "—") {
+                    return <span className="text-muted-foreground text-xs italic">{name || "—"}</span>;
+                }
+                const firstName = name.trim().split(/\s+/)[0] || name;
+                return (
+                    <Badge variant="outline" className="text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300" title={name}>
+                        <Check className="h-3 w-3 mr-1 text-emerald-600 inline" />
+                        {firstName}
+                    </Badge>
+                );
+            }
+        },
+        {
+            id: "filing",
+            header: "Filing Status",
+            cell: ({ row }) => {
+                const req = row.original;
+                const docsCount = req.requestDocuments?.length || 0;
+                if (req.isFiled) {
+                    return (
+                        <div className="flex flex-col items-start gap-0.5" title={`Filed into: ${req.filedFolderPath || 'File Manager'}`}>
+                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1">
+                                <FolderCheck className="h-3 w-3 text-emerald-600" />
+                                <span>Filed {docsCount > 0 ? `(${docsCount})` : ''}</span>
+                            </Badge>
+                            {req.filedFolderPath && (
+                                <span className="text-[9px] text-muted-foreground truncate max-w-[100px]">
+                                    {req.filedFolderPath.split('/').pop()}
+                                </span>
+                            )}
+                        </div>
+                    );
+                }
+                if (docsCount > 0) {
+                    return (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onUploadDocuments ? onUploadDocuments(req) : onPreviewRequest(req)}
+                            className="h-6 text-[10px] px-2 text-amber-700 border-amber-300 bg-amber-50/60 hover:bg-amber-100 gap-1 font-medium"
+                            title="Attached documents not yet filed. Click to file into File Manager."
+                        >
+                            <FolderUp className="h-3 w-3 text-amber-600" />
+                            <span>File Docs ({docsCount})</span>
+                        </Button>
+                    );
+                }
+                return onUploadDocuments ? (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onUploadDocuments(req)}
+                        className="h-6 text-[10px] px-1.5 text-muted-foreground hover:text-foreground gap-1"
+                        title="Link from File Manager or Upload new"
+                    >
+                        <Paperclip className="h-3 w-3" />
+                        <span>Link File</span>
+                    </Button>
+                ) : (
+                    <span className="text-muted-foreground text-xs italic">—</span>
+                );
+            }
         },
     ];
 
@@ -153,17 +330,36 @@ export const getColumns = ({
             {
                 accessorKey: "totalCost",
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
-                cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
+                cell: ({ row }) => {
+                    const req = row.original;
+                    const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
+                    return isFromStock ? "—" : `${currency}${req.totalCost.toFixed(2)}`;
+                },
             },
             {
                 accessorKey: "amountPaid",
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
                 cell: ({ row }) => {
-                    const isFromStock = row.original.isStockRequisition;
+                    const req = row.original;
+                    const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
                     if (isFromStock) {
-                        return <div className="text-center">-</div>;
+                        return <div className="text-center">—</div>;
                     }
-                    return <div className="text-right font-medium">{currency}{(row.original.amountPaid || 0).toFixed(2)}</div>;
+                    return <div className="text-right font-medium">{currency}{(req.amountPaid || 0).toFixed(2)}</div>;
+                },
+            },
+            {
+                accessorKey: "paymentStatus",
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
+                cell: ({ row }) => {
+                    const isFromStock = row.original.jobOrderId === 'FROM_STOCK' || row.original.isStockRequisition;
+                    if (isFromStock) {
+                        return <div className="text-center">—</div>;
+                    }
+                    return <PaymentStatusBadge status={row.original.paymentStatus} />;
+                },
+                filterFn: (row, id, value) => {
+                    return value.includes(row.getValue(id))
                 },
             },
         );
@@ -171,90 +367,235 @@ export const getColumns = ({
 
     columns.push(
         {
-            accessorKey: "paymentStatus",
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Payment" />,
+            accessorKey: "status",
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
             cell: ({ row }) => {
-                const isFromStock = row.original.isStockRequisition;
-                if (isFromStock) {
-                    return <div className="text-center">-</div>;
+                const { status, currentAssigneeNames = [] } = row.original;
+                const isPendingOrReview = status === 'Pending' || status === 'For Review';
+                if (isPendingOrReview) {
+                    return (
+                        <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-semibold text-xs shadow-xs animate-pulse flex items-center gap-1.5 w-fit">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                            Pending Approval{currentAssigneeNames.length > 0 ? ` with ${currentAssigneeNames.join(', ')}` : ''}
+                        </Badge>
+                    );
                 }
-                return <PaymentStatusBadge status={row.original.paymentStatus} />;
+                let variant: "outline" | "secondary" | "default" = "outline";
+                if (status === 'Approved') variant = 'default';
+                else if (status === 'Completed') variant = 'secondary';
+                return <Badge variant={variant}>{status}</Badge>;
             },
              filterFn: (row, id, value) => {
               return value.includes(row.getValue(id))
             },
         },
         {
-            accessorKey: "status",
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+            id: "operationsAccount",
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Operations Account" />,
             cell: ({ row }) => {
-                const { status, currentAssigneeNames = [] } = row.original;
-                let variant: "outline" | "secondary" | "default" = "outline";
-                if (status === 'Approved') variant = 'default';
-                else if (status === 'Completed' || status === 'For Review') variant = 'secondary';
-                
-                if ((status === 'Pending' || status === 'For Review') && currentAssigneeNames.length > 0) {
-                    return <Badge variant={variant}>{status} with {currentAssigneeNames.join(', ')}</Badge>
+                const req = row.original;
+                const isFromStock =
+                    req.requestAssociation === 'FROM_STOCK' ||
+                    req.jobOrderId === 'FROM_STOCK' ||
+                    Boolean(req.isStockRequisition);
+
+                if (isFromStock) {
+                    return (
+                        <Badge variant="outline" className="text-[11px] text-muted-foreground bg-muted/20 border-dashed">
+                            From Stock
+                        </Badge>
+                    );
                 }
 
-                return <Badge variant={variant}>{status}</Badge>
-            },
-             filterFn: (row, id, value) => {
-              return value.includes(row.getValue(id))
+                if (req.excludeFromRequisitions) {
+                    return (
+                        <Badge variant="outline" className="text-[11px] text-muted-foreground bg-muted/20 border-dashed">
+                            Asset Register Only
+                        </Badge>
+                    );
+                }
+
+                const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                const totalPaid = paymentsSum > 0
+                    ? paymentsSum
+                    : typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0
+                    ? (req as any).amountPaid
+                    : req.paymentStatus === 'Fully Paid'
+                    ? Number(req.totalCost) || 0
+                    : 0;
+                const totalCost = Number(req.totalCost) || 0;
+                const isFullyPaid = req.paymentStatus === 'Fully Paid' || (totalPaid >= totalCost && totalCost > 0);
+                const isPartPaid = !isFullyPaid && totalPaid > 0;
+                const isPaidOrPartPaid = isFullyPaid || isPartPaid;
+
+                if (!isPaidOrPartPaid) {
+                    return (
+                        <Badge variant="outline" className="text-[11px] text-muted-foreground bg-muted/20">
+                            Awaiting Payment
+                        </Badge>
+                    );
+                }
+
+                const isAdded = req.operationsAccountStatus === 'Added';
+                const isRemoved = req.operationsAccountStatus === 'Removed';
+
+                if (isAdded) {
+                    const formattedAmt = `${currency || ""}${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    if (isFullyPaid) {
+                        return (
+                            <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/30 dark:text-emerald-300 font-medium">
+                                Added (Full: {formattedAmt})
+                            </Badge>
+                        );
+                    }
+                    return (
+                        <Badge variant="outline" className="text-xs bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/30 dark:text-blue-300 font-medium">
+                            Added (Part: {formattedAmt})
+                        </Badge>
+                    );
+                }
+
+                if (isRemoved) {
+                    return (
+                        <Badge variant="outline" className="text-xs bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/30 dark:text-amber-300 font-medium">
+                            Removed
+                        </Badge>
+                    );
+                }
+
+                return (
+                    <Badge variant="outline" className="text-xs bg-slate-50 text-slate-700 border-slate-300 dark:bg-slate-900/30 dark:text-slate-300 font-medium">
+                        Not Moved
+                    </Badge>
+                );
             },
         },
         {
             id: "actions",
             cell: ({ row }) => {
-                const requisition = row.original
-                const canEditOrDelete = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
-                const canMoveToInventory = !requisition.isMovedToInventory && !requisition.isMovedFromStock && !requisition.isStockRequisition;
+                const requisition = row.original;
+                const canEditOrDelete = 
+                    loggedInUser?.department === 'Owner' || 
+                    loggedInUser?.department === 'Administrator' ||
+                    loggedInUser?.department?.toLowerCase().includes('admin') ||
+                    loggedInUser?.department?.toLowerCase().includes('owner') ||
+                    loggedInUser?.department?.toLowerCase().includes('account') ||
+                    loggedInUser?.department?.toLowerCase().includes('finance') ||
+                    Boolean(loggedInUser?.isSuperAdmin) ||
+                    requisition.requestedById === loggedInUser?.id ||
+                    (requisition as any).createdBy === loggedInUser?.id;
+                const isFromStock =
+                    requisition.requestAssociation === 'FROM_STOCK' ||
+                    requisition.jobOrderId === 'FROM_STOCK' ||
+                    Boolean(requisition.isStockRequisition);
 
                 return (
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                                <span className="sr-only">Open menu</span>
-                                <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => onPreviewRequest(requisition)}>
-                                <Eye className="mr-2 h-4 w-4" /> Preview
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
-                                <Printer className="mr-2 h-4 w-4" /> Print
-                            </DropdownMenuItem>
-                             <DropdownMenuItem
-                                onClick={() => onMoveToInventory(requisition.id)}
-                                disabled={!canMoveToInventory}
-                            >
-                                <PackagePlus className="mr-2 h-4 w-4" /> Move to Inventory
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                                onClick={() => updateDoc(doc(db, 'requests', requisition.id), { status: 'For Review' })}
-                            >
-                                <Send className="mr-2 h-4 w-4" /> Move for Review
-                            </DropdownMenuItem>
-                            {canEditOrDelete && (
-                                <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem onClick={() => handleOpenRequisitionDialog(requisition)}>
-                                    <Edit className="mr-2 h-4 w-4" /> Edit
+                    <div className="flex items-center justify-end gap-1">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => onPreviewRequest(requisition)}
+                            title="Preview Details"
+                        >
+                            <Eye className="h-4 w-4" />
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" className="h-8 w-8 p-0">
+                                    <span className="sr-only">Open menu</span>
+                                    <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => onPreviewRequest(requisition)}>
+                                    <Eye className="mr-2 h-4 w-4" /> Preview
                                 </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    className="text-destructive"
-                                    onClick={() => handleDeleteRequisition(requisition.id)}
-                                >
-                                    <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                <DropdownMenuItem onClick={() => handleOpenPrintDialog(requisition)}>
+                                    <Printer className="mr-2 h-4 w-4" /> Print
                                 </DropdownMenuItem>
-                                </>
-                            )}
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                )
+                                {onGenerateRestock && (
+                                    <DropdownMenuItem onClick={() => onGenerateRestock(requisition)}>
+                                        <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
+                                    </DropdownMenuItem>
+                                )}
+                                {onUploadDocuments && (
+                                    <DropdownMenuItem onClick={() => onUploadDocuments(requisition)}>
+                                        <FolderUp className="mr-2 h-4 w-4 text-primary" /> Upload & Link / File
+                                    </DropdownMenuItem>
+                                )}
+                                {!isFromStock && !requisition.excludeFromRequisitions && onToggleOperationsAccount && (() => {
+                                    const paymentsSum = (requisition.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                                    const totalPaid = paymentsSum > 0
+                                        ? paymentsSum
+                                        : typeof (requisition as any).amountPaid === 'number' && (requisition as any).amountPaid > 0
+                                        ? (requisition as any).amountPaid
+                                        : requisition.paymentStatus === 'Fully Paid'
+                                        ? Number(requisition.totalCost) || 0
+                                        : 0;
+                                    const totalCost = Number(requisition.totalCost) || 0;
+                                    const pendingAmount = Math.max(0, totalCost - totalPaid);
+                                    const isFullyPaid = requisition.paymentStatus === 'Fully Paid' || (totalPaid >= totalCost && totalCost > 0);
+                                    const isPartPaid = !isFullyPaid && totalPaid > 0;
+                                    const isPaidOrPartPaid = isFullyPaid || isPartPaid;
+
+                                    if (!isPaidOrPartPaid) {
+                                        return (
+                                            <DropdownMenuItem disabled className="text-xs opacity-50 cursor-not-allowed">
+                                                <MinusCircle className="mr-2 h-4 w-4" />
+                                                <span>Operations Account (Requires Payment)</span>
+                                            </DropdownMenuItem>
+                                        );
+                                    }
+
+                                    const isAdded = requisition.operationsAccountStatus === 'Added';
+                                    const paidStr = `${currency || ""}${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                                    const pendingStr = `${currency || ""}${pendingAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+                                    if (isAdded) {
+                                        return (
+                                            <DropdownMenuItem onClick={() => onToggleOperationsAccount(requisition)}>
+                                                <MinusCircle className="mr-2 h-4 w-4 text-amber-600" />
+                                                <span>
+                                                    {isFullyPaid
+                                                        ? `Remove from Operations Account (Full: ${paidStr})`
+                                                        : `Remove from Operations Account (${paidStr} moved, ${pendingStr} yet to move)`}
+                                                </span>
+                                            </DropdownMenuItem>
+                                        );
+                                    }
+
+                                    return (
+                                        <DropdownMenuItem onClick={() => onToggleOperationsAccount(requisition)}>
+                                            <PlusCircle className="mr-2 h-4 w-4 text-emerald-600" />
+                                            <span>
+                                                {isFullyPaid
+                                                    ? `Move to Operations Account (Entire Amount: ${paidStr})`
+                                                    : `Move to Operations Account (${paidStr} to move, ${pendingStr} yet to move)`}
+                                            </span>
+                                        </DropdownMenuItem>
+                                    );
+                                })()}
+                                {canEditOrDelete && (
+                                    <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onClick={() => handleOpenRequisitionDialog(requisition)}>
+                                        <Edit className="mr-2 h-4 w-4" /> Edit
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        className="text-destructive"
+                                        onClick={() => handleDeleteRequisition(requisition.id)}
+                                    >
+                                        <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                    </DropdownMenuItem>
+                                    </>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+                );
             },
-        }
+        },
     );
 
     return columns;

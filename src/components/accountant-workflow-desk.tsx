@@ -1,0 +1,7784 @@
+"use client";
+
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { format, differenceInDays } from "date-fns";
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
+import { useSettings } from "@/hooks/use-settings";
+import { useToast } from "@/hooks/use-toast";
+import {
+  JobOrder,
+  JobOrderItem,
+  RentalCharge,
+  Request,
+  RequestItem,
+  Customer,
+  Supplier,
+  Payment,
+  PaymentStatus,
+  Tax,
+  BankAccount,
+  DocumentReference,
+  InventoryItem,
+  InventoryCategory,
+} from "@/lib/types";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { generateJobOrderNumber, generatePurchaseOrderNumber } from "@/lib/numbering";
+import { PrintableDocument } from "@/components/printable-document";
+import { PrintableRequest } from "@/components/printable-request";
+import { DocumentUploadDialog } from "@/components/document-upload-dialog";
+import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
+import { db } from "@/lib/firebase";
+import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
+import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  CardFooter,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+
+import {
+  Plus,
+  PlusCircle,
+  Printer,
+  FileDown,
+  FileSpreadsheet,
+  Search,
+  CheckCircle,
+  Clock,
+  ArrowRight,
+  Copy,
+  ExternalLink,
+  MessageCircle,
+  DollarSign,
+  Fuel,
+  Wrench,
+  Truck,
+  FileText,
+  RefreshCw,
+  Briefcase,
+  Trash2,
+  Check,
+  ChevronsUpDown,
+  MoreHorizontal,
+  Sparkles,
+  UserCheck,
+  PhoneCall,
+  Layers,
+  XCircle,
+  Loader2,
+  Eye,
+  Send,
+  Upload,
+  UploadCloud,
+  Paperclip,
+  Share2,
+  Archive,
+  CheckCheck,
+  RotateCcw,
+  Edit,
+  FolderOpen,
+  GitMerge,
+  AlertCircle,
+  Store,
+  Calendar,
+} from "lucide-react";
+import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
+import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
+import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { executeUnmergeJobOrder, executeUnmergeRequest, isUserAdmin, canUserViewFinancials } from "@/lib/merge-utils";
+
+const uid = () => `sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+export function AccountantWorkflowDesk() {
+  const {
+    jobOrders,
+    requests,
+    generalJournalLedgerEntries,
+    operationsTransactions,
+    customers,
+    suppliers,
+    users,
+    inventory = [],
+    inventoryCategories = [],
+    expenseCategories,
+    paymentTypes,
+    taxes,
+    currency,
+    businessProfile,
+    loggedInUser,
+    addJobOrder,
+    updateJobOrder,
+    deleteJobOrder,
+    addRequest,
+    updateRequest,
+    deleteRequest,
+    addGeneralJournalLedgerEntry,
+    addOperationsTransaction,
+    addCustomer,
+    addSupplier,
+    accountantWorkflowNotificationCount,
+  } = useSettings();
+
+  const { toast } = useToast();
+  const printContainerRef = useRef<HTMLDivElement>(null);
+  const printVoucherRef = useRef<HTMLDivElement>(null);
+
+  // Active Tab
+  const [activeTab, setActiveTab] = useState<string>("invoices");
+
+  // Filters & Searches
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<"ALL" | "AWAITING_ALERT" | "PARTIAL" | "PAID" | "RENTAL">("ALL");
+  const [invoiceSourceFilter, setInvoiceSourceFilter] = useState<"ALL" | "ACCOUNTANT_DESK" | "REGISTRY_IMPORT">("ALL");
+  const [expenseSearch, setExpenseSearch] = useState("");
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState("ALL");
+  const [expenseSourceFilter, setExpenseSourceFilter] = useState<"ALL" | "ACCOUNTANT_DESK" | "REGISTRY_IMPORT">("ALL");
+  const [expenseStatusFilter, setExpenseStatusFilter] = useState<"ALL" | "PENDING" | "PARTIAL" | "CLOSED">("ALL");
+  const [alertFollowUpFilter, setAlertFollowUpFilter] = useState<"ALL" | "INVOICES" | "REQUESTS">("ALL");
+  const [alertSearch, setAlertSearch] = useState("");
+
+  // Administrator check
+  const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
+
+  // Request Merging for Administrators
+  const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
+  const [isMergeExpenseDialogOpen, setIsMergeExpenseDialogOpen] = useState(false);
+
+  // Job Order / Invoice Merging
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
+  const [isMergeJobOrderDialogOpen, setIsMergeJobOrderDialogOpen] = useState(false);
+
+  const handleOpenMergeInvoices = () => {
+    if (!isAdmin) {
+      toast({
+        title: "Administrator Access Required",
+        description: "Only Administrators are authorized to merge Job Orders.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const selectedJobs = jobOrders.filter((j) => selectedInvoiceIds.includes(j.id));
+    const hasUncompleted = selectedJobs.some((j) => j.status !== "Completed");
+    if (hasUncompleted) {
+      toast({
+        title: "Completed Jobs Only",
+        description: "Only completed Job Orders can be merged into a single consolidated invoice.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setIsMergeJobOrderDialogOpen(true);
+  };
+
+  const handleUnmergeJobOrder = async (job: JobOrder) => {
+    if (!isAdmin) {
+      toast({
+        title: "Administrator Access Required",
+        description: "Only Administrators are authorized to unmerge Job Orders.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!loggedInUser?.businessId) return;
+    try {
+      const restored = await executeUnmergeJobOrder(job, loggedInUser.businessId);
+      toast({
+        title: "Job Order Unmerged",
+        description: `Successfully restored ${restored.length} original Job Orders.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Unmerge Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleUnmergeRequest = async (req: Request) => {
+    if (!isAdmin) {
+      toast({
+        title: "Administrator Access Required",
+        description: "Only Administrators are authorized to unmerge Requests.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!loggedInUser?.businessId) return;
+    try {
+      const restored = await executeUnmergeRequest(req, loggedInUser.businessId);
+      toast({
+        title: "Request Unmerged",
+        description: `Successfully restored ${restored.length} original Requests.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Unmerge Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Modal Open States
+  const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [isVerbalExpenseModalOpen, setIsVerbalExpenseModalOpen] = useState(false);
+  const [isBossInquiryModalOpen, setIsBossInquiryModalOpen] = useState(false);
+  const [isConfirmAlertModalOpen, setIsConfirmAlertModalOpen] = useState(false);
+  const [isMoveToModalOpen, setIsMoveToModalOpen] = useState(false);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isPrintVoucherModalOpen, setIsPrintVoucherModalOpen] = useState(false);
+
+  // Existing Job Order Selection Modal
+  const [isSelectExistingJobOrderModalOpen, setIsSelectExistingJobOrderModalOpen] = useState(false);
+  const [existingJobOrderSearch, setExistingJobOrderSearch] = useState("");
+  const [existingJobOrderStatusFilter, setExistingJobOrderStatusFilter] = useState<"ALL" | "PENDING_IN_PROGRESS" | "COMPLETED">("ALL");
+  const [isFacilitatingJobOrder, setIsFacilitatingJobOrder] = useState(false);
+
+  // Existing Request Selection Modal
+  const [isSelectExistingRequestModalOpen, setIsSelectExistingRequestModalOpen] = useState(false);
+  const [existingRequestSearch, setExistingRequestSearch] = useState("");
+  const [existingRequestStatusFilter, setExistingRequestStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED">("ALL");
+  const [isFacilitatingRequest, setIsFacilitatingRequest] = useState(false);
+
+  // Deletion Confirmation Dialogs
+  const [invoiceToDelete, setInvoiceToDelete] = useState<JobOrder | null>(null);
+  const [expenseToDelete, setExpenseToDelete] = useState<Request | null>(null);
+  const [permanentRequestToDelete, setPermanentRequestToDelete] = useState<Request | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Popover States
+  const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
+  const [jobOrderPopoverOpen, setJobOrderPopoverOpen] = useState(false);
+
+  // Customer Quick Creation
+  const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerAddress, setNewCustomerAddress] = useState("");
+  const [invoiceCustomerSearch, setInvoiceCustomerSearch] = useState("");
+
+  // Supplier Quick Creation
+  const [isNewSupplierDialogOpen, setIsNewSupplierDialogOpen] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState("");
+  const [newSupplierEmail, setNewSupplierEmail] = useState("");
+  const [newSupplierPhone, setNewSupplierPhone] = useState("");
+  const [newSupplierAddress, setNewSupplierAddress] = useState("");
+  const [expenseVendorSearch, setExpenseVendorSearch] = useState("");
+
+  // Document Uploads for Creation Forms
+  const [invoiceDocuments, setInvoiceDocuments] = useState<DocumentReference[]>([]);
+  const [isUploadingInvoiceDoc, setIsUploadingInvoiceDoc] = useState(false);
+  const invoiceFileInputRef = useRef<HTMLInputElement>(null);
+
+  const [expenseDocuments, setExpenseDocuments] = useState<DocumentReference[]>([]);
+  const [isUploadingExpenseDoc, setIsUploadingExpenseDoc] = useState(false);
+  const expenseFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Document Upload for existing records (via DocumentUploadDialog)
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadTargetJobOrder, setUploadTargetJobOrder] = useState<JobOrder | null>(null);
+  const [uploadTargetRequest, setUploadTargetRequest] = useState<Request | null>(null);
+
+  // Verbal Expense Approval Mode ("ALREADY_APPROVED" vs "PENDING_APPROVAL")
+  const [expenseApprovalMode, setExpenseApprovalMode] = useState<"ALREADY_APPROVED" | "PENDING_APPROVAL">("PENDING_APPROVAL");
+
+  // Sharing Hub: Invoice (WhatsApp + Internal Chat + Copy)
+  const [isShareInvoiceModalOpen, setIsShareInvoiceModalOpen] = useState(false);
+  const [invoiceToShare, setInvoiceToShare] = useState<JobOrder | null>(null);
+  const [selectedBossForInvoiceChat, setSelectedBossForInvoiceChat] = useState<string>("");
+  const [isSendingInvoiceChat, setIsSendingInvoiceChat] = useState(false);
+
+  // Sharing Hub: Verbal Expense (WhatsApp + Internal Chat + Copy)
+  const [isShareExpenseModalOpen, setIsShareExpenseModalOpen] = useState(false);
+  const [expenseToShare, setExpenseToShare] = useState<Request | null>(null);
+  const [selectedBossForExpenseChat, setSelectedBossForExpenseChat] = useState<string>("");
+  const [isSendingExpenseChat, setIsSendingExpenseChat] = useState(false);
+
+  // Verbal Approval Action Modal (Approving a pending request)
+  const [isVerbalApprovalModalOpen, setIsVerbalApprovalModalOpen] = useState(false);
+  const [expenseToApprove, setExpenseToApprove] = useState<Request | null>(null);
+  const [verbalApproverId, setVerbalApproverId] = useState<string>("");
+  const [verbalApprovedAmount, setVerbalApprovedAmount] = useState<number | "">("");
+  const [verbalDisbursalMethod, setVerbalDisbursalMethod] = useState<string>("Bank Transfer");
+  const [verbalDisbursalDate, setVerbalDisbursalDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [verbalPostToLedger, setVerbalPostToLedger] = useState<boolean>(true);
+  const [verbalPostToOps, setVerbalPostToOps] = useState<boolean>(true);
+  const [isApprovingVerbal, setIsApprovingVerbal] = useState(false);
+
+  // Partial / Installment Alert Confirmation Modal States
+  const [confirmAlertAmount, setConfirmAlertAmount] = useState<number | "">("");
+  const [confirmAlertDate, setConfirmAlertDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [confirmAlertBank, setConfirmAlertBank] = useState<string>("Main Company Account");
+
+  // Editing Records from Accountant Workflow Desk
+  const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+
+  // Selection for operations
+  const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
+  const [selectedExpense, setSelectedExpense] = useState<Request | null>(null);
+  const [itemToMove, setItemToMove] = useState<{
+    id: string;
+    type: "INVOICE" | "EXPENSE";
+    title: string;
+    amount: number;
+    date: string;
+    raw: JobOrder | Request;
+  } | null>(null);
+
+  // =========================================================================
+  // PRINT PREVIEW CONFIGURATION (Exact match to job-orders and requests page)
+  // =========================================================================
+  const [customInvoiceNumber, setCustomInvoiceNumber] = useState<string>("");
+  const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
+  const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(() =>
+    new Set(businessProfile?.bankAccounts?.map((b) => b.id) || [])
+  );
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+
+  useEffect(() => {
+    if (businessProfile?.bankAccounts) {
+      setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
+    }
+  }, [businessProfile?.bankAccounts]);
+
+  const selectedBankAccounts = useMemo(() => {
+    return (businessProfile?.bankAccounts || []).filter((acc) => selectedBankIds.has(acc.id));
+  }, [businessProfile?.bankAccounts, selectedBankIds]);
+
+  const selectedTaxesList = useMemo(() => {
+    return (taxes || []).filter((tax) => selectedTaxIds.has(tax.id));
+  }, [taxes, selectedTaxIds]);
+
+  // =========================================================================
+  // STANDARD NUMBERING GENERATION PATTERNS (From Job Orders & Requests Pages)
+  // =========================================================================
+
+  // 1. Job Order & Invoice Number Pattern: ${ourInitials}-${custInitials}-${MM}-${YY}-${SN}
+  const generateNewJobNumber = useCallback(
+    (targetCustomerName?: string, targetDate?: string) => {
+      return generateJobOrderNumber({
+        businessName: businessProfile?.name || (loggedInUser as any)?.businessName,
+        customerName: targetCustomerName,
+        date: targetDate,
+        existingJobOrders: jobOrders,
+      });
+    },
+    [businessProfile?.name, loggedInUser, jobOrders]
+  );
+
+  // 2. Requisition / Purchase Number Pattern: PO-${currentYear}-${SN}
+  const generateNewPurchaseNumber = useCallback(() => {
+    return generatePurchaseOrderNumber({
+      date: new Date(),
+      existingRequests: requests,
+    });
+  }, [requests]);
+
+  // =========================================================================
+  // FORM STATES: FAST INVOICE (Matching Job Order Form in job-orders/page.tsx)
+  // =========================================================================
+  const [invoiceType, setInvoiceType] = useState<"Order" | "Quote" | "Rental">("Order");
+  const [invoiceNumber, setInvoiceNumber] = useState<string>("");
+  const [invoiceCustomerId, setInvoiceCustomerId] = useState<string>("");
+  const [invoiceCustomerName, setInvoiceCustomerName] = useState<string>("");
+  const [invoiceCustomerAddress, setInvoiceCustomerAddress] = useState<string>("");
+  const [invoiceContactPerson, setInvoiceContactPerson] = useState<string>("");
+  const [invoicePoNumber, setInvoicePoNumber] = useState<string>("");
+  const [invoiceDescription, setInvoiceDescription] = useState<string>("");
+  const [invoiceGeneralRemark, setInvoiceGeneralRemark] = useState<string>("Completed and delivered to client.");
+  const [invoiceDate, setInvoiceDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [invoiceDeadline, setInvoiceDeadline] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().split("T")[0];
+  });
+  const [invoicePaymentStatus, setInvoicePaymentStatus] = useState<PaymentStatus>("Unpaid");
+  const [invoicePayments, setInvoicePayments] = useState<Payment[]>([]);
+  const [invoiceIsDirectAmount, setInvoiceIsDirectAmount] = useState<boolean>(true);
+  const [invoiceFinalCost, setInvoiceFinalCost] = useState<number | "">("");
+  const [invoiceItems, setInvoiceItems] = useState<JobOrderItem[]>([]);
+  const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
+
+  // Rental Order States
+  const [invoiceRentalDays, setInvoiceRentalDays] = useState<number>(1);
+  const [invoiceRentalStartDate, setInvoiceRentalStartDate] = useState<string>("");
+  const [invoiceRentalEndDate, setInvoiceRentalEndDate] = useState<string>("");
+  const [invoiceRentalRatePerDay, setInvoiceRentalRatePerDay] = useState<number>(0);
+  const [invoiceRentalCharges, setInvoiceRentalCharges] = useState<RentalCharge[]>([]);
+
+  const calculateRentalDaysFromDates = (start?: string, end?: string): number => {
+    if (!start || !end) return 1;
+    const s = new Date(start);
+    const e = new Date(end);
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return 1;
+    const diffTime = e.getTime() - s.getTime();
+    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    return Math.max(1, diffDays >= 0 ? diffDays + 1 : 1);
+  };
+
+  const handleAddInvoiceRentalCharge = () => {
+    setInvoiceRentalCharges((prev) => [
+      ...prev,
+      { id: uid(), name: "", amount: 0 },
+    ]);
+  };
+
+  const handleInvoiceRentalChargeChange = (id: string, field: "name" | "amount", value: any) => {
+    setInvoiceRentalCharges((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, [field]: value } : c))
+    );
+  };
+
+  const handleRemoveInvoiceRentalCharge = (id: string) => {
+    setInvoiceRentalCharges((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleUpdateInvoiceItemPrice = (itemId: string, newPrice: number) => {
+    setInvoiceItems((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, price: newPrice } : it))
+    );
+  };
+
+  const handleUpdateInvoiceItemRentalDays = (itemId: string, newDays: number) => {
+    setInvoiceItems((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, rentalDays: newDays > 0 ? newDays : undefined } : it))
+    );
+  };
+
+  // Generate / refresh Job Order number
+  const handleRefreshJobNumber = () => {
+    const nextNum = generateNewJobNumber(invoiceCustomerName, invoiceDate);
+    setInvoiceNumber(nextNum);
+  };
+
+  // Add Payment to Invoice Form
+  const handleAddInvoicePayment = () => {
+    setInvoicePayments((prev) => [
+      ...prev,
+      {
+        id: uid(),
+        amount: typeof invoiceFinalCost === "number" ? invoiceFinalCost : 0,
+        date: new Date().toISOString(),
+        method: "Bank Transfer",
+      },
+    ]);
+  };
+
+  const handleUpdateInvoicePayment = (id: string, field: keyof Payment, value: any) => {
+    setInvoicePayments((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p))
+    );
+  };
+
+  const handleRemoveInvoicePayment = (id: string) => {
+    setInvoicePayments((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  // Fast Invoice Item Dialog States
+  const [isInvoiceItemDialogOpen, setIsInvoiceItemDialogOpen] = useState(false);
+  const [editingInvoiceItem, setEditingInvoiceItem] = useState<JobOrderItem | null>(null);
+  const [isManualInvoiceItem, setIsManualInvoiceItem] = useState(true);
+  const [invoiceInventoryPopoverOpen, setInvoiceInventoryPopoverOpen] = useState(false);
+  const [invoiceInventorySearch, setInvoiceInventorySearch] = useState("");
+  const [isInvoicePosOpen, setIsInvoicePosOpen] = useState(false);
+
+  const handleOpenInvoiceItemDialog = (item: JobOrderItem | null) => {
+    const serialNumber = ((invoiceItems?.length || 0) + 1).toString();
+    const isRental = invoiceType === "Rental";
+    const newItem: JobOrderItem = item
+      ? { ...item }
+      : {
+          id: uid(),
+          serialNumber,
+          description: "",
+          quantity: 1,
+          price: 0,
+          rentalDays: isRental ? (invoiceRentalDays || 1) : undefined,
+          remark: isRental ? "For Rent" : "Pending",
+          inventoryItemId: undefined,
+        };
+    setEditingInvoiceItem(newItem);
+    setIsManualInvoiceItem(!newItem.inventoryItemId);
+    setIsInvoiceItemDialogOpen(true);
+  };
+
+  const handleSetManualInvoiceItem = (manual: boolean) => {
+    setIsManualInvoiceItem(manual);
+    if (manual && editingInvoiceItem) {
+      setEditingInvoiceItem((prev) =>
+        prev
+          ? {
+              ...prev,
+              description: "",
+              price: 0,
+              inventoryItemId: undefined,
+            }
+          : null
+      );
+    }
+  };
+
+  const handleInvoiceInventoryItemSelect = (invItem: InventoryItem) => {
+    if (editingInvoiceItem) {
+      const isRental = invoiceType === "Rental";
+      setEditingInvoiceItem({
+        ...editingInvoiceItem,
+        description: invItem.name,
+        price: isRental ? (invoiceRentalRatePerDay || 0) : invItem.price,
+        rentalDays: isRental ? (invoiceRentalDays || undefined) : undefined,
+        inventoryItemId: invItem.id,
+      });
+      setInvoiceInventoryPopoverOpen(false);
+    }
+  };
+
+  const handleSaveInvoiceItem = () => {
+    if (!editingInvoiceItem) return;
+    if (!editingInvoiceItem.description?.trim()) {
+      toast({
+        title: "Equipment Description Required",
+        description: "Please provide a description or select an inventory item.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    let newItems = [...invoiceItems];
+    const existingIndex = newItems.findIndex((i) => i.id === editingInvoiceItem.id);
+    if (existingIndex > -1) {
+      newItems[existingIndex] = editingInvoiceItem;
+    } else {
+      newItems.push(editingInvoiceItem);
+    }
+    setInvoiceItems(newItems);
+    toast({ title: `Job Item ${existingIndex > -1 ? "Updated" : "Added"}` });
+    setIsInvoiceItemDialogOpen(false);
+    setEditingInvoiceItem(null);
+  };
+
+  const handleDeleteInvoiceItem = (itemId: string) => {
+    setInvoiceItems((prev) => prev.filter((i) => i.id !== itemId));
+    toast({ title: "Item Removed", variant: "destructive" });
+  };
+
+  const handleConfirmInvoicePosPicks = (picks: SelectedInventoryPick[]) => {
+    const existing = invoiceItems || [];
+    const baseIndex = existing.length;
+    const isRental = invoiceType === "Rental";
+
+    const newItems: JobOrderItem[] = picks.map((p, idx) => ({
+      id: uid(),
+      serialNumber: String(baseIndex + idx + 1),
+      description: p.name,
+      quantity: p.quantity,
+      price: isRental ? (invoiceRentalRatePerDay || 0) : (p.price || 0),
+      rentalDays: isRental ? (invoiceRentalDays || 1) : undefined,
+      remark: isRental ? "For Rent" : "Pending",
+      inventoryItemId: p.inventoryItemId || null,
+    }));
+
+    setInvoiceItems([...existing, ...newItems]);
+    setIsInvoicePosOpen(false);
+    toast({
+      title: "Items Added",
+      description: isRental
+        ? `Added ${newItems.length} rental item(s). Defaulted rate to ${currency}${invoiceRentalRatePerDay || 0}; you can adjust if needed.`
+        : `Added ${newItems.length} item(s) from inventory catalog.`,
+    });
+  };
+
+  // Open Fast Invoice Modal (Create New)
+  const handleOpenInvoiceModal = () => {
+    setEditingInvoiceId(null);
+    const today = new Date().toISOString().split("T")[0];
+    const initialNo = generateNewJobNumber("", today);
+    setInvoiceType("Order");
+    setInvoiceNumber(initialNo);
+    setInvoiceCustomerId("");
+    setInvoiceCustomerName("");
+    setInvoiceCustomerAddress("");
+    setInvoiceContactPerson("");
+    setInvoicePoNumber("");
+    setInvoiceCustomerSearch("");
+    setInvoiceDescription("Completed Workshop Job / Delivered Service");
+    setInvoiceGeneralRemark("Completed and delivered to client.");
+    setInvoiceDate(today);
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    setInvoiceDeadline(d.toISOString().split("T")[0]);
+    setInvoicePaymentStatus("Unpaid");
+    setInvoicePayments([]);
+    setInvoiceIsDirectAmount(true);
+    setInvoiceFinalCost("");
+    setInvoiceItems([]);
+    setInvoiceDocuments([]);
+    setInvoiceRentalDays(1);
+    setInvoiceRentalStartDate(today);
+    setInvoiceRentalEndDate(today);
+    setInvoiceRentalRatePerDay(0);
+    setInvoiceRentalCharges([]);
+    setIsInvoiceModalOpen(true);
+  };
+
+  // Open Fast Invoice Modal in Edit Mode
+  const handleEditInvoice = (inv: JobOrder) => {
+    setEditingInvoiceId(inv.id);
+    setInvoiceType(inv.type || "Order");
+    setInvoiceNumber(inv.jobOrderNumber || "");
+    setInvoiceCustomerId(inv.customerId || "");
+    setInvoiceCustomerName(inv.customerName || "");
+    setInvoiceCustomerAddress(inv.customerAddress || "");
+    setInvoiceContactPerson(inv.contactPerson || "");
+    setInvoicePoNumber(inv.poNumber || "");
+    setInvoiceCustomerSearch(inv.customerName || "");
+    setInvoiceDescription((inv as any).description || inv.generalRemark || "Completed Workshop Job / Delivered Service");
+    setInvoiceGeneralRemark(inv.generalRemark || "Completed and delivered to client.");
+    setInvoiceDate(inv.date ? inv.date.split("T")[0] : new Date().toISOString().split("T")[0]);
+    setInvoiceDeadline(inv.deadline ? inv.deadline.split("T")[0] : "");
+    setInvoicePaymentStatus(inv.paymentStatus || "Unpaid");
+    setInvoicePayments(inv.payments || []);
+    const hasItems = (inv.items || []).length > 0;
+    const isDirect = !hasItems || (inv.finalCost !== undefined && inv.finalCost > 0 && inv.items?.length === 0);
+    setInvoiceIsDirectAmount(isDirect);
+    setInvoiceFinalCost(inv.finalCost || "");
+    setInvoiceItems(inv.items || []);
+    setInvoiceDocuments(inv.requestDocuments || (inv as any).jobOrderDocuments || []);
+    setInvoiceRentalDays(inv.rentalDays || 1);
+    setInvoiceRentalStartDate(inv.rentalStartDate ? inv.rentalStartDate.split("T")[0] : "");
+    setInvoiceRentalEndDate(inv.rentalEndDate ? inv.rentalEndDate.split("T")[0] : "");
+    setInvoiceRentalRatePerDay(inv.rentalRatePerDay || (inv.items && inv.items[0]?.price) || 0);
+    setInvoiceRentalCharges(inv.rentalCharges || []);
+    setIsInvoiceModalOpen(true);
+  };
+
+  // =========================================================================
+  // FORM STATES: VERBAL EXPENSE (Matching Requisition Form in requests/page.tsx)
+  // =========================================================================
+  const [expensePurchaseNumber, setExpensePurchaseNumber] = useState<string>("");
+  const [expenseRequestAssociation, setExpenseRequestAssociation] = useState<string>("GENERAL_EXPENSE");
+  const [expenseJobOrderId, setExpenseJobOrderId] = useState<string>("");
+  const [expenseVendorId, setExpenseVendorId] = useState<string>("");
+  const [expenseVendorName, setExpenseVendorName] = useState<string>("");
+  const [expenseVendorAddress, setExpenseVendorAddress] = useState<string>("");
+  const [expenseApprovedById, setExpenseApprovedById] = useState<string>("");
+  const [expenseAssignToId, setExpenseAssignToId] = useState<string>("");
+  const [expenseRequestingForId, setExpenseRequestingForId] = useState<string>("");
+  const [expenseCategoryId, setExpenseCategoryId] = useState<string>("");
+  const [expenseDescription, setExpenseDescription] = useState<string>("");
+  const [expenseDate, setExpenseDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [expensePaymentMethod, setExpensePaymentMethod] = useState<string>("Bank Transfer");
+  const [expenseIsDirectAmount, setExpenseIsDirectAmount] = useState<boolean>(true);
+  const [expenseTotalCost, setExpenseTotalCost] = useState<number | "">("");
+  const [expenseItems, setExpenseItems] = useState<RequestItem[]>([]);
+  const [expensePaymentStatus, setExpensePaymentStatus] = useState<PaymentStatus>("Unpaid");
+  const [expensePayments, setExpensePayments] = useState<Payment[]>([]);
+  const [expensePostToLedger, setExpensePostToLedger] = useState<boolean>(true);
+  const [expensePostToOpsAccount, setExpensePostToOpsAccount] = useState<boolean>(true);
+  const [isSubmittingExpense, setIsSubmittingExpense] = useState(false);
+  const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
+
+  // Generate / refresh Purchase number
+  const handleRefreshPurchaseNumber = () => {
+    setExpensePurchaseNumber(generateNewPurchaseNumber());
+  };
+
+  // Verbal Expense Item Dialog States
+  const [isExpenseItemDialogOpen, setIsExpenseItemDialogOpen] = useState(false);
+  const [editingExpenseItem, setEditingExpenseItem] = useState<RequestItem | null>(null);
+  const [isManualExpenseItem, setIsManualExpenseItem] = useState(true);
+  const [expenseInventoryPopoverOpen, setExpenseInventoryPopoverOpen] = useState(false);
+  const [expenseInventorySearch, setExpenseInventorySearch] = useState("");
+  const [expenseItemTotalPrice, setExpenseItemTotalPrice] = useState<number>(0);
+
+  const handleOpenExpenseItemDialog = (item: RequestItem | null) => {
+    const newItem: RequestItem = item
+      ? { ...item }
+      : {
+          id: uid(),
+          name: "",
+          quantity: 1,
+          price: 0,
+          inventoryItemId: null,
+        };
+    setEditingExpenseItem(newItem);
+    setExpenseItemTotalPrice((newItem.price || 0) * (newItem.quantity || 1));
+    setIsManualExpenseItem(!newItem.inventoryItemId);
+    setIsExpenseItemDialogOpen(true);
+  };
+
+  const handleSetManualExpenseItem = (manual: boolean) => {
+    setIsManualExpenseItem(manual);
+    if (manual && editingExpenseItem) {
+      setEditingExpenseItem((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: "",
+              price: 0,
+              inventoryItemId: null,
+            }
+          : null
+      );
+      setExpenseItemTotalPrice(0);
+    }
+  };
+
+  const handleExpenseInventoryItemSelect = (itemId: string) => {
+    const inv = (inventory || []).find((i) => i.id === itemId);
+    if (inv && editingExpenseItem) {
+      const updated = {
+        ...editingExpenseItem,
+        name: inv.name,
+        price: inv.price,
+        inventoryItemId: inv.id,
+      };
+      setEditingExpenseItem(updated);
+      setExpenseItemTotalPrice(inv.price * (updated.quantity || 1));
+      setExpenseInventoryPopoverOpen(false);
+    }
+  };
+
+  const handleExpenseUnitPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newPrice = parseFloat(e.target.value) || 0;
+    if (editingExpenseItem) {
+      setEditingExpenseItem((prev) => (prev ? { ...prev, price: newPrice } : null));
+      setExpenseItemTotalPrice(newPrice * (editingExpenseItem.quantity || 1));
+    }
+  };
+
+  const handleExpenseQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newQty = parseInt(e.target.value, 10) || 0;
+    if (editingExpenseItem) {
+      setEditingExpenseItem((prev) => (prev ? { ...prev, quantity: newQty } : null));
+      setExpenseItemTotalPrice(newQty * (editingExpenseItem.price || 0));
+    }
+  };
+
+  const handleExpenseTotalPriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newTotal = parseFloat(e.target.value) || 0;
+    setExpenseItemTotalPrice(newTotal);
+    if (editingExpenseItem?.quantity && editingExpenseItem.quantity > 0) {
+      const newPrice = newTotal / editingExpenseItem.quantity;
+      setEditingExpenseItem((prev) => (prev ? { ...prev, price: parseFloat(newPrice.toFixed(2)) } : null));
+    }
+  };
+
+  const handleSaveExpenseItem = () => {
+    if (!editingExpenseItem) return;
+    if (!editingExpenseItem.name?.trim()) {
+      toast({
+        title: "Item Name Required",
+        description: "Please provide a name or select an item from inventory.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    let updatedItems = [...expenseItems];
+    const existingIndex = updatedItems.findIndex((i) => i.id === editingExpenseItem.id);
+    if (existingIndex > -1) {
+      updatedItems[existingIndex] = editingExpenseItem;
+    } else {
+      updatedItems.push(editingExpenseItem);
+    }
+    setExpenseItems(updatedItems);
+    const isFromStockItem = expenseRequestAssociation === "FROM_STOCK";
+    const newTotalItem = isFromStockItem ? 0 : updatedItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    setExpenseTotalCost(newTotalItem);
+    setIsExpenseItemDialogOpen(false);
+    setEditingExpenseItem(null);
+  };
+
+  const handleDeleteExpenseItem = (itemId: string) => {
+    setExpenseItems((prev) => {
+      const updated = prev.filter((i) => i.id !== itemId);
+      const isFromStockItem = expenseRequestAssociation === "FROM_STOCK";
+      const newTotalItem = isFromStockItem ? 0 : updated.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+      setExpenseTotalCost(newTotalItem);
+      return updated;
+    });
+    toast({ title: "Item Removed", variant: "destructive" });
+  };
+
+  const handleConfirmPosPicks = (picks: SelectedInventoryPick[]) => {
+    const isFromStock = expenseRequestAssociation === "FROM_STOCK";
+    const existing = expenseItems || [];
+    const newItems: RequestItem[] = picks.map((p) => ({
+      id: uid(),
+      name: p.name,
+      quantity: p.quantity,
+      price: isFromStock ? 0 : (p.price || 0),
+      inventoryItemId: p.inventoryItemId,
+    }));
+
+    const merged = [...existing];
+    newItems.forEach((newItem) => {
+      const idx = merged.findIndex(
+        (m) => m.inventoryItemId && m.inventoryItemId === newItem.inventoryItemId
+      );
+      if (idx > -1) {
+        merged[idx] = {
+          ...merged[idx],
+          quantity: (merged[idx].quantity || 1) + newItem.quantity,
+          price: isFromStock ? 0 : (newItem.price || merged[idx].price || 0),
+        };
+      } else {
+        merged.push(newItem);
+      }
+    });
+
+    setExpenseItems(merged);
+    const newTotal = isFromStock ? 0 : merged.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    setExpenseTotalCost(newTotal);
+    setIsInventoryPosOpen(false);
+    toast({
+      title: isFromStock ? "Items Picked from Stock" : "Restock Items Selected",
+      description: `Added ${picks.length} inventory item(s) to request.`,
+    });
+  };
+
+  // Payment History Handlers for Requisition Form
+  const handleAddExpensePayment = () => {
+    const totalAmount = expenseIsDirectAmount
+      ? Number(expenseTotalCost) || 0
+      : expenseItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    setExpensePayments((prev) => [
+      ...prev,
+      {
+        id: uid(),
+        amount: prev.length === 0 ? totalAmount : 0,
+        date: new Date().toISOString(),
+        method: paymentTypes[0]?.name || "Bank Transfer",
+      },
+    ]);
+  };
+
+  const handleUpdateExpensePayment = (id: string, field: keyof Payment, val: any) => {
+    setExpensePayments((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, [field]: val } : p))
+    );
+  };
+
+  const handleRemoveExpensePayment = (id: string) => {
+    setExpensePayments((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  // Open Verbal Expense Modal (Create New)
+  const handleOpenVerbalExpenseModal = () => {
+    setEditingExpenseId(null);
+    setExpensePurchaseNumber(generateNewPurchaseNumber());
+    setExpenseRequestAssociation("GENERAL_EXPENSE");
+    setExpenseJobOrderId("");
+    setExpenseVendorId("");
+    setExpenseVendorName("");
+    setExpenseVendorAddress("");
+    setExpenseVendorSearch("");
+    const managerUser = users.find(
+      (u) =>
+        u.department?.toLowerCase().includes("manage") ||
+        u.department?.toLowerCase().includes("admin") ||
+        u.name.toLowerCase().includes("boss")
+    );
+    setExpenseApprovedById("");
+    setExpenseAssignToId("");
+    setExpenseRequestingForId(loggedInUser?.id || "");
+    setExpenseCategoryId("");
+    setExpenseDescription("");
+    setExpenseDate(new Date().toISOString().split("T")[0]);
+    setExpensePaymentMethod("Bank Transfer");
+    setExpenseIsDirectAmount(true);
+    setExpenseTotalCost("");
+    setExpenseItems([]);
+    setExpensePostToLedger(true);
+    setExpensePostToOpsAccount(true);
+    setExpenseApprovalMode("PENDING_APPROVAL");
+    setExpensePaymentStatus("Unpaid");
+    setExpensePayments([]);
+    setExpenseDocuments([]);
+    setIsVerbalExpenseModalOpen(true);
+  };
+
+  // Open Fast Request Modal in Edit Mode
+  const handleEditExpense = (exp: Request) => {
+    setEditingExpenseId(exp.id);
+    setExpensePurchaseNumber(exp.purchaseOrderNumber || "");
+
+    const reqAssoc = exp.requestAssociation ||
+      (exp.jobOrderId === "FROM_STOCK" || exp.isStockRequisition ? "FROM_STOCK" :
+       exp.jobOrderId === "FOR_STOCK" || exp.isPurchaseForStock ? "FOR_STOCK" : "GENERAL_EXPENSE");
+    const realJobId = (exp.jobOrderId && exp.jobOrderId !== "FROM_STOCK" && exp.jobOrderId !== "FOR_STOCK" && exp.jobOrderId !== "GENERAL_EXPENSE")
+      ? exp.jobOrderId
+      : "";
+
+    setExpenseRequestAssociation(reqAssoc);
+    setExpenseJobOrderId(realJobId);
+    setExpenseVendorId(exp.vendorId || "");
+    setExpenseVendorName(exp.vendorName || "");
+    setExpenseVendorAddress(exp.vendorAddress || "");
+    setExpenseVendorSearch(exp.vendorName || "");
+    setExpenseApprovedById(exp.approvedById || "");
+    setExpenseAssignToId(exp.assignedToIds?.[0] || "");
+    setExpenseRequestingForId(exp.requestedById || "");
+    setExpenseCategoryId(exp.expenseCategoryId || "");
+    setExpenseDescription(
+      exp.description
+        ?.replace(/\[PENDING VERBAL APPROVAL\]/gi, "")
+        ?.replace(/\[FAST REQUEST FULFILLED\]/gi, "")
+        ?.trim() || ""
+    );
+    setExpenseDate(exp.date ? exp.date.split("T")[0] : new Date().toISOString().split("T")[0]);
+    setExpensePaymentMethod(exp.payments?.[0]?.method || "Bank Transfer");
+    const hasItems = (exp.items || []).length > 0 && !(exp.items?.length === 1 && exp.items[0]?.name === exp.description);
+    setExpenseIsDirectAmount(!hasItems);
+    setExpenseTotalCost(exp.totalCost || "");
+    setExpenseItems(exp.items || []);
+    setExpensePostToLedger(false);
+    setExpensePostToOpsAccount(false);
+    setExpenseApprovalMode(exp.status === "Pending" ? "PENDING_APPROVAL" : "ALREADY_APPROVED");
+    setExpensePaymentStatus(exp.paymentStatus || "Fully Paid");
+    setExpensePayments(exp.payments || []);
+    setExpenseDocuments(exp.requestDocuments || []);
+    setIsVerbalExpenseModalOpen(true);
+  };
+
+  // Manager Users for approvals and internal chat messaging
+  const managerUsers = useMemo(() => {
+    const managers = (users || []).filter(
+      (u) =>
+        u.department?.toLowerCase().includes("owner") ||
+        u.department?.toLowerCase().includes("admin") ||
+        u.department?.toLowerCase().includes("manage") ||
+        u.name.toLowerCase().includes("boss")
+    );
+    return managers.length > 0 ? managers : (users || []);
+  }, [users]);
+
+  // Customer quick creation handler
+  const handleSaveNewCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCustomerName.trim()) {
+      toast({ title: "Name Required", description: "Customer name cannot be empty.", variant: "destructive" });
+      return;
+    }
+    try {
+      const custId = `cust_${Date.now()}`;
+      await addCustomer({
+        name: newCustomerName.trim(),
+        email: newCustomerEmail.trim() || null,
+        phone: newCustomerPhone.trim() || null,
+        address: newCustomerAddress.trim() || null,
+      });
+      setInvoiceCustomerId(custId);
+      setInvoiceCustomerName(newCustomerName.trim());
+      setInvoiceCustomerAddress(newCustomerAddress.trim());
+      const updatedJobNum = generateNewJobNumber(newCustomerName.trim(), invoiceDate);
+      setInvoiceNumber(updatedJobNum);
+      setIsNewCustomerDialogOpen(false);
+      setCustomerPopoverOpen(false);
+      setNewCustomerName("");
+      setNewCustomerEmail("");
+      setNewCustomerPhone("");
+      setNewCustomerAddress("");
+      toast({ title: "Customer Created", description: `"${newCustomerName}" was added and selected.` });
+    } catch (err: any) {
+      toast({ title: "Failed to Create Customer", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // Supplier quick creation handler
+  const handleSaveNewSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSupplierName.trim()) {
+      toast({ title: "Name Required", description: "Supplier name cannot be empty.", variant: "destructive" });
+      return;
+    }
+    try {
+      const suppId = `supp_${Date.now()}`;
+      await addSupplier({
+        name: newSupplierName.trim(),
+        email: newSupplierEmail.trim() || null,
+        phone: newSupplierPhone.trim() || null,
+        address: newSupplierAddress.trim() || null,
+      });
+      setExpenseVendorId(suppId);
+      setExpenseVendorName(newSupplierName.trim());
+      setExpenseVendorAddress(newSupplierAddress.trim());
+      setIsNewSupplierDialogOpen(false);
+      setVendorPopoverOpen(false);
+      setNewSupplierName("");
+      setNewSupplierEmail("");
+      setNewSupplierPhone("");
+      setNewSupplierAddress("");
+      toast({ title: "Supplier Created", description: `"${newSupplierName}" was added and selected.` });
+    } catch (err: any) {
+      toast({ title: "Failed to Create Supplier", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // File uploads for Fast Invoice creation form
+  const handleInvoiceFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+    setIsUploadingInvoiceDoc(true);
+    try {
+      const uploaded: DocumentReference[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const folder = "job_order_documents";
+        await uploadFile(loggedInUser.businessId, folder, file, () => {});
+        uploaded.push({ path: `${folder}/${file.name}`, isPrivate: false });
+      }
+      setInvoiceDocuments((prev) => [...prev, ...uploaded]);
+      toast({ title: "Document(s) Attached", description: `${files.length} file(s) attached to this invoice.` });
+    } catch (err: any) {
+      toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsUploadingInvoiceDoc(false);
+      if (e.target) e.target.value = "";
+    }
+  };
+
+  // File uploads for Verbal Expense creation form
+  const handleExpenseFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+    setIsUploadingExpenseDoc(true);
+    try {
+      const uploaded: DocumentReference[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const folder = "request_documents";
+        await uploadFile(loggedInUser.businessId, folder, file, () => {});
+        uploaded.push({ path: `${folder}/${file.name}`, isPrivate: false });
+      }
+      setExpenseDocuments((prev) => [...prev, ...uploaded]);
+      toast({ title: "Receipt(s) Attached", description: `${files.length} receipt/voucher file(s) attached.` });
+    } catch (err: any) {
+      toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsUploadingExpenseDoc(false);
+      if (e.target) e.target.value = "";
+    }
+  };
+
+  // Document upload modal for existing records
+  const handleOpenUploadJobDoc = (inv: JobOrder) => {
+    setUploadTargetJobOrder(inv);
+    setUploadTargetRequest(null);
+    setIsUploadDialogOpen(true);
+  };
+
+  const handleOpenUploadExpenseDoc = (exp: Request) => {
+    setUploadTargetRequest(exp);
+    setUploadTargetJobOrder(null);
+    setIsUploadDialogOpen(true);
+  };
+
+  const handleUploadComplete = async (uploadedPaths: DocumentReference[]) => {
+    if (uploadTargetJobOrder) {
+      const updatedDocs = [...(uploadTargetJobOrder.requestDocuments || []), ...uploadedPaths];
+      await updateJobOrder(uploadTargetJobOrder.id, { requestDocuments: updatedDocs });
+      toast({ title: "Upload Successful", description: "Documents attached to Invoice & Job Order." });
+      setUploadTargetJobOrder(null);
+    } else if (uploadTargetRequest) {
+      const updatedDocs = [...(uploadTargetRequest.requestDocuments || []), ...uploadedPaths];
+      await updateRequest(uploadTargetRequest.id, { requestDocuments: updatedDocs });
+      toast({ title: "Upload Successful", description: "Documents attached to Requisition Voucher." });
+      setUploadTargetRequest(null);
+    }
+    setIsUploadDialogOpen(false);
+  };
+
+  // Internal Chat Messaging (Writes to Firestore collection 'chatMessages')
+  const handleSendInternalChatMessage = async (receiverId: string, content: string) => {
+    if (!loggedInUser || !receiverId || !content.trim()) return;
+    try {
+      await addDoc(collection(db, "chatMessages"), {
+        senderId: loggedInUser.id,
+        receiverId: receiverId,
+        content: content,
+        timestamp: new Date().toISOString(),
+        isRead: false,
+        businessId: loggedInUser.businessId,
+        attachments: [],
+      });
+      const recipient = users.find((u) => u.id === receiverId)?.name || "Manager";
+      toast({
+        title: "Sent via Internal Chat!",
+        description: `Delivered directly to ${recipient}'s inbox in this application.`,
+      });
+    } catch (err: any) {
+      console.error("Internal chat error:", err);
+      toast({
+        title: "Chat Send Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Open Sharing Hub for Invoices
+  const handleOpenShareInvoice = (inv: JobOrder) => {
+    setInvoiceToShare(inv);
+    setSelectedJobOrder(inv);
+    setSelectedBossForInvoiceChat(managerUsers[0]?.id || "");
+    setIsShareInvoiceModalOpen(true);
+  };
+
+  // Open Sharing Hub for Verbal Expenses
+  const handleOpenShareExpense = (exp: Request) => {
+    setExpenseToShare(exp);
+    setSelectedExpense(exp);
+    setSelectedBossForExpenseChat(managerUsers[0]?.id || "");
+    setIsShareExpenseModalOpen(true);
+  };
+
+  // Open Confirm Bank Alert Modal
+  const handleOpenConfirmAlert = (inv: JobOrder) => {
+    setSelectedJobOrder(inv);
+    const total =
+      inv.finalCost && inv.finalCost > 0
+        ? inv.finalCost
+        : (inv.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+    const alreadyPaid = (inv.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceRemaining = Math.max(0, total - alreadyPaid);
+
+    setConfirmAlertAmount(balanceRemaining > 0 ? balanceRemaining : total);
+    setConfirmAlertDate(new Date().toISOString().split("T")[0]);
+    setConfirmAlertBank("Main Company Account");
+    setIsConfirmAlertModalOpen(true);
+  };
+
+  // Handle selecting an existing job order from registry
+  const handleSelectExistingJobOrder = async (job: JobOrder) => {
+    try {
+      setIsFacilitatingJobOrder(true);
+      // Mark as Completed and bring to desk (isDeskItem: true, isTreated: false so it appears under awaiting bank alert)
+      await updateJobOrder(job.id, {
+        status: "Completed",
+        isTreated: false,
+        isDeskItem: true,
+        deskOrigin: "REGISTRY_IMPORT",
+      });
+
+      const updatedJob: JobOrder = {
+        ...job,
+        status: "Completed",
+        isTreated: false,
+        isDeskItem: true,
+        deskOrigin: "REGISTRY_IMPORT",
+      };
+
+      setSelectedJobOrder(updatedJob);
+      setIsSelectExistingJobOrderModalOpen(false);
+      // Immediately open the Boss Alert Follow Up (Bank Alert Confirmation) Prompt modal
+      setIsBossInquiryModalOpen(true);
+
+      toast({
+        title: "Job Order Completed & Brought to Desk",
+        description: `Job Order #${job.jobOrderNumber || job.id.substring(0, 8)} marked Completed and brought to desk. Credit alert verification message is ready to send to your boss.`,
+      });
+    } catch (error: any) {
+      console.error("Error facilitating existing job order:", error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to facilitate existing job order.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFacilitatingJobOrder(false);
+    }
+  };
+
+  // Handle selecting an existing request from registry
+  const handleSelectExistingRequest = async (req: Request) => {
+    try {
+      setIsFacilitatingRequest(true);
+      // Bring to desk (isDeskItem: true, isTreated: false)
+      await updateRequest(req.id, {
+        isTreated: false,
+        isDeskItem: true,
+        deskOrigin: "REGISTRY_IMPORT",
+      });
+
+      const updatedReq: Request = {
+        ...req,
+        isTreated: false,
+        isDeskItem: true,
+        deskOrigin: "REGISTRY_IMPORT",
+      };
+
+      setIsSelectExistingRequestModalOpen(false);
+      // Immediately open the Share / Boss Approval dialog
+      handleOpenShareExpense(updatedReq);
+
+      toast({
+        title: "Request Brought to Desk",
+        description: `Request #${req.purchaseOrderNumber || req.id.substring(0, 8)} brought to desk. Ready to inform admin for approval.`,
+      });
+    } catch (error: any) {
+      console.error("Error facilitating existing request:", error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to facilitate existing request.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFacilitatingRequest(false);
+    }
+  };
+
+  // Open Verbal Approval Modal for pending expenses
+  const handleOpenVerbalApproval = (exp: Request) => {
+    setExpenseToApprove(exp);
+    const defaultManager = managerUsers[0]?.id || (users[0]?.id || "");
+    setVerbalApproverId(exp.approvedById || defaultManager);
+    setVerbalDisbursalMethod(exp.payments?.[0]?.method || "Bank Transfer");
+    setVerbalDisbursalDate(new Date().toISOString().split("T")[0]);
+    setVerbalPostToLedger(true);
+    setVerbalPostToOps(true);
+
+    const total =
+      exp.totalCost || (exp.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    const alreadyPaid = (exp.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceRemaining = Math.max(0, total - alreadyPaid);
+
+    setVerbalApprovedAmount(balanceRemaining > 0 ? balanceRemaining : total);
+    setIsVerbalApprovalModalOpen(true);
+  };
+
+  // Execute Verbal Approval & Disbursal
+  const handleGrantVerbalApproval = async () => {
+    if (!expenseToApprove || !verbalApproverId) {
+      toast({ title: "Approver Required", description: "Please select which authority gave verbal consent.", variant: "destructive" });
+      return;
+    }
+    const isFromStock =
+      expenseToApprove.requestAssociation === "FROM_STOCK" ||
+      expenseToApprove.jobOrderId === "FROM_STOCK" ||
+      Boolean(expenseToApprove.isStockRequisition);
+    const enteredAmount = Number(verbalApprovedAmount);
+    if (!isFromStock && (!enteredAmount || enteredAmount <= 0)) {
+      toast({ title: "Valid Amount Required", description: "Please specify the amount approved/disbursed for this installment.", variant: "destructive" });
+      return;
+    }
+
+    setIsApprovingVerbal(true);
+    try {
+      const approver = users.find((u) => u.id === verbalApproverId);
+      const approverName = approver ? approver.name : "Manager / Boss";
+      const totalCost =
+        expenseToApprove.totalCost || (expenseToApprove.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+      const alreadyPaid = (expenseToApprove.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const newTotalPaid = isFromStock ? 0 : alreadyPaid + enteredAmount;
+      const isFullySettled = isFromStock ? true : (newTotalPaid >= totalCost && totalCost > 0);
+      const newPaymentStatus = (isFromStock ? "—" : (isFullySettled ? "Fully Paid" : "Partially Paid")) as PaymentStatus;
+
+      const updatedApprovals = [
+        ...(expenseToApprove.approvals || []),
+        {
+          userId: verbalApproverId,
+          userName: isFromStock
+            ? `${approverName} (Stock Request Approval)`
+            : `${approverName} (Verbal Request - ${isFullySettled ? "Full Settlement" : "Part Payment"})`,
+          date: new Date().toISOString(),
+        },
+      ];
+
+      const newPayment: Payment = {
+        id: uid(),
+        amount: enteredAmount,
+        date: new Date(verbalDisbursalDate).toISOString(),
+        method: verbalDisbursalMethod,
+      };
+
+      const updatedPayments = isFromStock
+        ? (expenseToApprove.payments || [])
+        : [...(expenseToApprove.payments || []), newPayment];
+
+      await updateRequest(expenseToApprove.id, {
+        status: "Approved",
+        paymentStatus: newPaymentStatus,
+        approvedById: verbalApproverId,
+        approvals: updatedApprovals,
+        payments: updatedPayments,
+        isTreated: isFullySettled,
+        treatedAt: isFullySettled ? new Date().toISOString() : undefined,
+        isDeskItem: true,
+        description: isFromStock
+          ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
+            ` (Approved by: ${approverName} via verbal consent)`
+          : (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", isFullySettled ? "[FAST REQUEST FULFILLED]" : "[FAST REQUEST PARTIALLY FULFILLED]") || "") +
+            ` (Approved ${currency}${enteredAmount.toLocaleString()} by: ${approverName} via verbal request)`,
+      });
+
+      if (!isFromStock && verbalPostToLedger) {
+        await addGeneralJournalLedgerEntry({
+          purchaseOrderNumber: expenseToApprove.purchaseOrderNumber || `PO-${expenseToApprove.id}`,
+          requestedById: expenseToApprove.requestedById || loggedInUser?.id || "accountant",
+          date: new Date(verbalDisbursalDate).toISOString(),
+          status: isFullySettled ? "Completed" : "Approved",
+          paymentStatus: newPaymentStatus,
+          payments: updatedPayments,
+          items: expenseToApprove.items || [],
+          totalCost: enteredAmount, // record exact installment amount disbursed
+          description: `Verbal Request (${isFullySettled ? "Full Settlement" : "Part Payment"}): ${expenseToApprove.description} (Approved by: ${approverName})`,
+          expenseCategoryName: expenseToApprove.expenseCategoryName || "Operating Expense",
+          manualEntryCategory: "operating",
+        });
+      }
+
+      if (!isFromStock && verbalPostToOps) {
+        await addOperationsTransaction({
+          date: new Date(verbalDisbursalDate).toISOString(),
+          description: `Disbursed (${isFullySettled ? "Full" : "Part"}): ${expenseToApprove.expenseCategoryName || "Expense"} - ${expenseToApprove.purchaseOrderNumber || ""} (${expenseToApprove.vendorName || "Vendor"})`,
+          amount: enteredAmount, // record exact installment amount disbursed
+          type: "Inflow",
+          userId: loggedInUser?.id || "accountant",
+        });
+      }
+
+      toast({
+        title: isFromStock
+          ? "Stock Request Approved & Fulfilled!"
+          : isFullySettled
+          ? "Fast Request Approved & Fully Fulfilled!"
+          : "Part Payment Approved & Disbursed!",
+        description: isFromStock
+          ? `Approved by ${approverName}. Inventory items are ready for release.`
+          : isFullySettled
+          ? `Request #${expenseToApprove.purchaseOrderNumber} settled in full (${currency} ${enteredAmount.toLocaleString()}). 48-Hour vanish countdown started.`
+          : `Disbursed installment of ${currency} ${enteredAmount.toLocaleString()}. Remaining balance: ${currency} ${Math.max(0, totalCost - newTotalPaid).toLocaleString()}. Request remains active on desk.`,
+      });
+      setIsVerbalApprovalModalOpen(false);
+      const updatedExpenseRecord: Request = {
+        ...expenseToApprove,
+        status: "Approved",
+        paymentStatus: newPaymentStatus,
+        approvals: updatedApprovals,
+        payments: updatedPayments,
+        approvedById: verbalApproverId,
+        isTreated: isFullySettled,
+        description: isFromStock
+          ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
+            ` (Approved by: ${approverName} via verbal consent)`
+          : (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", isFullySettled ? "[FAST REQUEST FULFILLED]" : "[FAST REQUEST PARTIALLY FULFILLED]") || "") +
+            ` (Approved ${currency}${enteredAmount.toLocaleString()} by: ${approverName} via verbal request)`,
+      };
+      setExpenseToShare(updatedExpenseRecord);
+      setSelectedExpense(updatedExpenseRecord);
+      setSelectedBossForExpenseChat(managerUsers[0]?.id || "");
+      setIsShareExpenseModalOpen(true);
+      setExpenseToApprove(null);
+    } catch (err: any) {
+      toast({ title: "Approval Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsApprovingVerbal(false);
+    }
+  };
+
+  // Manual Toggle / Close Out for Invoices & Job Orders
+  const handleToggleTreatedJobOrder = async (inv: JobOrder) => {
+    const isCurrentlyTreated = (inv as any).isTreated === true || inv.paymentStatus === "Fully Paid";
+    const newTreated = !isCurrentlyTreated;
+    try {
+      await updateJobOrder(inv.id, {
+        isTreated: newTreated,
+        treatedAt: newTreated ? new Date().toISOString() : undefined,
+        ...(newTreated && inv.paymentStatus !== "Fully Paid" ? { paymentStatus: "Fully Paid" } : {}),
+      });
+      toast({
+        title: newTreated ? "Invoice Closed Out" : "Invoice Restored to Desk",
+        description: newTreated
+          ? `Invoice #${inv.jobOrderNumber || inv.id} closed out. It will vanish permanently from this desk after 48 hours (retained forever in Job Orders).`
+          : `Invoice #${inv.jobOrderNumber || inv.id} restored to active desk queue.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Update Failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // Manual Toggle / Close Out for Verbal Expenses & Requests
+  const handleToggleTreatedRequest = async (exp: Request) => {
+    const isCurrentlyTreated = (exp as any).isTreated === true || exp.status === "Completed";
+    const newTreated = !isCurrentlyTreated;
+    try {
+      await updateRequest(exp.id, {
+        isTreated: newTreated,
+        treatedAt: newTreated ? new Date().toISOString() : undefined,
+        ...(newTreated && exp.status === "Pending" ? { status: "Approved" } : {}),
+      });
+      toast({
+        title: newTreated ? "Expense Closed Out" : "Expense Restored to Desk",
+        description: newTreated
+          ? `Expense #${exp.purchaseOrderNumber || exp.id} closed out. It will vanish permanently from this desk after 48 hours (retained forever in Requisitions).`
+          : `Expense #${exp.purchaseOrderNumber || exp.id} restored to active desk queue.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Update Failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // =========================================================================
+  // SUBMISSIONS
+  // =========================================================================
+
+  // Save Fast Invoice & Job Order
+  const handleSaveInvoice = async () => {
+    if (!invoiceCustomerName.trim()) {
+      toast({
+        title: "Customer Required",
+        description: "Please specify or select the customer for this invoice.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const isRental = invoiceType === "Rental";
+    const defaultDays = (invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1;
+    const baseEquipmentSubtotal = invoiceItems.reduce(
+      (acc, it) => {
+        const itemDays = (it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays;
+        return acc + (it.price || 0) * (it.quantity || 1) * (isRental ? itemDays : 1);
+      },
+      0
+    );
+    const equipmentSubtotal = (invoiceItems.length === 0 && isRental && invoiceRentalRatePerDay > 0)
+      ? invoiceRentalRatePerDay * defaultDays
+      : baseEquipmentSubtotal;
+    const rentalChargesTotal = isRental
+      ? (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
+      : 0;
+
+    const calculatedTotal = invoiceIsDirectAmount
+      ? Number(invoiceFinalCost) || 0
+      : isRental
+      ? equipmentSubtotal + rentalChargesTotal
+      : invoiceItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+
+    if (calculatedTotal <= 0) {
+      toast({
+        title: "Amount Required",
+        description: "Please enter a valid amount or add items with prices.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSubmittingInvoice(true);
+    try {
+      let targetCustId = invoiceCustomerId;
+      if (!targetCustId) {
+        const found = (customers || []).find(
+          (c) => (c?.name || "").toLowerCase() === invoiceCustomerName.trim().toLowerCase()
+        );
+        if (found) {
+          targetCustId = found.id;
+        } else {
+          targetCustId = `cust_${Date.now()}`;
+          await addCustomer({
+            name: invoiceCustomerName.trim(),
+            address: invoiceCustomerAddress.trim() || null,
+            phone: null,
+            email: null,
+          });
+        }
+      }
+
+      const formattedItems: JobOrderItem[] = invoiceIsDirectAmount
+        ? [
+            {
+              id: uid(),
+              serialNumber: "1",
+              description: invoiceDescription || "Completed Service / Delivered Job",
+              quantity: 1,
+              remark: "Delivered",
+              price: calculatedTotal,
+              rentalDays: isRental ? ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : undefined) : undefined,
+              isCompleted: true,
+              waybilled: true,
+            },
+          ]
+        : invoiceItems.length > 0
+        ? invoiceItems.map((it, idx) => ({
+            ...it,
+            serialNumber: String(idx + 1),
+            rentalDays: isRental ? ((it.rentalDays && it.rentalDays > 0) ? it.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : undefined)) : undefined,
+            isCompleted: true,
+            waybilled: true,
+          }))
+        : isRental && invoiceRentalRatePerDay > 0
+        ? [
+            {
+              id: uid(),
+              serialNumber: "1",
+              description: invoiceDescription || "Rental Equipment",
+              quantity: 1,
+              remark: "For Rent",
+              price: invoiceRentalRatePerDay,
+              rentalDays: (invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : undefined,
+              isCompleted: true,
+              waybilled: true,
+            },
+          ]
+        : [];
+
+      let finalJobNumber = invoiceNumber;
+      if (!finalJobNumber || finalJobNumber.includes("-CUST-")) {
+        finalJobNumber = generateNewJobNumber(invoiceCustomerName, invoiceDate);
+      }
+
+      const cleanItems = formattedItems.map(it => {
+        const clean: Record<string, any> = { ...it };
+        clean.rentalDays = isRental ? ((it.rentalDays && it.rentalDays > 0) ? it.rentalDays : null) : null;
+        for (const [k, v] of Object.entries(clean)) {
+          if (v === undefined) clean[k] = null;
+        }
+        return clean as JobOrderItem;
+      });
+
+      if (editingInvoiceId) {
+        await updateJobOrder(editingInvoiceId, {
+          jobOrderNumber: finalJobNumber,
+          customerId: targetCustId,
+          customerName: invoiceCustomerName.trim(),
+          customerAddress: invoiceCustomerAddress.trim() || null,
+          contactPerson: invoiceContactPerson.trim() || undefined,
+          poNumber: invoicePoNumber.trim() || undefined,
+          generalRemark: invoiceGeneralRemark || invoiceDescription,
+          date: new Date(invoiceDate).toISOString(),
+          deadline: new Date(invoiceDeadline).toISOString(),
+          type: invoiceType,
+          paymentStatus: invoicePaymentStatus,
+          payments: invoicePayments,
+          items: cleanItems,
+          finalCost: calculatedTotal,
+          requestDocuments: invoiceDocuments,
+          rentalDays: isRental ? ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : null) : null,
+          rentalStartDate: isRental && invoiceRentalStartDate ? new Date(invoiceRentalStartDate).toISOString() : null,
+          rentalEndDate: isRental && invoiceRentalEndDate ? new Date(invoiceRentalEndDate).toISOString() : null,
+          rentalRatePerDay: isRental ? (invoiceRentalRatePerDay || 0) : null,
+          rentalCharges: isRental ? (invoiceRentalCharges || []) : [],
+        });
+
+        toast({
+          title: "Invoice Updated Successfully!",
+          description: `Successfully updated ${finalJobNumber} for ${invoiceCustomerName} (${currency} ${calculatedTotal.toLocaleString()}).`,
+        });
+      } else {
+        const jobOrderData: Omit<JobOrder, "id" | "businessId"> = {
+          jobOrderNumber: finalJobNumber,
+          customerId: targetCustId,
+          customerName: invoiceCustomerName.trim(),
+          customerAddress: invoiceCustomerAddress.trim() || null,
+          contactPerson: invoiceContactPerson.trim() || undefined,
+          poNumber: invoicePoNumber.trim() || undefined,
+          generalRemark: invoiceGeneralRemark || invoiceDescription,
+          date: new Date(invoiceDate).toISOString(),
+          deadline: new Date(invoiceDeadline).toISOString(),
+          type: invoiceType,
+          status: invoiceType === "Rental" ? "Rented Out" : "Completed",
+          paymentStatus: invoicePaymentStatus,
+          payments: invoicePayments,
+          items: cleanItems,
+          finalCost: calculatedTotal,
+          requestDocuments: invoiceDocuments,
+          rentalDays: isRental ? ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : null) : null,
+          rentalStartDate: isRental && invoiceRentalStartDate ? new Date(invoiceRentalStartDate).toISOString() : null,
+          rentalEndDate: isRental && invoiceRentalEndDate ? new Date(invoiceRentalEndDate).toISOString() : null,
+          rentalRatePerDay: isRental ? (invoiceRentalRatePerDay || 0) : null,
+          rentalCharges: isRental ? (invoiceRentalCharges || []) : [],
+          isTreated: false,
+          isDeskItem: true,
+          deskOrigin: "ACCOUNTANT_DESK",
+        };
+
+        await addJobOrder(jobOrderData);
+
+        toast({
+          title: "Invoice & Job Order Created!",
+          description: `Successfully saved ${finalJobNumber} for ${invoiceCustomerName} (${currency} ${calculatedTotal.toLocaleString()}).`,
+        });
+      }
+
+      setEditingInvoiceId(null);
+      setIsInvoiceModalOpen(false);
+    } catch (err: any) {
+      console.error("Save invoice error:", err);
+      toast({
+        title: "Failed to Save",
+        description: err.message || "An error occurred while creating the invoice.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmittingInvoice(false);
+    }
+  };
+
+  // Save Verbal Expense / Requisition
+  const handleSaveVerbalExpense = async () => {
+    const isFromStock = expenseRequestAssociation === "FROM_STOCK";
+    const isForStock = expenseRequestAssociation === "FOR_STOCK";
+    const totalAmount = isFromStock
+      ? 0
+      : expenseIsDirectAmount
+      ? Number(expenseTotalCost) || 0
+      : expenseItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+
+    if (isFromStock) {
+      if (!expenseItems || expenseItems.length === 0) {
+        toast({
+          title: "Items Required",
+          description: "Please pick items from stock using the POS catalog.",
+          variant: "destructive",
+        });
+        return;
+      }
+    } else if (totalAmount <= 0) {
+      toast({
+        title: "Amount Required",
+        description: "Please enter the amount paid for this verbal expense.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const finalApproverId = (expenseApprovedById && expenseApprovedById !== "NONE") ? expenseApprovedById : undefined;
+    const finalAssignToId = (expenseAssignToId && expenseAssignToId !== "NONE") ? expenseAssignToId : undefined;
+    const finalRequestedById = (expenseRequestingForId && expenseRequestingForId !== "NONE") ? expenseRequestingForId : "";
+    const approver = finalApproverId ? users.find((u) => u.id === finalApproverId) : null;
+    const approverName = approver ? approver.name : "Manager / Boss";
+
+    const selectedCategory = expenseCategoryId ? expenseCategories.find((c) => c.id === expenseCategoryId) : null;
+    const categoryName = selectedCategory ? selectedCategory.name : undefined;
+
+    setIsSubmittingExpense(true);
+    try {
+      let targetVendorId = expenseVendorId;
+      if (!isFromStock && !targetVendorId && expenseVendorName.trim()) {
+        const found = (suppliers || []).find(
+          (s) => (s?.name || "").toLowerCase() === expenseVendorName.trim().toLowerCase()
+        );
+        if (found) {
+          targetVendorId = found.id;
+        } else {
+          targetVendorId = `supp_${Date.now()}`;
+          await addSupplier({
+            name: expenseVendorName.trim(),
+            address: expenseVendorAddress.trim() || null,
+            phone: null,
+            email: null,
+          });
+        }
+      }
+
+      const finalPoNumber = expensePurchaseNumber || generateNewPurchaseNumber();
+
+      const formattedItems: RequestItem[] = isFromStock
+        ? expenseItems.map((item) => ({ ...item, price: 0 }))
+        : expenseIsDirectAmount
+        ? [
+            {
+              id: uid(),
+              name: expenseDescription || `${categoryName} (Verbal Disbursal)`,
+              quantity: 1,
+              price: totalAmount,
+              inventoryItemId: null,
+            },
+          ]
+        : expenseItems;
+
+      const isAlreadyApproved = expenseApprovalMode === "ALREADY_APPROVED";
+
+      // Formulate payments: if user added payments, use them
+      const finalPayments: Payment[] = isFromStock
+        ? []
+        : expensePayments.filter((p) => (p.amount || 0) > 0);
+
+      const totalPaid = finalPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
+      let calculatedPaymentStatus: PaymentStatus = expensePaymentStatus || "Unpaid";
+      if (totalAmount > 0 && totalPaid >= totalAmount) {
+        calculatedPaymentStatus = "Fully Paid";
+      } else if (totalPaid > 0) {
+        calculatedPaymentStatus = "Partially Paid";
+      } else {
+        calculatedPaymentStatus = expensePaymentStatus || "Unpaid";
+      }
+
+      const requestData: Record<string, any> = {
+        purchaseOrderNumber: finalPoNumber,
+        requestAssociation: expenseRequestAssociation,
+        jobOrderId: expenseJobOrderId || expenseRequestAssociation,
+        createdBy: loggedInUser?.id || "accountant",
+        requestedById: finalRequestedById,
+        assignedToIds: finalAssignToId ? [finalAssignToId] : [],
+        vendorName: isFromStock ? "—" : (expenseVendorName.trim() || "Various"),
+        vendorAddress: isFromStock ? null : (expenseVendorAddress.trim() || null),
+        date: new Date(expenseDate).toISOString(),
+        status: isAlreadyApproved ? "Approved" : "Pending",
+        paymentStatus: isFromStock ? "—" : calculatedPaymentStatus,
+        payments: finalPayments,
+        items: formattedItems,
+        totalCost: isFromStock ? 0 : totalAmount,
+        description: isAlreadyApproved
+          ? `[FAST REQUEST FULFILLED] ${expenseDescription} (Approved by: ${approverName} via verbal request)`
+          : `[PENDING VERBAL APPROVAL] ${expenseDescription}`,
+        expenseCategoryName: categoryName,
+        requestDocuments: expenseDocuments,
+        isTreated: false,
+        isDeskItem: true,
+        deskOrigin: "ACCOUNTANT_DESK",
+        isStockRequisition: isFromStock,
+        isPurchaseForStock: isForStock,
+      };
+
+      if (isAlreadyApproved && finalApproverId) {
+        requestData.approvedById = finalApproverId;
+        requestData.approvals = [
+          {
+            userId: finalApproverId,
+            userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
+            date: new Date().toISOString(),
+          },
+        ];
+      } else {
+        requestData.approvals = [];
+        if (editingExpenseId) {
+          requestData.approvedById = null;
+        }
+      }
+
+      if (!isFromStock && targetVendorId) {
+        requestData.vendorId = targetVendorId;
+      }
+      if (expenseCategoryId) {
+        requestData.expenseCategoryId = expenseCategoryId;
+        if (categoryName) {
+          requestData.expenseCategoryName = categoryName;
+        }
+      }
+
+      // Filter out any undefined fields so Firestore never rejects the document
+      const cleanData: Record<string, any> = {};
+      for (const [k, v] of Object.entries(requestData)) {
+        if (v !== undefined) cleanData[k] = v;
+      }
+
+      if (editingExpenseId) {
+        await updateRequest(editingExpenseId, cleanData as any);
+        toast({
+          title: "Fast Request Updated Successfully!",
+          description: isFromStock
+            ? `Saved changes to #${finalPoNumber} (From Stock).`
+            : `Saved changes to #${finalPoNumber} (${currency} ${totalAmount.toLocaleString()}).`,
+        });
+      } else {
+        await addRequest(cleanData as any);
+
+        if (!isFromStock && isAlreadyApproved && expensePostToLedger) {
+          await addGeneralJournalLedgerEntry({
+            purchaseOrderNumber: finalPoNumber,
+            requestedById: loggedInUser?.id || "accountant",
+            date: new Date(expenseDate).toISOString(),
+            status: "Completed",
+            paymentStatus: "Fully Paid",
+            payments: finalPayments,
+            items: formattedItems,
+            totalCost: totalAmount,
+            description: `Verbal Expense: ${expenseDescription || categoryName} (Approved by: ${approverName})`,
+            expenseCategoryName: categoryName,
+            manualEntryCategory: "operating",
+          });
+        }
+
+        if (!isFromStock && isAlreadyApproved && expensePostToOpsAccount) {
+          await addOperationsTransaction({
+            date: new Date(expenseDate).toISOString(),
+            description: `Disbursed for ${categoryName} - ${finalPoNumber} (${expenseVendorName || "Vendor"})`,
+            amount: totalAmount,
+            type: "Inflow",
+            userId: loggedInUser?.id || "accountant",
+          });
+        }
+
+        toast({
+          title: isAlreadyApproved ? "Fast Request Documented & Fulfilled!" : "Fast Request Created (Pending Admin Approval)",
+          description: isFromStock
+            ? `Saved as #${finalPoNumber} (From Stock).`
+            : isAlreadyApproved
+            ? `Saved as #${finalPoNumber} approved by ${approverName} (Fulfilled & Documented).`
+            : `Saved as #${finalPoNumber}. You can now inform the admin for approval.`,
+        });
+      }
+
+      setEditingExpenseId(null);
+      setIsVerbalExpenseModalOpen(false);
+    } catch (err: any) {
+      console.error("Save expense error:", err);
+      toast({
+        title: "Failed to Save",
+        description: err.message || "An error occurred while logging the expense.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmittingExpense(false);
+    }
+  };
+
+  // =========================================================================
+  // DESK REMOVAL / DISMISS LOGIC (Soft-Remove from Desk, Preserving Registry)
+  // =========================================================================
+  const handleConfirmDeleteInvoice = async () => {
+    if (!invoiceToDelete) return;
+    setIsDeleting(true);
+    try {
+      // Soft-remove from Accountant Desk: marks isDeskItem as false so it vanishes from desk,
+      // but remains safe and preserved in the Job Orders registry for re-importing anytime.
+      await updateJobOrder(invoiceToDelete.id, { isDeskItem: false });
+      toast({
+        title: "Invoice Removed from Desk",
+        description: `Invoice #${invoiceToDelete.jobOrderNumber || invoiceToDelete.id} was removed from your desk. It remains preserved in your Job Orders registry and can be re-imported anytime.`,
+      });
+      setInvoiceToDelete(null);
+    } catch (err: any) {
+      toast({
+        title: "Remove Failed",
+        description: err.message || "Could not remove invoice from desk.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleConfirmDeleteExpense = async () => {
+    if (!expenseToDelete) return;
+    setIsDeleting(true);
+    try {
+      // Soft-remove from Accountant Desk: marks isDeskItem as false so it vanishes from desk,
+      // strips desk-specific tags from description, and keeps the requisition safe in the registry.
+      const cleanedDescription = (expenseToDelete.description || "")
+        .replace(/\[PENDING VERBAL APPROVAL\]/g, "")
+        .replace(/\[FAST REQUEST FULFILLED\]/g, "")
+        .replace(/\[FAST REQUEST PARTIALLY FULFILLED\]/g, "")
+        .trim();
+
+      await updateRequest(expenseToDelete.id, {
+        isDeskItem: false,
+        description: cleanedDescription,
+      });
+      if (expenseToDelete.purchaseOrderNumber && expenseToDelete.purchaseOrderNumber !== expenseToDelete.id) {
+        try {
+          await updateRequest(expenseToDelete.purchaseOrderNumber, {
+            isDeskItem: false,
+            description: cleanedDescription,
+          });
+        } catch (_) {}
+      }
+      toast({
+        title: "Request Removed from Desk",
+        description: `Request #${expenseToDelete.purchaseOrderNumber || expenseToDelete.id} was removed from your desk. It remains preserved in your Requisitions registry and can be re-imported anytime.`,
+      });
+      setExpenseToDelete(null);
+    } catch (err: any) {
+      toast({
+        title: "Remove Failed",
+        description: err.message || "Could not remove request from desk.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // Permanent Delete specifically from the Existing Request registry modal
+  const handleConfirmPermanentDeleteRequest = async () => {
+    if (!permanentRequestToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteRequest(permanentRequestToDelete.id);
+      if (
+        permanentRequestToDelete.purchaseOrderNumber &&
+        permanentRequestToDelete.purchaseOrderNumber !== permanentRequestToDelete.id
+      ) {
+        try {
+          await deleteRequest(permanentRequestToDelete.purchaseOrderNumber);
+        } catch (_) {}
+      }
+      toast({
+        title: "Request Permanently Deleted",
+        description: `Request #${permanentRequestToDelete.purchaseOrderNumber || permanentRequestToDelete.id} was permanently removed from the system.`,
+      });
+      setPermanentRequestToDelete(null);
+    } catch (err: any) {
+      toast({
+        title: "Delete Failed",
+        description: err.message || "Could not delete request from database.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // =========================================================================
+  // PRINT & EXPORT HANDLERS (Exact match to job-orders and requests page)
+  // =========================================================================
+  const handleOpenPrintInvoice = (job: JobOrder) => {
+    setSelectedJobOrder(job);
+    setCustomInvoiceNumber(job.jobOrderNumber || job.id);
+    if (businessProfile?.bankAccounts) {
+      setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
+    }
+    setIsPrintModalOpen(true);
+  };
+
+  const handleOpenPrintVoucher = (exp: Request) => {
+    setSelectedExpense(exp);
+    setIsPrintVoucherModalOpen(true);
+  };
+
+  // Print Window Helper with all styles preserved
+  const handlePrintElement = (element: HTMLElement | null, title: string) => {
+    if (!element) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) return;
+
+    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+      .map((el) => el.outerHTML)
+      .join("\n");
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>${title}</title>
+          ${styles}
+          <style>
+            @page { size: A4; margin: 10mm; }
+            body { 
+              background-color: #ffffff !important; 
+              color: #000000 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          </style>
+        </head>
+        <body class="bg-white text-black p-4 flex justify-center">
+          ${element.outerHTML}
+          <script>
+            window.onload = function() {
+              window.focus();
+              window.print();
+              window.close();
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  // Browser Print for Invoice
+  const handlePrintInvoice = () => {
+    handlePrintElement(printContainerRef.current, `Invoice-${customInvoiceNumber || selectedJobOrder?.jobOrderNumber || "Document"}`);
+  };
+
+  // Browser Print for Requisition / Voucher
+  const handlePrintVoucher = () => {
+    handlePrintElement(printVoucherRef.current, `Requisition-${selectedExpense?.purchaseOrderNumber || selectedExpense?.id || "Document"}`);
+  };
+
+  // Multi-page A4 PDF Generation matching job-orders/page.tsx
+  const handleDownloadInvoicePdf = async () => {
+    if (!printContainerRef.current || !selectedJobOrder) return;
+    setIsGeneratingPdf(true);
+    try {
+      const content = printContainerRef.current;
+      const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+      const imgData = canvas.toDataURL("image/png");
+
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      const margin = 12.7; // 0.5 inch
+      const usableWidth = pdfWidth - margin * 2;
+      const usableHeight = pdfHeight - margin * 2;
+
+      const imgProps = pdf.getImageProperties(imgData);
+      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+
+      let heightLeft = imgHeight;
+      let position = margin;
+      let page = 1;
+
+      pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
+
+      // Mask margins for professional finish
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(0, 0, pdfWidth, margin, "F");
+      pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
+      pdf.rect(0, 0, margin, pdfHeight, "F");
+      pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
+
+      heightLeft -= usableHeight;
+
+      while (heightLeft > 0) {
+        position = margin - page * usableHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
+
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(0, 0, pdfWidth, margin, "F");
+        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
+        pdf.rect(0, 0, margin, pdfHeight, "F");
+        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
+
+        heightLeft -= usableHeight;
+        page++;
+      }
+
+      pdf.save(`Invoice-${customInvoiceNumber || selectedJobOrder.jobOrderNumber}.pdf`);
+      toast({ title: "PDF Downloaded", description: "Official Invoice PDF downloaded successfully." });
+    } catch (err: any) {
+      console.error("Invoice PDF error:", err);
+      toast({ title: "PDF Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  // Multi-page A4 PDF Generation matching requests/page.tsx
+  const handleDownloadVoucherPdf = async () => {
+    if (!printVoucherRef.current || !selectedExpense) return;
+    setIsGeneratingPdf(true);
+    try {
+      const content = printVoucherRef.current;
+      const canvas = await html2canvas(content, { scale: 2, useCORS: true });
+      const imgData = canvas.toDataURL("image/png");
+
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      const margin = 12.7; // 0.5 inch
+      const usableWidth = pdfWidth - margin * 2;
+      const usableHeight = pdfHeight - margin * 2;
+
+      const imgProps = pdf.getImageProperties(imgData);
+      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+
+      let heightLeft = imgHeight;
+      let position = margin;
+      let page = 1;
+
+      pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
+
+      // Mask margins
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(0, 0, pdfWidth, margin, "F");
+      pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
+      pdf.rect(0, 0, margin, pdfHeight, "F");
+      pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
+
+      heightLeft -= usableHeight;
+
+      while (heightLeft > 0) {
+        position = margin - page * usableHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
+
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(0, 0, pdfWidth, margin, "F");
+        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
+        pdf.rect(0, 0, margin, pdfHeight, "F");
+        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
+
+        heightLeft -= usableHeight;
+        page++;
+      }
+
+      pdf.save(`Requisition-${selectedExpense.purchaseOrderNumber || selectedExpense.id}.pdf`);
+      toast({ title: "PDF Downloaded", description: "Official Voucher PDF downloaded successfully." });
+    } catch (err: any) {
+      console.error("Voucher PDF error:", err);
+      toast({ title: "PDF Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  // Excel Download for Requisition / Voucher matching requests/page.tsx
+  const handleGenerateVoucherExcel = () => {
+    if (!printVoucherRef.current || !selectedExpense) return;
+    setIsGeneratingExcel(true);
+    try {
+      const content = printVoucherRef.current.innerHTML;
+      const excelHeader = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Requisition</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+          <style>
+            table { border-collapse: collapse; width: 100%; }
+            th, td { border: 1px solid black; padding: 5px; }
+            .no-border { border: none; }
+          </style>
+        </head>
+        <body>${content}</body>
+        </html>
+      `;
+      const blob = new Blob([excelHeader], { type: "application/vnd.ms-excel" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Requisition-${selectedExpense.purchaseOrderNumber || selectedExpense.id}.xls`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast({ title: "Excel Downloaded", description: "Your voucher has been exported to Excel." });
+    } catch (e: any) {
+      console.error("Excel generation error", e);
+      toast({ title: "Excel Export Failed", description: e.message, variant: "destructive" });
+    } finally {
+      setIsGeneratingExcel(false);
+    }
+  };
+
+  // Excel Download for Invoice matching job-orders/page.tsx
+  const handleGenerateInvoiceExcel = () => {
+    if (!printContainerRef.current || !selectedJobOrder) return;
+    setIsGeneratingExcel(true);
+    try {
+      const content = printContainerRef.current.innerHTML;
+      const excelHeader = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+          <meta charset="utf-8">
+          <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Invoice</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+          <style>
+            table { border-collapse: collapse; width: 100%; }
+            th, td { border: 1px solid black; padding: 5px; }
+            .no-border { border: none; }
+          </style>
+        </head>
+        <body>${content}</body>
+        </html>
+      `;
+      const blob = new Blob([excelHeader], { type: "application/vnd.ms-excel" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Invoice-${customInvoiceNumber || selectedJobOrder.jobOrderNumber}.xls`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast({ title: "Excel Downloaded", description: "Your invoice has been exported to Excel." });
+    } catch (e: any) {
+      console.error("Excel generation error", e);
+      toast({ title: "Excel Export Failed", description: e.message, variant: "destructive" });
+    } finally {
+      setIsGeneratingExcel(false);
+    }
+  };
+
+  // =========================================================================
+  // DERIVED LISTS & DATA
+  // =========================================================================
+  const allInvoices = useMemo(() => {
+    return (jobOrders || [])
+      .filter((jo) => Boolean(jo.isDeskItem) === true)
+      .map((jo) => {
+        const total =
+          jo.finalCost && jo.finalCost > 0
+            ? jo.finalCost
+            : (jo.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+        const amountPaid = (jo.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        const balanceDue = Math.max(0, total - amountPaid);
+        const isPaid = jo.paymentStatus === "Fully Paid" || (amountPaid >= total && total > 0);
+        const isPartiallyPaid = !isPaid && amountPaid > 0;
+        // CRUCIAL: An invoice is only treated and can only vanish if it is FULLY PAID with 0 balance due!
+        const isTreated = (jo.isTreated === true || isPaid) && balanceDue <= 0;
+        const daysSinceJob = differenceInDays(new Date(), new Date(jo.date || new Date()));
+
+        // 48-Hour Auto-Vanish Calculation
+        const closedTime = jo.treatedAt
+          ? new Date(jo.treatedAt).getTime()
+          : (isTreated && jo.date ? new Date(jo.date).getTime() : 0);
+        const hoursSinceClosed = isTreated && closedTime > 0 ? (Date.now() - closedTime) / (1000 * 60 * 60) : 0;
+        const isVanished = isTreated && hoursSinceClosed > 48;
+        const hoursRemaining = isTreated ? Math.max(0, Math.ceil(48 - hoursSinceClosed)) : null;
+
+        return {
+          ...jo,
+          computedTotal: total,
+          amountPaid,
+          balanceDue,
+          isPaid,
+          isPartiallyPaid,
+          isTreated,
+          daysSinceJob,
+          hoursSinceClosed,
+          hoursRemaining,
+          isVanished,
+        };
+      })
+      .filter((inv) => !inv.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
+  }, [jobOrders]);
+
+  const filteredInvoices = useMemo(() => {
+    return allInvoices.filter((inv) => {
+      if (invoiceStatusFilter === "AWAITING_ALERT" && (inv.isTreated || inv.isPaid || inv.isPartiallyPaid)) return false;
+      if (invoiceStatusFilter === "PARTIAL" && !inv.isPartiallyPaid) return false;
+      if (invoiceStatusFilter === "PAID" && !inv.isTreated && !inv.isPaid) return false;
+      if (invoiceStatusFilter === "RENTAL" && inv.type !== "Rental") return false;
+
+      const isImported = inv.deskOrigin === "REGISTRY_IMPORT";
+      if (invoiceSourceFilter === "ACCOUNTANT_DESK" && isImported) return false;
+      if (invoiceSourceFilter === "REGISTRY_IMPORT" && !isImported) return false;
+
+      if (invoiceSearch.trim()) {
+        const query = invoiceSearch.toLowerCase();
+        const customerMatch = (inv.customerName || "").toLowerCase().includes(query);
+        const jobNoMatch = (inv.jobOrderNumber || "").toLowerCase().includes(query);
+        const descMatch = (inv.items || []).some((i) => (i?.description || "").toLowerCase().includes(query));
+        return customerMatch || jobNoMatch || descMatch;
+      }
+      return true;
+    });
+  }, [allInvoices, invoiceStatusFilter, invoiceSourceFilter, invoiceSearch]);
+
+  const allVerbalExpenses = useMemo(() => {
+    return (requests || [])
+      .filter((r) => {
+        // If explicitly removed or dismissed from desk, exclude it
+        if (r.isDeskItem === false) return false;
+        const isDeskRecord =
+          Boolean(r.isDeskItem) === true ||
+          (r?.description || "").includes("[PENDING VERBAL APPROVAL]") ||
+          (r?.description || "").includes("[FAST REQUEST FULFILLED]");
+        return isDeskRecord;
+      })
+      .map((r) => {
+        const total =
+          r.totalCost || (r.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+        const amountPaid = (r.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        const balanceDue = Math.max(0, total - amountPaid);
+        const isFromStockReq =
+          r.requestAssociation === "FROM_STOCK" ||
+          r.jobOrderId === "FROM_STOCK" ||
+          Boolean(r.isStockRequisition);
+        const isFullyPaid = isFromStockReq || r.paymentStatus === "Fully Paid" || (amountPaid >= total && total > 0);
+        const isPartiallyPaid = !isFullyPaid && !isFromStockReq && amountPaid > 0;
+        const isFullyApproved = r.status === "Approved" || r.status === "Completed" || Boolean(r.isTreated);
+        // A request is treated if it is FULLY APPROVED (for stock requests, no cash balance needed; for cash requests, 0 balance due)
+        const isTreated = isFromStockReq
+          ? isFullyApproved
+          : (isFullyApproved && isFullyPaid && balanceDue <= 0);
+
+        // 48-Hour Auto-Vanish Calculation
+        const closedTime = r.treatedAt
+          ? new Date(r.treatedAt).getTime()
+          : (isTreated && r.date ? new Date(r.date).getTime() : 0);
+        const hoursSinceClosed = isTreated && closedTime > 0 ? (Date.now() - closedTime) / (1000 * 60 * 60) : 0;
+        const isVanished = isTreated && hoursSinceClosed > 48;
+        const hoursRemaining = isTreated ? Math.max(0, Math.ceil(48 - hoursSinceClosed)) : null;
+
+        return {
+          ...r,
+          computedTotal: total,
+          amountPaid,
+          balanceDue,
+          isFullyPaid,
+          isPartiallyPaid,
+          isTreated,
+          hoursSinceClosed,
+          hoursRemaining,
+          isVanished,
+        };
+      })
+      .filter((exp) => !exp.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
+  }, [requests]);
+
+  const filteredExpenses = useMemo(() => {
+    return allVerbalExpenses.filter((exp) => {
+      if (expenseStatusFilter === "PENDING" && (exp.isTreated || exp.status !== "Pending")) return false;
+      if (expenseStatusFilter === "PARTIAL" && !exp.isPartiallyPaid) return false;
+      if (expenseStatusFilter === "CLOSED" && !exp.isTreated) return false;
+
+      const isImported =
+        exp.deskOrigin === "REGISTRY_IMPORT" ||
+        (!exp.deskOrigin &&
+          !exp.description?.includes("[PENDING VERBAL APPROVAL]") &&
+          !exp.description?.includes("[FAST REQUEST FULFILLED]") &&
+          !(exp.approvals || []).some((a) => (a?.userName || "").toLowerCase().includes("verbal")));
+
+      if (expenseSourceFilter === "ACCOUNTANT_DESK" && isImported) return false;
+      if (expenseSourceFilter === "REGISTRY_IMPORT" && !isImported) return false;
+
+      if (expenseSearch.trim()) {
+        const query = expenseSearch.toLowerCase();
+        const descMatch = (exp.description || "").toLowerCase().includes(query);
+        const vendorMatch = (exp.vendorName || "").toLowerCase().includes(query);
+        return descMatch || vendorMatch;
+      }
+      return true;
+    });
+  }, [allVerbalExpenses, expenseStatusFilter, expenseSourceFilter, expenseSearch]);
+
+  const pendingApprovalRequests = useMemo(() => {
+    return allVerbalExpenses
+      .filter((r) => (r.status === "Pending" || r.status === "For Review") && !r.isTreated)
+      .map((r) => {
+        const daysPending = differenceInDays(new Date(), new Date(r.date || new Date()));
+        const requester = users.find((u) => u.id === r.requestedById)?.name || "Staff";
+        return {
+          ...r,
+          daysPending,
+          requesterName: requester,
+        };
+      });
+  }, [allVerbalExpenses, users]);
+
+  const filteredPendingRequests = useMemo(() => {
+    return pendingApprovalRequests.filter((req) => {
+      if (!alertSearch.trim()) return true;
+      const q = alertSearch.toLowerCase();
+      const poMatch = (req.purchaseOrderNumber || "").toLowerCase().includes(q);
+      const vendorMatch = (req.vendorName || "").toLowerCase().includes(q);
+      const descMatch = (req.description || "").toLowerCase().includes(q);
+      const userMatch = (req.requesterName || "").toLowerCase().includes(q);
+      return poMatch || vendorMatch || descMatch || userMatch;
+    });
+  }, [pendingApprovalRequests, alertSearch]);
+
+  const filteredPendingInvoices = useMemo(() => {
+    return allInvoices
+      .filter((i) => !i.isPaid && !i.isTreated)
+      .filter((inv) => {
+        if (!alertSearch.trim()) return true;
+        const q = alertSearch.toLowerCase();
+        const jobNoMatch = (inv.jobOrderNumber || "").toLowerCase().includes(q);
+        const customerMatch = (inv.customerName || "").toLowerCase().includes(q);
+        const descMatch = (inv.items || []).some((i) => (i?.description || "").toLowerCase().includes(q));
+        return jobNoMatch || customerMatch || descMatch;
+      });
+  }, [allInvoices, alertSearch]);
+
+  // Selectable Existing Job Orders for Import Modal
+  const selectableJobOrders = useMemo(() => {
+    return (jobOrders || []).filter((job) => {
+      if (existingJobOrderStatusFilter === "PENDING_IN_PROGRESS" && job.status === "Completed") return false;
+      if (existingJobOrderStatusFilter === "COMPLETED" && job.status !== "Completed") return false;
+
+      if (existingJobOrderSearch.trim()) {
+        const q = existingJobOrderSearch.toLowerCase();
+        const numMatch = (job.jobOrderNumber || "").toLowerCase().includes(q);
+        const custMatch = (job.customerName || "").toLowerCase().includes(q);
+        const remarkMatch = (job.generalRemark || "").toLowerCase().includes(q);
+        const itemMatch = (job.items || []).some((it) => (it?.description || "").toLowerCase().includes(q));
+        return numMatch || custMatch || remarkMatch || itemMatch;
+      }
+      return true;
+    });
+  }, [jobOrders, existingJobOrderStatusFilter, existingJobOrderSearch]);
+
+  // Selectable Existing Requests for Import Modal
+  const selectableRequests = useMemo(() => {
+    return (requests || []).filter((req) => {
+      if (existingRequestStatusFilter === "PENDING" && req.status !== "Pending") return false;
+      if (existingRequestStatusFilter === "APPROVED" && req.status !== "Approved") return false;
+
+      if (existingRequestSearch.trim()) {
+        const q = existingRequestSearch.toLowerCase();
+        const poMatch = (req.purchaseOrderNumber || "").toLowerCase().includes(q);
+        const vendorMatch = (req.vendorName || "").toLowerCase().includes(q);
+        const descMatch = (req.description || "").toLowerCase().includes(q);
+        const requesterName = users.find((u) => u.id === req.requestedById)?.name || "";
+        const requesterMatch = requesterName.toLowerCase().includes(q);
+        const itemMatch = (req.items || []).some((it) => ((it as any).description || it?.name || "").toLowerCase().includes(q));
+        return poMatch || vendorMatch || descMatch || requesterMatch || itemMatch;
+      }
+      return true;
+    });
+  }, [requests, users, existingRequestStatusFilter, existingRequestSearch]);
+
+  const stats = useMemo(() => {
+    const activeInvoices = allInvoices.filter((i) => !i.isTreated && !i.isPaid);
+    const recentConfirmedInvoices = allInvoices.filter((i) => i.isTreated || i.isPaid);
+
+    const activeExpenses = allVerbalExpenses.filter((e) => !e.isTreated);
+    const recentClosedExpenses = allVerbalExpenses.filter((e) => e.isTreated);
+
+    const pendingInvoices = allInvoices.filter((i) => !i.isPaid && !i.isTreated);
+    const pendingInvoicesCount = pendingInvoices.length;
+    const pendingInvoicesValue = pendingInvoices.reduce((acc, i) => acc + i.computedTotal, 0);
+
+    const pendingRequests = allVerbalExpenses
+      .filter((r) => (r.status === "Pending" || r.status === "For Review") && !r.isTreated);
+    const pendingRequestsCount = pendingRequests.length;
+    const pendingRequestsValue = pendingRequests.reduce((acc, r) => acc + r.computedTotal, 0);
+
+    const totalAlertsFollowUpCount = pendingInvoicesCount + pendingRequestsCount;
+    const totalAlertsFollowUpValue = pendingInvoicesValue + pendingRequestsValue;
+
+    const paidInvoices = allInvoices.filter((i) => i.isPaid);
+    const paidRevenue = paidInvoices.reduce((acc, i) => acc + i.computedTotal, 0);
+
+    const totalVerbalExpensesValue = activeExpenses.reduce((acc, e) => acc + e.computedTotal, 0);
+
+    // Confirmed Paid Expenses calculation
+    const paidExpenses = allVerbalExpenses.filter(
+      (e) => e.isTreated || e.isFullyPaid || (e.amountPaid && e.amountPaid > 0)
+    );
+    const paidExpensesCount = paidExpenses.length;
+    const paidExpensesValue = allVerbalExpenses.reduce((acc, e) => {
+      if (e.amountPaid > 0) return acc + e.amountPaid;
+      if (e.isTreated || e.isFullyPaid || (e.status === "Approved" && e.paymentStatus === "Fully Paid")) {
+        return acc + e.computedTotal;
+      }
+      return acc;
+    }, 0);
+
+    return {
+      totalInvoicesCount: allInvoices.length,
+      activeInvoicesCount: activeInvoices.length,
+      recentConfirmedInvoicesCount: recentConfirmedInvoices.length,
+      treatedInvoicesCount: recentConfirmedInvoices.length,
+      activeExpensesCount: activeExpenses.length,
+      recentClosedExpensesCount: recentClosedExpenses.length,
+      treatedExpensesCount: recentClosedExpenses.length,
+      totalInvoicesValue: allInvoices.reduce((acc, i) => acc + i.computedTotal, 0),
+      activeInvoicesValue: activeInvoices.reduce((acc, i) => acc + i.computedTotal, 0),
+      pendingAlertsCount: totalAlertsFollowUpCount,
+      pendingInvoicesCount,
+      pendingInvoicesValue,
+      pendingRequestsCount,
+      pendingRequestsValue,
+      totalAlertsFollowUpCount,
+      totalAlertsFollowUpValue,
+      paidRevenue,
+      paidExpensesValue,
+      paidExpensesCount,
+      totalVerbalExpensesValue,
+      netDiscrepancy: paidRevenue - totalVerbalExpensesValue,
+    };
+  }, [allInvoices, allVerbalExpenses]);
+
+  // Boss Bank Alert Inquiry / Payment Reconciliation Message
+  const bossInquiryMessage = useMemo(() => {
+    if (!selectedJobOrder) return "";
+    const total =
+      selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0
+        ? selectedJobOrder.finalCost
+        : (selectedJobOrder.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+    const dateFormatted = selectedJobOrder.date
+      ? format(new Date(selectedJobOrder.date), "dd MMM yyyy")
+      : "recent";
+    const amountPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceDue = Math.max(0, total - amountPaid);
+    const isPaid = selectedJobOrder.paymentStatus === "Fully Paid" || (selectedJobOrder as any).isTreated === true || (amountPaid >= total && total > 0);
+    const isPartial = !isPaid && amountPaid > 0;
+
+    if (isPaid) {
+      return `Good day Admin / Boss. This is to inform you that payment for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${currency} ${total.toLocaleString()} has been confirmed received and the invoice has now been successfully reconciled with our accounting records. Thank you!`;
+    }
+
+    if (isPartial) {
+      return `Good day Boss. Following up on Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} for ${selectedJobOrder.customerName}: Total Billed: ${currency} ${total.toLocaleString()}, Part Payment Received: ${currency} ${amountPaid.toLocaleString()}, Outstanding Balance: ${currency} ${balanceDue.toLocaleString()}. Please kindly verify when you receive the bank credit alert for the balance so I can balance the accounts. Thank you!`;
+    }
+
+    return `Good day Boss. Please kindly verify if you received the bank credit alert for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${currency} ${total.toLocaleString()}. The job was delivered on ${dateFormatted}. Please confirm so I can issue their receipt and balance the accounts. Thank you!`;
+  }, [selectedJobOrder, currency]);
+
+  // Fast Invoice Share Prompt (WhatsApp / Internal Chat / Copy)
+  const invoiceShareMessage = useMemo(() => {
+    const inv = invoiceToShare || selectedJobOrder;
+    if (!inv) return "";
+    const total =
+      inv.finalCost && inv.finalCost > 0
+        ? inv.finalCost
+        : (inv.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+    const dateFormatted = inv.date
+      ? format(new Date(inv.date), "dd MMM yyyy")
+      : "today";
+    const amountPaid = (inv.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceDue = Math.max(0, total - amountPaid);
+    const isPaid = inv.paymentStatus === "Fully Paid" || (inv as any).isTreated === true || (amountPaid >= total && total > 0);
+    const isPartial = !isPaid && amountPaid > 0;
+
+    if (isPaid) {
+      return (
+        `*INVOICE PAYMENT RECONCILIATION NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `This is to inform you that payment for Invoice *#${inv.jobOrderNumber || inv.id}* from *${inv.customerName}* in the sum of *${currency} ${total.toLocaleString()}* has been confirmed received.\n\n` +
+        `The invoice has now been successfully reconciled with our accounting records and closed out.\n\n` +
+        `Thank you!`
+      );
+    } else if (isPartial) {
+      return (
+        `*INVOICE PART PAYMENT NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `Invoice *#${inv.jobOrderNumber || inv.id}* for *${inv.customerName}* has received a part payment installment:\n` +
+        `*Total Billed:* ${currency} ${total.toLocaleString()}\n` +
+        `*Amount Paid to Date:* ${currency} ${amountPaid.toLocaleString()}\n` +
+        `*Remaining Balance Due:* ${currency} ${balanceDue.toLocaleString()}\n` +
+        `*Scope / Description:* ${(inv as any).description || inv.generalRemark || (inv.items && inv.items[0]?.description) || "Delivered Workshop Job"}\n` +
+        `*Date:* ${dateFormatted}\n\n` +
+        `Kindly verify when you receive the bank credit alert for the outstanding balance so I can reconcile the payment in our records.\n\n` +
+        `Thank you!`
+      );
+    } else {
+      return (
+        `*INVOICE & JOB ORDER NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `Invoice *#${inv.jobOrderNumber || inv.id}* has been issued for *${inv.customerName}*.\n` +
+        `*Amount:* ${currency} ${total.toLocaleString()}\n` +
+        `*Description:* ${(inv as any).description || inv.generalRemark || (inv.items && inv.items[0]?.description) || "Delivered Workshop Job"}\n` +
+        `*Date:* ${dateFormatted}\n\n` +
+        `Kindly verify when you receive the bank credit alert so I can reconcile the payment in our records.\n\n` +
+        `Thank you!`
+      );
+    }
+  }, [invoiceToShare, selectedJobOrder, currency]);
+
+  // Fast Request / Verbal Request Share Prompt (WhatsApp / Internal Chat / Copy)
+  const expenseShareMessage = useMemo(() => {
+    const exp = expenseToShare || selectedExpense;
+    if (!exp) return "";
+    const total =
+      exp.totalCost && exp.totalCost > 0
+        ? exp.totalCost
+        : (exp.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    const amountPaid = (exp.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const balanceDue = Math.max(0, total - amountPaid);
+    const isFullyPaid = exp.paymentStatus === "Fully Paid" || (amountPaid >= total && total > 0);
+    const isPartial = !isFullyPaid && amountPaid > 0;
+    const isPending = (exp.status === "Pending" || exp.status === "For Review") && !isPartial && !exp.isTreated;
+    const poNum = exp.purchaseOrderNumber || exp.id.substring(0, 8);
+    const dateFormatted = exp.date
+      ? format(new Date(exp.date), "dd MMM yyyy")
+      : "today";
+    const cleanDesc = exp.description
+      ?.replace(/\[PENDING VERBAL APPROVAL\]/gi, "")
+      ?.replace(/\[VERBAL DISBURSAL\]/gi, "")
+      ?.replace(/\[PENDING FAST REQUEST\]/gi, "")
+      ?.replace(/\[FAST REQUEST FULFILLED\]/gi, "")
+      ?.replace(/\[FAST REQUEST PARTIALLY FULFILLED\]/gi, "")
+      ?.trim();
+
+    // Determine who is requesting for (the actual requester)
+    const requesterUser = users.find((u) => u.id === exp.requestedById);
+    const requesterName = requesterUser?.name || (exp as any).requesterName || "Staff";
+
+    // Determine the person that requested on behalf of the person (the creator / submitter)
+    const creatorUser = exp.createdBy ? users.find((u) => u.id === exp.createdBy) : null;
+    const creatorName = creatorUser?.name;
+    const isRequestedOnBehalf = Boolean(
+      creatorName &&
+      exp.createdBy &&
+      exp.createdBy !== exp.requestedById &&
+      creatorName.toLowerCase() !== requesterName.toLowerCase()
+    );
+
+    const requesterLines = isRequestedOnBehalf
+      ? `*Requested For (Requester):* ${requesterName}\n*Requested On Behalf By:* ${creatorName}\n`
+      : `*Requested By (Requester):* ${requesterName}\n`;
+
+    const isForStock = exp.requestAssociation === "FOR_STOCK" || (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock)));
+    const isFromStock = !isForStock && (exp.requestAssociation === "FROM_STOCK" || (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition))));
+    const hasLinkedJob = Boolean(exp.jobOrderId && exp.jobOrderId !== "FROM_STOCK" && exp.jobOrderId !== "FOR_STOCK" && exp.jobOrderId !== "GENERAL_EXPENSE");
+    const linkedJob = hasLinkedJob ? jobOrders.find((j) => j.id === exp.jobOrderId) : null;
+    const reqAssocDisplay = isForStock ? "For Stock (Restocking)" : isFromStock ? "From Stock (Internal Issue)" : "General Expenses";
+    const jobOrderLine = linkedJob ? `*Job Order:* #${linkedJob.jobOrderNumber || linkedJob.id} - ${linkedJob.customerName}\n` : "";
+    const assocBlock = `*Request Association:* ${reqAssocDisplay}\n` + jobOrderLine;
+
+    const itemsList = isFromStock
+      ? (exp.items || [])
+          .map((it) => {
+            const isIssued = exp.status === "Completed" || it.utilizedQuantity !== undefined;
+            const qtyIssued = it.utilizedQuantity !== undefined ? it.utilizedQuantity : (exp.status === "Completed" ? (it.quantity || 1) : 0);
+            return `  • ${it.name} (Qty Requested: ${it.quantity || 1}, Qty Issued: ${isIssued ? qtyIssued : "0 (Pending)"})`;
+          })
+          .join("\n")
+      : isForStock
+      ? (exp.items || [])
+          .map((it) => {
+            const isStockedIn = Boolean(exp.isMovedToInventory || exp.status === "Completed");
+            const qtyStockedIn = isStockedIn ? (it.inspectedQuantity ?? it.utilizedQuantity ?? it.quantity ?? 1) : 0;
+            return `  • ${it.name} (Qty Requested: ${it.quantity || 1}, Qty Stocked In: ${isStockedIn ? qtyStockedIn : "0 (Pending)"} @ ${currency} ${(it.price || 0).toLocaleString()})`;
+          })
+          .join("\n")
+      : "";
+    const itemsBlock = itemsList
+      ? (isFromStock ? `*Items Requested from Stock:*\n${itemsList}\n` : `*Items to Restock:*\n${itemsList}\n`)
+      : "";
+
+    if (isFromStock) {
+      if (isPending) {
+        return (
+          `*STOCK ISSUE REQUEST APPROVAL NOTIFICATION*\n` +
+          `Hello Admin / Boss,\n\n` +
+          `This is to inform you of an internal stock issue request that has been documented and requires your approval:\n\n` +
+          `*Request / PO:* #${poNum}\n` +
+          requesterLines +
+          assocBlock +
+          `*Payee / Vendor:* —\n` +
+          `*Amount:* —\n` +
+          itemsBlock +
+          `*Purpose / Description:* ${cleanDesc || "Requisition from Warehouse Stock"}\n` +
+          `*Date:* ${dateFormatted}\n\n` +
+          `Kindly review and provide your approval so these items can be issued from stock.\n\n` +
+          `Thank you!`
+        );
+      } else {
+        return (
+          `*STOCK ISSUE REQUEST FULFILLMENT NOTIFICATION*\n` +
+          `Hello Admin / Boss,\n\n` +
+          `This is to inform you that the stock issue request (*#${poNum}*) that was approved by you has now been fulfilled:\n\n` +
+          `*Request / PO:* #${poNum}\n` +
+          requesterLines +
+          assocBlock +
+          `*Payee / Vendor:* —\n` +
+          `*Amount:* —\n` +
+          itemsBlock +
+          `*Details:* ${cleanDesc || "Stock Items Issued"}\n` +
+          `*Date Fulfilled:* ${dateFormatted}\n\n` +
+          `These items have been issued from warehouse stock and documented in our records.\n\n` +
+          `Thank you!`
+        );
+      }
+    }
+
+    if (isPending) {
+      return (
+        `*VERBAL REQUEST APPROVAL NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `This is to inform you of a request that has been documented and requires your approval:\n\n` +
+        `*Request / PO:* #${poNum}\n` +
+        requesterLines +
+        assocBlock +
+        `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
+        `*Amount:* ${currency} ${total.toLocaleString()}\n` +
+        itemsBlock +
+        `*Purpose / Description:* ${cleanDesc || (isForStock ? "Restock Warehouse Stock" : "Fast Verbal Request")}\n` +
+        `*Date:* ${dateFormatted}\n\n` +
+        `Kindly review and provide your approval so this request can be fulfilled and processed.\n\n` +
+        `Thank you!`
+      );
+    } else if (isPartial) {
+      return (
+        `*VERBAL REQUEST PARTIAL FULFILLMENT NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `This is to inform you that a part payment / installment has been approved and disbursed for request (*#${poNum}*):\n\n` +
+        `*Request / PO:* #${poNum}\n` +
+        requesterLines +
+        assocBlock +
+        `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
+        `*Total Requested:* ${currency} ${total.toLocaleString()}\n` +
+        `*Disbursed to Date:* ${currency} ${amountPaid.toLocaleString()}\n` +
+        `*Remaining Balance Undisbursed:* ${currency} ${balanceDue.toLocaleString()}\n` +
+        `*Payment Method:* ${(exp.payments && exp.payments[exp.payments.length - 1]?.method) || "Bank Transfer"}\n` +
+        `*Details:* ${cleanDesc || "Part Payment Disbursed"}\n` +
+        `*Date:* ${dateFormatted}\n\n` +
+        `This request remains active on the Accountant Desk until fully disbursed.\n\n` +
+        `Thank you!`
+      );
+    } else {
+      return (
+        `*VERBAL REQUEST FULFILLMENT NOTIFICATION*\n` +
+        `Hello Admin / Boss,\n\n` +
+        `This is to inform you that the request (*#${poNum}*) that was approved by you has now been fully fulfilled:\n\n` +
+        `*Request / PO:* #${poNum}\n` +
+        requesterLines +
+        assocBlock +
+        `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
+        `*Amount Settled:* ${currency} ${total.toLocaleString()}\n` +
+        `*Payment Method:* ${(exp.payments && exp.payments[0]?.method) || "Bank Transfer"}\n` +
+        `*Details:* ${cleanDesc || "Request Fulfilled"}\n` +
+        `*Date Fulfilled:* ${dateFormatted}\n\n` +
+        `This request has been successfully fulfilled, completed, and documented in our accounting records.\n\n` +
+        `Thank you!`
+      );
+    }
+  }, [expenseToShare, selectedExpense, currency, users, jobOrders]);
+
+
+  return (
+    <div className="space-y-6 w-full">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b pb-4">
+        <div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Accountant Workflow Desk</h1>
+            <Badge variant="secondary" className="bg-primary/10 text-primary font-semibold text-xs py-0.5">
+              One-Man Squad Hub
+            </Badge>
+            {accountantWorkflowNotificationCount > 0 && (
+              <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs py-0.5 shadow-xs" title="Payment credit alerts and approval alerts awaiting follow-up">
+                <Clock className="h-3 w-3 mr-1 text-amber-600 animate-pulse" />
+                {accountantWorkflowNotificationCount} Alerts Follow Up
+              </Badge>
+            )}
+          </div>
+          <p className="text-muted-foreground mt-1 text-sm md:text-base">
+            Execute fast-track Job Order invoicing, log verbal requests given through word of mouth, and manage full lifecycle dispatching and reconciliation.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            onClick={() => setIsSelectExistingJobOrderModalOpen(true)}
+            variant="outline"
+            className="gap-0 lg:gap-2 border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300"
+            title="Existing Job Order"
+          >
+            <FolderOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <span className="hidden lg:inline">Existing Job Order</span>
+          </Button>
+          <Button onClick={handleOpenInvoiceModal} className="gap-0 lg:gap-2 shadow-sm" title="Create Invoice & Job Order">
+            <PlusCircle className="h-4 w-4" />
+            <span className="hidden lg:inline">Create Invoice & Job Order</span>
+          </Button>
+          <Button
+            onClick={() => setIsSelectExistingRequestModalOpen(true)}
+            variant="outline"
+            className="gap-0 lg:gap-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+            title="Existing Request"
+          >
+            <FolderOpen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden lg:inline">Existing Request</span>
+          </Button>
+          <Button onClick={handleOpenVerbalExpenseModal} variant="outline" className="gap-0 lg:gap-2 border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300" title="New Fast Request">
+            <Fuel className="h-4 w-4 text-rose-500" />
+            <span className="hidden lg:inline">+ New Fast Request</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <CardTitle className="text-sm font-medium">Active Invoices</CardTitle>
+            <Briefcase className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{stats.activeInvoicesCount}</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Active: <span className="font-medium text-foreground">{currency} {stats.activeInvoicesValue.toLocaleString()}</span> · {stats.recentConfirmedInvoicesCount} confirmed (&lt;48h)
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:shadow-md transition-shadow border-amber-300/40 bg-amber-500/5">
+          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <CardTitle className="text-sm font-medium text-amber-800 dark:text-amber-400">
+              Alert Follow up
+            </CardTitle>
+            <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-amber-900 dark:text-amber-300">
+              {stats.totalAlertsFollowUpCount}
+            </div>
+            <p className="text-xs text-amber-800/80 dark:text-amber-400/80 mt-1">
+              {stats.pendingInvoicesCount} Invoices · {stats.pendingRequestsCount} Requests needing approval
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <CardTitle className="text-sm font-medium">Active Request</CardTitle>
+            <Fuel className="h-4 w-4 text-rose-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+              {currency} {stats.totalVerbalExpensesValue.toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {stats.activeExpensesCount} pending approval · {stats.recentClosedExpensesCount} fulfilled (&lt;48h)
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:shadow-md transition-shadow border-emerald-300/40 bg-emerald-500/5">
+          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <CardTitle className="text-sm font-medium text-emerald-800 dark:text-emerald-400">
+              Confirmed Paid Revenue
+            </CardTitle>
+            <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-emerald-900 dark:text-emerald-300">
+              {currency} {stats.paidRevenue.toLocaleString()}
+            </div>
+            <p className="text-xs text-emerald-800/80 dark:text-emerald-400/80 mt-1">
+              Net balance: <span className="font-semibold">{currency} {stats.netDiscrepancy.toLocaleString()}</span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:shadow-md transition-shadow border-emerald-300/40 bg-emerald-500/5">
+          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <CardTitle className="text-sm font-medium text-emerald-800 dark:text-emerald-400">
+              Confirmed Paid Expenses
+            </CardTitle>
+            <CheckCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-emerald-900 dark:text-emerald-300">
+              {currency} {stats.paidExpensesValue.toLocaleString()}
+            </div>
+            <p className="text-xs text-emerald-800/80 dark:text-emerald-400/80 mt-1">
+              {stats.recentClosedExpensesCount} fulfilled (&lt;48h) · {stats.paidExpensesCount} settled
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="grid grid-cols-2 md:grid-cols-4 w-full h-auto p-1 bg-muted">
+          <TabsTrigger value="invoices" className="py-2.5 flex items-center gap-2">
+            <FileText className="h-4 w-4" />
+            <span>Fast Invoices ({stats.totalInvoicesCount})</span>
+          </TabsTrigger>
+          <TabsTrigger value="expenses" className="py-2.5 flex items-center gap-2">
+            <Fuel className="h-4 w-4" />
+            <span>Fast Requests ({allVerbalExpenses.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="alerts" className="py-2.5 flex items-center gap-2 text-amber-700 dark:text-amber-400">
+            <Clock className="h-4 w-4" />
+            <span>Alert Follow up ({stats.totalAlertsFollowUpCount})</span>
+          </TabsTrigger>
+          <TabsTrigger value="dispatcher" className="py-2.5 flex items-center gap-2">
+            <Layers className="h-4 w-4" />
+            <span>Move & Dispatch Hub</span>
+          </TabsTrigger>
+        </TabsList>
+
+        {/* ======================================================== */}
+        {/* TAB 1: FAST INVOICES TABLE                               */}
+        {/* ======================================================== */}
+        <TabsContent value="invoices" className="mt-4 flex flex-col gap-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                <div>
+                  <CardTitle className="text-lg">Fast Invoicing & Job Order Registry</CardTitle>
+                  <CardDescription>
+                    All jobs completed or delivered by the boss. Every invoice uses the standard numbering pattern ({generateNewJobNumber("CUST")}).
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && selectedInvoiceIds.length >= 2 && (
+                    <Button
+                      size="sm"
+                      onClick={handleOpenMergeInvoices}
+                      className="gap-0 lg:gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
+                      title={`Merge Selected (${selectedInvoiceIds.length})`}
+                    >
+                      <GitMerge className="h-4 w-4" />
+                      <span className="hidden lg:inline">Merge Selected ({selectedInvoiceIds.length})</span>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsSelectExistingJobOrderModalOpen(true)}
+                    className="gap-0 lg:gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300"
+                    title="Existing Job Order"
+                  >
+                    <FolderOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span className="hidden lg:inline">Existing Job Order</span>
+                  </Button>
+                  <Button size="sm" onClick={handleOpenInvoiceModal} className="gap-0 lg:gap-1.5" title="+ New Fast Invoice">
+                    <PlusCircle className="h-4 w-4" />
+                    <span className="hidden lg:inline">+ New Fast Invoice</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-3">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search client, invoice number, or job scope..."
+                    value={invoiceSearch}
+                    onChange={(e) => setInvoiceSearch(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={invoiceStatusFilter === "ALL" ? "default" : "outline"}
+                    onClick={() => setInvoiceStatusFilter("ALL")}
+                    className="h-8 text-xs gap-1.5"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    All Current Desk ({stats.totalInvoicesCount})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={invoiceStatusFilter === "AWAITING_ALERT" ? "default" : "outline"}
+                    onClick={() => setInvoiceStatusFilter("AWAITING_ALERT")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      invoiceStatusFilter === "AWAITING_ALERT" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Awaiting Bank Alert ({stats.pendingInvoicesCount})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={invoiceStatusFilter === "PARTIAL" ? "default" : "outline"}
+                    onClick={() => setInvoiceStatusFilter("PARTIAL")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      invoiceStatusFilter === "PARTIAL" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
+                    Part Payments ({allInvoices.filter((i) => i.isPartiallyPaid).length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={invoiceStatusFilter === "PAID" ? "default" : "outline"}
+                    onClick={() => setInvoiceStatusFilter("PAID")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      invoiceStatusFilter === "PAID" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    Confirmed &lt;48h ({stats.recentConfirmedInvoicesCount})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={invoiceStatusFilter === "RENTAL" ? "secondary" : "outline"}
+                    onClick={() => setInvoiceStatusFilter("RENTAL")}
+                    className="h-8 text-xs"
+                  >
+                    Rentage
+                  </Button>
+
+                  <Select value={invoiceSourceFilter} onValueChange={(val: any) => setInvoiceSourceFilter(val)}>
+                    <SelectTrigger className="h-8 text-xs w-[145px]">
+                      <SelectValue placeholder="Source" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Sources</SelectItem>
+                      <SelectItem value="ACCOUNTANT_DESK">Accountant Desk</SelectItem>
+                      <SelectItem value="REGISTRY_IMPORT">Job Orders Page</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-1.5 border border-dashed mt-2">
+                <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  <strong>48-Hour Auto-Vanish Policy:</strong> Confirmed invoices remain visible here for 48 hours before auto-vanishing from this desk. Permanent records remain indefinitely in <Link href="/job-orders" className="text-primary underline font-medium">Job Orders</Link>.
+                </span>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <div className="rounded-md border overflow-x-auto w-full">
+                <Table className="w-full">
+                  <TableHeader>
+                    <TableRow>
+                      {isAdmin && (
+                        <TableHead className="w-[40px]">
+                          <Checkbox
+                            checked={
+                              filteredInvoices.length > 0 &&
+                              filteredInvoices.every((inv) => selectedInvoiceIds.includes(inv.id))
+                            }
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedInvoiceIds(filteredInvoices.map((inv) => inv.id));
+                              } else {
+                                setSelectedInvoiceIds([]);
+                              }
+                            }}
+                            aria-label="Select all invoices"
+                          />
+                        </TableHead>
+                      )}
+                      <TableHead className="min-w-[160px]">Job / Invoice #</TableHead>
+                      <TableHead className="min-w-[150px]">Source</TableHead>
+                      <TableHead className="min-w-[200px]">Client</TableHead>
+                      <TableHead className="min-w-[280px]">Scope / Description</TableHead>
+                      <TableHead className="min-w-[150px]">Date & Delivery</TableHead>
+                      <TableHead className="min-w-[140px]">Amount</TableHead>
+                      <TableHead className="min-w-[180px]">Status</TableHead>
+                      <TableHead className="text-right min-w-[240px]">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredInvoices.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={isAdmin ? 9 : 8} className="text-center py-10 text-muted-foreground">
+                          <div className="flex flex-col items-center gap-1.5 py-4">
+                            <CheckCircle className="h-8 w-8 text-emerald-500/80" />
+                            <p className="font-semibold text-foreground">
+                              {invoiceSearch.trim() || invoiceStatusFilter !== "ALL" || invoiceSourceFilter !== "ALL"
+                                ? "No invoices matching current filter."
+                                : "All Invoices Confirmed & Cleared!"}
+                            </p>
+                            <p className="text-xs text-muted-foreground max-w-md">
+                              Confirmed invoices older than 48 hours vanish automatically from this desk. Full historical records are stored permanently in the <Link href="/job-orders" className="text-primary underline">Job Orders</Link> registry.
+                            </p>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredInvoices.map((inv) => (
+                        <TableRow key={inv.id} className={selectedInvoiceIds.includes(inv.id) ? "bg-accent/40" : ""}>
+                          {isAdmin && (
+                            <TableCell className="w-[40px]">
+                              <Checkbox
+                                checked={selectedInvoiceIds.includes(inv.id)}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setSelectedInvoiceIds((prev) => [...prev, inv.id]);
+                                  } else {
+                                    setSelectedInvoiceIds((prev) => prev.filter((id) => id !== inv.id));
+                                  }
+                                }}
+                                aria-label={`Select invoice ${inv.jobOrderNumber || inv.id}`}
+                              />
+                            </TableCell>
+                          )}
+                          <TableCell className="font-semibold whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span>{inv.jobOrderNumber || inv.id}</span>
+                              {inv.isMerged && (
+                                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
+                                  Merged
+                                </Badge>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-muted-foreground">
+                              {inv.type === "Rental" ? "Equipment Rental" : "Job Order"}
+                            </span>
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            {inv.deskOrigin === "REGISTRY_IMPORT" ? (
+                              <Badge
+                                variant="outline"
+                                className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800 text-[11px] font-medium gap-1"
+                              >
+                                <FolderOpen className="h-3 w-3" /> Job Orders Page
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 text-[11px] font-medium gap-1"
+                              >
+                                <Sparkles className="h-3 w-3" /> Accountant Desk
+                              </Badge>
+                            )}
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="font-medium">{inv.customerName}</div>
+                            {inv.customerAddress && (
+                              <div className="text-xs text-muted-foreground truncate max-w-[150px]">
+                                {inv.customerAddress}
+                              </div>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="max-w-[320px]">
+                            <div className="text-sm truncate">
+                              {(inv as any).description || inv.generalRemark || (inv.items && inv.items[0]?.description) || "Delivered Workshop Job"}
+                            </div>
+                            {inv.items && inv.items.length > 1 && (
+                              <span className="text-xs text-muted-foreground">
+                                +{inv.items.length - 1} more item(s)
+                              </span>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            <div className="text-sm">
+                              {inv.date ? format(new Date(inv.date), "dd MMM yyyy") : "N/A"}
+                            </div>
+                            <Badge variant="secondary" className="text-[10px] py-0 bg-emerald-500/10 text-emerald-600">
+                              Delivered & Done
+                            </Badge>
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            <div className="font-bold">{currency} {inv.computedTotal.toLocaleString()}</div>
+                            {inv.isPartiallyPaid && (
+                              <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
+                                <div className="text-emerald-600 font-semibold">Paid: {currency} {inv.amountPaid.toLocaleString()}</div>
+                                <div className="text-rose-600 font-semibold">Bal: {currency} {inv.balanceDue.toLocaleString()}</div>
+                              </div>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            {inv.isPaid || inv.isTreated ? (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge className="bg-emerald-600 text-white flex items-center gap-1 w-fit">
+                                  <CheckCircle className="h-3 w-3" /> Confirmed / Paid
+                                </Badge>
+                                {inv.hoursRemaining !== null && (
+                                  <span className="text-[10px] text-muted-foreground font-medium">
+                                    Auto-vanishes in {inv.hoursRemaining}h
+                                  </span>
+                                )}
+                              </div>
+                            ) : inv.isPartiallyPaid ? (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge variant="outline" className="bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400 flex items-center gap-1 w-fit font-semibold">
+                                  <AlertCircle className="h-3 w-3 text-amber-600" /> Part Payment
+                                </Badge>
+                                <span className="text-[10px] text-rose-600 font-bold">
+                                  Bal: {currency} {inv.balanceDue.toLocaleString()}
+                                </span>
+                              </div>
+                            ) : (
+                              <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
+                                <Clock className="h-3 w-3" /> Awaiting Alert
+                              </Badge>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
+                              {!inv.isPaid && !inv.isTreated && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 text-xs border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 font-medium"
+                                  onClick={() => handleOpenConfirmAlert(inv)}
+                                  title={inv.isPartiallyPaid ? "Confirm Next Installment Alert" : "Confirm Alert Received"}
+                                >
+                                  <CheckCircle className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                                  {inv.isPartiallyPaid ? "Confirm Next Alert" : "Confirm Alert"}
+                                </Button>
+                              )}
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleEditInvoice(inv)}
+                                title="Edit Invoice & Job Order"
+                              >
+                                <Edit className="h-4 w-4 text-blue-600" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenShareInvoice(inv)}
+                                title="Share Invoice / Prompt Boss (WhatsApp & Chat)"
+                              >
+                                <Share2 className="h-4 w-4 text-emerald-600" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenPrintInvoice(inv)}
+                                title="Preview & Print Invoice"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenPrintInvoice(inv)}
+                                title="Print Invoice"
+                              >
+                                <Printer className="h-4 w-4" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setInvoiceToDelete(inv)}
+                                title="Remove from Desk"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" variant="ghost">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => handleEditInvoice(inv)}>
+                                    <Edit className="mr-2 h-4 w-4 text-blue-600" /> Edit Invoice & Job Order
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleOpenPrintInvoice(inv)}>
+                                    <Printer className="mr-2 h-4 w-4" /> View / Print Invoice
+                                  </DropdownMenuItem>
+
+                                  <DropdownMenuItem onClick={() => handleOpenShareInvoice(inv)}>
+                                    <Share2 className="mr-2 h-4 w-4 text-emerald-600" /> Share / Prompt Boss (WhatsApp & Chat)...
+                                  </DropdownMenuItem>
+
+                                  {!inv.isPaid && !inv.isTreated && (
+                                    <>
+                                      <DropdownMenuItem
+                                        onClick={() => {
+                                          setSelectedJobOrder(inv);
+                                          setIsBossInquiryModalOpen(true);
+                                        }}
+                                        className="text-amber-600 font-medium"
+                                      >
+                                        <MessageCircle className="mr-2 h-4 w-4" /> Quick WhatsApp Prompt
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={() => handleOpenConfirmAlert(inv)}
+                                        className="text-emerald-600 font-medium"
+                                      >
+                                        <CheckCircle className="mr-2 h-4 w-4" />
+                                        {inv.isPartiallyPaid ? "Confirm Next Alert Received" : "Confirm Alert Received"}
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
+
+                                  <DropdownMenuItem onClick={() => handleOpenUploadJobDoc(inv)}>
+                                    <Paperclip className="mr-2 h-4 w-4 text-primary" /> Attach / Upload Documents...
+                                  </DropdownMenuItem>
+
+                                  {isAdmin && inv.isMerged && (
+                                    <DropdownMenuItem
+                                      onClick={() => handleUnmergeJobOrder(inv)}
+                                      className="text-amber-600 dark:text-amber-400 font-medium"
+                                    >
+                                      <RotateCcw className="mr-2 h-4 w-4" /> Unmerge Job Order
+                                    </DropdownMenuItem>
+                                  )}
+
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setItemToMove({
+                                        id: inv.id,
+                                        type: "INVOICE",
+                                        title: `Invoice #${inv.jobOrderNumber} - ${inv.customerName}`,
+                                        amount: inv.computedTotal,
+                                        date: inv.date,
+                                        raw: inv,
+                                      })
+                                    }
+                                  >
+                                    <ArrowRight className="mr-2 h-4 w-4 text-primary" /> Move / Dispatch Record...
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() => setInvoiceToDelete(inv)}
+                                    className="text-destructive font-medium"
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" /> Remove from Desk
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+            <CardFooter className="py-2.5 px-4 border-t bg-muted/20 flex flex-col sm:flex-row justify-between items-center text-xs text-muted-foreground gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  <strong>48-Hour Auto-Vanish Policy:</strong> Confirmed jobs vanish from this desk 48 hours after being closed out.
+                </span>
+              </div>
+              <div>
+                View permanent historical records in{" "}
+                <Link href="/job-orders" className="text-primary underline font-medium">
+                  Job Orders &rarr;
+                </Link>
+              </div>
+            </CardFooter>
+          </Card>
+        </TabsContent>
+
+        {/* ======================================================== */}
+        {/* TAB 2: FAST REQUESTS TABLE (VERBAL REQUESTS)             */}
+        {/* ======================================================== */}
+        <TabsContent value="expenses" className="mt-4 flex flex-col gap-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                <div>
+                  <CardTitle className="text-lg">Fast Requests Registry (Verbal Requests)</CardTitle>
+                  <CardDescription>
+                    All requisitions given through word of mouth documented from verbal instructions ({generateNewPurchaseNumber()}).
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && selectedExpenseIds.length >= 2 && (
+                    <Button
+                      size="sm"
+                      onClick={() => setIsMergeExpenseDialogOpen(true)}
+                      className="gap-0 lg:gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
+                      title={`Merge Selected (${selectedExpenseIds.length})`}
+                    >
+                      <GitMerge className="h-4 w-4" />
+                      <span className="hidden lg:inline">Merge Selected ({selectedExpenseIds.length})</span>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsSelectExistingRequestModalOpen(true)}
+                    className="gap-0 lg:gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+                    title="Existing Request"
+                  >
+                    <FolderOpen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span className="hidden lg:inline">Existing Request</span>
+                  </Button>
+                  <Button size="sm" onClick={handleOpenVerbalExpenseModal} className="gap-0 lg:gap-1.5 bg-rose-600 hover:bg-rose-700 text-white" title="+ New Fast Request">
+                    <Fuel className="h-4 w-4" />
+                    <span className="hidden lg:inline">+ New Fast Request</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-3">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search description, supplier/payee, or purchase no..."
+                    value={expenseSearch}
+                    onChange={(e) => setExpenseSearch(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "ALL" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("ALL")}
+                    className="h-8 text-xs gap-1.5"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    All Current Desk ({allVerbalExpenses.length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "PENDING" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("PENDING")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      expenseStatusFilter === "PENDING" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Pending Admin Approval ({allVerbalExpenses.filter((e) => !e.isTreated && e.status === "Pending").length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "PARTIAL" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("PARTIAL")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      expenseStatusFilter === "PARTIAL" ? "bg-amber-600 hover:bg-amber-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
+                    Part Payments ({allVerbalExpenses.filter((e) => e.isPartiallyPaid).length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={expenseStatusFilter === "CLOSED" ? "default" : "outline"}
+                    onClick={() => setExpenseStatusFilter("CLOSED")}
+                    className={cn(
+                      "h-8 text-xs gap-1.5",
+                      expenseStatusFilter === "CLOSED" ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium" : ""
+                    )}
+                  >
+                    <CheckCircle className="h-3.5 w-3.5" />
+                    Approved & Fulfilled &lt;48h ({stats.recentClosedExpensesCount})
+                  </Button>
+
+                  <Select value={expenseSourceFilter} onValueChange={(val: any) => setExpenseSourceFilter(val)}>
+                    <SelectTrigger className="h-8 text-xs w-[145px]">
+                      <SelectValue placeholder="Source" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Sources</SelectItem>
+                      <SelectItem value="ACCOUNTANT_DESK">Accountant Desk</SelectItem>
+                      <SelectItem value="REGISTRY_IMPORT">Requisition Page</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-1.5 border border-dashed mt-2">
+                <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  <strong>48-Hour Auto-Vanish Policy:</strong> Approved and fulfilled fast requests remain visible here for 48 hours before auto-vanishing from this desk. Full historical records remain permanently in <Link href="/requisitions" className="text-primary underline font-medium">Requisitions / Requests</Link>.
+                </span>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <div className="rounded-md border overflow-x-auto w-full">
+                <Table className="w-full">
+                  <TableHeader>
+                    <TableRow>
+                      {isAdmin && (
+                        <TableHead className="w-10 text-center">
+                          <Checkbox
+                            checked={
+                              filteredExpenses.length > 0 &&
+                              filteredExpenses.every((exp) => selectedExpenseIds.includes(exp.id))
+                            }
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedExpenseIds(filteredExpenses.map((exp) => exp.id));
+                              } else {
+                                setSelectedExpenseIds([]);
+                              }
+                            }}
+                            aria-label="Select all"
+                          />
+                        </TableHead>
+                      )}
+                      <TableHead className="min-w-[170px]">Purchase No. / Date</TableHead>
+                      <TableHead className="min-w-[150px]">Source</TableHead>
+                      <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
+                      <TableHead className="min-w-[280px]">Description</TableHead>
+                      <TableHead className="min-w-[140px]">Amount</TableHead>
+                      <TableHead className="min-w-[170px]">Assigned To</TableHead>
+                      <TableHead className="min-w-[150px]">Approved By</TableHead>
+                      <TableHead className="min-w-[140px]">Status</TableHead>
+                      <TableHead className="text-right min-w-[240px]">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredExpenses.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={isAdmin ? 10 : 9} className="text-center py-10 text-muted-foreground">
+                          <div className="flex flex-col items-center gap-1.5 py-4">
+                            <CheckCircle className="h-8 w-8 text-emerald-500/80" />
+                            <p className="font-semibold text-foreground">
+                              {expenseSearch.trim() || expenseStatusFilter !== "ALL" || expenseSourceFilter !== "ALL"
+                                ? "No fast requests matching current filter."
+                                : "All Fast Requests Cleared & Treated!"}
+                            </p>
+                            <p className="text-xs text-muted-foreground max-w-md">
+                              Treated requests older than 48 hours vanish automatically from this desk. All historical records are stored permanently in the <Link href="/requisitions" className="text-primary underline">Requisitions / Requests</Link> registry.
+                            </p>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredExpenses.map((exp) => {
+                        const isSelected = selectedExpenseIds.includes(exp.id);
+                        const isForStock =
+                          exp.requestAssociation === "FOR_STOCK" ||
+                          (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock)));
+                        const isFromStock =
+                          !isForStock && (
+                            exp.requestAssociation === "FROM_STOCK" ||
+                            (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition)))
+                          );
+                        const hasLinkedJob = Boolean(
+                          exp.jobOrderId &&
+                            exp.jobOrderId !== "FROM_STOCK" &&
+                            exp.jobOrderId !== "FOR_STOCK" &&
+                            exp.jobOrderId !== "GENERAL_EXPENSE"
+                        );
+                        const linkedJob = hasLinkedJob ? jobOrders.find((j) => j.id === exp.jobOrderId) : null;
+
+                        return (
+                        <TableRow key={exp.id} className={isSelected ? "bg-muted/50" : undefined}>
+                          {isAdmin && (
+                            <TableCell className="text-center">
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setSelectedExpenseIds((prev) => [...prev, exp.id]);
+                                  } else {
+                                    setSelectedExpenseIds((prev) => prev.filter((id) => id !== exp.id));
+                                  }
+                                }}
+                                aria-label={`Select ${exp.purchaseOrderNumber || exp.id}`}
+                              />
+                            </TableCell>
+                          )}
+                          <TableCell className="font-semibold whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span>{exp.purchaseOrderNumber || exp.id.substring(0, 8)}</span>
+                              {exp.isMerged && (
+                                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
+                                  Merged
+                                </Badge>
+                              )}
+                            </div>
+                            <span className="text-xs text-muted-foreground">
+                              {exp.date ? format(new Date(exp.date), "dd MMM yyyy") : ""}
+                            </span>
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            {exp.deskOrigin === "REGISTRY_IMPORT" ||
+                            (!exp.deskOrigin &&
+                              !exp.description?.includes("[PENDING VERBAL APPROVAL]") &&
+                              !exp.description?.includes("[FAST REQUEST FULFILLED]") &&
+                              !(exp.approvals || []).some((a) => (a?.userName || "").toLowerCase().includes("verbal"))) ? (
+                              <Badge
+                                variant="outline"
+                                className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 text-[11px] font-medium gap-1"
+                              >
+                                <FolderOpen className="h-3 w-3" /> Requisition Page
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 text-[11px] font-medium gap-1"
+                              >
+                                <Sparkles className="h-3 w-3" /> Accountant Desk
+                              </Badge>
+                            )}
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="text-sm font-medium">
+                              {isFromStock ? "—" : (exp.vendorName || "Various")}
+                            </div>
+                          </TableCell>
+
+                          <TableCell className="max-w-[320px]">
+                            <div className="text-sm truncate">
+                              {exp.description || (exp.items && exp.items[0]?.name) || "Direct Disbursal"}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span className="text-[11px] text-muted-foreground">
+                                {isFromStock
+                                  ? "Stock Issue"
+                                  : `Method: ${(exp.payments && exp.payments[0]?.method) || "Bank Transfer"}`}
+                              </span>
+                              {isFromStock && (
+                                <Badge variant="secondary" className="text-[10px] h-4 px-1 bg-amber-500/10 text-amber-700 border-amber-300 font-medium">
+                                  From Stock
+                                </Badge>
+                              )}
+                              {isForStock && (
+                                <Badge variant="secondary" className="text-[10px] h-4 px-1 bg-blue-500/10 text-blue-700 border-blue-300 font-medium">
+                                  For Stock
+                                </Badge>
+                              )}
+                              {linkedJob && (
+                                <Badge variant="outline" className="text-[10px] h-4 px-1 bg-primary/5 text-primary border-primary/30 font-semibold" title={`Linked to Job Order #${linkedJob.jobOrderNumber}`}>
+                                  #{linkedJob.jobOrderNumber}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+
+                          <TableCell className="whitespace-nowrap">
+                            {isFromStock ? (
+                              <div className="font-semibold text-muted-foreground">—</div>
+                            ) : (
+                              <>
+                                <div className="font-bold text-rose-600 dark:text-rose-400">
+                                  {currency} {exp.computedTotal.toLocaleString()}
+                                </div>
+                                {exp.isPartiallyPaid && (
+                                  <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
+                                    <div className="text-emerald-600 font-semibold">Disbursed: {currency} {exp.amountPaid.toLocaleString()}</div>
+                                    <div className="text-rose-600 font-semibold">Bal: {currency} {exp.balanceDue.toLocaleString()}</div>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </TableCell>
+
+                          {/* Assigned To Column with Movement Flow */}
+                          <TableCell className="whitespace-nowrap">
+                            {(() => {
+                              const assignedNames = (exp.assignedToIds || [])
+                                .map((id: string) => users.find((u) => u.id === id)?.name)
+                                .filter(Boolean) as string[];
+                              const approverUser = exp.approvedById ? users.find((u) => u.id === exp.approvedById) : null;
+                              let approverCleanName = approverUser?.name || null;
+                              if (!approverCleanName && exp.approvals && exp.approvals.length > 0) {
+                                const raw = exp.approvals[exp.approvals.length - 1].userName || "";
+                                approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
+                              }
+                              const isApprovedOrDone = exp.status === 'Approved' || exp.status === 'Completed' || Boolean(exp.isTreated) || Boolean(exp.approvals && exp.approvals.length > 0);
+
+                              const steps: { name: string; isFinalApprover: boolean }[] = [];
+                              assignedNames.forEach((name) => {
+                                steps.push({ name, isFinalApprover: false });
+                              });
+
+                              if (isApprovedOrDone && approverCleanName) {
+                                const existingIdx = steps.findIndex((s) => s.name.toLowerCase() === approverCleanName!.toLowerCase());
+                                if (existingIdx !== -1) {
+                                  steps[existingIdx].isFinalApprover = true;
+                                } else {
+                                  steps.push({ name: approverCleanName, isFinalApprover: true });
+                                }
+                              } else if (!isApprovedOrDone && approverCleanName && assignedNames.length === 0) {
+                                steps.push({ name: approverCleanName, isFinalApprover: false });
+                              }
+
+                              if (steps.length === 0) {
+                                return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
+                              }
+
+                              return (
+                                <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
+                                  {steps.map((step, idx) => {
+                                    const firstName = step.name.trim().split(/\s+/)[0] || step.name;
+                                    return (
+                                      <div key={idx} className="flex items-center gap-1">
+                                        {idx > 0 && (
+                                          <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
+                                            <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                                          </span>
+                                        )}
+                                        <Badge
+                                          variant={step.isFinalApprover ? "default" : "outline"}
+                                          className={cn(
+                                            "text-[11px] font-normal py-0 px-1.5 h-5",
+                                            step.isFinalApprover
+                                              ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                                              : "bg-muted/40 border-muted-foreground/30 text-foreground"
+                                          )}
+                                          title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
+                                        >
+                                          {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
+                                          {firstName}
+                                        </Badge>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
+                          </TableCell>
+
+                          {/* Approved By Column */}
+                          <TableCell className="whitespace-nowrap">
+                            {(() => {
+                              const approverUser = exp.approvedById ? users.find((u) => u.id === exp.approvedById) : null;
+                              let approverCleanName = approverUser?.name || null;
+                              if (!approverCleanName && exp.approvals && exp.approvals.length > 0) {
+                                const raw = exp.approvals[exp.approvals.length - 1].userName || "";
+                                approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
+                              }
+                              if (!approverCleanName) {
+                                return <span className="text-muted-foreground text-xs italic">—</span>;
+                              }
+                              const firstName = approverCleanName.trim().split(/\s+/)[0] || approverCleanName;
+                              return (
+                                <Badge variant="outline" className="text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300" title={approverCleanName}>
+                                  <Check className="h-3 w-3 mr-1 text-emerald-600 inline" />
+                                  {firstName}
+                                </Badge>
+                              );
+                            })()}
+                          </TableCell>
+
+                          {/* Status Column */}
+                          <TableCell className="whitespace-nowrap">
+                            {exp.isTreated ? (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
+                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> Treated
+                                </Badge>
+                                {exp.hoursRemaining !== null && (
+                                  <span className="text-[10px] text-muted-foreground font-medium">
+                                    Auto-vanishes in {exp.hoursRemaining}h
+                                  </span>
+                                )}
+                              </div>
+                            ) : exp.isPartiallyPaid ? (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge variant="outline" className="bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400 flex items-center gap-1 w-fit font-semibold">
+                                  <AlertCircle className="h-3 w-3 text-amber-600" /> Part Disbursed
+                                </Badge>
+                                <span className="text-[10px] text-rose-600 font-bold">
+                                  Bal: {currency} {exp.balanceDue.toLocaleString()}
+                                </span>
+                              </div>
+                            ) : exp.status === "Pending" ? (
+                              <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 flex items-center gap-1 w-fit">
+                                <Clock className="h-3 w-3" /> Pending Admin Approval
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
+                                <CheckCircle className="h-3 w-3 text-emerald-600" /> Approved
+                              </Badge>
+                            )}
+                          </TableCell>
+
+                          <TableCell className="text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
+                              {!exp.isTreated && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 text-xs border-amber-500 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950 font-medium"
+                                  onClick={() => handleOpenVerbalApproval(exp)}
+                                  title={exp.isPartiallyPaid ? "Record Next Installment Approval & Disbursal" : "Record Admin Approval & Fulfill"}
+                                >
+                                  <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                                  {exp.isPartiallyPaid ? "Approve Next Payment" : "Approve"}
+                                </Button>
+                              )}
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleEditExpense(exp)}
+                                title="Edit Fast Request"
+                              >
+                                <Edit className="h-4 w-4 text-blue-600" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenShareExpense(exp)}
+                                title={exp.status === "Pending" ? "Inform Admin for Approval (WhatsApp & Chat)" : "Share Verbal Request Fulfillment Notification"}
+                              >
+                                <Share2 className="h-4 w-4 text-rose-600" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenPrintVoucher(exp)}
+                                title="Preview & Print Voucher"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenPrintVoucher(exp)}
+                                title="Print Voucher"
+                              >
+                                <Printer className="h-4 w-4" />
+                              </Button>
+
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setExpenseToDelete(exp)}
+                                title="Remove from Desk"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" variant="ghost">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => handleEditExpense(exp)}>
+                                    <Edit className="mr-2 h-4 w-4 text-blue-600" /> Edit Fast Request
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleOpenPrintVoucher(exp)}>
+                                    <Printer className="mr-2 h-4 w-4" /> Print Payment Voucher
+                                  </DropdownMenuItem>
+
+                                  <DropdownMenuItem onClick={() => handleOpenShareExpense(exp)}>
+                                    <Share2 className="mr-2 h-4 w-4 text-rose-600" />
+                                    {exp.status === "Pending" ? "Inform Admin for Approval (WhatsApp & Chat)..." : "Share Fulfillment Notification (WhatsApp & Chat)..."}
+                                  </DropdownMenuItem>
+
+                                  {!exp.isTreated && (
+                                    <DropdownMenuItem onClick={() => handleOpenVerbalApproval(exp)} className="text-amber-600 font-medium">
+                                      <UserCheck className="mr-2 h-4 w-4" />
+                                      {exp.isPartiallyPaid ? "Record Next Part Approval & Disburse..." : "Record Admin Approval & Fulfill..."}
+                                    </DropdownMenuItem>
+                                  )}
+
+                                  <DropdownMenuItem onClick={() => handleOpenUploadExpenseDoc(exp)}>
+                                    <Paperclip className="mr-2 h-4 w-4 text-primary" /> Attach / Upload Receipts...
+                                  </DropdownMenuItem>
+
+                                  {isAdmin && exp.isMerged && (
+                                    <DropdownMenuItem
+                                      onClick={() => handleUnmergeRequest(exp)}
+                                      className="text-amber-600 dark:text-amber-400 font-medium"
+                                    >
+                                      <RotateCcw className="mr-2 h-4 w-4" /> Unmerge Request
+                                    </DropdownMenuItem>
+                                  )}
+
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setItemToMove({
+                                        id: exp.id,
+                                        type: "EXPENSE",
+                                        title: `Expense #${exp.purchaseOrderNumber} - ${exp.vendorName}`,
+                                        amount: exp.computedTotal,
+                                        date: exp.date,
+                                        raw: exp,
+                                      })
+                                    }
+                                  >
+                                    <ArrowRight className="mr-2 h-4 w-4 text-primary" /> Move / Dispatch Record...
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    onClick={() => setExpenseToDelete(exp)}
+                                    className="text-destructive font-medium"
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" /> Remove from Desk
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+            <CardFooter className="py-2.5 px-4 border-t bg-muted/20 flex flex-col sm:flex-row justify-between items-center text-xs text-muted-foreground gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>
+                  <strong>48-Hour Auto-Vanish Policy:</strong> Approved and fulfilled fast requests vanish from this desk 48 hours after close out.
+                </span>
+              </div>
+              <div>
+                View permanent historical records in{" "}
+                <Link href="/requests" className="text-primary underline font-medium">
+                  Requisitions & Requests &rarr;
+                </Link>
+              </div>
+            </CardFooter>
+          </Card>
+        </TabsContent>
+
+        {/* ======================================================== */}
+        {/* TAB 3: ALERT FOLLOW-UP HUB (INVOICES & PENDING APPROVALS) */}
+        {/* ======================================================== */}
+        <TabsContent value="alerts" className="mt-4 flex flex-col gap-6">
+          {/* Top Control Bar for Alert Follow-up */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-4 rounded-xl border border-amber-300/60 bg-amber-500/5">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-amber-500/10 rounded-lg text-amber-700 dark:text-amber-400 shrink-0">
+                <PhoneCall className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                  Alert Follow up Desk
+                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-300 font-semibold text-xs">
+                    {stats.totalAlertsFollowUpCount} Pending
+                  </Badge>
+                </h2>
+                <p className="text-xs text-amber-800/80 dark:text-amber-400/80 mt-0.5">
+                  Follow up on client credit alerts for issued invoices and manage pending requisitions requiring verbal or written manager authorization.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search alerts, clients, POs..."
+                  className="pl-8 h-9 text-xs bg-background"
+                  value={alertSearch}
+                  onChange={(e) => setAlertSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="flex items-center gap-1 bg-background/80 p-1 border rounded-lg">
+                <Button
+                  size="sm"
+                  variant={alertFollowUpFilter === "ALL" ? "default" : "ghost"}
+                  className={cn("h-7 text-xs font-semibold px-2.5", alertFollowUpFilter === "ALL" && "bg-amber-600 hover:bg-amber-700 text-white")}
+                  onClick={() => setAlertFollowUpFilter("ALL")}
+                >
+                  All ({stats.totalAlertsFollowUpCount})
+                </Button>
+                <Button
+                  size="sm"
+                  variant={alertFollowUpFilter === "REQUESTS" ? "default" : "ghost"}
+                  className={cn("h-7 text-xs font-semibold px-2.5 gap-1", alertFollowUpFilter === "REQUESTS" && "bg-amber-600 hover:bg-amber-700 text-white")}
+                  onClick={() => setAlertFollowUpFilter("REQUESTS")}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Requests ({stats.pendingRequestsCount})
+                </Button>
+                <Button
+                  size="sm"
+                  variant={alertFollowUpFilter === "INVOICES" ? "default" : "ghost"}
+                  className={cn("h-7 text-xs font-semibold px-2.5 gap-1", alertFollowUpFilter === "INVOICES" && "bg-amber-600 hover:bg-amber-700 text-white")}
+                  onClick={() => setAlertFollowUpFilter("INVOICES")}
+                >
+                  <DollarSign className="h-3.5 w-3.5" />
+                  Invoices ({stats.pendingInvoicesCount})
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 1: REQUESTS NEEDING APPROVAL */}
+          {(alertFollowUpFilter === "ALL" || alertFollowUpFilter === "REQUESTS") && (
+            <Card className="border-rose-300/60 bg-rose-500/5 shadow-2xs">
+              <CardHeader className="pb-3 border-b">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                      <Clock className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-base text-rose-900 dark:text-rose-300 flex items-center gap-2">
+                        Requests Needing Approval
+                        <Badge variant="destructive" className="font-semibold text-[11px] h-5">
+                          {filteredPendingRequests.length} Waiting
+                        </Badge>
+                      </CardTitle>
+                      <CardDescription className="text-xs text-rose-800/80 dark:text-rose-400/80">
+                        Requisitions and expense orders awaiting higher authority verbal consent or review before disbursal.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-muted-foreground">Pending Value: </span>
+                    <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                      {currency} {filteredPendingRequests.reduce((acc, r) => acc + r.computedTotal, 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <div className="rounded-md border bg-background overflow-x-auto w-full">
+                  <Table className="w-full">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[170px]">PO / Request #</TableHead>
+                        <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
+                        <TableHead className="min-w-[280px]">Description / Purpose</TableHead>
+                        <TableHead className="min-w-[150px]">Requested By</TableHead>
+                        <TableHead className="min-w-[170px]">Assigned To</TableHead>
+                        <TableHead className="min-w-[150px]">Approved By</TableHead>
+                        <TableHead className="min-w-[110px]">Pending</TableHead>
+                        <TableHead className="min-w-[130px]">Amount</TableHead>
+                        <TableHead className="text-right min-w-[280px]">Follow-up Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredPendingRequests.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={9} className="text-center py-8 text-emerald-600 font-medium">
+                            {alertSearch.trim()
+                              ? "No requests matching your search."
+                              : "All requisitions and expense requests have been approved!"}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredPendingRequests.map((req) => {
+                          const isForStock =
+                            req.requestAssociation === "FOR_STOCK" ||
+                            (!req.requestAssociation && (req.jobOrderId === "FOR_STOCK" || Boolean(req.isPurchaseForStock)));
+                          const isFromStock =
+                            !isForStock && (
+                              req.requestAssociation === "FROM_STOCK" ||
+                              (!req.requestAssociation && (req.jobOrderId === "FROM_STOCK" || Boolean(req.isStockRequisition)))
+                            );
+                          return (
+                          <TableRow key={req.id}>
+                            <TableCell className="font-semibold text-xs font-mono">
+                              {req.purchaseOrderNumber || req.id.substring(0, 8)}
+                            </TableCell>
+                            <TableCell className="text-xs font-medium">
+                              {isFromStock ? "—" : (req.vendorName || "Various")}
+                            </TableCell>
+                            <TableCell className="text-xs max-w-[200px] truncate" title={req.description}>
+                              {req.description?.replace("[PENDING VERBAL APPROVAL]", "").trim() ||
+                                req.expenseCategoryName ||
+                                "Requisition Disbursal"}
+                            </TableCell>
+                            <TableCell className="text-xs font-medium text-foreground">
+                              {req.requesterName || "Nobody"}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {(() => {
+                                const assignedNames = ((req as any).assignedToIds || [])
+                                  .map((id: string) => users.find((u) => u.id === id)?.name)
+                                  .filter(Boolean) as string[];
+                                const approverUser = req.approvedById ? users.find((u) => u.id === req.approvedById) : null;
+                                let approverCleanName = approverUser?.name || null;
+                                if (!approverCleanName && (req as any).approvals && (req as any).approvals.length > 0) {
+                                  const raw = (req as any).approvals[(req as any).approvals.length - 1].userName || "";
+                                  approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
+                                }
+                                const isApprovedOrDone = req.status === 'Approved' || req.status === 'Completed' || Boolean((req as any).approvals && (req as any).approvals.length > 0);
+
+                                const steps: { name: string; isFinalApprover: boolean }[] = [];
+                                assignedNames.forEach((name) => {
+                                  steps.push({ name, isFinalApprover: false });
+                                });
+
+                                if (isApprovedOrDone && approverCleanName) {
+                                  const existingIdx = steps.findIndex((s) => s.name.toLowerCase() === approverCleanName!.toLowerCase());
+                                  if (existingIdx !== -1) {
+                                    steps[existingIdx].isFinalApprover = true;
+                                  } else {
+                                    steps.push({ name: approverCleanName, isFinalApprover: true });
+                                  }
+                                } else if (!isApprovedOrDone && approverCleanName && assignedNames.length === 0) {
+                                  steps.push({ name: approverCleanName, isFinalApprover: false });
+                                }
+
+                                if (steps.length === 0) {
+                                  return <span className="text-muted-foreground text-xs italic">Unassigned</span>;
+                                }
+
+                                return (
+                                  <div className="flex items-center gap-1 flex-wrap min-w-[120px]">
+                                    {steps.map((step, idx) => {
+                                      const firstName = step.name.trim().split(/\s+/)[0] || step.name;
+                                      return (
+                                        <div key={idx} className="flex items-center gap-1">
+                                          {idx > 0 && (
+                                            <span className="inline-flex items-center justify-center p-0.5 text-muted-foreground" title="Approval moved to">
+                                              <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                                            </span>
+                                          )}
+                                          <Badge
+                                            variant={step.isFinalApprover ? "default" : "outline"}
+                                            className={cn(
+                                              "text-[11px] font-normal py-0 px-1.5 h-5",
+                                              step.isFinalApprover
+                                                ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                                                : "bg-muted/40 border-muted-foreground/30 text-foreground"
+                                            )}
+                                            title={step.isFinalApprover ? `Final Approver: ${step.name}` : `Assigned: ${step.name}`}
+                                          >
+                                            {step.isFinalApprover && <Check className="h-3 w-3 mr-1 inline text-white" />}
+                                            {firstName}
+                                          </Badge>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })()}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {(() => {
+                                const approverUser = req.approvedById ? users.find((u) => u.id === req.approvedById) : null;
+                                let approverCleanName = approverUser?.name || null;
+                                if (!approverCleanName && (req as any).approvals && (req as any).approvals.length > 0) {
+                                  const raw = (req as any).approvals[(req as any).approvals.length - 1].userName || "";
+                                  approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
+                                }
+                                if (!approverCleanName) {
+                                  return <span className="text-muted-foreground text-xs italic">—</span>;
+                                }
+                                const firstName = approverCleanName.trim().split(/\s+/)[0] || approverCleanName;
+                                return (
+                                  <Badge variant="outline" className="text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300" title={approverCleanName}>
+                                    <Check className="h-3 w-3 mr-1 text-emerald-600 inline" />
+                                    {firstName}
+                                  </Badge>
+                                );
+                              })()}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={req.daysPending > 2 ? "destructive" : "secondary"} className="text-[11px]">
+                                {req.daysPending === 0 ? "Today" : `${req.daysPending}d ago`}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {isFromStock ? (
+                                <div className="font-semibold text-muted-foreground">—</div>
+                              ) : (
+                                <>
+                                  <div className="font-bold">{currency} {req.computedTotal.toLocaleString()}</div>
+                                  {req.isPartiallyPaid && (
+                                    <div className="text-[10px] space-y-0.5 mt-0.5 font-mono">
+                                      <div className="text-emerald-600 font-semibold">Disbursed: {currency} {req.amountPaid.toLocaleString()}</div>
+                                      <div className="text-rose-600 font-semibold">Bal: {currency} {req.balanceDue.toLocaleString()}</div>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleOpenShareExpense(req as any)}
+                                  className="h-8 text-xs gap-0 lg:gap-1 text-rose-700 border-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                                  title="Send WhatsApp or internal chat to admin for verbal request approval"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">Inform Admin</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-0 lg:gap-1"
+                                  onClick={() => handleOpenVerbalApproval(req as any)}
+                                  title={req.isPartiallyPaid ? "Record next installment approval & disbursal" : "Record admin verbal approval and fulfill"}
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">{req.isPartiallyPaid ? "Approve Next" : "Approve & Fulfill"}</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-8 text-xs gap-0 lg:gap-1"
+                                  onClick={() => handleOpenPrintVoucher(req as any)}
+                                  title="Preview voucher"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">Voucher</span>
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* SECTION 2: INVOICES AWAITING BANK ALERT */}
+          {(alertFollowUpFilter === "ALL" || alertFollowUpFilter === "INVOICES") && (
+            <Card className="border-amber-300/60 bg-amber-500/5 shadow-2xs">
+              <CardHeader className="pb-3 border-b">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                      <DollarSign className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-base text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                        Invoices Awaiting Bank Alert
+                        <Badge variant="outline" className="bg-amber-600 text-white border-amber-600 font-semibold text-[11px] h-5">
+                          {filteredPendingInvoices.length} Unconfirmed
+                        </Badge>
+                      </CardTitle>
+                      <CardDescription className="text-xs text-amber-800/80 dark:text-amber-400/80">
+                        Delivered jobs and billed invoices waiting for client payment confirmation from the owner/boss.
+                      </CardDescription>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-muted-foreground">Pending Value: </span>
+                    <span className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                      {currency} {filteredPendingInvoices.reduce((acc, i) => acc + i.computedTotal, 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <div className="rounded-md border bg-background overflow-x-auto w-full">
+                  <Table className="w-full">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[170px]">Invoice #</TableHead>
+                        <TableHead className="min-w-[220px]">Client</TableHead>
+                        <TableHead className="min-w-[160px]">Delivered / Billed</TableHead>
+                        <TableHead className="min-w-[120px]">Pending</TableHead>
+                        <TableHead className="min-w-[140px]">Amount</TableHead>
+                        <TableHead className="text-right min-w-[280px]">Follow-up Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredPendingInvoices.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} className="text-center py-8 text-emerald-600 font-medium">
+                            {alertSearch.trim()
+                              ? "No invoices matching your search."
+                              : "All issued invoices have confirmed payments!"}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredPendingInvoices.map((inv) => (
+                          <TableRow key={inv.id}>
+                            <TableCell className="font-semibold text-xs font-mono">
+                              {inv.jobOrderNumber || inv.id}
+                            </TableCell>
+                            <TableCell className="text-xs font-medium">{inv.customerName}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {inv.date ? format(new Date(inv.date), "dd MMM yyyy") : "N/A"}
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={inv.daysSinceJob > 3 ? "destructive" : "secondary"} className="text-[11px]">
+                                {inv.daysSinceJob === 0 ? "Today" : `${inv.daysSinceJob}d ago`}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              <div className="font-bold">{currency} {inv.computedTotal.toLocaleString()}</div>
+                              {inv.isPartiallyPaid && (
+                                <div className="text-[10px] space-y-0.5 mt-0.5 font-mono">
+                                  <div className="text-emerald-600 font-semibold">Paid: {currency} {inv.amountPaid.toLocaleString()}</div>
+                                  <div className="text-rose-600 font-semibold">Bal: {currency} {inv.balanceDue.toLocaleString()}</div>
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedJobOrder(inv);
+                                    setIsBossInquiryModalOpen(true);
+                                  }}
+                                  className="h-8 text-xs gap-0 lg:gap-1 text-amber-800 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                  title="Send WhatsApp or internal chat to verify credit alert"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">Prompt Boss</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-0 lg:gap-1"
+                                  onClick={() => handleOpenConfirmAlert(inv)}
+                                  title={inv.isPartiallyPaid ? "Record next credit alert installment" : "Record credit alert received"}
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">{inv.isPartiallyPaid ? "Confirm Next" : "Confirm Alert"}</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-8 text-xs gap-0 lg:gap-1"
+                                  onClick={() => handleOpenPrintInvoice(inv)}
+                                  title="Preview invoice"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  <span className="hidden lg:inline">Invoice</span>
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* ======================================================== */}
+        {/* TAB 4: MOVE / DISPATCH HUB                               */}
+        {/* ======================================================== */}
+        <TabsContent value="dispatcher" className="mt-4 flex flex-col gap-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">One-Man Squad Dispatcher</CardTitle>
+              <CardDescription>
+                Post or transfer any invoice or fast verbal request across General Journal Ledger, Operations Account, or Purchase Requisitions.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 border rounded-lg bg-card">
+                  <h3 className="font-semibold text-base mb-1">General Journal Ledger</h3>
+                  <p className="text-xs text-muted-foreground mb-4">
+                    Bookkeeping entries for Cost of Sales, Operating Expenses, and Revenue.
+                  </p>
+                  <div className="text-sm font-medium text-primary">
+                    {generalJournalLedgerEntries.length} Recorded Entries
+                  </div>
+                </div>
+
+                <div className="p-4 border rounded-lg bg-card">
+                  <h3 className="font-semibold text-base mb-1">Operations Account</h3>
+                  <p className="text-xs text-muted-foreground mb-4">
+                    Tracks cashflow movements and floats for daily workshop operations.
+                  </p>
+                  <div className="text-sm font-medium text-primary">
+                    {operationsTransactions.length} Logged Transactions
+                  </div>
+                </div>
+
+                <div className="p-4 border rounded-lg bg-card">
+                  <h3 className="font-semibold text-base mb-1">Requisitions & Purchases</h3>
+                  <p className="text-xs text-muted-foreground mb-4">
+                    Procurement audit trail with approved higher authority consent.
+                  </p>
+                  <div className="text-sm font-medium text-primary">
+                    {requests.length} Purchase Requests
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: FAST INVOICE (Exact match to Job Order Form in job-orders/page.tsx) */}
+      {/* ========================================================================= */}
+      <Dialog open={isInvoiceModalOpen} onOpenChange={setIsInvoiceModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              <Briefcase className="h-5 w-5 text-primary" />
+              {editingInvoiceId ? "Edit Invoice & Job Order" : "Fast-Track Invoice & Auto-Job Order"}
+            </DialogTitle>
+            <DialogDescription>
+              {editingInvoiceId
+                ? "Modify existing invoice details, client scope, and item amounts."
+                : "Create an official invoice and linked Job Order matching the exact Job Order structure."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <ScrollArea className="flex-1 pr-4 max-h-[calc(85vh-130px)] overflow-y-auto">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 pb-12">
+              {/* LEFT COLUMN: IDENTICAL TO JOB ORDER FORM */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="job-type" className="text-right">Job Type</Label>
+                  <Select
+                    value={invoiceType}
+                    onValueChange={(val: "Order" | "Rental") => setInvoiceType(val)}
+                  >
+                    <SelectTrigger id="job-type" className="col-span-3">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Order">Non-Rental Order</SelectItem>
+                      <SelectItem value="Rental">Rental Order</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {invoiceType === "Rental" && (
+                  <RentalPeriodRatePicker
+                    startDate={invoiceRentalStartDate}
+                    endDate={invoiceRentalEndDate}
+                    rentalDays={invoiceRentalDays}
+                    ratePerDay={invoiceRentalRatePerDay}
+                    currency={currency}
+                    onRangeChange={(start, end, days) => {
+                      setInvoiceRentalStartDate(start);
+                      setInvoiceRentalEndDate(end);
+                      setInvoiceRentalDays(days);
+                      setInvoiceItems((prev) => (prev || []).map((it) => ({
+                        ...it,
+                        rentalDays: days > 0 ? days : undefined,
+                      })));
+                    }}
+                    onRateChange={(rate) => {
+                      const prevRate = invoiceRentalRatePerDay;
+                      setInvoiceRentalRatePerDay(rate);
+                      setInvoiceItems((prev) => (prev || []).map((it) => ({
+                        ...it,
+                        price: it.price === undefined || it.price === 0 || it.price === prevRate ? rate : it.price,
+                      })));
+                    }}
+                  />
+                )}
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="job-number" className="text-right">Job #</Label>
+                  <div className="col-span-3 flex items-center gap-2">
+                    <Input
+                      id="job-number"
+                      value={invoiceNumber}
+                      onChange={(e) => setInvoiceNumber(e.target.value)}
+                      placeholder="e.g. BUS-CUST-MM-YY-001"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={handleRefreshJobNumber}
+                      title="Generate next sequential number"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="customer-name" className="text-right">Customer</Label>
+                  <div className="col-span-3 flex items-center gap-2">
+                    <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          role="combobox"
+                          className="flex-1 justify-between"
+                        >
+                          <span className="truncate">
+                            {invoiceCustomerName || "Select or type customer..."}
+                          </span>
+                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                        <Command filter={(val, search) => val.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                          <CommandInput
+                            placeholder="Search or type to create..."
+                            value={invoiceCustomerSearch}
+                            onValueChange={setInvoiceCustomerSearch}
+                          />
+                          <CommandList>
+                            <CommandEmpty>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full text-left justify-start"
+                                onClick={() => {
+                                  setNewCustomerName(invoiceCustomerSearch);
+                                  setIsNewCustomerDialogOpen(true);
+                                }}
+                              >
+                                Create &quot;{invoiceCustomerSearch || "New Customer"}&quot;
+                              </Button>
+                            </CommandEmpty>
+                            <CommandGroup>
+                              {customers.map((c) => (
+                                <CommandItem
+                                  key={c.id}
+                                  value={c.name}
+                                  onSelect={() => {
+                                    setInvoiceCustomerId(c.id);
+                                    setInvoiceCustomerName(c.name);
+                                    setInvoiceCustomerAddress(c.address || "");
+                                    const updatedJobNum = generateNewJobNumber(c.name, invoiceDate);
+                                    setInvoiceNumber(updatedJobNum);
+                                    setCustomerPopoverOpen(false);
+                                  }}
+                                >
+                                  <Check
+                                    className={cn(
+                                      "mr-2 h-4 w-4",
+                                      invoiceCustomerId === c.id ? "opacity-100" : "opacity-0"
+                                    )}
+                                  />
+                                  {c.name}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={() => {
+                        setNewCustomerName(invoiceCustomerSearch || "");
+                        setIsNewCustomerDialogOpen(true);
+                      }}
+                      title="Create New Customer"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                  <Label htmlFor="customer-address" className="text-right pt-2">Cust. Address</Label>
+                  <Textarea
+                    id="customer-address"
+                    value={invoiceCustomerAddress}
+                    onChange={(e) => setInvoiceCustomerAddress(e.target.value)}
+                    className="col-span-3"
+                    placeholder="Customer address for billing/delivery..."
+                    rows={2}
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="invoice-contact-person" className="text-right">Contact Person</Label>
+                  <Input
+                    id="invoice-contact-person"
+                    value={invoiceContactPerson}
+                    onChange={(e) => setInvoiceContactPerson(e.target.value)}
+                    className="col-span-3"
+                    placeholder="e.g. Engr. Johnson / Mrs. Sarah"
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="invoice-po-number" className="text-right">PO No.</Label>
+                  <Input
+                    id="invoice-po-number"
+                    value={invoicePoNumber}
+                    onChange={(e) => setInvoicePoNumber(e.target.value)}
+                    className="col-span-3"
+                    placeholder="e.g. PO-9824 (Client Purchase Order No.)"
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                  <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
+                  <Textarea
+                    id="job-description"
+                    value={invoiceDescription}
+                    onChange={(e) => setInvoiceDescription(e.target.value)}
+                    className="col-span-3"
+                    placeholder="Provide a detailed description of the job..."
+                    rows={2}
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                  <Label htmlFor="job-remark" className="text-right pt-2">General Remark</Label>
+                  <Textarea
+                    id="job-remark"
+                    value={invoiceGeneralRemark}
+                    onChange={(e) => setInvoiceGeneralRemark(e.target.value)}
+                    className="col-span-3"
+                    placeholder="Add any general remarks for this job..."
+                    rows={2}
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="date" className="text-right">Date</Label>
+                  <Input
+                    id="date"
+                    type="date"
+                    value={invoiceDate}
+                    onChange={(e) => {
+                      const newDate = e.target.value;
+                      setInvoiceDate(newDate);
+                      setInvoiceNumber(generateNewJobNumber(invoiceCustomerName, newDate));
+                    }}
+                    className="col-span-3"
+                  />
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="deadline" className="text-right">Deadline</Label>
+                  <Input
+                    id="deadline"
+                    type="date"
+                    value={invoiceDeadline}
+                    onChange={(e) => setInvoiceDeadline(e.target.value)}
+                    className="col-span-3"
+                  />
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN: ITEMS (DIRECT AMOUNT OR ITEMIZED LIST) */}
+              <div className="space-y-4">
+                <div className="flex justify-between items-center">
+                  <Label className="font-semibold text-base">Items / Billed Cost</Label>
+                  <div className="flex items-center gap-2">
+                    {(invoiceType === 'Quote' || invoiceType === 'Rental') && (
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                        className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
+                        onClick={() => setIsInvoicePosOpen(true)}
+                      >
+                        <Store className="h-3.5 w-3.5 mr-0 lg:mr-1.5" />
+                        <span className="hidden sm:inline">Pick (POS)</span>
+                      </Button>
+                    )}
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="invoice-direct-amount"
+                        checked={invoiceIsDirectAmount}
+                        onCheckedChange={setInvoiceIsDirectAmount}
+                      />
+                      <Label htmlFor="invoice-direct-amount" className="text-sm cursor-pointer">
+                        Direct Amount
+                      </Label>
+                    </div>
+                  </div>
+                </div>
+
+                {invoiceIsDirectAmount ? (
+                  <div className="space-y-3 pt-2 p-4 border rounded-lg bg-muted/20">
+                    <Label htmlFor="direct-amount-input">Total Billed Cost ({currency}) *</Label>
+                    <Input
+                      id="direct-amount-input"
+                      type="number"
+                      step="0.01"
+                      placeholder="Enter total job cost..."
+                      value={invoiceFinalCost}
+                      onChange={(e) => setInvoiceFinalCost(e.target.value === "" ? "" : parseFloat(e.target.value))}
+                      className="font-bold text-lg h-12"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Use Direct Amount when the boss delivered the job as a single lump-sum quotation.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-muted-foreground">Itemized Line Breakdown</span>
+                      <div className="flex items-center gap-1.5">
+                        {(invoiceType === 'Quote' || invoiceType === 'Rental') && (
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="outline"
+                            className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
+                            onClick={() => setIsInvoicePosOpen(true)}
+                          >
+                            <Store className="h-3.5 w-3.5 mr-0 lg:mr-1.5" />
+                            <span className="hidden lg:inline">Pick (POS)</span>
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenInvoiceItemDialog(null)} title="Add Item">
+                          <PlusCircle className="mr-0 lg:mr-1.5 h-3.5 w-3.5" /> <span className="hidden lg:inline">Add</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border min-h-[200px] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-12">S/N</TableHead>
+                            <TableHead>Description</TableHead>
+                            <TableHead className="w-16 text-center">Qty</TableHead>
+                            {invoiceType === "Rental" ? (
+                              <>
+                                <TableHead className="w-28 text-right">Rate / Day ({currency})</TableHead>
+                                <TableHead className="w-16 text-center">Days</TableHead>
+                                <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                              </>
+                            ) : (
+                              <>
+                                <TableHead className="w-24 text-right">Price ({currency})</TableHead>
+                                <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                              </>
+                            )}
+                            <TableHead className="text-right w-16">Actions</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {invoiceItems.length > 0 ? (
+                            invoiceItems.map((item, idx) => (
+                              <TableRow key={item.id}>
+                                <TableCell className="font-medium text-xs">{item.serialNumber || idx + 1}</TableCell>
+                                <TableCell className="text-xs">
+                                  <div className="font-medium">{item.description}</div>
+                                  {item.remark && item.remark !== "Pending" && (
+                                    <div className="text-[11px] text-muted-foreground">{item.remark}</div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-xs text-center">{item.quantity}</TableCell>
+                                {invoiceType === "Rental" ? (
+                                  <>
+                                    <TableCell className="text-right">
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={item.price || ""}
+                                        onChange={(e) => handleUpdateInvoiceItemPrice(item.id, parseFloat(e.target.value) || 0)}
+                                        placeholder="0.00"
+                                        className="h-7 w-24 text-right text-xs ml-auto"
+                                      />
+                                    </TableCell>
+                                    <TableCell className="text-center">
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        placeholder="—"
+                                        value={item.rentalDays !== undefined && item.rentalDays !== null && item.rentalDays > 0 ? item.rentalDays : (invoiceRentalDays && invoiceRentalDays > 0 ? invoiceRentalDays : '')}
+                                        onChange={(e) => handleUpdateInvoiceItemRentalDays(item.id, e.target.value === '' ? 0 : (parseInt(e.target.value) || 0))}
+                                        className="h-7 w-14 text-center text-xs mx-auto"
+                                      />
+                                    </TableCell>
+                                    <TableCell className="text-right text-xs font-semibold">
+                                      {currency}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </TableCell>
+                                  </>
+                                ) : (
+                                  <>
+                                    <TableCell className="text-right text-xs">{currency}{(item.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                    <TableCell className="text-right text-xs font-semibold">{currency}{((item.price || 0) * item.quantity).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                  </>
+                                )}
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                      onClick={() => handleOpenInvoiceItemDialog(item)}
+                                      title="Edit item"
+                                    >
+                                      <Edit className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                      onClick={() => handleDeleteInvoiceItem(item.id)}
+                                      title="Delete item"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          ) : (
+                            <TableRow>
+                              <TableCell colSpan={invoiceType === "Rental" ? 7 : 6} className="h-24 text-center text-muted-foreground text-xs">
+                                No items added. Click "+ Add Item" above or toggle "Direct Amount Entry".
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+
+                    <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
+                      {invoiceType === "Rental" ? (
+                        <>
+                          <div>Equipment Rental {(invoiceRentalDays && invoiceRentalDays > 0) ? `(${invoiceRentalDays} day(s))` : '(Daily Rate)'}: {currency}{(invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)).toFixed(2)}</div>
+                          {(invoiceRentalCharges || []).length > 0 && (
+                            <div>Other Charges: {currency}{(invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0).toFixed(2)}</div>
+                          )}
+                          <div className="font-bold text-base text-foreground">
+                            Total: {currency}{((invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)) + (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="font-bold text-base text-foreground">
+                          Total: {currency}{" "}
+                          {invoiceItems
+                            .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
+                            .toFixed(2)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {invoiceType === "Rental" && (
+                  <div className="space-y-2 pt-2 border-t">
+                    <div className="flex justify-between items-center">
+                      <Label className="font-semibold text-sm">Other Charges (e.g. LIH, Redress, Mob/Demob)</Label>
+                      <Button size="sm" variant="outline" type="button" onClick={handleAddInvoiceRentalCharge}>
+                        <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Charge
+                      </Button>
+                    </div>
+                    <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[180px] overflow-y-auto bg-muted/10">
+                      {(invoiceRentalCharges || []).length > 0 ? (
+                        invoiceRentalCharges.map((charge) => (
+                          <div key={charge.id} className="flex items-center gap-2">
+                            <Input
+                              placeholder="Charge Name (e.g. LIH / Replacement Cost)"
+                              value={charge.name}
+                              onChange={(e) => handleInvoiceRentalChargeChange(charge.id, "name", e.target.value)}
+                              className="h-8 flex-1 text-xs"
+                            />
+                            <div className="relative w-32">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{currency}</span>
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={charge.amount || ""}
+                                onChange={(e) => handleInvoiceRentalChargeChange(charge.id, "amount", parseFloat(e.target.value) || 0)}
+                                className="h-8 pl-6 text-right text-xs"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                              onClick={() => handleRemoveInvoiceRentalCharge(charge.id)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-center py-3 text-xs text-muted-foreground">
+                          No additional charges added. Click &ldquo;Add Charge&rdquo; to add mobilization, LIH, redress, etc.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <Separator />
+
+                <div className="space-y-2">
+                  <Label htmlFor="invoice-payment-status">Payment Status</Label>
+                  <Select
+                    value={invoicePaymentStatus}
+                    onValueChange={(val: PaymentStatus) => setInvoicePaymentStatus(val)}
+                  >
+                    <SelectTrigger id="invoice-payment-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Unpaid">Unpaid</SelectItem>
+                      <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                      <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <Label className="font-semibold text-sm">Payment History</Label>
+                    <Button size="sm" variant="outline" type="button" onClick={handleAddInvoicePayment}>
+                      <PlusCircle className="mr-2 h-4 w-4" /> Add Payment
+                    </Button>
+                  </div>
+                  <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[160px] overflow-y-auto">
+                    {invoicePayments.length > 0 ? (
+                      invoicePayments.map((p) => (
+                        <div key={p.id} className="flex items-center gap-2">
+                          <Input
+                            type="date"
+                            value={p.date ? format(new Date(p.date), "yyyy-MM-dd") : ""}
+                            onChange={(e) =>
+                              handleUpdateInvoicePayment(p.id, "date", new Date(e.target.value).toISOString())
+                            }
+                            className="h-8"
+                          />
+                          <Input
+                            type="number"
+                            placeholder="Amount"
+                            value={p.amount}
+                            onChange={(e) =>
+                              handleUpdateInvoicePayment(p.id, "amount", parseFloat(e.target.value) || 0)
+                            }
+                            className="h-8"
+                          />
+                          <Select
+                            value={p.method}
+                            onValueChange={(val) => handleUpdateInvoicePayment(p.id, "method", val)}
+                          >
+                            <SelectTrigger className="h-8">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {paymentTypes.map((pt) => (
+                                <SelectItem key={pt.id} value={pt.name}>
+                                  {pt.name}
+                                </SelectItem>
+                              ))}
+                              <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                              <SelectItem value="Cash">Cash</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => handleRemoveInvoicePayment(p.id)}
+                          >
+                            <XCircle className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Attached Documents / Files (Relocated to Right Column Bottom) */}
+                <Separator />
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <Label className="font-semibold text-sm flex items-center gap-1.5">
+                      <Paperclip className="h-4 w-4 text-primary" /> Attached Documents / Files
+                    </Label>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      type="button"
+                      onClick={() => invoiceFileInputRef.current?.click()}
+                      disabled={isUploadingInvoiceDoc}
+                      title="Attach File"
+                    >
+                      {isUploadingInvoiceDoc ? <Loader2 className="mr-0 lg:mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-0 lg:mr-1.5 h-3.5 w-3.5" />}
+                      <span className="hidden lg:inline">{isUploadingInvoiceDoc ? "Uploading..." : "Attach File"}</span>
+                    </Button>
+                    <input
+                      type="file"
+                      ref={invoiceFileInputRef}
+                      onChange={handleInvoiceFileUpload}
+                      multiple
+                      className="hidden"
+                    />
+                  </div>
+                  <div className="space-y-1.5 rounded-md border p-2 min-h-[50px] max-h-[140px] overflow-y-auto bg-muted/20">
+                    {invoiceDocuments.length > 0 ? (
+                      invoiceDocuments.map((doc, idx) => (
+                        <div key={idx} className="flex items-center justify-between text-xs p-1.5 bg-background rounded border">
+                          <span className="truncate max-w-[280px] font-mono">
+                            {typeof doc === 'string' ? (doc as string).split("/").pop() : doc.path.split("/").pop()}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                            onClick={() => setInvoiceDocuments((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-[11px] text-center text-muted-foreground p-2">
+                        No documents attached. You can attach delivery notes, customer PO, or job photos.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </ScrollArea>
+
+          <DialogFooter className="pt-3 border-t">
+            <Button variant="outline" onClick={() => setIsInvoiceModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveInvoice} disabled={isSubmittingInvoice} className="gap-2">
+              <Check className="h-4 w-4" />
+              {isSubmittingInvoice ? "Saving..." : editingInvoiceId ? "Update Invoice & Job Order" : "Save Invoice & Job Order"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG: ADD/EDIT JOB ORDER ITEM FOR FAST INVOICE */}
+      <Dialog open={isInvoiceItemDialogOpen} onOpenChange={setIsInvoiceItemDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {editingInvoiceItem && invoiceItems.some((i) => i.id === editingInvoiceItem.id)
+                ? "Edit Item"
+                : "Add New Item"}
+            </DialogTitle>
+          </DialogHeader>
+          {editingInvoiceItem && (
+            <div className="grid gap-4 py-4">
+              <div className="flex items-center space-x-4">
+                <label className="flex items-center space-x-2 text-sm font-medium cursor-pointer">
+                  <input
+                    type="radio"
+                    name="invoice-item-source"
+                    checked={!isManualInvoiceItem}
+                    onChange={() => handleSetManualInvoiceItem(false)}
+                  />
+                  <span>Select from Inventory</span>
+                </label>
+                <label className="flex items-center space-x-2 text-sm font-medium cursor-pointer">
+                  <input
+                    type="radio"
+                    name="invoice-item-source"
+                    checked={isManualInvoiceItem}
+                    onChange={() => handleSetManualInvoiceItem(true)}
+                  />
+                  <span>Add Manually</span>
+                </label>
+              </div>
+
+              {!isManualInvoiceItem ? (
+                <div className="space-y-2">
+                  <Label>Inventory Item</Label>
+                  <Popover open={invoiceInventoryPopoverOpen} onOpenChange={setInvoiceInventoryPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        className="w-full justify-between font-normal text-xs h-9"
+                      >
+                        <span className="truncate">
+                          {editingInvoiceItem.inventoryItemId
+                            ? inventory.find((i) => i.id === editingInvoiceItem.inventoryItemId)?.name
+                            : "Select an item..."}
+                        </span>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                      <div className="p-2 border-b">
+                        <Input
+                          placeholder="Search inventory..."
+                          value={invoiceInventorySearch}
+                          onChange={(e) => setInvoiceInventorySearch(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <ScrollArea className="h-64">
+                        <Accordion type="single" collapsible className="w-full">
+                          {inventoryCategories.map((category) => {
+                            const categoryItems = (inventory || []).filter(
+                              (item) =>
+                                item.inventoryCategoryId === category.id &&
+                                (invoiceInventorySearch === "" ||
+                                  item.name.toLowerCase().includes(invoiceInventorySearch.toLowerCase()))
+                            );
+                            if (categoryItems.length === 0) return null;
+                            return (
+                              <AccordionItem value={category.id} key={category.id}>
+                                <AccordionTrigger className="px-4 py-2 text-xs font-semibold hover:no-underline">
+                                  {category.name}
+                                </AccordionTrigger>
+                                <AccordionContent>
+                                  <div className="flex flex-col">
+                                    {categoryItems.map((item) => (
+                                      <Button
+                                        key={item.id}
+                                        variant="ghost"
+                                        className="justify-start h-auto px-4 py-2 text-left text-xs"
+                                        onClick={() => handleInvoiceInventoryItemSelect(item)}
+                                        disabled={item.quantity <= 0}
+                                      >
+                                        <div className="flex items-center gap-2">
+                                          <Check
+                                            className={cn(
+                                              "h-3.5 w-3.5",
+                                              editingInvoiceItem?.inventoryItemId === item.id
+                                                ? "opacity-100 text-emerald-600"
+                                                : "opacity-0"
+                                            )}
+                                          />
+                                          <div>
+                                            <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>
+                                              {item.name}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                              {item.quantity} in stock • {currency}{(item.price || 0).toLocaleString()}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </AccordionContent>
+                              </AccordionItem>
+                            );
+                          })}
+                        </Accordion>
+                        {(inventory || []).filter(
+                          (item) =>
+                            invoiceInventorySearch !== "" &&
+                            item.name.toLowerCase().includes(invoiceInventorySearch.toLowerCase())
+                        ).length === 0 &&
+                          invoiceInventorySearch !== "" && (
+                            <p className="p-4 text-xs text-center text-muted-foreground">
+                              No items found for "{invoiceInventorySearch}".
+                            </p>
+                          )}
+                      </ScrollArea>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="inv-item-sn">S/N</Label>
+                    <Input
+                      id="inv-item-sn"
+                      value={editingInvoiceItem.serialNumber || ""}
+                      onChange={(e) =>
+                        setEditingInvoiceItem((prev) => (prev ? { ...prev, serialNumber: e.target.value } : null))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="inv-item-desc">Equipment Description *</Label>
+                    <Textarea
+                      id="inv-item-desc"
+                      value={editingInvoiceItem.description || ""}
+                      onChange={(e) =>
+                        setEditingInvoiceItem((prev) => (prev ? { ...prev, description: e.target.value } : null))
+                      }
+                      required
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className={cn("grid gap-4", invoiceType === "Rental" ? "grid-cols-3" : "grid-cols-2")}>
+                <div className="space-y-2">
+                  <Label htmlFor="inv-item-qty">Quantity</Label>
+                  <Input
+                    id="inv-item-qty"
+                    type="number"
+                    min="1"
+                    value={editingInvoiceItem.quantity || 1}
+                    onChange={(e) =>
+                      setEditingInvoiceItem((prev) =>
+                        prev ? { ...prev, quantity: parseInt(e.target.value) || 1 } : null
+                      )
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="inv-item-price">
+                    {invoiceType === "Rental" ? `Rate / Day (${currency})` : `Price (${currency})`}
+                  </Label>
+                  <Input
+                    id="inv-item-price"
+                    type="number"
+                    step="0.01"
+                    value={editingInvoiceItem.price || 0}
+                    onChange={(e) =>
+                      setEditingInvoiceItem((prev) =>
+                        prev ? { ...prev, price: parseFloat(e.target.value) || 0 } : null
+                      )
+                    }
+                    disabled={invoiceType !== "Rental" && !isManualInvoiceItem}
+                  />
+                </div>
+                {invoiceType === "Rental" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="inv-item-rental-days">Rental Days</Label>
+                    <Input
+                      id="inv-item-rental-days"
+                      type="number"
+                      min={0}
+                      placeholder="Blank / Open"
+                      value={editingInvoiceItem.rentalDays !== undefined && editingInvoiceItem.rentalDays !== null && editingInvoiceItem.rentalDays > 0 ? editingInvoiceItem.rentalDays : ''}
+                      onChange={(e) =>
+                        setEditingInvoiceItem((prev) =>
+                          prev ? { ...prev, rentalDays: e.target.value === '' ? undefined : (parseInt(e.target.value, 10) || undefined) } : null
+                        )
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="inv-item-remark">Remark</Label>
+                <Textarea
+                  id="inv-item-remark"
+                  value={editingInvoiceItem.remark || ""}
+                  onChange={(e) =>
+                    setEditingInvoiceItem((prev) => (prev ? { ...prev, remark: e.target.value } : null))
+                  }
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsInvoiceItemDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveInvoiceItem}>Save Item</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: VERBAL EXPENSE (Exact match to Requisition Form in requests/page.tsx) */}
+      {/* ========================================================================= */}
+      <Dialog open={isVerbalExpenseModalOpen} onOpenChange={setIsVerbalExpenseModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              <Fuel className="h-5 w-5 text-rose-600" />
+              {editingExpenseId ? "Edit Fast Request (Verbal Request)" : "New Fast Request (Verbal Request)"}
+            </DialogTitle>
+            <DialogDescription>
+              {editingExpenseId
+                ? "Update existing fast request details, items, or supporting documents."
+                : "Document a fast request given through word of mouth. Inform admin for approval or mark as already approved and fulfilled."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <ScrollArea className="flex-1 pr-4 max-h-[calc(85vh-130px)] overflow-y-auto">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 pb-16">
+              {/* LEFT COLUMN: MATCHING REQUISITIONS FORM */}
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="purchaseOrderNumber"
+                      value={expensePurchaseNumber}
+                      onChange={(e) => setExpensePurchaseNumber(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={handleRefreshPurchaseNumber}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="request-association">Request Association</Label>
+                  <Select
+                    value={expenseRequestAssociation}
+                    onValueChange={(val) => {
+                      setExpenseRequestAssociation(val);
+                      if (val === "FROM_STOCK") {
+                        setExpenseIsDirectAmount(false);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="request-association">
+                      <SelectValue placeholder="Select type..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
+                      <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
+                      <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="job-order">Job Association (Optional)</Label>
+                  <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={jobOrderPopoverOpen}
+                        className="w-full justify-between"
+                      >
+                        <span className="truncate">
+                          {expenseJobOrderId
+                            ? (() => {
+                                const jo = jobOrders.find((j) => j.id === expenseJobOrderId);
+                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                              })()
+                            : "None (No Job Linked)"}
+                        </span>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                      <Command>
+                        <CommandInput placeholder="Search job orders..." />
+                        <CommandList>
+                          <CommandEmpty>No job orders found.</CommandEmpty>
+                          <CommandGroup>
+                            <CommandItem
+                              onSelect={() => {
+                                setExpenseJobOrderId("");
+                                setJobOrderPopoverOpen(false);
+                              }}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-2 h-4 w-4",
+                                  !expenseJobOrderId ? "opacity-100" : "opacity-0"
+                                )}
+                              />
+                              None (No Job Linked)
+                            </CommandItem>
+                            <Separator className="my-1" />
+                            {jobOrders.map((jo) => (
+                              <CommandItem
+                                key={jo.id}
+                                value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                onSelect={() => {
+                                  setExpenseJobOrderId(jo.id);
+                                  setJobOrderPopoverOpen(false);
+                                }}
+                              >
+                                <Check
+                                  className={cn(
+                                    "mr-2 h-4 w-4",
+                                    expenseJobOrderId === jo.id ? "opacity-100" : "opacity-0"
+                                  )}
+                                />
+                                #{jo.jobOrderNumber} - {jo.customerName}
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+
+                {expenseRequestAssociation !== "FROM_STOCK" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
+                      <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            role="combobox"
+                            className="w-full justify-between"
+                          >
+                            <span className="truncate">
+                              {expenseVendorName || "Select or create a supplier..."}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command
+                            filter={(value, search) =>
+                              value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
+                            }
+                          >
+                            <CommandInput
+                              placeholder="Search or type to create..."
+                              onValueChange={(search) => setExpenseVendorSearch(search)}
+                            />
+                            <CommandList>
+                              <CommandEmpty>
+                                <Button
+                                  variant="ghost"
+                                  className="w-full text-xs"
+                                  type="button"
+                                  onClick={() => {
+                                    setExpenseVendorName(expenseVendorSearch);
+                                    setVendorPopoverOpen(false);
+                                  }}
+                                >
+                                  Create "{expenseVendorSearch}"
+                                </Button>
+                              </CommandEmpty>
+                              <CommandGroup>
+                                {suppliers.map((s) => (
+                                  <CommandItem
+                                    key={s.id}
+                                    value={s.name}
+                                    onSelect={() => {
+                                      setExpenseVendorId(s.id);
+                                      setExpenseVendorName(s.name);
+                                      setExpenseVendorAddress(s.address || "");
+                                      setVendorPopoverOpen(false);
+                                    }}
+                                  >
+                                    <Check
+                                      className={cn(
+                                        "mr-2 h-4 w-4",
+                                        expenseVendorId === s.id ? "opacity-100" : "opacity-0"
+                                      )}
+                                    />
+                                    {s.name}
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="vendor-address">Vendor Address</Label>
+                      <Textarea
+                        id="vendor-address"
+                        value={expenseVendorAddress}
+                        onChange={(e) => setExpenseVendorAddress(e.target.value)}
+                        placeholder="Vendor physical address..."
+                        rows={2}
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="assign-to">Assign To</Label>
+                  <Select
+                    value={expenseAssignToId || "NONE"}
+                    onValueChange={(val) => {
+                      const finalVal = val === "NONE" ? "" : val;
+                      setExpenseAssignToId(finalVal);
+                      if (finalVal) {
+                        setExpenseApprovedById(finalVal);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="assign-to">
+                      <SelectValue placeholder="Select..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">
+                        <span className="text-muted-foreground font-normal">-- Nobody (Unassigned) --</span>
+                      </SelectItem>
+                      {users.map((u) => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="requesting-for">Requesting For</Label>
+                  <Select
+                    value={expenseRequestingForId || "NONE"}
+                    onValueChange={(value) => setExpenseRequestingForId(value === "NONE" ? "" : value)}
+                  >
+                    <SelectTrigger id="requesting-for">
+                      <SelectValue placeholder="Select..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE">
+                        <span className="text-muted-foreground font-normal">-- Nobody --</span>
+                      </SelectItem>
+                      {loggedInUser && (
+                        <SelectItem value={loggedInUser.id}>Myself ({loggedInUser.name})</SelectItem>
+                      )}
+                      {users
+                        .filter((u) => u.id !== loggedInUser?.id)
+                        .map((user) => (
+                          <SelectItem key={user.id} value={user.id}>
+                            {user.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="description">Description</Label>
+                  <Textarea
+                    id="description"
+                    placeholder="Provide a brief description for this requisition..."
+                    value={expenseDescription}
+                    onChange={(e) => setExpenseDescription(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {/* Automated One-Man Squad Postings: (Moved to Left Column Bottom) */}
+                {expenseRequestAssociation !== "FROM_STOCK" && (
+                  <div className="p-3 bg-muted/40 rounded-lg space-y-2 border">
+                    <Label className="text-xs font-semibold text-muted-foreground">
+                      Automated One-Man Squad Postings:
+                    </Label>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="exp-post-ledger"
+                        checked={expensePostToLedger}
+                        onCheckedChange={(c) => setExpensePostToLedger(!!c)}
+                      />
+                      <label htmlFor="exp-post-ledger" className="text-xs cursor-pointer">
+                        Auto-post to General Journal Ledger (Operating Expense)
+                      </label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="exp-post-ops"
+                        checked={expensePostToOpsAccount}
+                        onCheckedChange={(c) => setExpensePostToOpsAccount(!!c)}
+                      />
+                      <label htmlFor="exp-post-ops" className="text-xs cursor-pointer">
+                        Auto-post to Operations Account
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT COLUMN: MATCHING REQUISITIONS FORM */}
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <Label>Requested Items</Label>
+                  <div className="flex items-center gap-2">
+                    {expenseRequestAssociation === "FROM_STOCK" ? (
+                      <Button
+                        size="sm"
+                        variant="default"
+                        type="button"
+                        onClick={() => setIsInventoryPosOpen(true)}
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
+                        title="Pick from POS"
+                      >
+                        <Store className="mr-0 lg:mr-1.5 h-4 w-4" /> <span className="hidden lg:inline">Pick (POS)</span>
+                      </Button>
+                    ) : expenseRequestAssociation === "FOR_STOCK" ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="default"
+                          type="button"
+                          onClick={() => setIsInventoryPosOpen(true)}
+                          className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
+                          title="Pick from POS"
+                        >
+                          <Store className="mr-0 lg:mr-1.5 h-4 w-4" /> <span className="hidden lg:inline">Pick (POS)</span>
+                        </Button>
+                        {!expenseIsDirectAmount && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => handleOpenExpenseItemDialog(null)}
+                            title="Add Item"
+                          >
+                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                          </Button>
+                        )}
+                        <div className="flex items-center space-x-2 ml-1">
+                          <Switch
+                            id="direct-amount-mode"
+                            checked={expenseIsDirectAmount}
+                            onCheckedChange={setExpenseIsDirectAmount}
+                          />
+                          <Label htmlFor="direct-amount-mode" className="text-xs text-muted-foreground">
+                            Direct Amount
+                          </Label>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-center space-x-2">
+                          <Switch
+                            id="direct-amount-mode"
+                            checked={expenseIsDirectAmount}
+                            onCheckedChange={setExpenseIsDirectAmount}
+                          />
+                          <Label htmlFor="direct-amount-mode" className="text-sm">
+                            Direct Amount
+                          </Label>
+                        </div>
+                        {!expenseIsDirectAmount && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => handleOpenExpenseItemDialog(null)}
+                            title="Add Item"
+                          >
+                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {expenseIsDirectAmount ? (
+                  <div className="space-y-2 pt-2">
+                    <Label htmlFor="direct-amount">Amount</Label>
+                    <Input
+                      id="direct-amount"
+                      type="number"
+                      step="0.01"
+                      placeholder="Enter total amount"
+                      value={expenseTotalCost}
+                      onChange={(e) =>
+                        setExpenseTotalCost(
+                          e.target.value === "" ? "" : parseFloat(e.target.value)
+                        )
+                      }
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                      {expenseItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md"
+                        >
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-medium text-xs sm:text-sm">{item.name}</p>
+                              {expenseRequestAssociation === "FOR_STOCK" && (
+                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-950/40">
+                                  Restock
+                                </Badge>
+                              )}
+                            </div>
+                            {expenseRequestAssociation === "FROM_STOCK" ? (
+                              <p className="text-xs text-muted-foreground font-medium">
+                                Quantity: {item.quantity} units{" "}
+                                <span className="text-emerald-600 font-semibold">(From Stock)</span>
+                              </p>
+                            ) : (
+                              <p className="text-xs text-muted-foreground">
+                                {item.quantity} x {currency}{(item.price || 0).toFixed(2)} = {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-muted-foreground hover:text-primary"
+                              onClick={() => handleOpenExpenseItemDialog(item)}
+                              title="Edit item"
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                              onClick={() => handleDeleteExpenseItem(item.id)}
+                              title="Delete item"
+                            >
+                              <XCircle className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                      {expenseItems.length === 0 && (
+                        <p className="text-xs text-muted-foreground text-center p-4">
+                          No items added yet.
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex justify-end font-bold text-lg pr-2">
+                      {expenseRequestAssociation === "FROM_STOCK" ? (
+                        <div className="text-right">
+                          <span className="text-base font-bold">
+                            Total Items:{" "}
+                            {expenseItems.reduce((acc, item) => acc + (item.quantity || 1), 0)} units
+                          </span>
+                          <span className="text-xs block font-normal text-muted-foreground">
+                            (From Stock - No Cost)
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-right">
+                          <span>
+                            Total: {currency}
+                            {expenseItems
+                              .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
+                              .toFixed(2)}
+                          </span>
+                          {expenseRequestAssociation === "FOR_STOCK" && (
+                            <span className="text-xs block font-normal text-muted-foreground">
+                              ({expenseItems.reduce((acc, item) => acc + (item.quantity || 1), 0)} restock units)
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                <Separator className="my-4" />
+
+                <div className="space-y-4">
+                  {expenseRequestAssociation !== "FROM_STOCK" && (
+                    <>
+                      {/* Payment Status */}
+                      <div className="space-y-2">
+                        <Label>Payment Status</Label>
+                        <Select
+                          value={expensePaymentStatus}
+                          onValueChange={(value) =>
+                            setExpensePaymentStatus(value as PaymentStatus)
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Unpaid">Unpaid</SelectItem>
+                            <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                            <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* Payment History */}
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                          <Label>Payment History</Label>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={handleAddExpensePayment}
+                            title="Add Payment"
+                          >
+                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add Payment</span>
+                          </Button>
+                        </div>
+                        <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                          {expensePayments.length > 0 ? (
+                            expensePayments.map((p) => (
+                              <div key={p.id} className="flex items-center gap-2">
+                                <Input
+                                  type="date"
+                                  value={p.date ? format(new Date(p.date), "yyyy-MM-dd") : ""}
+                                  onChange={(e) =>
+                                    handleUpdateExpensePayment(
+                                      p.id,
+                                      "date",
+                                      new Date(e.target.value).toISOString()
+                                    )
+                                  }
+                                  className="h-8"
+                                />
+                                <Input
+                                  type="number"
+                                  placeholder="Amount"
+                                  value={p.amount}
+                                  onChange={(e) =>
+                                    handleUpdateExpensePayment(
+                                      p.id,
+                                      "amount",
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  className="h-8"
+                                />
+                                <Select
+                                  value={p.method}
+                                  onValueChange={(value) =>
+                                    handleUpdateExpensePayment(p.id, "method", value)
+                                  }
+                                >
+                                  <SelectTrigger className="h-8">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {paymentTypes.map((pt) => (
+                                      <SelectItem key={pt.id} value={pt.name}>
+                                        {pt.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  onClick={() => handleRemoveExpensePayment(p.id)}
+                                >
+                                  <XCircle className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </div>
+                            ))
+                          ) : (
+                            <p className="text-xs text-center text-muted-foreground p-2">
+                              No payments recorded.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <Separator className="my-4" />
+                    </>
+                  )}
+
+                  {/* Supporting Documents */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <Label>Supporting Documents</Label>
+                      <div>
+                        <input
+                          type="file"
+                          ref={expenseFileInputRef}
+                          onChange={handleExpenseFileUpload}
+                          multiple
+                          className="hidden"
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          disabled={isUploadingExpenseDoc}
+                          onClick={() => expenseFileInputRef.current?.click()}
+                          title="Upload Supporting Document"
+                        >
+                          {isUploadingExpenseDoc ? (
+                            <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <UploadCloud className="mr-0 lg:mr-2 h-4 w-4" />
+                          )}
+                          <span className="hidden lg:inline">Upload</span>
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                      {expenseDocuments.length > 0 ? (
+                        expenseDocuments.map((doc, idx) => {
+                          const docPath = typeof doc === "string" ? doc : doc.path;
+                          return (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between gap-2 text-sm p-1"
+                            >
+                              <div className="flex items-center gap-2 truncate">
+                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                <span className="truncate flex-1">{docPath.split("/").pop()}</span>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-destructive"
+                                onClick={() =>
+                                  setExpenseDocuments((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <XCircle className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-center text-muted-foreground p-2">
+                          No documents attached.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Approval Status Mode (Moved to Right Column Bottom) */}
+                  <div className="space-y-3 p-3 bg-muted/40 border rounded-lg">
+                    <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                      Approval Status Mode
+                    </Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={expenseApprovalMode === "ALREADY_APPROVED" ? "default" : "outline"}
+                        className={cn(
+                          "text-xs font-semibold h-9",
+                          expenseApprovalMode === "ALREADY_APPROVED" &&
+                            "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        )}
+                        onClick={() => setExpenseApprovalMode("ALREADY_APPROVED")}
+                      >
+                        <CheckCircle className="h-3.5 w-3.5 mr-1" />
+                        Already Approved by Admin
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={expenseApprovalMode === "PENDING_APPROVAL" ? "default" : "outline"}
+                        className={cn(
+                          "text-xs font-semibold h-9",
+                          expenseApprovalMode === "PENDING_APPROVAL" &&
+                            "bg-amber-600 hover:bg-amber-700 text-white"
+                        )}
+                        onClick={() => setExpenseApprovalMode("PENDING_APPROVAL")}
+                      >
+                        <Clock className="h-3.5 w-3.5 mr-1" />
+                        Pending Admin Approval
+                      </Button>
+                    </div>
+
+                    {expenseApprovalMode === "ALREADY_APPROVED" ? (
+                      <div className="space-y-2 pt-2 border-t">
+                        <Label
+                          htmlFor="approved-by"
+                          className="font-semibold text-xs flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300"
+                        >
+                          <UserCheck className="h-4 w-4 text-emerald-600" />
+                          Approved By (Admin / Authority Verbal Approval) *
+                        </Label>
+                        <Select
+                          value={expenseApprovedById || "NONE"}
+                          onValueChange={(val) => {
+                            const finalVal = val === "NONE" ? "" : val;
+                            setExpenseApprovedById(finalVal);
+                          }}
+                        >
+                          <SelectTrigger id="approved-by" className="bg-background h-9 text-xs">
+                            <SelectValue placeholder="Select Manager / Authority..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="NONE" className="text-xs">
+                              <span className="text-muted-foreground font-normal">-- Nobody --</span>
+                            </SelectItem>
+                            {users.map((u) => (
+                              <SelectItem key={u.id} value={u.id} className="text-xs">
+                                {u.name} {u.department ? `(${u.department})` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          Document will carry:{" "}
+                          <strong>
+                            Approved by:{" "}
+                            {users.find((u) => u.id === expenseApprovedById)?.name || "Selected Person"}{" "}
+                            (Verbal Request)
+                          </strong>
+                          .
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="p-2.5 bg-amber-500/10 border border-amber-300 rounded text-xs text-amber-900 dark:text-amber-300">
+                        <p className="font-semibold flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5 text-amber-600" />
+                          Will Save as Pending Admin Approval
+                        </p>
+                        <p className="text-[11px] mt-1 text-muted-foreground">
+                          You can inform the admin of this verbal request directly via WhatsApp or internal chat to get approval, then click <strong>Approve & Fulfill</strong> to disburse and complete.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </ScrollArea>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2 pt-3 border-t">
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setIsVerbalExpenseModalOpen(false)}>
+                Cancel
+              </Button>
+            </div>
+            <Button onClick={handleSaveVerbalExpense} disabled={isSubmittingExpense}>
+              {isSubmittingExpense ? "Saving..." : editingExpenseId ? "Update Fast Request" : "Save Fast Request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG: ADD/EDIT REQUISITION ITEM FOR VERBAL EXPENSE */}
+      <Dialog open={isExpenseItemDialogOpen} onOpenChange={setIsExpenseItemDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {editingExpenseItem && expenseItems.some((i) => i.id === editingExpenseItem.id)
+                ? "Edit Requisition Item"
+                : "Add Requisition Item"}
+            </DialogTitle>
+          </DialogHeader>
+          {editingExpenseItem && (
+            <div className="space-y-4 py-4">
+              <div className="flex items-center space-x-4">
+                <label className="flex items-center space-x-2 text-sm font-medium cursor-pointer">
+                  <input
+                    type="radio"
+                    name="expense-item-source"
+                    checked={!isManualExpenseItem}
+                    onChange={() => handleSetManualExpenseItem(false)}
+                  />
+                  <span>Select from Inventory</span>
+                </label>
+                <label className="flex items-center space-x-2 text-sm font-medium cursor-pointer">
+                  <input
+                    type="radio"
+                    name="expense-item-source"
+                    checked={isManualExpenseItem}
+                    onChange={() => handleSetManualExpenseItem(true)}
+                  />
+                  <span>Add Manually</span>
+                </label>
+              </div>
+
+              {!isManualExpenseItem ? (
+                <div className="space-y-2">
+                  <Label>Inventory Item</Label>
+                  <Popover open={expenseInventoryPopoverOpen} onOpenChange={setExpenseInventoryPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        className="w-full justify-between font-normal text-xs h-9"
+                      >
+                        <span className="truncate">
+                          {editingExpenseItem.inventoryItemId
+                            ? (inventory || []).find((i) => i.id === editingExpenseItem.inventoryItemId)?.name
+                            : "Select an item..."}
+                        </span>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                      <div className="p-2 border-b">
+                        <Input
+                          placeholder="Search inventory..."
+                          value={expenseInventorySearch}
+                          onChange={(e) => setExpenseInventorySearch(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <ScrollArea className="h-64">
+                        <Accordion type="single" collapsible className="w-full">
+                          {inventoryCategories.map((category) => {
+                            const categoryItems = (inventory || []).filter(
+                              (item) =>
+                                item.inventoryCategoryId === category.id &&
+                                (expenseInventorySearch === "" ||
+                                  item.name.toLowerCase().includes(expenseInventorySearch.toLowerCase()))
+                            );
+                            if (categoryItems.length === 0) return null;
+                            return (
+                              <AccordionItem value={category.id} key={category.id}>
+                                <AccordionTrigger className="px-4 py-2 text-xs font-semibold hover:no-underline">
+                                  {category.name}
+                                </AccordionTrigger>
+                                <AccordionContent>
+                                  <div className="flex flex-col">
+                                    {categoryItems.map((item) => (
+                                      <Button
+                                        key={item.id}
+                                        variant="ghost"
+                                        className="justify-start h-auto px-4 py-2 text-left text-xs"
+                                        onClick={() => handleExpenseInventoryItemSelect(item.id)}
+                                        disabled={item.quantity <= 0}
+                                      >
+                                        <div className="flex items-center gap-2">
+                                          <Check
+                                            className={cn(
+                                              "h-3.5 w-3.5",
+                                              editingExpenseItem?.inventoryItemId === item.id
+                                                ? "opacity-100 text-emerald-600"
+                                                : "opacity-0"
+                                            )}
+                                          />
+                                          <div>
+                                            <p className={cn(item.quantity <= 0 ? "text-muted-foreground" : "")}>
+                                              {item.name}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                              {item.quantity} in stock • {currency}{(item.price || 0).toLocaleString()}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </Button>
+                                    ))}
+                                  </div>
+                                </AccordionContent>
+                              </AccordionItem>
+                            );
+                          })}
+                        </Accordion>
+                        {(inventory || []).filter(
+                          (item) =>
+                            expenseInventorySearch !== "" &&
+                            item.name.toLowerCase().includes(expenseInventorySearch.toLowerCase())
+                        ).length === 0 &&
+                          expenseInventorySearch !== "" && (
+                            <p className="p-4 text-xs text-center text-muted-foreground">
+                              No items found for "{expenseInventorySearch}".
+                            </p>
+                          )}
+                      </ScrollArea>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="exp-item-name">Item Name *</Label>
+                    <Input
+                      id="exp-item-name"
+                      value={editingExpenseItem.name || ""}
+                      onChange={(e) =>
+                        setEditingExpenseItem((prev) => (prev ? { ...prev, name: e.target.value } : null))
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="exp-item-unit-price">Unit Price ({currency})</Label>
+                      <Input
+                        id="exp-item-unit-price"
+                        type="number"
+                        step="0.01"
+                        value={editingExpenseItem.price || 0}
+                        onChange={handleExpenseUnitPriceChange}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="exp-item-total-price">Total Price ({currency})</Label>
+                      <Input
+                        id="exp-item-total-price"
+                        type="number"
+                        step="0.01"
+                        value={expenseItemTotalPrice || 0}
+                        onChange={handleExpenseTotalPriceChange}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="exp-item-qty">Quantity</Label>
+                <Input
+                  id="exp-item-qty"
+                  type="number"
+                  min="1"
+                  value={editingExpenseItem.quantity || 1}
+                  onChange={handleExpenseQuantityChange}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsExpenseItemDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveExpenseItem}>Save Item</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* ALERT DIALOG: CONFIRM REMOVE INVOICE FROM DESK                            */}
+      {/* ========================================================================= */}
+      <AlertDialog open={!!invoiceToDelete} onOpenChange={(open) => !open && setInvoiceToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              Remove Invoice from Desk?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to remove Invoice #{invoiceToDelete?.jobOrderNumber || invoiceToDelete?.id} for{" "}
+              <strong>{invoiceToDelete?.customerName}</strong> ({currency}{" "}
+              {((invoiceToDelete as any)?.computedTotal || invoiceToDelete?.finalCost || 0).toLocaleString()} )?
+              <br /><br />
+              This will remove the invoice from your Accountant Workflow Desk. It will <strong>NOT</strong> be deleted from the system and remains safely accessible in the Job Orders registry, allowing you to re-import it anytime.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteInvoice}
+              disabled={isDeleting}
+              className="bg-destructive hover:bg-destructive/90 text-white"
+            >
+              {isDeleting ? "Removing..." : "Remove from Desk"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ========================================================================= */}
+      {/* ALERT DIALOG: CONFIRM REMOVE REQUEST FROM DESK                            */}
+      {/* ========================================================================= */}
+      <AlertDialog open={!!expenseToDelete} onOpenChange={(open) => !open && setExpenseToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              Remove Request from Desk?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to remove Fast Request #{expenseToDelete?.purchaseOrderNumber || expenseToDelete?.id} (
+              {currency} {((expenseToDelete as any)?.computedTotal || expenseToDelete?.totalCost || 0).toLocaleString()} )?
+              <br /><br />
+              This will remove the request from your Accountant Workflow Desk. It will <strong>NOT</strong> be deleted from the system and remains safely accessible in the Requisitions registry, allowing you to re-import it anytime.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteExpense}
+              disabled={isDeleting}
+              className="bg-destructive hover:bg-destructive/90 text-white"
+            >
+              {isDeleting ? "Removing..." : "Remove from Desk"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ========================================================================= */}
+      {/* ALERT DIALOG: CONFIRM PERMANENT DELETE REQUEST FROM DATABASE              */}
+      {/* ========================================================================= */}
+      <AlertDialog open={!!permanentRequestToDelete} onOpenChange={(open) => !open && setPermanentRequestToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              Permanently Delete Request from Database?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to permanently delete Request #{permanentRequestToDelete?.purchaseOrderNumber || permanentRequestToDelete?.id} (
+              {currency} {((permanentRequestToDelete as any)?.totalCost || 0).toLocaleString()} )?
+              <br /><br />
+              This will permanently remove the requisition document from the entire database. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmPermanentDeleteRequest}
+              disabled={isDeleting}
+              className="bg-destructive hover:bg-destructive/90 text-white"
+            >
+              {isDeleting ? "Deleting..." : "Permanently Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: BOSS ALERT INQUIRY PROMPT                                         */}
+      {/* ========================================================================= */}
+      <Dialog open={isBossInquiryModalOpen} onOpenChange={setIsBossInquiryModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-foreground">
+              <MessageCircle className="h-5 w-5 text-emerald-600" />
+              {selectedJobOrder?.paymentStatus === "Fully Paid" || (selectedJobOrder as any)?.isTreated
+                ? "Invoice Reconciled — Inform Admin"
+                : "Prompt Admin for Bank Alert Confirmation"}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedJobOrder?.paymentStatus === "Fully Paid" || (selectedJobOrder as any)?.isTreated
+                ? "Inform the admin that this invoice payment has been confirmed and reconciled with records."
+                : "Ask the admin to verify if payment arrived in the company bank account."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-3 py-2">
+            <div className="p-3 bg-muted rounded-lg text-sm italic font-mono border whitespace-pre-wrap leading-relaxed">
+              {bossInquiryMessage}
+            </div>
+          </div>
+
+          <DialogFooter className="flex sm:justify-between items-center pt-3 border-t gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                navigator.clipboard.writeText(bossInquiryMessage);
+                toast({ title: "Copied!", description: "Prompt copied to clipboard." });
+              }}
+              className="gap-2"
+            >
+              <Copy className="h-4 w-4" /> Copy Message
+            </Button>
+            <Button
+              onClick={() => {
+                const encoded = encodeURIComponent(bossInquiryMessage);
+                window.open(`https://wa.me/?text=${encoded}`, "_blank");
+              }}
+              className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <ExternalLink className="h-4 w-4" /> Open WhatsApp
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: CONFIRM BOSS ALERT (MARK PAID / PARTIAL PAYMENT)                  */}
+      {/* ========================================================================= */}
+      <Dialog open={isConfirmAlertModalOpen} onOpenChange={setIsConfirmAlertModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <CheckCircle className="h-5 w-5" />
+              Confirm Bank Alert & Reconcile Payment
+            </DialogTitle>
+            <DialogDescription>
+              Record bank credit alert received from the client for this invoice.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedJobOrder && (() => {
+            const total =
+              selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0
+                ? selectedJobOrder.finalCost
+                : (selectedJobOrder.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+            const alreadyPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            const currentBal = Math.max(0, total - alreadyPaid);
+            const alertAmt = Number(confirmAlertAmount) || 0;
+            const projectedRemaining = Math.max(0, currentBal - alertAmt);
+            const isFull = alertAmt > 0 && projectedRemaining === 0;
+
+            return (
+              <div className="flex flex-col gap-3 py-2">
+                <div className="p-3 bg-muted/40 rounded-lg text-xs space-y-1.5 border">
+                  <div className="text-xs text-muted-foreground uppercase font-semibold">Client & Invoice</div>
+                  <div className="font-bold text-sm text-foreground">{selectedJobOrder.customerName}</div>
+                  <div className="text-muted-foreground">
+                    Job #{selectedJobOrder.jobOrderNumber || selectedJobOrder.id}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t mt-1 font-mono text-[11px]">
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Total Billed:</span>
+                      <span className="font-bold">{currency} {total.toLocaleString()}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Already Paid:</span>
+                      <span className="font-bold text-emerald-600">{currency} {alreadyPaid.toLocaleString()}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">Current Balance:</span>
+                      <span className="font-bold text-rose-600">{currency} {currentBal.toLocaleString()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="confirm-alert-amount" className="text-xs font-semibold">
+                    Amount Received in this Alert ({currency}) *
+                  </Label>
+                  <Input
+                    id="confirm-alert-amount"
+                    type="number"
+                    value={confirmAlertAmount}
+                    onChange={(e) => setConfirmAlertAmount(e.target.value === "" ? "" : parseFloat(e.target.value))}
+                    className="mt-1 font-bold text-base"
+                    placeholder="Enter alert amount..."
+                  />
+                </div>
+
+                {alertAmt > 0 && (
+                  <div className={cn(
+                    "p-2.5 rounded-lg border text-xs leading-relaxed",
+                    isFull
+                      ? "bg-emerald-500/10 border-emerald-300 text-emerald-900 dark:text-emerald-300"
+                      : "bg-amber-500/10 border-amber-300 text-amber-900 dark:text-amber-300"
+                  )}>
+                    <div className="font-semibold flex items-center gap-1.5">
+                      {isFull ? <CheckCircle className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-amber-600" />}
+                      {isFull ? "Full Settlement" : "Part Payment Alert"}
+                    </div>
+                    <p className="mt-0.5 text-[11px]">
+                      {isFull
+                        ? "This alert completes full payment for the invoice. It will be marked Fully Paid and start the 48-Hour Auto-Vanish countdown."
+                        : `A balance of ${currency} ${projectedRemaining.toLocaleString()} will remain. This invoice will STAY ACTIVE on your desk until fully settled.`
+                      }
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label htmlFor="confirm-alert-date" className="text-xs">Date Alert Received</Label>
+                    <Input
+                      id="confirm-alert-date"
+                      type="date"
+                      value={confirmAlertDate}
+                      onChange={(e) => setConfirmAlertDate(e.target.value)}
+                      className="mt-1 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="confirm-alert-bank" className="text-xs">Bank Credited</Label>
+                    <Input
+                      id="confirm-alert-bank"
+                      value={confirmAlertBank}
+                      onChange={(e) => setConfirmAlertBank(e.target.value)}
+                      className="mt-1 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="pt-2 border-t">
+            <Button variant="outline" onClick={() => setIsConfirmAlertModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={async () => {
+                if (!selectedJobOrder) return;
+                const amt = Number(confirmAlertAmount);
+                if (!amt || amt <= 0) {
+                  toast({ title: "Invalid Amount", description: "Please enter a valid alert amount received.", variant: "destructive" });
+                  return;
+                }
+                try {
+                  const total =
+                    selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0
+                      ? selectedJobOrder.finalCost
+                      : (selectedJobOrder.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+                  const alreadyPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                  const newTotalPaid = alreadyPaid + amt;
+                  const isFullySettled = newTotalPaid >= total && total > 0;
+                  const newPaymentStatus = isFullySettled ? "Fully Paid" : "Partially Paid";
+
+                  const newPayment: Payment = {
+                    id: uid(),
+                    amount: amt,
+                    date: new Date(confirmAlertDate).toISOString(),
+                    method: confirmAlertBank || "Bank Transfer",
+                  };
+
+                  const updatedPayments = [...(selectedJobOrder.payments || []), newPayment];
+                  const updatedJob: JobOrder = {
+                    ...selectedJobOrder,
+                    paymentStatus: newPaymentStatus,
+                    payments: updatedPayments,
+                    isTreated: isFullySettled,
+                    treatedAt: isFullySettled ? new Date().toISOString() : undefined,
+                    isDeskItem: true,
+                  };
+
+                  await updateJobOrder(selectedJobOrder.id, {
+                    paymentStatus: newPaymentStatus,
+                    payments: updatedPayments,
+                    isTreated: isFullySettled,
+                    treatedAt: isFullySettled ? new Date().toISOString() : undefined,
+                    isDeskItem: true,
+                  });
+
+                  setSelectedJobOrder(updatedJob);
+                  setIsConfirmAlertModalOpen(false);
+
+                  toast({
+                    title: isFullySettled ? "Alert Confirmed & Invoice Settled" : "Part Payment Alert Confirmed",
+                    description: isFullySettled
+                      ? `Invoice #${selectedJobOrder.jobOrderNumber} marked as Fully Paid. Reconciliation message is ready to send to admin.`
+                      : `Part payment of ${currency} ${amt.toLocaleString()} recorded. Remaining balance: ${currency} ${Math.max(0, total - newTotalPaid).toLocaleString()}. Invoice stays active on desk.`,
+                  });
+                  setIsBossInquiryModalOpen(true);
+                } catch (e: any) {
+                  toast({ title: "Failed", description: e.message, variant: "destructive" });
+                }
+              }}
+              className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Check className="h-4 w-4" />
+              {(() => {
+                const total =
+                  selectedJobOrder?.finalCost && selectedJobOrder.finalCost > 0
+                    ? selectedJobOrder.finalCost
+                    : (selectedJobOrder?.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+                const alreadyPaid = (selectedJobOrder?.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                const currentBal = Math.max(0, (total || 0) - alreadyPaid);
+                const amt = Number(confirmAlertAmount) || 0;
+                return amt >= currentBal && currentBal > 0 ? "Confirm Full Settlement" : "Confirm Alert Received";
+              })()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: PRINT INVOICE MODAL (EXACT SAME AS JOB-ORDERS PAGE)                */}
+      {/* ========================================================================= */}
+      <Dialog open={isPrintModalOpen} onOpenChange={setIsPrintModalOpen}>
+        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Print Preview: Invoice</DialogTitle>
+            <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4 py-2 border-b pb-4">
+            <div className="flex items-center gap-4">
+              <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
+                Invoice Number:
+              </Label>
+              <Input
+                id="edit-invoice-number"
+                value={customInvoiceNumber}
+                onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                className="max-w-xs font-mono"
+              />
+            </div>
+
+            {taxes && taxes.length > 0 && (
+              <div className="space-y-2">
+                <Label className="font-semibold text-xs">Select Tax(es) to apply:</Label>
+                <div className="flex flex-wrap gap-4">
+                  {taxes.map((tax) => (
+                    <div key={tax.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`desk-tax-${tax.id}`}
+                        checked={selectedTaxIds.has(tax.id)}
+                        onCheckedChange={(checked) => {
+                          const newSet = new Set(selectedTaxIds);
+                          if (checked) newSet.add(tax.id);
+                          else newSet.delete(tax.id);
+                          setSelectedTaxIds(newSet);
+                        }}
+                      />
+                      <Label htmlFor={`desk-tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
+                        {tax.name} ({tax.rate}%)
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
+              <div className="space-y-2">
+                <Label className="font-semibold text-xs">Select Bank Account(s) to display on invoice:</Label>
+                <div className="flex flex-wrap gap-4">
+                  {businessProfile.bankAccounts.map((acc) => (
+                    <div key={acc.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`desk-bank-${acc.id}`}
+                        checked={selectedBankIds.has(acc.id)}
+                        onCheckedChange={(checked) => {
+                          const newSet = new Set(selectedBankIds);
+                          if (checked) newSet.add(acc.id);
+                          else newSet.delete(acc.id);
+                          setSelectedBankIds(newSet);
+                        }}
+                      />
+                      <Label htmlFor={`desk-bank-${acc.id}`} className="text-sm font-normal cursor-pointer">
+                        {acc.bankName} ({acc.accountNumber})
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 min-h-0">
+            <ScrollArea className="h-full bg-secondary rounded-md p-4">
+              <div className="flex justify-center">
+                {selectedJobOrder && (
+                  <PrintableDocument
+                    ref={printContainerRef}
+                    data={selectedJobOrder}
+                    type="Invoice"
+                    items={selectedJobOrder.items || []}
+                    customInvoiceNumber={customInvoiceNumber || selectedJobOrder.jobOrderNumber}
+                    selectedBankAccounts={selectedBankAccounts}
+                    selectedTaxes={selectedTaxesList}
+                    recipientName={selectedJobOrder.customerName}
+                    recipientAddress={selectedJobOrder.customerAddress || ""}
+                  />
+                )}
+              </div>
+            </ScrollArea>
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2 border-t">
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setIsPrintModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="outline" onClick={handleGenerateInvoiceExcel} disabled={isGeneratingExcel}>
+                {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4" />} Download Excel
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={handleDownloadInvoicePdf} disabled={isGeneratingPdf}>
+                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4" />} Download PDF
+              </Button>
+              <Button variant="secondary" onClick={handlePrintInvoice}>
+                <Printer className="mr-2 h-4 w-4" /> Print Invoice
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: PRINT REQUISITION / VOUCHER (EXACT SAME AS REQUESTS PAGE)         */}
+      {/* ========================================================================= */}
+      <Dialog open={isPrintVoucherModalOpen} onOpenChange={setIsPrintVoucherModalOpen}>
+        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Print Preview: Purchase Requisition / Voucher</DialogTitle>
+            <DialogDescription>Review the requisition document before printing or downloading.</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 min-h-0">
+            <ScrollArea className="h-full bg-secondary rounded-md p-4">
+              <div className="flex justify-center">
+                {selectedExpense && (
+                  <PrintableRequest
+                    ref={printVoucherRef}
+                    data={selectedExpense}
+                    type="Requisition"
+                  />
+                )}
+              </div>
+            </ScrollArea>
+          </div>
+
+          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2 border-t">
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setIsPrintVoucherModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="outline" onClick={handleGenerateVoucherExcel} disabled={isGeneratingExcel}>
+                {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4" />} Download Excel
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                onClick={handleDownloadVoucherPdf}
+                disabled={isGeneratingPdf}
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <FileDown className="mr-2 h-4 w-4" />
+                )}
+                Download PDF
+              </Button>
+              <Button variant="secondary" onClick={handlePrintVoucher}>
+                <Printer className="mr-2 h-4 w-4" /> Print Requisition
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: SHARING HUB: FAST INVOICE (WHATSAPP, INTERNAL CHAT, COPY)         */}
+      {/* ========================================================================= */}
+      <Dialog open={isShareInvoiceModalOpen} onOpenChange={setIsShareInvoiceModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <Share2 className="h-5 w-5 text-emerald-600" />
+              {invoiceToShare?.paymentStatus === "Fully Paid" || (invoiceToShare as any)?.isTreated
+                ? "Share Invoice Payment Reconciliation"
+                : "Share Invoice & Prompt Admin for Alert"}
+            </DialogTitle>
+            <DialogDescription>
+              {invoiceToShare?.paymentStatus === "Fully Paid" || (invoiceToShare as any)?.isTreated
+                ? "Inform the admin that this invoice has been paid and reconciled with our records."
+                : "Notify the admin outside the app via WhatsApp or send directly via internal chat."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {invoiceToShare && (
+            <div className="flex flex-col gap-4 py-2">
+              <div className="p-3 bg-muted/50 rounded-lg text-xs space-y-1 border">
+                <div className="flex justify-between font-semibold text-foreground">
+                  <span>Invoice #{invoiceToShare.jobOrderNumber}</span>
+                  <span className="text-emerald-600 font-bold">{currency} {(invoiceToShare.finalCost || 0).toLocaleString()}</span>
+                </div>
+                <div className="text-muted-foreground">Client: {invoiceToShare.customerName}</div>
+                <div className="text-muted-foreground">Status: {invoiceToShare.paymentStatus || "Unpaid"}</div>
+              </div>
+
+              {/* Message Preview */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground">Formatted Notification Message</Label>
+                <div className="p-3 bg-muted rounded-lg text-xs font-mono border whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+                  {invoiceShareMessage}
+                </div>
+              </div>
+
+              {/* Internal Chat Dispatch */}
+              <div className="p-3 bg-primary/5 rounded-lg border border-primary/20 space-y-2.5">
+                <Label className="text-xs font-semibold flex items-center gap-1.5 text-primary">
+                  <Send className="h-3.5 w-3.5" />
+                  Send via Internal Chat (In-App Direct Message)
+                </Label>
+                <div className="flex gap-2">
+                  <Select
+                    value={selectedBossForInvoiceChat}
+                    onValueChange={setSelectedBossForInvoiceChat}
+                  >
+                    <SelectTrigger className="flex-1 h-9 text-xs bg-background">
+                      <SelectValue placeholder="Select Boss / Manager..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {managerUsers.map((m) => (
+                        <SelectItem key={m.id} value={m.id} className="text-xs">
+                          {m.name} {m.department ? `(${m.department})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="sm"
+                    className="h-9 gap-1 text-xs"
+                    disabled={isSendingInvoiceChat || !selectedBossForInvoiceChat}
+                    onClick={async () => {
+                      setIsSendingInvoiceChat(true);
+                      await handleSendInternalChatMessage(selectedBossForInvoiceChat, invoiceShareMessage);
+                      setIsSendingInvoiceChat(false);
+                    }}
+                  >
+                    {isSendingInvoiceChat ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    Send Chat
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="flex sm:justify-between items-center pt-3 border-t gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(invoiceShareMessage);
+                toast({ title: "Copied!", description: "Notification copied to clipboard." });
+              }}
+              className="gap-1.5"
+            >
+              <Copy className="h-4 w-4" /> Copy Message
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                const encoded = encodeURIComponent(invoiceShareMessage);
+                window.open(`https://wa.me/?text=${encoded}`, "_blank");
+              }}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <ExternalLink className="h-4 w-4" /> Share to WhatsApp
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: SHARING HUB: VERBAL EXPENSE (WHATSAPP, INTERNAL CHAT, COPY)       */}
+      {/* ========================================================================= */}
+      <Dialog open={isShareExpenseModalOpen} onOpenChange={setIsShareExpenseModalOpen}>
+        <DialogContent className="max-w-lg">
+          {(() => {
+            const exp = expenseToShare || selectedExpense;
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
+                    <Share2 className="h-5 w-5 text-rose-600" />
+                    {exp?.status === "Pending" && !exp?.isTreated
+                      ? "Inform Admin for Approval (Verbal Request)"
+                      : "Share Verbal Request Fulfillment Notification"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {exp?.status === "Pending" && !exp?.isTreated
+                      ? "Inform the admin of a verbal request that needs his/her approval via WhatsApp or internal chat."
+                      : "Inform the admin that this approved verbal request has been fulfilled and documented."}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {exp && (
+                  <div className="flex flex-col gap-4 py-2">
+                    <div className="p-3 bg-muted/50 rounded-lg text-xs space-y-1 border">
+                      {(() => {
+                        const isShareFromStock =
+                          exp.requestAssociation === "FROM_STOCK" ||
+                          exp.jobOrderId === "FROM_STOCK" ||
+                          Boolean(exp.isStockRequisition);
+                        return (
+                          <>
+                            <div className="flex justify-between font-semibold text-foreground">
+                              <span>PO #{exp.purchaseOrderNumber || exp.id.substring(0, 8)}</span>
+                              <span className="text-rose-600 font-bold">
+                                {isShareFromStock ? "—" : `${currency} ${(exp.totalCost || 0).toLocaleString()}`}
+                              </span>
+                            </div>
+                            <div className="text-muted-foreground">
+                              Vendor / Payee: {isShareFromStock ? "—" : (exp.vendorName || "Various")}
+                            </div>
+                          </>
+                        );
+                      })()}
+                {(() => {
+                  if (!expenseToShare) return null;
+                  const reqUser = users.find((u) => u.id === expenseToShare.requestedById)?.name || (expenseToShare as any).requesterName || "Staff";
+                  const creatorUser = expenseToShare.createdBy ? users.find((u) => u.id === expenseToShare.createdBy)?.name : null;
+                  const isBehalf = Boolean(creatorUser && expenseToShare.createdBy && expenseToShare.createdBy !== expenseToShare.requestedById && creatorUser.toLowerCase() !== reqUser.toLowerCase());
+                  return (
+                    <div className="text-muted-foreground pt-0.5">
+                      <span className="font-medium text-foreground">Requested For:</span> {reqUser}
+                      {isBehalf && <span className="italic"> (Requested on behalf by {creatorUser})</span>}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Message Preview */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground">Formatted Verbal Request Message</Label>
+                <div className="p-3 bg-muted rounded-lg text-xs font-mono border whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+                  {expenseShareMessage}
+                </div>
+              </div>
+
+              {/* Internal Chat Dispatch */}
+              <div className="p-3 bg-primary/5 rounded-lg border border-primary/20 space-y-2.5">
+                <Label className="text-xs font-semibold flex items-center gap-1.5 text-primary">
+                  <Send className="h-3.5 w-3.5" />
+                  Send via Internal Chat (In-App Direct Message)
+                </Label>
+                <div className="flex gap-2">
+                  <Select
+                    value={selectedBossForExpenseChat}
+                    onValueChange={setSelectedBossForExpenseChat}
+                  >
+                    <SelectTrigger className="flex-1 h-9 text-xs bg-background">
+                      <SelectValue placeholder="Select Boss / Manager..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {managerUsers.map((m) => (
+                        <SelectItem key={m.id} value={m.id} className="text-xs">
+                          {m.name} {m.department ? `(${m.department})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="sm"
+                    className="h-9 gap-1 text-xs"
+                    disabled={isSendingExpenseChat || !selectedBossForExpenseChat}
+                    onClick={async () => {
+                      setIsSendingExpenseChat(true);
+                      await handleSendInternalChatMessage(selectedBossForExpenseChat, expenseShareMessage);
+                      setIsSendingExpenseChat(false);
+                    }}
+                  >
+                    {isSendingExpenseChat ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    Send Chat
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="flex sm:justify-between items-center pt-3 border-t gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(expenseShareMessage);
+                toast({ title: "Copied!", description: "Prompt copied to clipboard." });
+              }}
+              className="gap-1.5"
+            >
+              <Copy className="h-4 w-4" /> Copy Message
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                const encoded = encodeURIComponent(expenseShareMessage);
+                window.open(`https://wa.me/?text=${encoded}`, "_blank");
+              }}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <ExternalLink className="h-4 w-4" /> Share to WhatsApp
+            </Button>
+          </DialogFooter>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: RECORD BOSS VERBAL APPROVAL (FOR REQUISITIONS & PART PAYMENTS)     */}
+      {/* ========================================================================= */}
+      <Dialog open={isVerbalApprovalModalOpen} onOpenChange={setIsVerbalApprovalModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+              <UserCheck className="h-5 w-5 text-amber-600" />
+              Record Admin Approval & Fulfill Request
+            </DialogTitle>
+            <DialogDescription>
+              Record the approval given by admin for this verbal request, specify approved installment, and fulfill payment.
+            </DialogDescription>
+          </DialogHeader>
+
+          {expenseToApprove && (() => {
+            const isForStock =
+              expenseToApprove.requestAssociation === "FOR_STOCK" ||
+              (!expenseToApprove.requestAssociation && (expenseToApprove.jobOrderId === "FOR_STOCK" || Boolean(expenseToApprove.isPurchaseForStock)));
+            const isFromStock =
+              !isForStock && (
+                expenseToApprove.requestAssociation === "FROM_STOCK" ||
+                (!expenseToApprove.requestAssociation && (expenseToApprove.jobOrderId === "FROM_STOCK" || Boolean(expenseToApprove.isStockRequisition)))
+              );
+            const total =
+              expenseToApprove.totalCost || (expenseToApprove.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+            const alreadyPaid = (expenseToApprove.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            const currentBal = Math.max(0, total - alreadyPaid);
+            const disbAmt = Number(verbalApprovedAmount) || 0;
+            const projectedRemaining = Math.max(0, currentBal - disbAmt);
+            const isFull = disbAmt > 0 && projectedRemaining === 0;
+
+            return (
+              <div className="flex flex-col gap-3 py-2">
+                <div className="p-3 bg-muted/40 rounded-lg text-xs space-y-1.5 border">
+                  <div className="flex justify-between font-semibold">
+                    <span>PO #{expenseToApprove.purchaseOrderNumber || expenseToApprove.id.substring(0, 8)}</span>
+                    <span className="text-rose-600 font-bold">{isFromStock ? "—" : `${currency} ${total.toLocaleString()}`}</span>
+                  </div>
+                  <div className="text-muted-foreground">Vendor: {isFromStock ? "—" : (expenseToApprove.vendorName || "Various")}</div>
+                  {(() => {
+                    const reqUser = users.find((u) => u.id === expenseToApprove.requestedById)?.name || (expenseToApprove as any).requesterName || "Staff";
+                    const creatorUser = expenseToApprove.createdBy ? users.find((u) => u.id === expenseToApprove.createdBy)?.name : null;
+                    const isBehalf = Boolean(creatorUser && expenseToApprove.createdBy && expenseToApprove.createdBy !== expenseToApprove.requestedById && creatorUser.toLowerCase() !== reqUser.toLowerCase());
+                    return (
+                      <div className="text-muted-foreground">
+                        <span className="font-medium text-foreground">Requested For:</span> {reqUser}
+                        {isBehalf && <span className="italic"> (Requested on behalf by {creatorUser})</span>}
+                      </div>
+                    );
+                  })()}
+                  <div className="truncate text-muted-foreground">
+                    {expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "")?.replace("[FAST REQUEST PARTIALLY FULFILLED]", "")}
+                  </div>
+
+                  {!isFromStock && (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t mt-1 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Total Request:</span>
+                        <span className="font-bold">{currency} {total.toLocaleString()}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Already Paid:</span>
+                        <span className="font-bold text-emerald-600">{currency} {alreadyPaid.toLocaleString()}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Remaining Bal:</span>
+                        <span className="font-bold text-rose-600">{currency} {currentBal.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {isFromStock ? (
+                  <div className="p-3 rounded-lg border bg-emerald-500/10 border-emerald-300 text-emerald-900 dark:text-emerald-300 text-xs">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <Store className="h-4 w-4 text-emerald-600" />
+                      Stock Issue Request Approval
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed">
+                      This request is for items issued directly from stock/inventory without vendor payment. Approving will authorize the release of items from stock.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <Label htmlFor="verbal-approved-amount" className="text-xs font-semibold text-amber-900 dark:text-amber-300">
+                        Amount Approved & Disbursed Now ({currency}) *
+                      </Label>
+                      <Input
+                        id="verbal-approved-amount"
+                        type="number"
+                        value={verbalApprovedAmount}
+                        onChange={(e) => setVerbalApprovedAmount(e.target.value === "" ? "" : parseFloat(e.target.value))}
+                        className="mt-1 font-bold text-base"
+                        placeholder="Enter approved amount..."
+                      />
+                    </div>
+
+                    {disbAmt > 0 && (
+                      <div className={cn(
+                        "p-2.5 rounded-lg border text-xs leading-relaxed",
+                        isFull
+                          ? "bg-emerald-500/10 border-emerald-300 text-emerald-900 dark:text-emerald-300"
+                          : "bg-amber-500/10 border-amber-300 text-amber-900 dark:text-amber-300"
+                      )}>
+                        <div className="font-semibold flex items-center gap-1.5">
+                          {isFull ? <CheckCircle className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-amber-600" />}
+                          {isFull ? "Full Disbursal & Settlement" : "Part Disbursal Approval"}
+                        </div>
+                        <p className="mt-0.5 text-[11px]">
+                          {isFull
+                            ? "This disbursal completely settles the requisition. It will be marked Fully Paid and start the 48-Hour Auto-Vanish countdown."
+                            : `A remaining balance of ${currency} ${projectedRemaining.toLocaleString()} will remain undisbursed. This request will STAY ACTIVE on your desk until fully paid.`
+                          }
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="verbal-approver" className="text-xs font-semibold text-amber-900 dark:text-amber-300">
+                    Admin / Authority Who Approved *
+                  </Label>
+                  <Select
+                    value={verbalApproverId}
+                    onValueChange={setVerbalApproverId}
+                  >
+                    <SelectTrigger id="verbal-approver" className="h-9 text-xs">
+                      <SelectValue placeholder="Select Authority..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {users.map((u) => (
+                        <SelectItem key={u.id} value={u.id} className="text-xs">
+                          {u.name} {u.department ? `(${u.department})` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Document will be stamped: <strong>Approved by: {users.find((u) => u.id === verbalApproverId)?.name || "Selected Person"} (Verbal Request)</strong>.
+                  </p>
+                </div>
+
+                {!isFromStock && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="verbal-date" className="text-xs">Fulfillment Date</Label>
+                        <Input
+                          id="verbal-date"
+                          type="date"
+                          value={verbalDisbursalDate}
+                          onChange={(e) => setVerbalDisbursalDate(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="verbal-method" className="text-xs">Payment Method</Label>
+                        <Select value={verbalDisbursalMethod} onValueChange={setVerbalDisbursalMethod}>
+                          <SelectTrigger id="verbal-method" className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                            <SelectItem value="Cash">Cash (Petty Cash)</SelectItem>
+                            <SelectItem value="Operations Account">Operations Float</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-muted/30 rounded-lg space-y-2 border">
+                      <Label className="text-xs font-semibold text-muted-foreground">Automated Postings:</Label>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="verbal-post-ledger"
+                          checked={verbalPostToLedger}
+                          onCheckedChange={(c) => setVerbalPostToLedger(!!c)}
+                        />
+                        <label htmlFor="verbal-post-ledger" className="text-xs cursor-pointer">
+                          Auto-post to General Journal Ledger ({currency} {disbAmt.toLocaleString()})
+                        </label>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="verbal-post-ops"
+                          checked={verbalPostToOps}
+                          onCheckedChange={(c) => setVerbalPostToOps(!!c)}
+                        />
+                        <label htmlFor="verbal-post-ops" className="text-xs cursor-pointer">
+                          Auto-post to Operations Account ({currency} {disbAmt.toLocaleString()})
+                        </label>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="pt-2 border-t">
+            <Button variant="outline" onClick={() => setIsVerbalApprovalModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleGrantVerbalApproval}
+              disabled={isApprovingVerbal}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              {isApprovingVerbal ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              {isApprovingVerbal
+                ? "Fulfilling..."
+                : (() => {
+                    const isForStockApprove =
+                      expenseToApprove?.requestAssociation === "FOR_STOCK" ||
+                      (!expenseToApprove?.requestAssociation && (expenseToApprove?.jobOrderId === "FOR_STOCK" || Boolean(expenseToApprove?.isPurchaseForStock)));
+                    const isFromStockApprove =
+                      !isForStockApprove && (
+                        expenseToApprove?.requestAssociation === "FROM_STOCK" ||
+                        (!expenseToApprove?.requestAssociation && (expenseToApprove?.jobOrderId === "FROM_STOCK" || Boolean(expenseToApprove?.isStockRequisition)))
+                      );
+                    if (isFromStockApprove) {
+                      return "Confirm Stock Issue Approval";
+                    }
+                    const total =
+                      expenseToApprove?.totalCost || (expenseToApprove?.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                    const alreadyPaid = (expenseToApprove?.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                    const currentBal = Math.max(0, (total || 0) - alreadyPaid);
+                    const disbAmt = Number(verbalApprovedAmount) || 0;
+                    return disbAmt >= currentBal && currentBal > 0 ? "Confirm Full Settlement" : "Confirm & Disburse Payment";
+                  })()}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: CREATE NEW CUSTOMER (MATCHING JOB-ORDERS PAGE)                    */}
+      {/* ========================================================================= */}
+      <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
+        <DialogContent>
+          <form onSubmit={handleSaveNewCustomer}>
+            <DialogHeader>
+              <DialogTitle>Create New Customer</DialogTitle>
+              <DialogDescription>Add a new customer to your client base.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="desk-customer-name">Name *</Label>
+                <Input
+                  id="desk-customer-name"
+                  value={newCustomerName}
+                  onChange={(e) => setNewCustomerName(e.target.value)}
+                  placeholder="Company or client name..."
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-customer-email">Email</Label>
+                <Input
+                  id="desk-customer-email"
+                  type="email"
+                  value={newCustomerEmail}
+                  onChange={(e) => setNewCustomerEmail(e.target.value)}
+                  placeholder="contact@customer.com"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-customer-phone">Phone</Label>
+                <Input
+                  id="desk-customer-phone"
+                  value={newCustomerPhone}
+                  onChange={(e) => setNewCustomerPhone(e.target.value)}
+                  placeholder="080 1234 5678"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-customer-address">Address</Label>
+                <Textarea
+                  id="desk-customer-address"
+                  value={newCustomerAddress}
+                  onChange={(e) => setNewCustomerAddress(e.target.value)}
+                  placeholder="Customer physical address..."
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setIsNewCustomerDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save Customer</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: CREATE NEW SUPPLIER (MATCHING REQUESTS PAGE)                      */}
+      {/* ========================================================================= */}
+      <Dialog open={isNewSupplierDialogOpen} onOpenChange={setIsNewSupplierDialogOpen}>
+        <DialogContent>
+          <form onSubmit={handleSaveNewSupplier}>
+            <DialogHeader>
+              <DialogTitle>Create New Supplier / Vendor</DialogTitle>
+              <DialogDescription>Add a new supplier to your vendor base.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="desk-supplier-name">Supplier Name *</Label>
+                <Input
+                  id="desk-supplier-name"
+                  value={newSupplierName}
+                  onChange={(e) => setNewSupplierName(e.target.value)}
+                  placeholder="Vendor / store / artisan name..."
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-supplier-email">Email</Label>
+                <Input
+                  id="desk-supplier-email"
+                  type="email"
+                  value={newSupplierEmail}
+                  onChange={(e) => setNewSupplierEmail(e.target.value)}
+                  placeholder="vendor@supplier.com"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-supplier-phone">Phone</Label>
+                <Input
+                  id="desk-supplier-phone"
+                  value={newSupplierPhone}
+                  onChange={(e) => setNewSupplierPhone(e.target.value)}
+                  placeholder="080 1234 5678"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="desk-supplier-address">Address</Label>
+                <Textarea
+                  id="desk-supplier-address"
+                  value={newSupplierAddress}
+                  onChange={(e) => setNewSupplierAddress(e.target.value)}
+                  placeholder="Vendor physical address / station..."
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setIsNewSupplierDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save Supplier</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: UPLOAD DOCUMENTS MODAL (EXACT SAME ACROSS THE APP)                */}
+      {/* ========================================================================= */}
+      <DocumentUploadDialog
+        isOpen={isUploadDialogOpen}
+        onOpenChange={setIsUploadDialogOpen}
+        jobOrder={uploadTargetJobOrder}
+        requisition={uploadTargetRequest}
+        onUploadComplete={handleUploadComplete}
+      />
+
+      {/* ========================================================================= */}
+      {/* DIALOG: SELECT EXISTING JOB ORDER TO FACILITATE                           */}
+      {/* ========================================================================= */}
+      <Dialog open={isSelectExistingJobOrderModalOpen} onOpenChange={setIsSelectExistingJobOrderModalOpen}>
+        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto flex flex-col p-4 sm:p-6">
+          <DialogHeader className="pb-3 border-b shrink-0">
+            <DialogTitle className="flex items-center gap-2 text-lg text-blue-700 dark:text-blue-400">
+              <FolderOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              Select Existing Job Order
+            </DialogTitle>
+            <DialogDescription>
+              Select an existing Job Order from the registry to mark it as Completed, bring it to the Accountant Desk, and prepare the WhatsApp / Chat credit alert verification message for your boss.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col sm:flex-row gap-3 py-3 items-center shrink-0">
+            <div className="relative flex-1 w-full">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search by job #, customer, description..."
+                value={existingJobOrderSearch}
+                onChange={(e) => setExistingJobOrderSearch(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant={existingJobOrderStatusFilter === "ALL" ? "default" : "outline"}
+                onClick={() => setExistingJobOrderStatusFilter("ALL")}
+                className="text-xs"
+              >
+                All ({jobOrders.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={existingJobOrderStatusFilter === "PENDING_IN_PROGRESS" ? "default" : "outline"}
+                onClick={() => setExistingJobOrderStatusFilter("PENDING_IN_PROGRESS")}
+                className="text-xs"
+              >
+                In Progress / Pending
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={existingJobOrderStatusFilter === "COMPLETED" ? "default" : "outline"}
+                onClick={() => setExistingJobOrderStatusFilter("COMPLETED")}
+                className="text-xs"
+              >
+                Completed
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto pr-1.5 space-y-2.5 max-h-[60vh] sm:max-h-[65vh]">
+            {selectableJobOrders.length === 0 ? (
+              <div className="text-center py-12 border rounded-lg bg-muted/20">
+                <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-2 opacity-50" />
+                <p className="text-sm font-medium text-muted-foreground">No matching job orders found</p>
+                <p className="text-xs text-muted-foreground mt-1">Try refining your search terms.</p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {selectableJobOrders.map((job) => {
+                  const total =
+                    job.finalCost && job.finalCost > 0
+                      ? job.finalCost
+                      : (job.items || []).reduce((acc, i) => acc + (i.price || 0) * (i.quantity || 1), 0);
+                  const isPaid = job.paymentStatus === "Fully Paid";
+
+                  return (
+                    <div
+                      key={job.id}
+                      className="p-3.5 border rounded-lg hover:border-blue-400 hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card"
+                    >
+                      <div className="space-y-1 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-foreground">
+                            #{job.jobOrderNumber || job.id.substring(0, 8)}
+                          </span>
+                          <Badge variant="outline" className="text-xs font-normal">
+                            {job.customerName || "Customer"}
+                          </Badge>
+                          <Badge
+                            variant={job.status === "Completed" ? "default" : "secondary"}
+                            className="text-xs"
+                          >
+                            {job.status || "Pending"}
+                          </Badge>
+                          {isPaid ? (
+                            <Badge className="bg-emerald-600 text-white text-xs">Fully Paid</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs">
+                              {job.paymentStatus || "Awaiting Payment"}
+                            </Badge>
+                          )}
+                          {job.isDeskItem && (
+                            <Badge variant="outline" className="text-blue-600 border-blue-300 bg-blue-50/50 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
+                              On Desk
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground line-clamp-1">
+                          {job.generalRemark ||
+                            (job.items && job.items[0]?.description
+                              ? `${job.items[0].description}${job.items.length > 1 ? ` (+${job.items.length - 1} more items)` : ""}`
+                              : "Workshop Service Job")}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+                          <Clock className="h-3 w-3" />
+                          {job.date ? format(new Date(job.date), "dd MMM yyyy") : "Date N/A"}
+                          {job.type && <span>· Type: {job.type}</span>}
+                        </div>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0">
+                        <div className="text-right">
+                          <div className="text-xs text-muted-foreground">Total Value</div>
+                          <div className="font-bold text-sm text-blue-700 dark:text-blue-400">
+                            {currency} {total.toLocaleString()}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          disabled={isFacilitatingJobOrder}
+                          onClick={() => handleSelectExistingJobOrder(job)}
+                          className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs shrink-0"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {job.isDeskItem ? "Re-open on Desk" : "Select & Facilitate"}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="pt-3 border-t mt-auto shrink-0">
+            <Button variant="outline" onClick={() => setIsSelectExistingJobOrderModalOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: SELECT EXISTING REQUEST TO FACILITATE                             */}
+      {/* ========================================================================= */}
+      <Dialog open={isSelectExistingRequestModalOpen} onOpenChange={setIsSelectExistingRequestModalOpen}>
+        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto flex flex-col p-4 sm:p-6">
+          <DialogHeader className="pb-3 border-b shrink-0">
+            <DialogTitle className="flex items-center gap-2 text-lg text-emerald-700 dark:text-emerald-400">
+              <FolderOpen className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              Select Existing Request / Requisition
+            </DialogTitle>
+            <DialogDescription>
+              Select an existing Requisition created from the Requests registry. Bringing it to your desk will automatically open the prompt to inform the admin for approval.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col sm:flex-row gap-3 py-3 items-center shrink-0">
+            <div className="relative flex-1 w-full">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search by PO #, vendor, requester, description..."
+                value={existingRequestSearch}
+                onChange={(e) => setExistingRequestSearch(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant={existingRequestStatusFilter === "ALL" ? "default" : "outline"}
+                onClick={() => setExistingRequestStatusFilter("ALL")}
+                className="text-xs"
+              >
+                All ({requests.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={existingRequestStatusFilter === "PENDING" ? "default" : "outline"}
+                onClick={() => setExistingRequestStatusFilter("PENDING")}
+                className="text-xs"
+              >
+                Pending Approval
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={existingRequestStatusFilter === "APPROVED" ? "default" : "outline"}
+                onClick={() => setExistingRequestStatusFilter("APPROVED")}
+                className="text-xs"
+              >
+                Approved
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto pr-1.5 space-y-2.5 max-h-[60vh] sm:max-h-[65vh]">
+            {selectableRequests.length === 0 ? (
+              <div className="text-center py-12 border rounded-lg bg-muted/20">
+                <FileText className="h-10 w-10 text-muted-foreground mx-auto mb-2 opacity-50" />
+                <p className="text-sm font-medium text-muted-foreground">No matching requests found</p>
+                <p className="text-xs text-muted-foreground mt-1">Try refining your search terms.</p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {selectableRequests.map((req) => {
+                  const total =
+                    req.totalCost && req.totalCost > 0
+                      ? req.totalCost
+                      : (req.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                  const isPending = req.status === "Pending";
+
+                  const isForStockReq =
+                    req.requestAssociation === "FOR_STOCK" ||
+                    (!req.requestAssociation && (req.jobOrderId === "FOR_STOCK" || Boolean(req.isPurchaseForStock)));
+                  const isFromStockReq =
+                    !isForStockReq && (
+                      req.requestAssociation === "FROM_STOCK" ||
+                      (!req.requestAssociation && (req.jobOrderId === "FROM_STOCK" || Boolean(req.isStockRequisition)))
+                    );
+
+                  return (
+                    <div
+                      key={req.id}
+                      className="p-3.5 border rounded-lg hover:border-emerald-400 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card"
+                    >
+                      <div className="space-y-1 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-foreground">
+                            #{req.purchaseOrderNumber || req.id.substring(0, 8)}
+                          </span>
+                          <Badge variant="outline" className="text-xs font-normal">
+                            {isFromStockReq ? "—" : (req.vendorName || "Various / Staff")}
+                          </Badge>
+                          <Badge
+                            variant={isPending ? "secondary" : "default"}
+                            className={cn(
+                              "text-xs",
+                              isPending
+                                ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300"
+                                : req.status === "Approved"
+                                ? "bg-emerald-600 text-white"
+                                : ""
+                            )}
+                          >
+                            {req.status || "Pending"}
+                          </Badge>
+                          {req.isDeskItem && (
+                            <Badge variant="outline" className="text-emerald-600 border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-medium">
+                              On Desk
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground line-clamp-1">
+                          {req.description?.replace(/\[(PENDING VERBAL APPROVAL|VERBAL DISBURSAL)\]/g, "").trim() ||
+                            (req.items && req.items[0]
+                              ? `${(req.items[0] as any).description || req.items[0].name}${req.items.length > 1 ? ` (+${req.items.length - 1} more items)` : ""}`
+                              : "Requisition / Expense")}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+                          <Clock className="h-3 w-3" />
+                          {req.date ? format(new Date(req.date), "dd MMM yyyy") : "Date N/A"}
+                          {(() => {
+                            const reqUser = users.find((u) => u.id === req.requestedById)?.name;
+                            const assignedUser = (req.assignedToIds || [])
+                              .map((id) => users.find((u) => u.id === id)?.name)
+                              .filter(Boolean)
+                              .join(", ");
+                            const approverUser = users.find((u) => u.id === req.approvedById)?.name;
+                            return (
+                              <>
+                                {reqUser ? <span>· By: {reqUser}</span> : null}
+                                {assignedUser && (
+                                  <span className="inline-flex items-center gap-1">
+                                    · Assigned: {assignedUser}
+                                    {approverUser && approverUser !== assignedUser && (
+                                      <>
+                                        <ArrowRight className="h-2.5 w-2.5 inline text-emerald-600" />
+                                        <span className="text-emerald-600 font-semibold">{approverUser}</span>
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                                {!assignedUser && approverUser && (
+                                  <span>· Approver: {approverUser}</span>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0">
+                        <div className="text-right">
+                          <div className="text-xs text-muted-foreground">Amount</div>
+                          <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
+                            {isFromStockReq ? "—" : `${currency} ${total.toLocaleString()}`}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive h-8 px-2"
+                            title="Permanently Delete Request from Database"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPermanentRequestToDelete(req);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={isFacilitatingRequest}
+                            onClick={() => handleSelectExistingRequest(req)}
+                            className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs shrink-0"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {req.isDeskItem ? "Re-open on Desk" : "Select & Prompt Boss"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="pt-3 border-t mt-auto shrink-0">
+            <Button variant="outline" onClick={() => setIsSelectExistingRequestModalOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {isAdmin && (
+        <MergeRequestsDialog
+          open={isMergeExpenseDialogOpen}
+          onOpenChange={setIsMergeExpenseDialogOpen}
+          selectedRequests={requests.filter((r) => selectedExpenseIds.includes(r.id))}
+          onSuccess={() => {
+            setIsMergeExpenseDialogOpen(false);
+            setSelectedExpenseIds([]);
+          }}
+        />
+      )}
+
+      {isAdmin && (
+        <MergeJobOrdersDialog
+          open={isMergeJobOrderDialogOpen}
+          onOpenChange={setIsMergeJobOrderDialogOpen}
+          selectedJobOrders={jobOrders.filter((j) => selectedInvoiceIds.includes(j.id))}
+          onSuccess={() => {
+            setIsMergeJobOrderDialogOpen(false);
+            setSelectedInvoiceIds([]);
+          }}
+        />
+      )}
+
+      <InventoryPosPickerModal
+        isOpen={isInventoryPosOpen}
+        onClose={() => setIsInventoryPosOpen(false)}
+        onConfirm={handleConfirmPosPicks}
+        title={
+          expenseRequestAssociation === "FOR_STOCK"
+            ? "Select Stock Items to Restock (POS)"
+            : "Select Request Items from Stock"
+        }
+        description={
+          expenseRequestAssociation === "FOR_STOCK"
+            ? "Browse warehouse inventory, switch between Grid and List POS view, and pick items with prices to restock."
+            : "Browse warehouse inventory, switch between Grid and List POS view, and pick items to issue from stock."
+        }
+        hidePrice={expenseRequestAssociation === "FROM_STOCK"}
+        isRestock={expenseRequestAssociation === "FOR_STOCK"}
+        initialItems={expenseItems}
+      />
+
+      <InventoryPosPickerModal
+        isOpen={isInvoicePosOpen}
+        onClose={() => setIsInvoicePosOpen(false)}
+        onConfirm={handleConfirmInvoicePosPicks}
+        hidePrice={!canUserViewFinancials(loggedInUser)}
+        title={
+          invoiceType === "Rental"
+            ? "Select Rental Equipment from Inventory (POS)"
+            : "Select Quote Items from Inventory (POS)"
+        }
+        description={
+          invoiceType === "Rental"
+            ? "Browse warehouse equipment and tools to add for rental."
+            : "Browse warehouse items, choose quantities and unit prices for this quote."
+        }
+        initialItems={
+          invoiceItems.map((it) => ({
+            inventoryItemId: it.inventoryItemId || null,
+            name: it.description,
+            quantity: it.quantity,
+            price: it.price || 0,
+          }))
+        }
+      />
+    </div>
+  );
+}

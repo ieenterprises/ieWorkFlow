@@ -18,8 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Task } from "@/lib/types";
-import { PlusCircle, Check, ChevronsUpDown } from "lucide-react";
+import { Task, User } from "@/lib/types";
+import { PlusCircle, Check, ChevronsUpDown, ClipboardList } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { db } from "@/lib/firebase";
 import { writeBatch, doc, deleteDoc } from "firebase/firestore";
 import { format } from "date-fns";
+import { hasActionPermission } from "@/lib/permissions";
 
 
 const EMPTY_TASK: Partial<Task> = {
@@ -39,7 +41,7 @@ const EMPTY_TASK: Partial<Task> = {
 };
 
 export default function TasksPage() {
-  const { tasks, addTask, updateTask, jobOrders, users, loggedInUser } = useSettings();
+  const { tasks, addTask, updateTask, jobOrders, users, loggedInUser, departments, tasksNotificationCount } = useSettings();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Partial<Task> | null>(null);
   const [jobOrderPopoverOpen, setJobOrderPopoverOpen] = useState(false);
@@ -48,7 +50,18 @@ export default function TasksPage() {
 
   const { toast } = useToast();
 
+  const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
+  const canManageTasks = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_TASKS', userRole), [loggedInUser, userRole]);
+
   const handleOpenDialog = (task: Partial<Task> | null) => {
+    if (!canManageTasks) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to create or edit tasks.",
+        variant: "destructive",
+      });
+      return;
+    }
     const taskToEdit = task ? { ...task } : { ...EMPTY_TASK };
     setEditingTask(taskToEdit);
     setDueTime(taskToEdit.dueDate ? format(new Date(taskToEdit.dueDate), 'HH:mm') : "17:00");
@@ -56,6 +69,14 @@ export default function TasksPage() {
   };
   
   const handleSaveTask = async () => {
+    if (!canManageTasks) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to create or edit tasks.",
+        variant: "destructive",
+      });
+      return;
+    }
     if (!editingTask || !loggedInUser?.businessId || !editingTask.jobOrderId || !editingTask.description || !editingTask.assignedToIds || editingTask.assignedToIds.length === 0 || !editingTask.dueDate) {
         toast({ title: "Missing Information", description: "Please select a job, enter a description, and assign to at least one user.", variant: "destructive" });
         return;
@@ -69,7 +90,7 @@ export default function TasksPage() {
         jobOrderId: editingTask.jobOrderId,
         description: editingTask.description,
         assignedToIds: editingTask.assignedToIds,
-        createdBy: editingTask.id ? editingTask.createdBy : loggedInUser.id,
+        createdBy: (editingTask.id ? editingTask.createdBy : loggedInUser.id) || loggedInUser.id,
         dueDate: finalDueDate.toISOString(),
         status: editingTask.status || 'Pending',
         createdAt: editingTask.createdAt || new Date().toISOString(),
@@ -86,6 +107,7 @@ export default function TasksPage() {
         setIsDialogOpen(false);
         setEditingTask(null);
     } catch(error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error saving task", description: error.message, variant: "destructive" });
     }
   };
@@ -95,6 +117,7 @@ export default function TasksPage() {
         await deleteDoc(doc(db, "tasks", id));
         toast({ title: "Task Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error deleting task", description: error.message, variant: "destructive" });
     }
   };
@@ -112,6 +135,7 @@ export default function TasksPage() {
         variant: "destructive",
       });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({
         title: "Error deleting tasks",
         description: error.message,
@@ -144,7 +168,14 @@ export default function TasksPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Tasks" description="Create, assign, and track all tasks across your jobs." />
+      <PageHeader title="Tasks" description="Create, assign, and track all tasks across your jobs.">
+        {tasksNotificationCount > 0 && (
+          <Badge variant="outline" className="bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Open tasks assigned to you">
+            <ClipboardList className="h-3.5 w-3.5 text-purple-600 animate-pulse" />
+            <span>{tasksNotificationCount} Open Tasks</span>
+          </Badge>
+        )}
+      </PageHeader>
       
       <DataTable
         columns={columns}
@@ -160,7 +191,10 @@ export default function TasksPage() {
             { value: "Rejected", label: "Rejected" },
           ]}
         >
-            <Button onClick={() => handleOpenDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Task</Button>
+            <Button onClick={() => handleOpenDialog(null)} disabled={!canManageTasks} title={!canManageTasks ? "Permission required: Manage Operational Tasks" : "New Task"}>
+              <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+              <span className="hidden lg:inline">New Task</span>
+            </Button>
         </DataTableToolbar>
       </DataTable>
 

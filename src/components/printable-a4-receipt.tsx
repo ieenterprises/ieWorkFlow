@@ -45,14 +45,17 @@ export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4Re
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm]">
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
-            {currentReceiptSettings.emailedLogo && (
-              <Image
-                src={currentReceiptSettings.emailedLogo}
-                alt={`${currentBranch?.name || 'Branch'} Logo`}
-                width={96}
-                height={96}
-                className="object-contain"
-              />
+            {(businessProfile?.logoUrl || currentReceiptSettings.emailedLogo) && (
+              <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={businessProfile?.logoUrl || currentReceiptSettings.emailedLogo!}
+                  alt={`${currentBranch?.name || 'Branch'} Logo`}
+                  className="max-h-16 max-w-[120px] object-contain shrink-0"
+                  crossOrigin="anonymous"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
             )}
             <div>
               <h1 className="text-2xl font-bold">{currentBranch?.name || "ieOrderFlow POS"}</h1>

@@ -4,13 +4,14 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement } from "@/lib/types";
+import { JobOrder, JobOrderItem, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, JobMovement, Payment, PaymentStatus, RentalCharge } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench } from "lucide-react";
+import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter, usePathname } from "next/navigation";
@@ -18,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { doc, updateDoc, runTransaction, collection, query, where, getDocs, limit } from "firebase/firestore";
+import { doc, updateDoc, runTransaction, collection, query, where, getDocs, limit, addDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
@@ -30,7 +31,13 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, Command
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Switch } from "@/components/ui/switch";
 import { PrintableDocument } from "@/components/printable-document";
+import { generateJobOrderNumber } from "@/lib/numbering";
+import { canUserViewFinancials } from "@/lib/merge-utils";
+import { hasActionPermission } from "@/lib/permissions";
+import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -44,11 +51,439 @@ const EMPTY_TASK: Partial<Task> = {
 };
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask, businessProfile } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask, businessProfile, customers, addCustomer, addJobOrder, paymentTypes, inventory, inventoryCategories, departments, workflowNotificationCount } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const pathname = usePathname();
     const { toast } = useToast();
+
+    // Financial visibility check: regular workshop staff are blind to amounts/costs
+    const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
+
+    // Role-based operational action permissions
+    const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
+    const canAdvanceStages = useMemo(() => hasActionPermission(loggedInUser, 'ADVANCE_WORKSHOP_STAGES', userRole), [loggedInUser, userRole]);
+    const canManageJobOrders = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_JOB_ORDERS', userRole), [loggedInUser, userRole]);
+    const canManageTasks = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_TASKS', userRole), [loggedInUser, userRole]);
+
+    // Workshop New Job Modal States
+    const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
+    const [workshopJobType, setWorkshopJobType] = useState<JobOrder['type']>('Order');
+    const [isWorkshopPosOpen, setIsWorkshopPosOpen] = useState(false);
+    const [workshopJobNumber, setWorkshopJobNumber] = useState("");
+    const [workshopCustomerId, setWorkshopCustomerId] = useState("");
+    const [workshopCustomerName, setWorkshopCustomerName] = useState("");
+    const [workshopCustomerAddress, setWorkshopCustomerAddress] = useState("");
+    const [workshopContactPerson, setWorkshopContactPerson] = useState("");
+    const [workshopPoNumber, setWorkshopPoNumber] = useState("");
+    const [workshopDescription, setWorkshopDescription] = useState("");
+    const [workshopGeneralRemark, setWorkshopGeneralRemark] = useState("");
+    const [workshopDate, setWorkshopDate] = useState(() => new Date().toISOString().split("T")[0]);
+    const [workshopDeadline, setWorkshopDeadline] = useState(() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 7);
+        return d.toISOString().split("T")[0];
+    });
+    const [workshopItems, setWorkshopItems] = useState<JobOrderItem[]>([]);
+    const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+    const [newCustomerName, setNewCustomerName] = useState("");
+    const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
+    const [isSubmittingJob, setIsSubmittingJob] = useState(false);
+
+    // Workshop Payment Tracking
+    const [workshopPaymentStatus, setWorkshopPaymentStatus] = useState<PaymentStatus>("Unpaid");
+    const [workshopPayments, setWorkshopPayments] = useState<Payment[]>([]);
+
+    const handleAddWorkshopPayment = () => {
+        const newPayment: Payment = {
+            id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            amount: 0,
+            date: new Date().toISOString(),
+            method: paymentTypes?.[0]?.name || "Cash",
+        };
+        setWorkshopPayments(prev => [...prev, newPayment]);
+    };
+
+    const handleWorkshopPaymentChange = (id: string, field: 'amount' | 'date' | 'method', value: any) => {
+        setWorkshopPayments(prev => prev.map(p => p.id === id ? { ...p, [field]: value } : p));
+    };
+
+    const handleRemoveWorkshopPayment = (id: string) => {
+        setWorkshopPayments(prev => prev.filter(p => p.id !== id));
+    };
+
+    // Workshop Rental Period & Charges States
+    const [workshopRentalDays, setWorkshopRentalDays] = useState<number>(1);
+    const [workshopRentalStartDate, setWorkshopRentalStartDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+    const [workshopRentalEndDate, setWorkshopRentalEndDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+    const [workshopRentalRatePerDay, setWorkshopRentalRatePerDay] = useState<number>(0);
+    const [workshopRentalCharges, setWorkshopRentalCharges] = useState<RentalCharge[]>([]);
+
+    const calculateRentalDaysFromDates = (start?: string, end?: string): number => {
+        if (!start || !end) return 1;
+        const s = new Date(start);
+        const e = new Date(end);
+        if (isNaN(s.getTime()) || isNaN(e.getTime())) return 1;
+        const diffTime = e.getTime() - s.getTime();
+        const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+        return Math.max(1, diffDays >= 0 ? diffDays + 1 : 1);
+    };
+
+    const handleAddWorkshopRentalCharge = () => {
+        const newCharge: RentalCharge = {
+            id: `chg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            name: '',
+            amount: 0,
+        };
+        setWorkshopRentalCharges(prev => [...prev, newCharge]);
+    };
+
+    const handleWorkshopRentalChargeChange = (id: string, field: 'name' | 'amount', value: any) => {
+        setWorkshopRentalCharges(prev => prev.map(ch => ch.id === id ? { ...ch, [field]: value } : ch));
+    };
+
+    const handleRemoveWorkshopRentalCharge = (id: string) => {
+        setWorkshopRentalCharges(prev => prev.filter(ch => ch.id !== id));
+    };
+
+    const handleUpdateWorkshopItemPrice = (itemId: string, newPrice: number) => {
+        setWorkshopItems(prev => prev.map(it => it.id === itemId ? { ...it, price: newPrice } : it));
+    };
+
+    const handleUpdateWorkshopItemRentalDays = (itemId: string, newDays: number) => {
+        setWorkshopItems(prev => prev.map(it => it.id === itemId ? { ...it, rentalDays: newDays } : it));
+    };
+
+    // Workshop Document Uploads
+    const [workshopDocuments, setWorkshopDocuments] = useState<DocumentReference[]>([]);
+    const [isUploadingWorkshopDoc, setIsUploadingWorkshopDoc] = useState(false);
+    const workshopFileInputRef = useRef<HTMLInputElement>(null);
+
+    const handleWorkshopFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+
+        setIsUploadingWorkshopDoc(true);
+        const folder = `job_orders/${workshopJobNumber || 'drafts'}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({ path: `${folder}/${file.name}`, isPrivate: false });
+            }
+            setWorkshopDocuments(prev => [...prev, ...uploaded]);
+            toast({ title: "Document(s) Attached", description: `${files.length} file(s) attached to this workshop job.` });
+        } catch (err: any) {
+            toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+        } finally {
+            setIsUploadingWorkshopDoc(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleRemoveWorkshopDocument = (index: number) => {
+        setWorkshopDocuments(prev => prev.filter((_, i) => i !== index));
+    };
+
+    const handleOpenNewWorkshopJob = () => {
+        if (!canManageJobOrders) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to create job orders.",
+                variant: "destructive",
+            });
+            return;
+        }
+        const today = new Date().toISOString().split("T")[0];
+        const nextNum = generateJobOrderNumber({
+            businessName: businessProfile?.name,
+            customerName: "",
+            date: today,
+            existingJobOrders: jobOrders,
+        });
+        setWorkshopJobType("Order");
+        setWorkshopRentalDays(1);
+        setWorkshopRentalStartDate(today);
+        setWorkshopRentalEndDate(today);
+        setWorkshopRentalRatePerDay(0);
+        setWorkshopRentalCharges([]);
+        setWorkshopJobNumber(nextNum);
+        setWorkshopCustomerId("");
+        setWorkshopCustomerName("");
+        setWorkshopCustomerAddress("");
+        setWorkshopContactPerson("");
+        setWorkshopPoNumber("");
+        setWorkshopDescription("");
+        setWorkshopGeneralRemark("");
+        setWorkshopDate(today);
+        const d = new Date();
+        d.setDate(d.getDate() + 7);
+        setWorkshopDeadline(d.toISOString().split("T")[0]);
+        setWorkshopItems([]);
+        setIsWorkshopDirectAmount(false);
+        setWorkshopFinalCost(0);
+        setWorkshopPaymentStatus("Unpaid");
+        setWorkshopPayments([]);
+        setWorkshopDocuments([]);
+        setIsNewJobModalOpen(true);
+    };
+
+    const [isWorkshopDirectAmount, setIsWorkshopDirectAmount] = useState(false);
+    const [workshopFinalCost, setWorkshopFinalCost] = useState<number>(0);
+    const [isWorkshopItemDialogOpen, setIsWorkshopItemDialogOpen] = useState(false);
+    const [editingWorkshopItem, setEditingWorkshopItem] = useState<JobOrderItem | null>(null);
+    const [isWorkshopManualItem, setIsWorkshopManualItem] = useState(true);
+    const [workshopInventoryPopoverOpen, setWorkshopInventoryPopoverOpen] = useState(false);
+    const [workshopInventorySearch, setWorkshopInventorySearch] = useState("");
+
+    const handleOpenWorkshopItemDialog = (item: JobOrderItem | null) => {
+        const serialNumber = ((workshopItems?.length || 0) + 1).toString();
+        const defaultDays = (workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : undefined;
+        const newItem: JobOrderItem = item ? { ...item, rentalDays: (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays } : {
+            id: uid(),
+            serialNumber,
+            description: "",
+            quantity: 1,
+            remark: workshopJobType === 'Rental' ? "For Rent" : "In Fabrication / Workshop",
+            price: 0,
+            rentalDays: workshopJobType === 'Rental' ? defaultDays : undefined,
+        };
+        setEditingWorkshopItem(newItem);
+        setIsWorkshopManualItem(!newItem.inventoryItemId);
+        setIsWorkshopItemDialogOpen(true);
+    };
+
+    const handleSaveWorkshopItem = () => {
+        if (!editingWorkshopItem) return;
+        if (!editingWorkshopItem.description.trim()) {
+            toast({ title: "Equipment Description Required", description: "Please provide a description for the item.", variant: "destructive" });
+            return;
+        }
+
+        const itemToSave = {
+            ...editingWorkshopItem,
+            price: Number(editingWorkshopItem.price) || 0,
+        };
+
+        let newItems = [...workshopItems];
+        const existingIndex = newItems.findIndex(i => i.id === itemToSave.id);
+        if (existingIndex > -1) {
+            newItems[existingIndex] = itemToSave;
+        } else {
+            newItems.push(itemToSave);
+        }
+        setWorkshopItems(newItems);
+        toast({ title: `Item ${existingIndex > -1 ? 'Updated' : 'Added'}` });
+        setIsWorkshopItemDialogOpen(false);
+        setEditingWorkshopItem(null);
+    };
+
+    const handleDeleteWorkshopItem = (itemId: string) => {
+        setWorkshopItems(prev => prev.filter(i => i.id !== itemId));
+        toast({ title: "Item Removed", variant: "destructive" });
+    };
+
+    const handleAddWorkshopItem = () => {
+        handleOpenWorkshopItemDialog(null);
+    };
+
+    const handleConfirmWorkshopPosPicks = (picks: SelectedInventoryPick[]) => {
+        const existing = workshopItems || [];
+        const baseIndex = existing.length;
+        const isRental = workshopJobType === 'Rental';
+
+        const newItems: JobOrderItem[] = picks.map((p, idx) => ({
+            id: uid(),
+            serialNumber: String(baseIndex + idx + 1),
+            description: p.name,
+            quantity: p.quantity,
+            // For Rental orders: inventory selling price is not rental rate. Default to Rate / Day if set, else 0!
+            price: isRental ? (workshopRentalRatePerDay || 0) : (Number(p.price) || 0),
+            rentalDays: isRental ? workshopRentalDays : undefined,
+            remark: isRental ? 'For Rent' : 'In Fabrication / Workshop',
+            inventoryItemId: p.inventoryItemId || null,
+        }));
+
+        setWorkshopItems([...existing, ...newItems]);
+        setIsWorkshopPosOpen(false);
+        toast({
+            title: isRental ? "Rental Items Added" : "Items Added",
+            description: isRental 
+                ? `Added ${newItems.length} item(s). Please enter the Rate / Day for each rental item.`
+                : `Added ${newItems.length} item(s) from inventory catalog.`,
+        });
+    };
+
+    const handleUpdateWorkshopItem = (id: string, field: keyof JobOrderItem, value: any) => {
+        setWorkshopItems(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
+    };
+
+    const handleRemoveWorkshopItem = (id: string) => {
+        handleDeleteWorkshopItem(id);
+    };
+
+    const handleSaveWorkshopJob = async () => {
+        if (!workshopCustomerName.trim()) {
+            toast({ title: "Customer Name Required", description: "Please select or type a customer name.", variant: "destructive" });
+            return;
+        }
+        if (!workshopDescription.trim() && workshopItems.every(i => !i.description.trim())) {
+            toast({ title: "Job Description Required", description: "Please provide a job description or item details.", variant: "destructive" });
+            return;
+        }
+
+        setIsSubmittingJob(true);
+        try {
+            let targetCustId = workshopCustomerId;
+            if (!targetCustId) {
+                const match = customers.find(c => c.name.toLowerCase() === workshopCustomerName.trim().toLowerCase());
+                if (match) {
+                    targetCustId = match.id;
+                } else {
+                    const newCustRef = await addDoc(collection(db, "customers"), {
+                        name: workshopCustomerName.trim(),
+                        address: workshopCustomerAddress.trim() || "",
+                        businessId: loggedInUser?.businessId || "",
+                        created_at: new Date().toISOString(),
+                    });
+                    targetCustId = newCustRef.id;
+                }
+            }
+
+            const isRental = workshopJobType === 'Rental';
+
+            const cleanItems = workshopItems
+                .filter(i => i.description.trim())
+                .map((i, idx) => ({
+                    id: i.id || uid(),
+                    serialNumber: i.serialNumber || String(idx + 1),
+                    description: i.description.trim(),
+                    quantity: Number(i.quantity) || 1,
+                    remark: i.remark || (isRental ? "For Rent" : "In Fabrication / Workshop"),
+                    price: Number(i.price) || 0,
+                    rentalDays: isRental ? (i.rentalDays || workshopRentalDays || 1) : undefined,
+                    inventoryItemId: i.inventoryItemId || null,
+                }));
+
+            const finalItems = cleanItems.length > 0 ? cleanItems : [{
+                id: uid(),
+                serialNumber: "1",
+                description: workshopDescription.trim() || (isRental ? "Equipment Rental" : "Workshop Fabrication Service"),
+                quantity: 1,
+                remark: isRental ? "For Rent" : "In Fabrication / Workshop",
+                price: isRental ? (workshopRentalRatePerDay || 0) : 0,
+                rentalDays: isRental ? (workshopRentalDays || 1) : undefined,
+            }];
+
+            let finalJobNumber = workshopJobNumber;
+            if (!finalJobNumber || finalJobNumber.includes("-CUST-")) {
+                finalJobNumber = generateJobOrderNumber({
+                    businessName: businessProfile?.name,
+                    customerName: workshopCustomerName,
+                    date: workshopDate,
+                    existingJobOrders: jobOrders,
+                });
+            }
+
+            const orderRentalDays = (workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : undefined;
+            const defaultDays = orderRentalDays || 1;
+
+            const calculatedEquipmentTotal = isRental
+                ? finalItems.reduce((acc, it) => {
+                    const itemDays = (it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays;
+                    return acc + (it.price || 0) * (it.quantity || 1) * itemDays;
+                  }, 0)
+                : finalItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+
+            const rentalChargesTotal = isRental
+                ? (workshopRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
+                : 0;
+
+            const calculatedTotal = calculatedEquipmentTotal + rentalChargesTotal;
+            const calculatedFinalCost = (canViewFinancials && isWorkshopDirectAmount) ? (workshopFinalCost || 0) : calculatedTotal;
+
+            const sanitizedItems = finalItems.map(it => {
+                const clean: Record<string, any> = { ...it };
+                clean.rentalDays = isRental ? (it.rentalDays || orderRentalDays || null) : null;
+                for (const [k, v] of Object.entries(clean)) {
+                    if (v === undefined) clean[k] = null;
+                }
+                return clean as JobOrderItem;
+            });
+
+            const rawJobOrderData: Record<string, any> = {
+                jobOrderNumber: finalJobNumber,
+                customerId: targetCustId,
+                customerName: workshopCustomerName.trim(),
+                customerAddress: workshopCustomerAddress.trim() || null,
+                contactPerson: workshopContactPerson.trim() || '',
+                poNumber: workshopPoNumber.trim() || '',
+                description: workshopDescription.trim() || `Workshop Job for ${workshopCustomerName.trim()}`,
+                generalRemark: workshopGeneralRemark.trim() || "Initiated directly at workshop.",
+                date: new Date(workshopDate).toISOString(),
+                deadline: new Date(workshopDeadline).toISOString(),
+                type: workshopJobType,
+                rentalDays: isRental ? (orderRentalDays || null) : null,
+                rentalStartDate: isRental && workshopRentalStartDate ? new Date(workshopRentalStartDate).toISOString() : null,
+                rentalEndDate: isRental && workshopRentalEndDate ? new Date(workshopRentalEndDate).toISOString() : null,
+                rentalRatePerDay: isRental ? (workshopRentalRatePerDay || 0) : null,
+                rentalCharges: isRental ? workshopRentalCharges : [],
+                status: "In Progress", // Automatically pushed to workshop workflow!
+                paymentStatus: workshopPaymentStatus,
+                payments: workshopPayments,
+                items: sanitizedItems,
+                finalCost: calculatedFinalCost,
+                requestDocuments: workshopDocuments,
+                isDeskItem: true,
+                deskOrigin: "WORKSHOP",
+            };
+
+            const jobOrderData: Record<string, any> = {};
+            for (const [k, v] of Object.entries(rawJobOrderData)) {
+                jobOrderData[k] = v === undefined ? null : v;
+            }
+
+            await addJobOrder(jobOrderData as unknown as Omit<JobOrder, "id" | "businessId">);
+
+            toast({
+                title: "Job Order Created in Workshop!",
+                description: `Job #${finalJobNumber} for ${workshopCustomerName} has been added directly to WorkFlow in progress.`,
+            });
+
+            setIsNewJobModalOpen(false);
+        } catch (error: any) {
+            console.error("Error creating workshop job:", error);
+            toast({
+                title: "Failed to Create Job",
+                description: error.message || "An unexpected error occurred.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsSubmittingJob(false);
+        }
+    };
+
+    const handleSaveNewCustomer = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        if (!newCustomerName.trim() || !loggedInUser?.businessId) return;
+        try {
+            const newCustRef = await addDoc(collection(db, "customers"), {
+                name: newCustomerName.trim(),
+                businessId: loggedInUser.businessId,
+                created_at: new Date().toISOString(),
+            });
+            setWorkshopCustomerId(newCustRef.id);
+            setWorkshopCustomerName(newCustomerName.trim());
+            setIsNewCustomerDialogOpen(false);
+            setCustomerPopoverOpen(false);
+            setNewCustomerName("");
+            toast({ title: "Customer Created", description: `"${newCustomerName}" added.` });
+        } catch (err: any) {
+            toast({ title: "Error Creating Customer", description: err.message, variant: "destructive" });
+        }
+    };
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
@@ -238,11 +673,20 @@ export default function WorkFlowPage() {
             toast({ title: "Item usage and cost updated" });
     
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
         }
     };
 
     const handleStageToggle = async (jobId: string, itemId: string, stageId: string, isChecked: boolean) => {
+        if (!canAdvanceStages) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to advance workshop production stages.",
+                variant: "destructive",
+            });
+            return;
+        }
         const job = jobOrders.find(j => j.id === jobId);
         if (!job) return;
         const item = job.items.find(i => i.id === itemId);
@@ -266,6 +710,14 @@ export default function WorkFlowPage() {
     };
 
     const handleCompleteItem = async (jobId: string, itemId: string) => {
+        if (!canAdvanceStages) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to complete workshop items.",
+                variant: "destructive",
+            });
+            return;
+        }
         const job = jobOrders.find(j => j.id === jobId);
         if (!job) return;
 
@@ -278,6 +730,14 @@ export default function WorkFlowPage() {
     };
 
     const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
+        if (!canAdvanceStages) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to change or complete job status.",
+                variant: "destructive",
+            });
+            return;
+        }
         const job = jobOrders.find(j => j.id === jobId);
         if (!job) {
             toast({ title: "Error", description: "Job order not found.", variant: "destructive" });
@@ -302,10 +762,8 @@ export default function WorkFlowPage() {
                                     throw new Error(`Inventory item "${item.description}" not found.`);
                                 }
                                 const inventoryItem = invDoc.data() as InventoryItem;
-                                if (inventoryItem.quantity < item.quantity) {
-                                    throw new Error(`Not enough stock for "${item.description}". Available: ${inventoryItem.quantity}, Required: ${item.quantity}`);
-                                }
-                                return { ref: invRef, newQuantity: inventoryItem.quantity - item.quantity };
+                                // Allow stock deduction even if quantity drops below zero (deficit stock)
+                                return { ref: invRef, newQuantity: (inventoryItem.quantity || 0) - item.quantity };
                             })
                         );
 
@@ -333,6 +791,7 @@ export default function WorkFlowPage() {
 
                 toast({ title: `Job ${newStatus}`, description: "The job status has been updated and inventory deducted." });
             } catch (error: any) {
+                  console.error("Application error:", error);
                 toast({ title: `Error Updating Job`, description: error.message, variant: "destructive" });
             }
         } else {
@@ -362,11 +821,20 @@ export default function WorkFlowPage() {
             await updateComplaint(complaintId, { status: newStatus });
             toast({ title: `Complaint marked as ${newStatus}` });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error updating status", description: error.message, variant: "destructive" });
         }
     };
     
     const handleOpenTaskDialog = (job: JobOrder) => {
+        if (!canManageTasks) {
+            toast({
+                title: "Permission Denied",
+                description: "Your role does not have permission to manage or create tasks.",
+                variant: "destructive",
+            });
+            return;
+        }
         setSelectedJobForTask(job);
         setEditingTask({ ...EMPTY_TASK, jobOrderId: job.id, assignedToIds: [] });
         setDueTime("17:00");
@@ -400,6 +868,7 @@ export default function WorkFlowPage() {
             setEditingTask(null);
             setSelectedJobForTask(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
         }
     };
@@ -535,6 +1004,7 @@ export default function WorkFlowPage() {
             setIsWaybillDialogOpen(false);
             setWaybillJobOrder(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Processing PDF", description: error.message, variant: "destructive" });
         } finally {
             setIsGeneratingPdf(false);
@@ -562,6 +1032,7 @@ export default function WorkFlowPage() {
             document.body.removeChild(link);
             toast({ title: "Excel Downloaded" });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsGeneratingExcel(false);
@@ -574,7 +1045,24 @@ export default function WorkFlowPage() {
             <PageHeader
                 title={workshopSettings?.pageTitle || "WorkFlow"}
                 description="Overview of all jobs currently in progress."
-            />
+            >
+                {workflowNotificationCount > 0 && (
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Jobs currently in progress in the workshop">
+                        <Wrench className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
+                        <span>{workflowNotificationCount} In Progress</span>
+                    </Badge>
+                )}
+                <Button
+                    onClick={handleOpenNewWorkshopJob}
+                    className="gap-2 bg-primary text-primary-foreground font-semibold"
+                    size="sm"
+                    disabled={!canManageJobOrders}
+                    title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "Create New Workshop Job Order"}
+                >
+                    <PlusCircle className="h-4 w-4" />
+                    <span>New Job</span>
+                </Button>
+            </PageHeader>
 
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
@@ -588,29 +1076,51 @@ export default function WorkFlowPage() {
                                 <CardHeader>
                                     <div className="flex justify-between items-start">
                                         <div>
-                                            <CardTitle>Job Order #{job.jobOrderNumber}</CardTitle>
-                                            <CardDescription>For {job.customerName}</CardDescription>
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <CardTitle className="text-xl">
+                                                    {job.type === 'Rental' ? 'Rental Order' : 'Job Order'} #{job.jobOrderNumber}
+                                                </CardTitle>
+                                                {job.type === 'Rental' ? (
+                                                    <Badge className="bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs px-2.5 py-0.5 shadow-xs">
+                                                        Rental Order
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 font-semibold text-xs px-2.5 py-0.5">
+                                                        Non-Rental Order
+                                                    </Badge>
+                                                )}
+                                                {job.type === 'Rental' && (
+                                                    <Badge variant="outline" className="text-xs font-medium text-purple-700 border-purple-300 bg-purple-50">
+                                                        {(job.rentalDays && job.rentalDays > 0) ? `${job.rentalDays} ${job.rentalDays === 1 ? 'Day' : 'Days'}` : 'Open-Ended'}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <CardDescription className="mt-1">
+                                                For {job.customerName}
+                                                {job.contactPerson ? <span className="font-medium text-foreground"> • Contact: {job.contactPerson}</span> : null}
+                                                {job.poNumber ? <span className="font-semibold text-primary"> • PO #: {job.poNumber}</span> : null}
+                                            </CardDescription>
                                             {job.deadline && (
-                                                <p className="text-sm text-muted-foreground mt-1">
+                                                <p className="text-sm text-muted-foreground mt-0.5">
                                                     Deadline: {format(new Date(job.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNowStrict(new Date(job.deadline), { addSuffix: true })})
                                                 </p>
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2">
                                             {job.type === 'Rental' && allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')}>
+                                                <Button onClick={() => handleJobAction(job.id, 'Rented Out')} disabled={!canAdvanceStages}>
                                                     <Truck className="mr-2 h-4 w-4" /> Dispatch Rental
                                                 </Button>
                                             )}
                                             {job.type !== 'Rental' && allItemsIndividuallyCompleted && (
-                                                <Button onClick={() => handleJobAction(job.id, 'Completed')}>
+                                                <Button onClick={() => handleJobAction(job.id, 'Completed')} disabled={!canAdvanceStages}>
                                                     <CheckCircle className="mr-2 h-4 w-4" /> Complete Job
                                                 </Button>
                                             )}
                                             <Button variant="outline" size="sm" onClick={() => handleOpenWaybillDialog(job)} disabled={!hasCompletedItems}>
                                                 <FileText className="mr-2 h-4 w-4" /> Generate Waybill
                                             </Button>
-                                            <Button variant="outline" size="sm" onClick={() => handleOpenTaskDialog(job)}>
+                                            <Button variant="outline" size="sm" onClick={() => handleOpenTaskDialog(job)} disabled={!canManageTasks}>
                                                 <ListChecks className="mr-2 h-4 w-4" /> Create Task
                                             </Button>
                                             <Button variant="outline" size="sm" onClick={() => handleOpenUploadDialog(job)}>
@@ -686,11 +1196,12 @@ export default function WorkFlowPage() {
                                                                             id={`${job.id}-${item.id}-${stage.id}`}
                                                                             checked={(item.completedStages || []).includes(stage.id)}
                                                                             onCheckedChange={(checked) => handleStageToggle(job.id, item.id, stage.id, !!checked)}
-                                                                            disabled={item.isCompleted}
+                                                                            disabled={item.isCompleted || !canAdvanceStages}
+                                                                            title={!canAdvanceStages ? "Permission required: Advance WorkFlow Production Stages" : undefined}
                                                                         />
                                                                         <label
                                                                             htmlFor={`${job.id}-${item.id}-${stage.id}`}
-                                                                            className={`text-sm font-medium leading-none ${item.isCompleted ? 'text-muted-foreground' : ''}`}
+                                                                            className={`text-sm font-medium leading-none ${item.isCompleted || !canAdvanceStages ? 'text-muted-foreground' : ''}`}
                                                                         >
                                                                             {stage.name}
                                                                         </label>
@@ -701,7 +1212,7 @@ export default function WorkFlowPage() {
                                                                 {item.isCompleted ? (
                                                                     <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />Item Completed</Badge>
                                                                 ) : allStagesChecked ? (
-                                                                    <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)}>
+                                                                    <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
                                                                         Complete Item
                                                                     </Button>
                                                                 ) : null}
@@ -1132,6 +1643,825 @@ export default function WorkFlowPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* New Workshop Job Dialog */}
+            <Dialog open={isNewJobModalOpen} onOpenChange={setIsNewJobModalOpen}>
+                <DialogContent className="max-w-4xl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <span>Create Workshop Job Order</span>
+                            <Badge variant="outline" className="text-xs bg-primary/10 text-primary border-primary/20">
+                                Direct to WorkFlow
+                            </Badge>
+                        </DialogTitle>
+                    </DialogHeader>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
+                        {/* LEFT COLUMN */}
+                        <div className="space-y-4">
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-job-type" className="text-right">Job Type</Label>
+                                <Select
+                                    value={workshopJobType}
+                                    onValueChange={(value: 'Order' | 'Rental') =>
+                                        setWorkshopJobType(value)
+                                    }
+                                >
+                                    <SelectTrigger id="ws-job-type" className="col-span-3">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Order">Non-Rental Order</SelectItem>
+                                        <SelectItem value="Rental">Rental Order</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            {workshopJobType === 'Rental' && (
+                                <RentalPeriodRatePicker
+                                    startDate={workshopRentalStartDate}
+                                    endDate={workshopRentalEndDate}
+                                    rentalDays={workshopRentalDays}
+                                    ratePerDay={workshopRentalRatePerDay}
+                                    currency={currency}
+                                    onRangeChange={(start, end, days) => {
+                                        setWorkshopRentalStartDate(start);
+                                        setWorkshopRentalEndDate(end);
+                                        setWorkshopRentalDays(days);
+                                        setWorkshopItems(prev => (prev || []).map(it => ({
+                                            ...it,
+                                            rentalDays: days > 0 ? days : undefined,
+                                        })));
+                                    }}
+                                    onRateChange={(rate) => {
+                                        const prevRate = workshopRentalRatePerDay;
+                                        setWorkshopRentalRatePerDay(rate);
+                                        setWorkshopItems(prev => (prev || []).map(it => ({
+                                            ...it,
+                                            price: it.price === undefined || it.price === 0 || it.price === prevRate ? rate : it.price,
+                                        })));
+                                    }}
+                                />
+                            )}
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-job-number" className="text-right">Job #</Label>
+                                <div className="col-span-3 flex items-center gap-2">
+                                    <Input
+                                        id="ws-job-number"
+                                        value={workshopJobNumber}
+                                        onChange={(e) => setWorkshopJobNumber(e.target.value)}
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="icon"
+                                        onClick={() => {
+                                            const nextNum = generateJobOrderNumber({
+                                                businessName: businessProfile?.name,
+                                                customerName: workshopCustomerName,
+                                                date: workshopDate,
+                                                existingJobOrders: jobOrders,
+                                            });
+                                            setWorkshopJobNumber(nextNum);
+                                        }}
+                                        title="Regenerate Job Number"
+                                    >
+                                        <RefreshCw className="h-4 w-4" />
+                                    </Button>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-customer-name" className="text-right">Customer</Label>
+                                <div className="col-span-3">
+                                    <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                variant="outline"
+                                                role="combobox"
+                                                className="w-full justify-between"
+                                            >
+                                                <span className="truncate">
+                                                    {workshopCustomerName || "Select or create customer..."}
+                                                </span>
+                                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                            <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                                <CommandInput 
+                                                    placeholder="Search or type to create..." 
+                                                    onValueChange={setNewCustomerName}
+                                                />
+                                                <CommandList>
+                                                    <CommandEmpty>
+                                                        <Button variant="ghost" className="w-full" onClick={() => setIsNewCustomerDialogOpen(true)}>
+                                                            Create &ldquo;{newCustomerName}&rdquo;
+                                                        </Button>
+                                                    </CommandEmpty>
+                                                    <CommandGroup>
+                                                        {customers.map(c => {
+                                                            const isSelected = workshopCustomerId === c.id || workshopCustomerName === c.name;
+                                                            return (
+                                                            <CommandItem
+                                                                key={c.id}
+                                                                value={c.name}
+                                                                onSelect={() => {
+                                                                    setWorkshopCustomerId(c.id);
+                                                                    setWorkshopCustomerName(c.name);
+                                                                    setWorkshopCustomerAddress(c.address || "");
+                                                                    setCustomerPopoverOpen(false);
+                                                                    const nextNum = generateJobOrderNumber({
+                                                                        businessName: businessProfile?.name,
+                                                                        customerName: c.name,
+                                                                        date: workshopDate,
+                                                                        existingJobOrders: jobOrders,
+                                                                    });
+                                                                    setWorkshopJobNumber(nextNum);
+                                                                }}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
+                                                                {c.name}
+                                                            </CommandItem>
+                                                        )})}
+                                                    </CommandGroup>
+                                                </CommandList>
+                                            </Command>
+                                        </PopoverContent>
+                                    </Popover>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                <Label htmlFor="ws-customer-address" className="text-right pt-2">Cust. Address</Label>
+                                <Textarea
+                                    id="ws-customer-address"
+                                    value={workshopCustomerAddress}
+                                    onChange={(e) => setWorkshopCustomerAddress(e.target.value)}
+                                    className="col-span-3"
+                                    placeholder="Customer address for billing/delivery..."
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-contact-person" className="text-right">Contact Person</Label>
+                                <Input
+                                    id="ws-contact-person"
+                                    value={workshopContactPerson}
+                                    onChange={(e) => setWorkshopContactPerson(e.target.value)}
+                                    className="col-span-3"
+                                    placeholder="e.g. Engr. Johnson / Mrs. Sarah"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-po-number" className="text-right">PO No.</Label>
+                                <Input
+                                    id="ws-po-number"
+                                    value={workshopPoNumber}
+                                    onChange={(e) => setWorkshopPoNumber(e.target.value)}
+                                    className="col-span-3"
+                                    placeholder="e.g. PO-9824 (Client Purchase Order No.)"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                <Label htmlFor="ws-job-description" className="text-right pt-2">Description</Label>
+                                <Textarea
+                                    id="ws-job-description"
+                                    value={workshopDescription}
+                                    onChange={(e) => setWorkshopDescription(e.target.value)}
+                                    className="col-span-3"
+                                    placeholder="Provide a detailed description of the job..."
+                                    required
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-start gap-4 pt-2">
+                                <Label htmlFor="ws-job-remark" className="text-right pt-2">General Remark</Label>
+                                <Textarea
+                                    id="ws-job-remark"
+                                    value={workshopGeneralRemark}
+                                    onChange={(e) => setWorkshopGeneralRemark(e.target.value)}
+                                    className="col-span-3"
+                                    placeholder="Add any general remarks for this job..."
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-date" className="text-right">Date</Label>
+                                <Input
+                                    id="ws-date"
+                                    type="date"
+                                    value={workshopDate ? format(new Date(workshopDate), 'yyyy-MM-dd') : ''}
+                                    onChange={(e) => {
+                                        const newDateStr = e.target.value;
+                                        setWorkshopDate(newDateStr);
+                                        const nextNum = generateJobOrderNumber({
+                                            businessName: businessProfile?.name,
+                                            customerName: workshopCustomerName,
+                                            date: newDateStr,
+                                            existingJobOrders: jobOrders,
+                                        });
+                                        setWorkshopJobNumber(nextNum);
+                                    }}
+                                    className="col-span-3"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-4 items-center gap-4">
+                                <Label htmlFor="ws-deadline" className="text-right">Deadline</Label>
+                                <Input
+                                    id="ws-deadline"
+                                    type="date"
+                                    value={workshopDeadline ? format(new Date(workshopDeadline), 'yyyy-MM-dd') : ''}
+                                    onChange={(e) => setWorkshopDeadline(e.target.value)}
+                                    className="col-span-3"
+                                />
+                            </div>
+                        </div>
+
+                        {/* RIGHT COLUMN */}
+                        <div className="space-y-4">
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label>Items</Label>
+                                    <div className="flex items-center gap-2">
+                                        {(workshopJobType === 'Quote' || workshopJobType === 'Rental') && (
+                                            <Button
+                                                size="sm"
+                                                type="button"
+                                                variant="outline"
+                                                className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
+                                                onClick={() => setIsWorkshopPosOpen(true)}
+                                            >
+                                                <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                                <span className="hidden sm:inline">Pick (POS)</span>
+                                            </Button>
+                                        )}
+                                        <div className="flex items-center space-x-2">
+                                            <Switch id="ws-direct-amount-mode" checked={isWorkshopDirectAmount} onCheckedChange={setIsWorkshopDirectAmount} />
+                                            <Label htmlFor="ws-direct-amount-mode" className="text-sm">Direct Amount</Label>
+                                        </div>
+                                        {!isWorkshopDirectAmount && (
+                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenWorkshopItemDialog(null)}>
+                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {isWorkshopDirectAmount ? (
+                                    <div className="space-y-2 pt-2">
+                                        <Label htmlFor="ws-direct-amount-job">Total Billed Cost</Label>
+                                        <Input
+                                            id="ws-direct-amount-job"
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="Enter total job cost"
+                                            value={workshopFinalCost || ''}
+                                            onChange={(e) => setWorkshopFinalCost(parseFloat(e.target.value) || 0)}
+                                        />
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="rounded-md border min-h-[180px] max-h-[250px] overflow-auto">
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead className="w-12">S/N</TableHead>
+                                                        <TableHead>Description</TableHead>
+                                                        <TableHead className="w-14 text-center">Qty</TableHead>
+                                                        {workshopJobType === 'Rental' ? (
+                                                            <>
+                                                                <TableHead className="w-28 text-right">Rate / Day ({currency})</TableHead>
+                                                                <TableHead className="w-16 text-center">Days</TableHead>
+                                                                <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                            </>
+                                                        ) : (
+                                                            canViewFinancials && (
+                                                                <>
+                                                                    <TableHead className="w-24 text-right">Price ({currency})</TableHead>
+                                                                    <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                                </>
+                                                            )
+                                                        )}
+                                                        <TableHead className="text-right w-16">Actions</TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {(workshopItems || []).length > 0 ? (
+                                                        (workshopItems || []).map(item => (
+                                                            <TableRow key={item.id}>
+                                                                <TableCell className="text-xs">{item.serialNumber}</TableCell>
+                                                                <TableCell className="text-xs font-medium">{item.description}</TableCell>
+                                                                <TableCell className="text-xs text-center">{item.quantity}</TableCell>
+                                                                {workshopJobType === 'Rental' ? (
+                                                                    <>
+                                                                        <TableCell className="text-right">
+                                                                            <Input
+                                                                                type="number"
+                                                                                min="0"
+                                                                                step="0.01"
+                                                                                value={item.price || ''}
+                                                                                onChange={(e) => handleUpdateWorkshopItemPrice(item.id, parseFloat(e.target.value) || 0)}
+                                                                                placeholder="0.00"
+                                                                                className="h-7 w-24 text-right text-xs ml-auto"
+                                                                            />
+                                                                        </TableCell>
+                                                                        <TableCell className="text-center">
+                                                                            <Input
+                                                                                type="number"
+                                                                                min="0"
+                                                                                placeholder="—"
+                                                                                value={item.rentalDays !== undefined && item.rentalDays !== null && item.rentalDays > 0 ? item.rentalDays : (workshopRentalDays && workshopRentalDays > 0 ? workshopRentalDays : '')}
+                                                                                onChange={(e) => handleUpdateWorkshopItemRentalDays(item.id, e.target.value === '' ? 0 : (parseInt(e.target.value) || 0))}
+                                                                                className="h-7 w-14 text-center text-xs mx-auto"
+                                                                            />
+                                                                        </TableCell>
+                                                                        <TableCell className="text-right text-xs font-semibold">
+                                                                            {currency}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : 1))).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                        </TableCell>
+                                                                    </>
+                                                                ) : (
+                                                                    canViewFinancials && (
+                                                                        <>
+                                                                            <TableCell className="text-right text-xs">{currency}{(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                            <TableCell className="text-right text-xs font-semibold">{currency}{((item.price || 0) * item.quantity).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                        </>
+                                                                    )
+                                                                )}
+                                                                <TableCell className="text-right">
+                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleOpenWorkshopItemDialog(item)}><Edit className="h-4 w-4" /></Button>
+                                                                    <Button variant="ghost" size="icon" type="button" onClick={() => handleDeleteWorkshopItem(item.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ))
+                                                    ) : (
+                                                        <TableRow>
+                                                            <TableCell colSpan={workshopJobType === 'Rental' ? 7 : (canViewFinancials ? 6 : 4)} className="h-24 text-center text-muted-foreground">No items added yet.</TableCell>
+                                                        </TableRow>
+                                                    )}
+                                                </TableBody>
+                                            </Table>
+                                        </div>
+                                        {canViewFinancials && (
+                                            <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
+                                                {workshopJobType === 'Rental' ? (
+                                                    <>
+                                                        <div>Equipment Rental {(workshopRentalDays && workshopRentalDays > 0) ? `(${workshopRentalDays} day(s))` : '(Daily Rate)'}: {currency}{((workshopItems || []).length > 0 ? (workshopItems || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : 1)), 0) : (workshopRentalRatePerDay || 0)).toFixed(2)}</div>
+                                                        {(workshopRentalCharges || []).length > 0 && (
+                                                            <div>Other Charges: {currency}{(workshopRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0).toFixed(2)}</div>
+                                                        )}
+                                                        <div className="font-bold text-base text-foreground">
+                                                            Total: {currency}{(((workshopItems || []).length > 0 ? (workshopItems || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : 1)), 0) : (workshopRentalRatePerDay || 0)) + (workshopRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <div className="font-bold text-base text-foreground">Total: {currency}{(workshopItems || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+
+                            {workshopJobType === 'Rental' && (
+                                <div className="space-y-2 pt-2 border-t">
+                                    <div className="flex justify-between items-center">
+                                        <Label className="font-semibold text-sm">Other Charges (e.g. LIH, Redress, Mob/Demob)</Label>
+                                        <Button size="sm" variant="outline" type="button" onClick={handleAddWorkshopRentalCharge}>
+                                            <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Charge
+                                        </Button>
+                                    </div>
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[180px] overflow-y-auto bg-muted/10">
+                                        {(workshopRentalCharges || []).length > 0 ? (
+                                            (workshopRentalCharges || []).map(charge => (
+                                                <div key={charge.id} className="flex items-center gap-2">
+                                                    <Input
+                                                        placeholder="Charge Name (e.g. LIH / Replacement Cost)"
+                                                        value={charge.name}
+                                                        onChange={(e) => handleWorkshopRentalChargeChange(charge.id, 'name', e.target.value)}
+                                                        className="h-8 flex-1 text-xs"
+                                                    />
+                                                    <div className="relative w-32">
+                                                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{currency}</span>
+                                                        <Input
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            placeholder="0.00"
+                                                            value={charge.amount || ''}
+                                                            onChange={(e) => handleWorkshopRentalChargeChange(charge.id, 'amount', parseFloat(e.target.value) || 0)}
+                                                            className="h-8 pl-6 text-right text-xs"
+                                                        />
+                                                    </div>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                                                        onClick={() => handleRemoveWorkshopRentalCharge(charge.id)}
+                                                    >
+                                                        <Trash2 className="h-4 w-4" />
+                                                    </Button>
+                                                </div>
+                                            ))
+                                        ) : (
+                                            <div className="text-center py-3 text-xs text-muted-foreground">
+                                                No additional charges added. Click &ldquo;Add Charge&rdquo; to add mobilization, LIH, redress, etc.
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {canViewFinancials && (
+                                <>
+                                    <Separator />
+
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ws-payment-status">Payment Status</Label>
+                                        <Select
+                                            value={workshopPaymentStatus}
+                                            onValueChange={(value: PaymentStatus) =>
+                                                setWorkshopPaymentStatus(value)
+                                            }
+                                        >
+                                            <SelectTrigger id="ws-payment-status">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                                <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                                <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <div className="flex justify-between items-center">
+                                            <Label>Payment History</Label>
+                                            <Button size="sm" variant="outline" type="button" onClick={handleAddWorkshopPayment}>
+                                                <PlusCircle className="mr-2 h-4 w-4"/> Add Payment
+                                            </Button>
+                                        </div>
+                                        <div className="space-y-2 rounded-md border p-2 min-h-[60px] max-h-[160px] overflow-y-auto">
+                                            {(workshopPayments || []).length > 0 ? (
+                                                (workshopPayments || []).map(p => (
+                                                    <div key={p.id} className="flex items-center gap-2">
+                                                        <Input
+                                                            type="date"
+                                                            value={p.date ? format(new Date(p.date), 'yyyy-MM-dd') : ''}
+                                                            onChange={(e) => handleWorkshopPaymentChange(p.id, 'date', new Date(e.target.value).toISOString())}
+                                                            className="h-8"
+                                                        />
+                                                        <Input
+                                                            type="number"
+                                                            placeholder="Amount"
+                                                            value={p.amount || ''}
+                                                            onChange={(e) => handleWorkshopPaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)}
+                                                            className="h-8"
+                                                        />
+                                                        <Select value={p.method} onValueChange={(value) => handleWorkshopPaymentChange(p.id, 'method', value)}>
+                                                            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                                            <SelectContent>
+                                                                {(paymentTypes || []).map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}
+                                                            </SelectContent>
+                                                        </Select>
+                                                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemoveWorkshopPayment(p.id)}>
+                                                            <XCircle className="h-4 w-4 text-destructive" />
+                                                        </Button>
+                                                    </div>
+                                                ))
+                                            ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+
+                            <Separator />
+
+                            {/* Attached Documents / Files */}
+                            <div className="space-y-2">
+                                <div className="flex justify-between items-center">
+                                    <Label className="font-semibold text-sm flex items-center gap-1.5">
+                                        <Paperclip className="h-4 w-4 text-primary" /> Attached Documents / Files
+                                    </Label>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        type="button"
+                                        onClick={() => workshopFileInputRef.current?.click()}
+                                        disabled={isUploadingWorkshopDoc}
+                                        title="Attach File"
+                                    >
+                                        {isUploadingWorkshopDoc ? <Loader2 className="mr-0 lg:mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-0 lg:mr-1.5 h-3.5 w-3.5" />}
+                                        <span className="hidden lg:inline">{isUploadingWorkshopDoc ? "Uploading..." : "Attach File"}</span>
+                                    </Button>
+                                    <input
+                                        type="file"
+                                        ref={workshopFileInputRef}
+                                        onChange={handleWorkshopFileUpload}
+                                        multiple
+                                        className="hidden"
+                                    />
+                                </div>
+                                <div className="space-y-1.5 rounded-md border p-2 min-h-[50px] max-h-[140px] overflow-y-auto bg-muted/20">
+                                    {(workshopDocuments || []).length > 0 ? (
+                                        (workshopDocuments || []).map((doc, idx) => (
+                                            <div key={idx} className="flex items-center justify-between text-xs p-1.5 bg-background rounded border">
+                                                <span className="truncate max-w-[280px] font-mono">
+                                                    {typeof doc === 'string' ? (doc as string).split("/").pop() : doc.path.split("/").pop()}
+                                                </span>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-6 w-6 text-destructive hover:bg-destructive/10"
+                                                    onClick={() => handleRemoveWorkshopDocument(idx)}
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <p className="text-[11px] text-center text-muted-foreground p-2">
+                                            No documents attached. You can attach drawings, customer PO, delivery notes, or job photos.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsNewJobModalOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveWorkshopJob} disabled={isSubmittingJob}>
+                            {isSubmittingJob ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Pushing to WorkFlow...
+                                </>
+                            ) : (
+                                "Save Job Order"
+                            )}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Workshop Item Dialog */}
+            <Dialog open={isWorkshopItemDialogOpen} onOpenChange={setIsWorkshopItemDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{editingWorkshopItem && workshopItems.some(i => i.id === editingWorkshopItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                    </DialogHeader>
+                    {editingWorkshopItem && (
+                        <div className="grid gap-4 py-4">
+                            <div className="flex items-center space-x-2">
+                                <input
+                                    type="radio"
+                                    id="ws-from-inventory-job"
+                                    name="ws-item-source-job"
+                                    checked={!isWorkshopManualItem}
+                                    onChange={() => setIsWorkshopManualItem(false)}
+                                />
+                                <Label htmlFor="ws-from-inventory-job">Select from Inventory</Label>
+                                <input
+                                    type="radio"
+                                    id="ws-manual-job"
+                                    name="ws-item-source-job"
+                                    checked={isWorkshopManualItem}
+                                    onChange={() => setIsWorkshopManualItem(true)}
+                                />
+                                <Label htmlFor="ws-manual-job">Add Manually</Label>
+                            </div>
+
+                            {!isWorkshopManualItem ? (
+                                <div className="space-y-2">
+                                    <Label>Inventory Item</Label>
+                                    <Popover open={workshopInventoryPopoverOpen} onOpenChange={setWorkshopInventoryPopoverOpen}>
+                                        <PopoverTrigger asChild>
+                                            <Button
+                                                variant="outline"
+                                                role="combobox"
+                                                aria-expanded={workshopInventoryPopoverOpen}
+                                                className="w-full justify-between"
+                                            >
+                                                <span className="truncate">
+                                                    {editingWorkshopItem.inventoryItemId
+                                                        ? inventory?.find(i => i.id === editingWorkshopItem.inventoryItemId)?.name
+                                                        : "Select an item..."}
+                                                </span>
+                                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                            </Button>
+                                        </PopoverTrigger>
+                                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                            <div className="p-2 border-b">
+                                                <Input
+                                                    placeholder="Search inventory..."
+                                                    value={workshopInventorySearch}
+                                                    onChange={(e) => setWorkshopInventorySearch(e.target.value)}
+                                                    className="h-8"
+                                                />
+                                            </div>
+                                            <ScrollArea className="h-64">
+                                                <Accordion type="single" collapsible className="w-full">
+                                                    {(inventoryCategories || []).map(category => {
+                                                        const categoryItems = (inventory || []).filter(item => 
+                                                            item.inventoryCategoryId === category.id &&
+                                                            (workshopInventorySearch === '' || item.name.toLowerCase().includes(workshopInventorySearch.toLowerCase()))
+                                                        );
+
+                                                        if (categoryItems.length === 0) return null;
+
+                                                        return (
+                                                            <AccordionItem value={category.id} key={category.id}>
+                                                                <AccordionTrigger className="px-4 py-2 text-sm hover:no-underline">
+                                                                    {category.name}
+                                                                </AccordionTrigger>
+                                                                <AccordionContent>
+                                                                    <div className="flex flex-col">
+                                                                        {categoryItems.map(item => (
+                                                                            <Button
+                                                                                key={item.id}
+                                                                                variant="ghost"
+                                                                                className="justify-start h-auto px-4 py-2 text-left"
+                                                                                onClick={() => {
+                                                                                    setEditingWorkshopItem(prev => prev ? ({
+                                                                                        ...prev,
+                                                                                        description: item.name,
+                                                                                        inventoryItemId: item.id,
+                                                                                        price: workshopJobType === 'Rental' ? (workshopRentalRatePerDay || 0) : (Number(item.price) || 0),
+                                                                                        rentalDays: workshopJobType === 'Rental' ? (workshopRentalDays || undefined) : undefined,
+                                                                                    }) : null);
+                                                                                    setWorkshopInventoryPopoverOpen(false);
+                                                                                }}
+                                                                            >
+                                                                                <div className="flex items-center gap-2">
+                                                                                    <Check className={cn("h-4 w-4", editingWorkshopItem?.inventoryItemId === item.id ? "opacity-100" : "opacity-0")}/>
+                                                                                    <div>
+                                                                                        <p>{item.name}</p>
+                                                                                        <p className="text-xs text-muted-foreground">{item.quantity} in stock</p>
+                                                                                    </div>
+                                                                                </div>
+                                                                            </Button>
+                                                                        ))}
+                                                                    </div>
+                                                                </AccordionContent>
+                                                            </AccordionItem>
+                                                        );
+                                                    })}
+                                                </Accordion>
+                                                {(inventory || []).filter(item => workshopInventorySearch !== '' && item.name.toLowerCase().includes(workshopInventorySearch.toLowerCase())).length === 0 && workshopInventorySearch !== '' && (
+                                                    <p className="p-4 text-sm text-center text-muted-foreground">No items found for &ldquo;{workshopInventorySearch}&rdquo;.</p>
+                                                )}
+                                            </ScrollArea>
+                                        </PopoverContent>
+                                    </Popover>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ws-item-sn">S/N</Label>
+                                        <Input
+                                            id="ws-item-sn"
+                                            value={editingWorkshopItem?.serialNumber || ''}
+                                            onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, serialNumber: e.target.value } : null)}
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ws-item-desc">Equipment Description</Label>
+                                        <Textarea
+                                            id="ws-item-desc"
+                                            value={editingWorkshopItem?.description || ''}
+                                            onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, description: e.target.value } : null)}
+                                            required
+                                        />
+                                    </div>
+                                </>
+                            )}
+
+                            <div className={cn("grid gap-4", (canViewFinancials || isWorkshopManualItem) ? (workshopJobType === 'Rental' ? "grid-cols-3" : "grid-cols-2") : "grid-cols-1")}>
+                                <div className="space-y-2">
+                                    <Label htmlFor="ws-item-qty">Quantity</Label>
+                                    <Input
+                                        id="ws-item-qty"
+                                        type="number"
+                                        min={1}
+                                        value={editingWorkshopItem?.quantity || 1}
+                                        onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, quantity: parseInt(e.target.value, 10) || 1 } : null)}
+                                    />
+                                </div>
+                                {(canViewFinancials || isWorkshopManualItem) && (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ws-item-price">{workshopJobType === 'Rental' ? `Rate / Day (${currency})` : `Price (${currency})`}</Label>
+                                        <Input
+                                            id="ws-item-price"
+                                            type="number"
+                                            step="0.01"
+                                            value={editingWorkshopItem?.price || 0}
+                                            onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, price: parseFloat(e.target.value) || 0 } : null)}
+                                        />
+                                    </div>
+                                )}
+                                {workshopJobType === 'Rental' && (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ws-item-rental-days">Rental Days</Label>
+                                        <Input
+                                            id="ws-item-rental-days"
+                                            type="number"
+                                            min={0}
+                                            placeholder="Blank / Open"
+                                            value={editingWorkshopItem?.rentalDays !== undefined && editingWorkshopItem?.rentalDays !== null && editingWorkshopItem.rentalDays > 0 ? editingWorkshopItem.rentalDays : ''}
+                                            onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, rentalDays: e.target.value === '' ? undefined : (parseInt(e.target.value, 10) || undefined) } : null)}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label htmlFor="ws-item-remark">Remark</Label>
+                                <Textarea
+                                    id="ws-item-remark"
+                                    value={editingWorkshopItem?.remark || ''}
+                                    onChange={(e) => setEditingWorkshopItem(prev => prev ? { ...prev, remark: e.target.value } : null)}
+                                    placeholder="Status / notes..."
+                                />
+                            </div>
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsWorkshopItemDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveWorkshopItem}>Save Item</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Quick Customer Creation Dialog */}
+            <Dialog open={isNewCustomerDialogOpen} onOpenChange={setIsNewCustomerDialogOpen}>
+                <DialogContent className="max-w-md">
+                    <form onSubmit={handleSaveNewCustomer}>
+                        <DialogHeader>
+                            <DialogTitle className="text-lg font-bold">New Client / Customer</DialogTitle>
+                            <DialogDescription className="text-xs">
+                                Add a new customer to your database.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-3 py-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="new-ws-cust-name" className="text-xs font-semibold">Customer / Company Name <span className="text-destructive">*</span></Label>
+                                <Input
+                                    id="new-ws-cust-name"
+                                    value={newCustomerName}
+                                    onChange={(e) => setNewCustomerName(e.target.value)}
+                                    placeholder="e.g. Dangote Cement / Shell"
+                                    className="h-9 text-xs"
+                                    required
+                                />
+                            </div>
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setIsNewCustomerDialogOpen(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button type="submit" size="sm">
+                                Save Customer
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            <InventoryPosPickerModal
+                isOpen={isWorkshopPosOpen}
+                onClose={() => setIsWorkshopPosOpen(false)}
+                onConfirm={handleConfirmWorkshopPosPicks}
+                title={
+                    workshopJobType === 'Rental'
+                        ? "Select Rental Equipment from Inventory (POS)"
+                        : "Select Quote Items from Inventory (POS)"
+                }
+                description={
+                    workshopJobType === 'Rental'
+                        ? "Browse warehouse equipment and tools to add for rental."
+                        : "Browse warehouse items and choose quantities for this quote."
+                }
+                hidePrice={!canViewFinancials}
+                initialItems={workshopItems.map(it => ({
+                    inventoryItemId: it.inventoryItemId || null,
+                    name: it.description,
+                    quantity: it.quantity,
+                    price: it.price || 0,
+                }))}
+            />
         </div>
     );
 }

@@ -106,6 +106,7 @@ export default function SignUpPage() {
         router.push("/sign-in");
 
     } catch (error: any) {
+          console.error("Application error:", error);
          toast({
             title: "Sign Up Failed",
             description: error.message,

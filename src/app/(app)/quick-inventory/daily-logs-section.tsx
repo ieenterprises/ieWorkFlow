@@ -1,0 +1,1684 @@
+"use client";
+
+import * as React from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { format, isToday, isYesterday, startOfDay } from "date-fns";
+import {
+  PlusCircle,
+  CheckCircle,
+  Calendar as CalendarIcon,
+  Search,
+  FileText,
+  Camera,
+  Upload,
+  Download,
+  Trash2,
+  Eye,
+  X,
+  Filter,
+  Clock,
+  User as UserIcon,
+  Tag,
+  Paperclip,
+  Loader2,
+  Inbox,
+  ExternalLink,
+  Check,
+  RefreshCw,
+  FolderUp,
+  FolderCheck,
+  FolderPlus,
+  Folder,
+  FolderOpen,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { collection, addDoc, deleteDoc, doc, query, where, onSnapshot, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { uploadFile, createFolder, getPublicUrl, listAllFolderPaths, copyUrlFileToFolder } from "@/lib/firebase-storage";
+import { cn } from "@/lib/utils";
+import { DailyLog, DailyLogAttachment, User } from "@/lib/types";
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
+import { FileManagerPickerModal, SelectedFileReference } from "@/components/file-manager-picker-modal";
+
+interface DailyLogsSectionProps {
+  loggedInUser: User | null;
+  users: User[];
+}
+
+export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps) {
+  const { toast } = useToast();
+
+  // Logs state from Firestore
+  const [logs, setLogs] = useState<DailyLog[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Search and Filter states
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
+  const [quickDateFilter, setQuickDateFilter] = useState<"ALL" | "TODAY" | "YESTERDAY" | "CUSTOM">("ALL");
+
+  // Create Log Dialog state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [title, setTitle] = useState("");
+  const [logDate, setLogDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
+  const [logTime, setLogTime] = useState<string>(format(new Date(), "HH:mm"));
+  const [loggedById, setLoggedById] = useState<string>("");
+  const [description, setDescription] = useState("");
+  const [attachments, setAttachments] = useState<{ file: File; preview: string; name: string }[]>([]);
+
+  // Treated Confirmation Alert Dialog
+  const [logToTreat, setLogToTreat] = useState<DailyLog | null>(null);
+  const [isTreatConfirmOpen, setIsTreatConfirmOpen] = useState(false);
+  const [isTreating, setIsTreating] = useState(false);
+
+  // Delete Confirmation Alert Dialog
+  const [logToDelete, setLogToDelete] = useState<DailyLog | null>(null);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // View / Preview Dialog state
+  const [activeLog, setActiveLog] = useState<DailyLog | null>(null);
+  const [isViewDetailsOpen, setIsViewDetailsOpen] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<DailyLogAttachment | null>(null);
+
+  // Filing System State
+  const [logToFile, setLogToFile] = useState<DailyLog | null>(null);
+  const [isFilingOpen, setIsFilingOpen] = useState(false);
+  const [availableFolders, setAvailableFolders] = useState<string[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<string>("");
+  const [newFolderInput, setNewFolderInput] = useState<string>("");
+  const [isCreatingNewFolder, setIsCreatingNewFolder] = useState(false);
+  const [isFiling, setIsFiling] = useState(false);
+  const [loadingFolders, setLoadingFolders] = useState(false);
+
+  // Camera and File Manager Linking States
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isFmPickerOpen, setIsFmPickerOpen] = useState(false);
+  const [linkedAttachments, setLinkedAttachments] = useState<DailyLogAttachment[]>([]);
+  const [targetLogForLinking, setTargetLogForLinking] = useState<DailyLog | null>(null);
+
+  // File input ref for local file selection
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 1. Subscribe to real-time daily_logs from Firestore
+  useEffect(() => {
+    if (!loggedInUser?.businessId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const q = query(
+      collection(db, "daily_logs"),
+      where("businessId", "==", loggedInUser.businessId)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: DailyLog[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DailyLog, "id">),
+        }));
+        // Sort descending by date & time or createdAt
+        list.sort((a, b) => {
+          const timeA = new Date(a.date + (a.time ? `T${a.time}` : "")).getTime() || new Date(a.createdAt || 0).getTime();
+          const timeB = new Date(b.date + (b.time ? `T${b.time}` : "")).getTime() || new Date(b.createdAt || 0).getTime();
+          return timeB - timeA;
+        });
+        setLogs(list);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Error loading daily logs:", error);
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [loggedInUser?.businessId]);
+
+  // Set default loggedById when dialog opens or loggedInUser changes
+  useEffect(() => {
+    if (loggedInUser && !loggedById) {
+      setLoggedById(loggedInUser.id);
+    }
+  }, [loggedInUser, loggedById]);
+
+  // 2. Filter logs based on search and date
+  const filteredLogs = useMemo(() => {
+    return logs.filter((log) => {
+      // Exclude logs marked as treated (they are removed from the active Daily Dump table)
+      if (log.isTreated) return false;
+
+      // Date filter
+      if (quickDateFilter === "TODAY") {
+        if (!log.date) return false;
+        const logD = new Date(log.date);
+        if (!isToday(logD)) return false;
+      } else if (quickDateFilter === "YESTERDAY") {
+        if (!log.date) return false;
+        const logD = new Date(log.date);
+        if (!isYesterday(logD)) return false;
+      } else if (quickDateFilter === "CUSTOM" && selectedDate) {
+        if (!log.date) return false;
+        const targetStr = format(selectedDate, "yyyy-MM-dd");
+        const logDateStr = log.date.split("T")[0];
+        if (logDateStr !== targetStr) return false;
+      }
+
+      // Search query filter (matches title, description, loggedByName)
+      if (searchQuery.trim()) {
+        const queryLower = searchQuery.toLowerCase();
+        const matchTitle = (log.title || "").toLowerCase().includes(queryLower);
+        const matchDesc = (log.description || "").toLowerCase().includes(queryLower);
+        const matchAuthor = (log.loggedByName || "").toLowerCase().includes(queryLower);
+        if (!matchTitle && !matchDesc && !matchAuthor) return false;
+      }
+
+      return true;
+    });
+  }, [logs, quickDateFilter, selectedDate, searchQuery]);
+
+  // 3. Handle snapping photo or selecting file
+  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    const newAttachments: { file: File; preview: string; name: string }[] = [];
+    Array.from(files).forEach((file) => {
+      const isImg = file.type.startsWith("image/");
+      const preview = isImg ? URL.createObjectURL(file) : "";
+      newAttachments.push({ file, preview, name: file.name });
+    });
+
+    setAttachments((prev) => [...prev, ...newAttachments]);
+    // Reset file input value so same file can be selected again
+    e.target.value = "";
+  };
+
+  const handleRemoveAttachment = (index: number) => {
+    setAttachments((prev) => {
+      const copy = [...prev];
+      if (copy[index]?.preview) {
+        URL.revokeObjectURL(copy[index].preview);
+      }
+      copy.splice(index, 1);
+      return copy;
+    });
+  };
+
+  // Handle confirming file selection from File Manager
+  const handleFmConfirm = async (selectedFiles: SelectedFileReference[]) => {
+    if (selectedFiles.length === 0) return;
+
+    const mapped: DailyLogAttachment[] = selectedFiles.map((f) => ({
+      name: f.name,
+      url: f.url,
+      path: f.path,
+      size: f.size,
+      type: f.contentType || "application/octet-stream",
+    }));
+
+    if (targetLogForLinking) {
+      try {
+        const existingAttachments = targetLogForLinking.attachments || [];
+        const combined = [...existingAttachments, ...mapped];
+        const folderPath = selectedFiles[0].path
+          ? selectedFiles[0].path.split("/").slice(0, -1).join("/")
+          : "File_Manager";
+
+        await updateDoc(doc(db, "daily_logs", targetLogForLinking.id), {
+          attachments: combined,
+          isFiled: true,
+          filedFolderPath: folderPath,
+          filedAt: new Date().toISOString(),
+          filedByName: loggedInUser?.name || "Staff",
+        });
+
+        toast({
+          title: "Files Linked & Filed!",
+          description: `${mapped.length} document(s) linked from folder "${folderPath}".`,
+        });
+      } catch (err: any) {
+        console.error("Error linking files to log:", err);
+        toast({
+          title: "Failed to Link Files",
+          description: err.message,
+          variant: "destructive",
+        });
+      } finally {
+        setTargetLogForLinking(null);
+      }
+    } else {
+      setLinkedAttachments((prev) => [...prev, ...mapped]);
+      setIsFmPickerOpen(false);
+      toast({
+        title: "Files Added",
+        description: `${mapped.length} document(s) selected from File Manager.`,
+      });
+    }
+  };
+
+  // 4. Open Create Record Modal
+  const handleOpenCreateModal = () => {
+    setTitle("");
+    setLogDate(format(new Date(), "yyyy-MM-dd"));
+    setLogTime(format(new Date(), "HH:mm"));
+    setLoggedById(loggedInUser?.id || "");
+    setDescription("");
+    setAttachments([]);
+    setLinkedAttachments([]);
+    setIsCreateOpen(true);
+  };
+
+  // 5. Submit New Daily Log Record
+  const handleSaveRecord = async () => {
+    if (!loggedInUser?.businessId) {
+      toast({ title: "Authentication required", variant: "destructive" });
+      return;
+    }
+
+    if (!title.trim() && !description.trim()) {
+      toast({
+        title: "Missing Information",
+        description: "Please enter a title, reference, or description for this record.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const uploadedAttachments: DailyLogAttachment[] = [];
+
+      // Upload any snapped photos or files to Firebase Storage
+      if (attachments.length > 0) {
+        const dateFolder = logDate || format(new Date(), "yyyy-MM-dd");
+        const fullFolderPath = `daily_logs/${dateFolder}`;
+        await createFolder(loggedInUser.businessId, fullFolderPath);
+
+        for (const item of attachments) {
+          const sanitizedFileName = `${Date.now()}_${item.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
+          const renamedFile = new File([item.file], sanitizedFileName, { type: item.file.type });
+          const relativePath = `${fullFolderPath}/${sanitizedFileName}`;
+
+          await uploadFile(loggedInUser.businessId, fullFolderPath, renamedFile, () => {});
+          const downloadUrl = await getPublicUrl(loggedInUser.businessId, relativePath);
+
+          uploadedAttachments.push({
+            name: item.name,
+            url: downloadUrl,
+            type: item.file.type || "application/octet-stream",
+            size: item.file.size,
+            path: relativePath,
+          });
+        }
+      }
+
+      const authorUser = users.find((u) => u.id === loggedById) || loggedInUser;
+      const authorName = authorUser?.name || "Staff";
+
+      // Combine uploaded local files and linked files
+      const allFinalAttachments = [...uploadedAttachments, ...linkedAttachments];
+
+      let isFiled = false;
+      let filedFolderPath: string | null = null;
+      let filedAt: string | null = null;
+      let filedByName: string | null = null;
+
+      if (linkedAttachments.length > 0 && uploadedAttachments.length === 0) {
+        const firstLinkedPath = linkedAttachments[0].path;
+        filedFolderPath = firstLinkedPath ? firstLinkedPath.split("/").slice(0, -1).join("/") : "File_Manager";
+        isFiled = true;
+        filedAt = new Date().toISOString();
+        filedByName = authorName;
+      }
+
+      const newLogData: Omit<DailyLog, "id"> = {
+        businessId: loggedInUser.businessId,
+        title: title.trim() || `Daily Log - ${format(new Date(logDate), "dd MMM")}`,
+        category: "General",
+        description: description.trim(),
+        date: logDate,
+        time: logTime,
+        loggedById: authorUser?.id || loggedInUser.id,
+        loggedByName: authorName,
+        attachments: allFinalAttachments,
+        isTreated: false,
+        treatedAt: null,
+        treatedById: null,
+        treatedByName: null,
+        createdAt: new Date().toISOString(),
+        isFiled,
+        filedFolderPath,
+        filedAt,
+        filedByName,
+      };
+
+      await addDoc(collection(db, "daily_logs"), newLogData);
+
+      toast({
+        title: "Daily Log Created!",
+        description: `Record "${newLogData.title}" has been saved to the Daily Dump table.`,
+      });
+
+      setIsCreateOpen(false);
+      // Clean up object URLs
+      attachments.forEach((a) => {
+        if (a.preview) URL.revokeObjectURL(a.preview);
+      });
+      setAttachments([]);
+      setLinkedAttachments([]);
+    } catch (err: any) {
+      console.error("Error creating daily log:", err);
+      toast({
+        title: "Error Saving Record",
+        description: err.message || "Failed to save daily log record.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // 6. Handle "Treated" Action (Deletes/removes record from the Daily Dump table)
+  const handleConfirmTreated = async () => {
+    if (!logToTreat) return;
+
+    setIsTreating(true);
+    try {
+      // Delete the record completely from Firestore as requested:
+      // "and there will be a treated button if clicked the record will delete from the Daily dump table"
+      await deleteDoc(doc(db, "daily_logs", logToTreat.id));
+
+      toast({
+        title: "Record Treated & Removed",
+        description: `"${logToTreat.title}" has been marked as treated and deleted from the Daily Dump table.`,
+      });
+
+      setIsTreatConfirmOpen(false);
+      setLogToTreat(null);
+      if (activeLog?.id === logToTreat.id) {
+        setIsViewDetailsOpen(false);
+      }
+    } catch (err: any) {
+      console.error("Error treating log:", err);
+      toast({
+        title: "Failed to Treat Record",
+        description: err.message || "Could not remove log record.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsTreating(false);
+    }
+  };
+
+  // 7. Handle Delete Action
+  const handleConfirmDelete = async () => {
+    if (!logToDelete) return;
+
+    setIsDeleting(true);
+    try {
+      await deleteDoc(doc(db, "daily_logs", logToDelete.id));
+      toast({
+        title: "Record Deleted",
+        description: `"${logToDelete.title}" has been permanently removed.`,
+      });
+      setIsDeleteConfirmOpen(false);
+      setLogToDelete(null);
+      if (activeLog?.id === logToDelete.id) {
+        setIsViewDetailsOpen(false);
+      }
+    } catch (err: any) {
+      console.error("Error deleting log:", err);
+      toast({
+        title: "Error Deleting",
+        description: err.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // 8. Filing System: Open Modal to file document into File Manager
+  const handleOpenFileModal = async (log: DailyLog) => {
+    if (!loggedInUser?.businessId) return;
+    setLogToFile(log);
+    setIsFilingOpen(true);
+    setLoadingFolders(true);
+    setIsCreatingNewFolder(false);
+    setNewFolderInput("");
+
+    const currentYear = new Date().getFullYear();
+    const defaultSuggest = `Waybills/${currentYear}`;
+    setSelectedFolder(defaultSuggest);
+
+    try {
+      const paths = await listAllFolderPaths(loggedInUser.businessId);
+      const defaults = [
+        `Waybills/${currentYear}`,
+        "Waybills",
+        "Material_Deliveries",
+        "Workshop_Memos",
+        "Stock_Intake",
+        "General_Documents",
+      ];
+      const combined = Array.from(new Set([...defaults, ...paths]));
+      setAvailableFolders(combined);
+    } catch (e) {
+      console.error("Error fetching folders:", e);
+      setAvailableFolders([`Waybills/${currentYear}`, "Waybills", "Material_Deliveries"]);
+    } finally {
+      setLoadingFolders(false);
+    }
+  };
+
+  const handleConfirmFiling = async () => {
+    if (!logToFile || !loggedInUser?.businessId) return;
+
+    const targetFolder = isCreatingNewFolder ? newFolderInput.trim() : selectedFolder.trim();
+    if (!targetFolder) {
+      toast({
+        title: "Folder Required",
+        description: "Please specify or select a folder in File Manager.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsFiling(true);
+    try {
+      await createFolder(loggedInUser.businessId, targetFolder);
+
+      // Copy each attachment into target folder
+      if (logToFile.attachments && logToFile.attachments.length > 0) {
+        for (const att of logToFile.attachments) {
+          if (att.url) {
+            await copyUrlFileToFolder(loggedInUser.businessId, att.url, targetFolder, att.name);
+          }
+        }
+      }
+
+      // Update DailyLog document in Firestore
+      await updateDoc(doc(db, "daily_logs", logToFile.id), {
+        isFiled: true,
+        filedFolderPath: targetFolder,
+        filedAt: new Date().toISOString(),
+        filedByName: loggedInUser.name,
+        filedById: loggedInUser.id,
+      });
+
+      toast({
+        title: "Filed Successfully!",
+        description: `Document(s) filed to "${targetFolder}" in File Manager.`,
+      });
+
+      setIsFilingOpen(false);
+      setLogToFile(null);
+    } catch (err: any) {
+      console.error("Error filing document:", err);
+      toast({
+        title: "Filing Failed",
+        description: err.message || "Could not file document into File Manager.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFiling(false);
+    }
+  };
+
+  // Helper function to download an attachment directly
+  const handleDownloadFile = async (url: string, filename: string) => {
+    try {
+      toast({ title: "Downloading file...", description: filename });
+      const response = await fetch(url);
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      // Fallback: open in new tab
+      window.open(url, "_blank");
+    }
+  };
+
+  return (
+    <div className="space-y-4 pt-4">
+      {/* Daily Logs Table Card */}
+      <Card className="border shadow-sm">
+        <CardHeader className="p-4 md:p-6 pb-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <CardTitle className="text-xl font-bold flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-primary" />
+                  Daily Logs & Workshop Records
+                </CardTitle>
+                <Badge variant="secondary" className="font-semibold text-xs px-2 py-0.5">
+                  {filteredLogs.length} Active {filteredLogs.length === 1 ? "Log" : "Logs"}
+                </Badge>
+                {logs.filter(l => !l.isTreated).length > 0 && (
+                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium text-xs px-2 py-0.5 shadow-xs" title="Untreated dump entries awaiting processing">
+                    <Clock className="h-3 w-3 mr-1 text-amber-600 animate-pulse" />
+                    {logs.filter(l => !l.isTreated).length} Untreated
+                  </Badge>
+                )}
+              </div>
+              <CardDescription className="text-xs md:text-sm mt-1">
+                Record incoming waybills, material deliveries, drop-offs, and workshop notes. Staff can review and
+                click <strong>Treated</strong> once processed to clear the record.
+              </CardDescription>
+            </div>
+
+            <Button
+              onClick={handleOpenCreateModal}
+              size="default"
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold shadow-xs gap-2 shrink-0 self-start md:self-auto"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Create Record
+            </Button>
+          </div>
+
+          {/* Search, Filter Toolbar & Calendar Filter */}
+          <div className="mt-4 pt-4 border-t flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {/* Left: Search Input */}
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search logs, waybills, notes, staff..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-8 h-9 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Right: Date Filter Buttons & Calendar Picker */}
+            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
+              <Button
+                variant={quickDateFilter === "ALL" ? "default" : "outline"}
+                size="sm"
+                className="h-8 text-xs px-2.5"
+                onClick={() => {
+                  setQuickDateFilter("ALL");
+                  setSelectedDate(undefined);
+                }}
+              >
+                All Dates
+              </Button>
+              <Button
+                variant={quickDateFilter === "TODAY" ? "default" : "outline"}
+                size="sm"
+                className="h-8 text-xs px-2.5"
+                onClick={() => {
+                  setQuickDateFilter("TODAY");
+                  setSelectedDate(new Date());
+                }}
+              >
+                Today
+              </Button>
+              <Button
+                variant={quickDateFilter === "YESTERDAY" ? "default" : "outline"}
+                size="sm"
+                className="h-8 text-xs px-2.5"
+                onClick={() => {
+                  setQuickDateFilter("YESTERDAY");
+                  const yesterday = new Date();
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  setSelectedDate(yesterday);
+                }}
+              >
+                Yesterday
+              </Button>
+
+              {/* Calendar Popover */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant={quickDateFilter === "CUSTOM" ? "default" : "outline"}
+                    size="sm"
+                    className="h-8 text-xs gap-1.5"
+                  >
+                    <CalendarIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {quickDateFilter === "CUSTOM" && selectedDate
+                        ? format(selectedDate, "dd MMM yyyy")
+                        : "Pick Date"}
+                    </span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="end">
+                  <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => {
+                      if (date) {
+                        setSelectedDate(date);
+                        setQuickDateFilter("CUSTOM");
+                      }
+                    }}
+                    initialFocus
+                  />
+                </PopoverContent>
+              </Popover>
+
+              {(searchQuery || quickDateFilter !== "ALL") && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setQuickDateFilter("ALL");
+                    setSelectedDate(undefined);
+                  }}
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+
+        {/* Table Content */}
+        <CardContent className="p-0 border-t">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
+              <Loader2 className="h-8 w-8 animate-spin mb-2 text-primary" />
+              <p className="text-sm">Loading daily logs...</p>
+            </div>
+          ) : filteredLogs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
+              <Inbox className="h-10 w-10 text-muted-foreground/50 mb-3" />
+              <p className="text-sm font-semibold text-foreground">No active daily logs found</p>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                {searchQuery || quickDateFilter !== "ALL"
+                  ? "No records match the current filters. Try adjusting your search query or date range."
+                  : "All workshop waybills, deliveries, and memos are treated and up to date! Click 'Create Record' to log a new entry."}
+              </p>
+              <Button onClick={handleOpenCreateModal} variant="outline" size="sm" className="mt-4 gap-1.5 text-xs">
+                <PlusCircle className="h-3.5 w-3.5" />
+                Create First Record
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/30">
+                    <TableHead className="w-[140px] text-xs font-semibold">Date & Time</TableHead>
+                    <TableHead className="w-[200px] text-xs font-semibold">Reference / Subject</TableHead>
+                    <TableHead className="text-xs font-semibold">Instructions & Description</TableHead>
+                    <TableHead className="w-[100px] text-xs font-semibold text-center">Attachment(s)</TableHead>
+                    <TableHead className="w-[130px] text-xs font-semibold">Filing Status</TableHead>
+                    <TableHead className="w-[130px] text-xs font-semibold">Logged By</TableHead>
+                    <TableHead className="w-[180px] text-xs font-semibold text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredLogs.map((log) => {
+                    const attachmentsCount = log.attachments?.length || 0;
+                    const dateFormatted = log.date ? format(new Date(log.date), "dd MMM yyyy") : "—";
+
+                    return (
+                      <TableRow key={log.id} className="hover:bg-muted/40 transition-colors">
+                        {/* Date & Time */}
+                        <TableCell className="text-xs py-3 align-top">
+                          <div className="font-semibold text-foreground">{dateFormatted}</div>
+                          {log.time && (
+                            <div className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                              <Clock className="h-3 w-3" />
+                              {log.time}
+                            </div>
+                          )}
+                        </TableCell>
+
+                        {/* Reference / Title */}
+                        <TableCell className="text-xs py-3 align-top font-medium">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-foreground break-words">{log.title}</span>
+                            {!log.isTreated && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-800 border-amber-300 font-semibold animate-pulse">
+                                Untreated
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+
+                        {/* Description */}
+                        <TableCell className="text-xs py-3 align-top">
+                          <p className="line-clamp-2 text-muted-foreground whitespace-pre-wrap break-words">
+                            {log.description || "—"}
+                          </p>
+                          {log.description && log.description.length > 80 && (
+                            <button
+                              onClick={() => {
+                                setActiveLog(log);
+                                setIsViewDetailsOpen(true);
+                              }}
+                              className="text-[11px] text-primary hover:underline font-medium mt-0.5 inline-block"
+                            >
+                              View full details...
+                            </button>
+                          )}
+                        </TableCell>
+
+                        {/* Attachments / Snaps */}
+                        <TableCell className="text-xs py-3 align-top text-center">
+                          {attachmentsCount > 0 ? (
+                            <div className="flex flex-col items-center gap-1">
+                              {log.attachments?.[0]?.type?.startsWith("image/") ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewAttachment(log.attachments![0]);
+                                  }}
+                                  className="relative group rounded border overflow-hidden w-10 h-10 bg-muted hover:ring-2 hover:ring-primary transition-all inline-block"
+                                  title="Click to preview image"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={log.attachments[0].url}
+                                    alt={log.attachments[0].name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-[11px] px-2 gap-1"
+                                  onClick={() => {
+                                    setActiveLog(log);
+                                    setIsViewDetailsOpen(true);
+                                  }}
+                                >
+                                  <Paperclip className="h-3 w-3 text-primary" />
+                                  <span>{attachmentsCount} file{attachmentsCount > 1 ? "s" : ""}</span>
+                                </Button>
+                              )}
+                              {attachmentsCount > 1 && (
+                                <span className="text-[10px] text-muted-foreground font-medium">
+                                  +{attachmentsCount - 1} more
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-[11px]">None</span>
+                          )}
+                        </TableCell>
+
+                        {/* Filing Status */}
+                        <TableCell className="text-xs py-3 align-top">
+                          {attachmentsCount === 0 ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setTargetLogForLinking(log)}
+                              className="h-6 text-[11px] px-2 text-amber-700 border-amber-300 hover:bg-amber-50 dark:text-amber-400 dark:border-amber-800 gap-1 font-medium"
+                              title="Link existing document from File Manager"
+                            >
+                              <Folder className="h-3 w-3 text-amber-500" />
+                              <span>Link File</span>
+                            </Button>
+                          ) : log.isFiled ? (
+                            <div className="flex flex-col items-start gap-0.5">
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1"
+                              >
+                                <FolderCheck className="h-3 w-3 text-emerald-600" />
+                                <span>Filed</span>
+                              </Badge>
+                              <span
+                                className="text-[10px] text-muted-foreground truncate max-w-[120px]"
+                                title={log.filedFolderPath || ""}
+                              >
+                                {log.filedFolderPath}
+                              </span>
+                            </div>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenFileModal(log)}
+                              className="h-6 text-[11px] px-2 text-primary border-primary/30 hover:bg-primary/10 gap-1 font-medium"
+                              title="File attached document(s) to File Manager"
+                            >
+                              <FolderUp className="h-3 w-3" />
+                              <span>File Record</span>
+                            </Button>
+                          )}
+                        </TableCell>
+
+                        {/* Logged By */}
+                        <TableCell className="text-xs py-3 align-top">
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px] shrink-0">
+                              {(log.loggedByName || "U").charAt(0).toUpperCase()}
+                            </div>
+                            <span className="truncate max-w-[100px] font-medium text-foreground">
+                              {log.loggedByName}
+                            </span>
+                          </div>
+                        </TableCell>
+
+                        {/* Actions: Treated, View, Delete */}
+                        <TableCell className="text-xs py-3 align-top text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Treated Button */}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setLogToTreat(log);
+                                setIsTreatConfirmOpen(true);
+                              }}
+                              className="h-7 text-xs px-2.5 font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 hover:text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-900/60"
+                              title="Mark this log as treated (removes from active list)"
+                            >
+                              <CheckCircle className="h-3.5 w-3.5 mr-1 text-emerald-600 dark:text-emerald-400" />
+                              Treated
+                            </Button>
+
+                            {/* View / Details */}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                              onClick={() => {
+                                setActiveLog(log);
+                                setIsViewDetailsOpen(true);
+                              }}
+                              title="View full record details"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+
+                            {/* Delete */}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                              onClick={() => {
+                                setLogToDelete(log);
+                                setIsDeleteConfirmOpen(true);
+                              }}
+                              title="Delete record"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ========================================================================= */}
+      {/* 1. CREATE RECORD / NEW DAILY LOG MODAL DIALOG                            */}
+      {/* ========================================================================= */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-w-xl max-h-[90vh] flex flex-col p-0">
+          <DialogHeader className="p-6 pb-2">
+            <DialogTitle className="text-lg font-bold flex items-center gap-2">
+              <FileText className="h-5 w-5 text-primary" />
+              New Daily Log Entry (Workshop Dump)
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Log incoming deliveries, waybills, and workshop memos. Records remain in the Daily Dump table until marked as treated.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto px-6 py-2 space-y-4">
+            {/* Title & Logged By */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label htmlFor="log-title" className="text-xs font-semibold">
+                  Title / Waybill / Reference <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="log-title"
+                  placeholder="e.g. Waybill #WB-4091 from Dangote, Drop-off 10x Flanges, etc."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="log-author" className="text-xs font-semibold">
+                  Logged By (Staff)
+                </Label>
+                <Select value={loggedById} onValueChange={setLoggedById}>
+                  <SelectTrigger id="log-author" className="h-9 text-xs">
+                    <SelectValue placeholder="Select Staff" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {users.map((u) => (
+                      <SelectItem key={u.id} value={u.id} className="text-xs">
+                        {u.name} {u.department ? `(${u.department})` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Date & Time */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="log-date" className="text-xs font-semibold">
+                  Record Date
+                </Label>
+                <Input
+                  id="log-date"
+                  type="date"
+                  value={logDate}
+                  onChange={(e) => setLogDate(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="log-time" className="text-xs font-semibold">
+                  Record Time
+                </Label>
+                <Input
+                  id="log-time"
+                  type="time"
+                  value={logTime}
+                  onChange={(e) => setLogTime(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Description / Instructions */}
+            <div className="space-y-1.5">
+              <Label htmlFor="log-desc" className="text-xs font-semibold">
+                Description / Instructions / Details
+              </Label>
+              <Textarea
+                id="log-desc"
+                placeholder="Enter details, driver name, items delivered, instructions for store keeper, or workshop notes..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={4}
+                className="text-xs"
+              />
+            </div>
+
+            {/* Snap Document & Upload Buttons */}
+            <div className="space-y-2 pt-2 border-t">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Paperclip className="h-3.5 w-3.5 text-primary" />
+                  Snap or Attach Document / Waybill
+                </Label>
+                <span className="text-[11px] text-muted-foreground">Downloadable after saving</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 1. Camera Document Scanner (True A4 Portrait / Landscape with live preview) */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsCameraOpen(true)}
+                  className="h-8 text-xs gap-1.5 bg-blue-50/50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-300 dark:border-blue-900"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Snap Document / Waybill
+                </Button>
+
+                {/* 2. General Local File Upload */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                  multiple
+                  className="hidden"
+                  onChange={handleFilesSelected}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-8 text-xs gap-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Local File
+                </Button>
+
+                {/* 3. Link from File Manager */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setTargetLogForLinking(null);
+                    setIsFmPickerOpen(true);
+                  }}
+                  className="h-8 text-xs gap-1.5 bg-amber-50/50 hover:bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900"
+                >
+                  <Folder className="h-3.5 w-3.5 text-amber-600" />
+                  Link from File Manager
+                </Button>
+              </div>
+
+              {/* Linked from File Manager Preview */}
+              {linkedAttachments.length > 0 && (
+                <div className="space-y-1 pt-1.5">
+                  <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium flex items-center gap-1">
+                    <FolderCheck className="h-3 w-3" />
+                    Linked from File Manager ({linkedAttachments.length}):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {linkedAttachments.map((att, idx) => (
+                      <Badge
+                        key={idx}
+                        variant="secondary"
+                        className="text-xs py-1 px-2 gap-1.5 bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-normal"
+                      >
+                        <FileText className="h-3 w-3 text-amber-600 shrink-0" />
+                        <span className="truncate max-w-[170px]" title={att.path || att.name}>
+                          {att.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setLinkedAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-muted-foreground hover:text-destructive ml-0.5"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Attachments preview list */}
+              {attachments.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
+                  {attachments.map((att, idx) => (
+                    <div
+                      key={idx}
+                      className="relative border rounded-md p-2 bg-muted/40 flex items-center gap-2 text-xs group"
+                    >
+                      {att.preview ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={att.preview}
+                          alt={att.name}
+                          className="w-8 h-8 rounded object-cover shrink-0 border"
+                        />
+                      ) : (
+                        <FileText className="w-8 h-8 text-muted-foreground shrink-0 p-1 bg-background rounded border" />
+                      )}
+                      <span className="truncate flex-1 font-medium text-[11px]">{att.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAttachment(idx)}
+                        className="text-muted-foreground hover:text-destructive p-0.5"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="p-4 border-t flex flex-row justify-between items-center bg-muted/10">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreateOpen(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveRecord}
+              disabled={isSubmitting}
+              className="gap-1.5"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Saving & Uploading...
+                </>
+              ) : (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Save Record
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 2. CONFIRM MARK AS TREATED ALERT DIALOG (Deletes record from Daily Dump)  */}
+      {/* ========================================================================= */}
+      <AlertDialog open={isTreatConfirmOpen} onOpenChange={setIsTreatConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <CheckCircle className="h-5 w-5" />
+              Mark as Treated & Remove?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs">
+              Are you sure you want to mark <strong>&quot;{logToTreat?.title}&quot;</strong> as treated?
+              <br />
+              <span className="block mt-2 font-medium text-foreground">
+                Once treated, this record will be cleared and deleted from the active Daily Logs table as requested.
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isTreating}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirmTreated();
+              }}
+              disabled={isTreating}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+            >
+              {isTreating ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  Treating...
+                </>
+              ) : (
+                "Yes, Mark Treated"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ========================================================================= */}
+      {/* 3. CONFIRM DELETE ALERT DIALOG                                            */}
+      {/* ========================================================================= */}
+      <AlertDialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              Delete Daily Log Record?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs">
+              Are you sure you want to permanently delete this log record: <strong>&quot;{logToDelete?.title}&quot;</strong>?
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirmDelete();
+              }}
+              disabled={isDeleting}
+              className="bg-destructive hover:bg-destructive/90 text-white"
+            >
+              {isDeleting ? "Deleting..." : "Delete Record"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ========================================================================= */}
+      {/* 4. VIEW RECORD DETAILS & DOWNLOAD MODAL                                  */}
+      {/* ========================================================================= */}
+      <Dialog open={isViewDetailsOpen} onOpenChange={setIsViewDetailsOpen}>
+        <DialogContent className="max-w-xl max-h-[85vh] flex flex-col p-0">
+          <DialogHeader className="p-6 pb-3 border-b">
+            <DialogTitle className="text-lg font-bold break-words">
+              {activeLog?.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs flex items-center gap-3 pt-1 text-muted-foreground">
+              <span>Date: {activeLog?.date ? format(new Date(activeLog.date), "dd MMMM yyyy") : "—"}</span>
+              {activeLog?.time && <span>Time: {activeLog.time}</span>}
+              <span>Logged by: {activeLog?.loggedByName}</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+            {/* Full Description / Instructions */}
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Description & Instructions
+              </Label>
+              <div className="p-3 bg-muted/40 rounded-md text-xs whitespace-pre-wrap leading-relaxed border">
+                {activeLog?.description || "No written description provided."}
+              </div>
+            </div>
+
+            {/* Filing Status Banner */}
+            {activeLog && (
+              <div className="pt-2 border-t">
+                {activeLog.isFiled ? (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FolderCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-semibold">Filed to File Manager</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          Folder: <span className="font-mono text-emerald-800 dark:text-emerald-200">{activeLog.filedFolderPath}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-100 shrink-0"
+                      onClick={() => {
+                        window.location.href = `/file-manager?path=${encodeURIComponent(activeLog.filedFolderPath || "")}`;
+                      }}
+                    >
+                      <FolderOpen className="h-3 w-3 mr-1" /> Open Folder
+                    </Button>
+                  </div>
+                ) : (activeLog.attachments && activeLog.attachments.length > 0) ? (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <FolderUp className="h-4 w-4 text-amber-600 shrink-0" />
+                      <div>
+                        <p className="font-semibold">Unfiled Record</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Organize and archive these waybill / delivery files into File Manager.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="default"
+                      className="h-7 text-xs bg-primary hover:bg-primary/90 text-white font-semibold shrink-0 gap-1"
+                      onClick={() => {
+                        handleOpenFileModal(activeLog);
+                      }}
+                    >
+                      <FolderUp className="h-3.5 w-3.5" /> File Record Now
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* Attached Documents / Photos */}
+            {activeLog && activeLog.attachments && activeLog.attachments.length > 0 && (
+              <div className="space-y-2 pt-2 border-t">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <Paperclip className="h-3.5 w-3.5 text-primary" />
+                  Attached Documents ({activeLog.attachments.length})
+                </Label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {activeLog.attachments.map((att, idx) => {
+                    const isImg = att.type?.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif)$/i.test(att.name);
+
+                    return (
+                      <div
+                        key={idx}
+                        className="border rounded-md p-2.5 bg-background flex flex-col justify-between gap-2 shadow-2xs hover:border-primary/50 transition-colors"
+                      >
+                        <div className="flex items-center gap-2">
+                          {isImg ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAttachment(att)}
+                              className="w-12 h-12 rounded border overflow-hidden shrink-0 group relative cursor-pointer"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
+                            </button>
+                          ) : (
+                            <div className="w-12 h-12 rounded border bg-muted flex items-center justify-center shrink-0">
+                              <FileText className="h-6 w-6 text-muted-foreground" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold truncate" title={att.name}>
+                              {att.name}
+                            </p>
+                            {att.size && (
+                              <p className="text-[10px] text-muted-foreground">
+                                {(att.size / 1024).toFixed(1)} KB
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-1 border-t mt-1">
+                          {isImg && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-7 text-xs flex-1 gap-1"
+                              onClick={() => setPreviewAttachment(att)}
+                            >
+                              <Eye className="h-3 w-3" />
+                              View
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs flex-1 gap-1"
+                            onClick={() => handleDownloadFile(att.url, att.name)}
+                          >
+                            <Download className="h-3 w-3" />
+                            Download
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="p-4 border-t flex flex-row justify-between items-center bg-muted/10">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsViewDetailsOpen(false)}
+            >
+              Close
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setTargetLogForLinking(activeLog);
+                  setIsViewDetailsOpen(false);
+                }}
+                className="text-xs gap-1.5"
+              >
+                <Folder className="h-3.5 w-3.5 text-amber-500" />
+                Link File from File Manager
+              </Button>
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  setLogToTreat(activeLog);
+                  setIsTreatConfirmOpen(true);
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 text-xs"
+              >
+                <CheckCircle className="h-3.5 w-3.5" />
+                Mark as Treated
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 5. IMAGE FULL-SCREEN PREVIEW DIALOG                                       */}
+      {/* ========================================================================= */}
+      <Dialog open={!!previewAttachment} onOpenChange={(open) => !open && setPreviewAttachment(null)}>
+        <DialogContent className="max-w-3xl p-0 overflow-hidden bg-background">
+          <DialogHeader className="p-4 border-b flex flex-row items-center justify-between">
+            <DialogTitle className="text-sm font-semibold truncate flex items-center gap-2">
+              <Camera className="h-4 w-4 text-primary" />
+              {previewAttachment?.name}
+            </DialogTitle>
+            {previewAttachment && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1 mr-6"
+                onClick={() => handleDownloadFile(previewAttachment.url, previewAttachment.name)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </Button>
+            )}
+          </DialogHeader>
+          <div className="p-4 flex items-center justify-center max-h-[75vh] overflow-auto bg-black/5 dark:bg-black/40">
+            {previewAttachment && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewAttachment.url}
+                alt={previewAttachment.name}
+                className="max-h-[70vh] max-w-full rounded object-contain shadow-md"
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 6. FILE RECORD INTO FILE MANAGER DIALOG                                   */}
+      {/* ========================================================================= */}
+      <Dialog open={isFilingOpen} onOpenChange={setIsFilingOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <FolderUp className="h-5 w-5 text-primary" />
+              File Record to File Manager
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Select an existing folder in File Manager or create a new one to file attached document(s) for <strong>"{logToFile?.title}"</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {/* Target Folder Selection Mode */}
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold text-muted-foreground uppercase">Target Folder</Label>
+              
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!isCreatingNewFolder ? "default" : "outline"}
+                  className="text-xs h-8 flex-1"
+                  onClick={() => setIsCreatingNewFolder(false)}
+                >
+                  <Folder className="h-3.5 w-3.5 mr-1" />
+                  Existing Folder
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isCreatingNewFolder ? "default" : "outline"}
+                  className="text-xs h-8 flex-1"
+                  onClick={() => setIsCreatingNewFolder(true)}
+                >
+                  <FolderPlus className="h-3.5 w-3.5 mr-1" />
+                  Create New Folder
+                </Button>
+              </div>
+
+              {!isCreatingNewFolder ? (
+                <div className="space-y-1 pt-1">
+                  <Label className="text-xs">Select Folder</Label>
+                  {loadingFolders ? (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading folders...
+                    </div>
+                  ) : (
+                    <Select value={selectedFolder} onValueChange={setSelectedFolder}>
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Select folder..." />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-60">
+                        {availableFolders.map((folder) => (
+                          <SelectItem key={folder} value={folder} className="text-xs">
+                            📁 {folder}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1 pt-1">
+                  <Label className="text-xs">New Folder Name or Path</Label>
+                  <Input
+                    value={newFolderInput}
+                    onChange={(e) => setNewFolderInput(e.target.value)}
+                    placeholder="e.g. Waybills/2026 or Material_Deliveries"
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Tip: You can use slashes (e.g. <code>Waybills/SupplierA</code>) to create subfolders.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Summary of documents being filed */}
+            <div className="p-3 bg-muted/40 rounded border space-y-1 text-xs">
+              <p className="font-semibold text-foreground">
+                Document(s) to File: {logToFile?.attachments?.length || 0}
+              </p>
+              <ul className="text-muted-foreground text-[11px] space-y-0.5 list-disc pl-4 max-h-24 overflow-y-auto">
+                {logToFile?.attachments?.map((att, i) => (
+                  <li key={i} className="truncate">{att.name}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsFilingOpen(false)}
+              disabled={isFiling}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmFiling}
+              size="sm"
+              disabled={isFiling || (!isCreatingNewFolder && !selectedFolder) || (isCreatingNewFolder && !newFolderInput.trim())}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5"
+            >
+              {isFiling ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Filing...
+                </>
+              ) : (
+                <>
+                  <FolderCheck className="h-3.5 w-3.5" /> File Document(s)
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 7. DOCUMENT CAMERA SCANNER (TRUE A4 PORTRAIT / LANDSCAPE)                 */}
+      {/* ========================================================================= */}
+      <CameraCaptureDialog
+        open={isCameraOpen}
+        onOpenChange={setIsCameraOpen}
+        title="Snap Document / Waybill"
+        description="Position your waybill or paper document within the A4 frame to capture."
+        defaultOrientation="portrait"
+        onCapture={(file) => {
+          const preview = URL.createObjectURL(file);
+          setAttachments((prev) => [...prev, { file, preview, name: `snap_${Date.now()}.jpg` }]);
+        }}
+      />
+
+      {/* ========================================================================= */}
+      {/* 8. FILE MANAGER LINKING MODAL                                             */}
+      {/* ========================================================================= */}
+      <FileManagerPickerModal
+        isOpen={isFmPickerOpen || !!targetLogForLinking}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsFmPickerOpen(false);
+            setTargetLogForLinking(null);
+          }
+        }}
+        title={targetLogForLinking ? `Link Document to "${targetLogForLinking.title}"` : "Link from File Manager"}
+        description="Select any document from your business folders to attach."
+        onConfirm={handleFmConfirm}
+      />
+    </div>
+  );
+}

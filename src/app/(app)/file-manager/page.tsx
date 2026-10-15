@@ -2,20 +2,21 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { MoreVertical, Folder, File as FileIconLucide, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle } from 'lucide-react';
+import { MoreVertical, Folder, File as FileIconLucide, FileText, FolderPlus, UploadCloud, Home, ChevronRight, Download, Trash2, Edit, Copy, Move, ClipboardPaste, X, ExternalLink, Loader2, Search, Camera, RefreshCcw, CheckSquare, ListChecks, Settings2, PlusCircle } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, } from '@/components/ui/dropdown-menu';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, } from '@/components/ui/card';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger, } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { FileItem, DocumentReference, FileManagerTab } from '@/lib/types';
 import { formatBytes } from '@/lib/utils';
-import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl } from '@/lib/firebase-storage';
+import { listItems, createFolder, uploadFile, deleteItem, getPublicUrl, renameItem, moveItem, copyItem, listAllFolderPaths } from '@/lib/firebase-storage';
 import FileIcon from '@/components/file-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/hooks/use-settings';
@@ -26,20 +27,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, setDoc, doc } from 'firebase/firestore';
+import { hasActionPermission } from '@/lib/permissions';
 
-const dataURLtoFile = (dataurl: string, filename: string): File => {
-    const arr = dataurl.split(',');
-    const mimeMatch = arr[0].match(/:(.*?);/);
-    if (!mimeMatch) throw new Error('Invalid data URL');
-    const mime = mimeMatch[1];
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-        u8arr[n] = bstr.charCodeAt(n);
-    }
-    return new File([u8arr], filename, { type: mime });
-};
+import { CameraCaptureDialog } from '@/components/camera-capture-dialog';
+import { ContractsSection } from './contracts-section';
+
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
     const isOfficeDoc = fileType.includes('officedocument') || fileType.includes('msword') || fileType.includes('mspowerpoint') || fileType.includes('msexcel') || fileType === 'application/pdf';
@@ -73,9 +65,14 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function FileManagerPage() {
-    const { loggedInUser, loadingUser, users, addReminder, fileManagerTabs, setFileManagerTabs } = useSettings();
+    const { loggedInUser, loadingUser, users, addReminder, fileManagerTabs, setFileManagerTabs, departments } = useSettings();
     const isPrivileged = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Manager';
     const isStaff = loggedInUser?.department === 'Staff';
+
+    const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
+    const canUploadFiles = useMemo(() => hasActionPermission(loggedInUser, 'UPLOAD_FILES', userRole), [loggedInUser, userRole]);
+    const canDeleteFiles = useMemo(() => hasActionPermission(loggedInUser, 'DELETE_FILES', userRole) || Boolean(loggedInUser?.permissions?.includes('BULK_DELETE_RECORDS')), [loggedInUser, userRole]);
+    const canDownloadFiles = useMemo(() => hasActionPermission(loggedInUser, 'DOWNLOAD_FILES', userRole), [loggedInUser, userRole]);
 
     // System defined tabs
     const systemTabs: FileManagerTab[] = [
@@ -117,14 +114,48 @@ export default function FileManagerPage() {
     const pathname = usePathname();
     const businessId = loggedInUser?.businessId;
     
-    // Camera states
-    const [isCameraOpen, setIsCameraOpen] = useState(false);
-    const [capturedImage, setCapturedImage] = useState<string | null>(null);
-    const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
-    const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const streamRef = useRef<MediaStream | null>(null);
+    // Top-level tab switcher (File Manager Tab vs Contract Tab)
+    const [mainSection, setMainSection] = useState<'file-manager' | 'contracts'>('file-manager');
+
+    // Camera state
+    const [isCameraCaptureOpen, setIsCameraCaptureOpen] = useState(false);
+
+    // Rename Dialog State
+    const [itemToRename, setItemToRename] = useState<FileItem | null>(null);
+    const [renameName, setRenameName] = useState('');
+    const [isRenaming, setIsRenaming] = useState(false);
+
+    // Move Dialog State
+    const [itemToMove, setItemToMove] = useState<FileItem | null>(null);
+    const [moveTargetFolder, setMoveTargetFolder] = useState('');
+    const [isMoving, setIsMoving] = useState(false);
+
+    // Copy Dialog State
+    const [itemToCopy, setItemToCopy] = useState<FileItem | null>(null);
+    const [copyTargetFolder, setCopyTargetFolder] = useState('');
+    const [copyNewName, setCopyNewName] = useState('');
+    const [isCopying, setIsCopying] = useState(false);
+
+    // Folder listing for Move/Copy
+    const [availableFolders, setAvailableFolders] = useState<string[]>([]);
+    const [isLoadingFolders, setIsLoadingFolders] = useState(false);
+
+    // Auto-navigate to folder or tab if passed via query param
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const urlParams = new URLSearchParams(window.location.search);
+            const queryTab = urlParams.get('tab');
+            if (queryTab === 'contracts') {
+                setMainSection('contracts');
+            }
+            const queryPath = urlParams.get('path');
+            if (queryPath) {
+                setMainSection('file-manager');
+                setActiveTabId('files');
+                setPath(queryPath);
+            }
+        }
+    }, []);
 
     const currentTab = useMemo(() => allTabs.find(t => t.id === activeTabId) || allTabs[0], [allTabs, activeTabId]);
 
@@ -151,6 +182,7 @@ export default function FileManagerPage() {
             }
             setItems(fetchedItems);
         } catch (err: any) {
+              console.error("Application error:", err);
             setError(err.message);
             toast({ variant: 'destructive', title: 'Error fetching files', description: err.message });
         } finally {
@@ -158,49 +190,12 @@ export default function FileManagerPage() {
         }
     }, [effectivePath, currentTab, path, businessId, toast, allTabs]);
 
-    const stopCamera = useCallback(() => {
-        if (streamRef.current) {
-            streamRef.current.getTracks().forEach(track => track.stop());
-            streamRef.current = null;
-        }
-        if (videoRef.current) {
-            videoRef.current.srcObject = null;
-        }
-    }, []);
-
-    useEffect(() => {
-        const startCamera = async () => {
-            if (isCameraOpen) {
-                stopCamera();
-                try {
-                    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                        throw new Error('Camera not supported');
-                    }
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
-                    streamRef.current = stream;
-                    setHasCameraPermission(true);
-                    if (videoRef.current) {
-                        videoRef.current.srcObject = stream;
-                    }
-                } catch (error) {
-                    setHasCameraPermission(false);
-                    toast({ title: "Camera Error", description: "Could not access camera.", variant: 'destructive'});
-                }
-            } else {
-                stopCamera();
-            }
-        };
-        startCamera();
-    }, [isCameraOpen, facingMode, stopCamera, toast]);
 
     useEffect(() => {
         if (!loadingUser && businessId) {
             fetchItems();
         }
-        return () => {
-            stopCamera();
-        };
-    }, [fetchItems, loadingUser, businessId, stopCamera]);
+    }, [fetchItems, loadingUser, businessId]);
 
     useEffect(() => {
         if (!businessId) return;
@@ -230,11 +225,16 @@ export default function FileManagerPage() {
             setDialogOpen({ ...dialogOpen, create: false });
             fetchItems();
         } catch (err: any) {
+              console.error("Application error:", err);
             toast({ variant: 'destructive', title: 'Error creating folder', description: err.message });
         }
     };
 
     const handleUploadFiles = async () => {
+        if (!canUploadFiles) {
+            toast({ variant: 'destructive', title: 'Permission Denied', description: 'Your role does not have permission to upload files.' });
+            return;
+        }
         if (!uploadFiles || uploadFiles.length === 0 || !businessId) return;
         setIsUploading(true);
         setCurrentFileIndex(0);
@@ -268,6 +268,7 @@ export default function FileManagerPage() {
 
                 toast({ title: `File ${i + 1}/${uploadFiles.length} uploaded` });
             } catch (err: any) {
+                  console.error("Application error:", err);
                 toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: err.message });
             }
         }
@@ -279,17 +280,26 @@ export default function FileManagerPage() {
     };
 
     const handleDelete = async (item: FileItem) => {
+        if (!canDeleteFiles) {
+            toast({ variant: 'destructive', title: 'Permission Denied', description: 'Your role does not have permission to delete files.' });
+            return;
+        }
         if (!businessId) return;
         try {
             await deleteItem(businessId, item, effectivePath);
             toast({ title: 'Item deleted' });
             fetchItems();
         } catch (err: any) {
+              console.error("Application error:", err);
             toast({ variant: 'destructive', title: 'Error deleting item', description: err.message });
         }
     };
 
     const handleBulkDelete = async () => {
+        if (!canDeleteFiles) {
+            toast({ variant: 'destructive', title: 'Permission Denied', description: 'Your role does not have permission to delete files.' });
+            return;
+        }
         if (!businessId || selectedItems.size === 0) return;
         const itemsToDelete = items.filter(item => selectedItems.has(item.name));
         try {
@@ -298,7 +308,114 @@ export default function FileManagerPage() {
             setSelectedItems(new Set());
             fetchItems();
         } catch (err: any) {
+              console.error("Application error:", err);
             toast({ variant: 'destructive', title: 'Error deleting items', description: err.message });
+        }
+    };
+
+    // Rename handlers
+    const handleOpenRename = (item: FileItem) => {
+        setItemToRename(item);
+        setRenameName(item.name);
+    };
+
+    const handleConfirmRename = async () => {
+        if (!itemToRename || !renameName.trim() || !businessId) return;
+        if (renameName.trim() === itemToRename.name) {
+            setItemToRename(null);
+            return;
+        }
+        setIsRenaming(true);
+        try {
+            await renameItem(businessId, itemToRename, renameName.trim(), effectivePath);
+            toast({ title: 'Item Renamed', description: `Successfully renamed to "${renameName.trim()}".` });
+            setItemToRename(null);
+            fetchItems();
+        } catch (err: any) {
+            console.error("Rename error:", err);
+            toast({ variant: 'destructive', title: 'Rename Failed', description: err.message });
+        } finally {
+            setIsRenaming(false);
+        }
+    };
+
+    // Load folders for Move / Copy
+    const loadFolders = async () => {
+        if (!businessId) return;
+        setIsLoadingFolders(true);
+        try {
+            const paths = await listAllFolderPaths(businessId);
+            setAvailableFolders(paths);
+        } catch (e) {
+            console.error("Error loading folders:", e);
+        } finally {
+            setIsLoadingFolders(false);
+        }
+    };
+
+    // Move handlers
+    const handleOpenMove = async (item: FileItem) => {
+        setItemToMove(item);
+        setMoveTargetFolder(effectivePath || '');
+        loadFolders();
+    };
+
+    const handleConfirmMove = async () => {
+        if (!itemToMove || !businessId) return;
+        if (moveTargetFolder === effectivePath) {
+            toast({ title: 'Same Folder', description: 'Selected destination is the same as current location.' });
+            setItemToMove(null);
+            return;
+        }
+        setIsMoving(true);
+        try {
+            const fromPath = [effectivePath, itemToMove.name].filter(Boolean).join('/');
+            const toPath = [moveTargetFolder, itemToMove.name].filter(Boolean).join('/');
+            await moveItem(businessId, fromPath, toPath, itemToMove.type === 'folder');
+            toast({ title: 'Item Moved', description: `Moved "${itemToMove.name}" to ${moveTargetFolder || 'Root'}.` });
+            setItemToMove(null);
+            fetchItems();
+        } catch (err: any) {
+            console.error("Move error:", err);
+            toast({ variant: 'destructive', title: 'Move Failed', description: err.message });
+        } finally {
+            setIsMoving(false);
+        }
+    };
+
+    // Copy handlers
+    const handleOpenCopy = async (item: FileItem) => {
+        setItemToCopy(item);
+        setCopyTargetFolder(effectivePath || '');
+        setCopyNewName(item.name);
+        loadFolders();
+    };
+
+    const handleConfirmCopy = async () => {
+        if (!itemToCopy || !businessId) return;
+        setIsCopying(true);
+        try {
+            const fromPath = [effectivePath, itemToCopy.name].filter(Boolean).join('/');
+            let destName = copyNewName.trim() || itemToCopy.name;
+            if (copyTargetFolder === effectivePath && destName === itemToCopy.name) {
+                const parts = destName.split('.');
+                if (parts.length > 1) {
+                    const ext = parts.pop();
+                    destName = `${parts.join('.')}_copy.${ext}`;
+                } else {
+                    destName = `${destName}_copy`;
+                }
+            }
+            const toPath = [copyTargetFolder, destName].filter(Boolean).join('/');
+            await copyItem(businessId, fromPath, toPath, itemToCopy.type === 'folder');
+            toast({ title: 'Item Copied', description: `Copied "${itemToCopy.name}" to ${copyTargetFolder || 'Root'}.` });
+            setItemToCopy(null);
+            fetchItems();
+        } catch (err: any) {
+            console.error("Copy error:", err);
+            toast({ variant: 'destructive', title: 'Copy Failed', description: err.message });
+        } finally {
+            setIsCopying(false);
         }
     };
 
@@ -318,11 +435,16 @@ export default function FileManagerPage() {
             setPreviewFile({ item, url });
             setDialogOpen({ ...dialogOpen, preview: true });
         } catch (err: any) {
+              console.error("Application error:", err);
             toast({ variant: 'destructive', title: 'Error showing preview', description: err.message });
         }
     };
 
     const handleDownload = async (item: FileItem) => {
+        if (!canDownloadFiles) {
+            toast({ variant: 'destructive', title: 'Permission Denied', description: 'Your role does not have permission to download files.' });
+            return;
+        }
         if (!businessId) return;
         try {
             const itemPath = `${effectivePath ? effectivePath + '/' : ''}${item.name}`;
@@ -331,6 +453,7 @@ export default function FileManagerPage() {
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (err: any) {
+              console.error("Application error:", err);
             toast({ variant: 'destructive', title: 'Error getting file link', description: err.message });
         }
     };
@@ -348,6 +471,7 @@ export default function FileManagerPage() {
             });
             toast({ title: "Marked as complete" });
         } catch (e: any) {
+              console.error("Application error:", e);
             toast({ variant: 'destructive', title: "Error", description: e.message });
         }
     };
@@ -373,29 +497,55 @@ export default function FileManagerPage() {
         else setSelectedItems(new Set());
     };
 
-    const handleOpenCapture = () => { setIsCameraOpen(true); setCapturedImage(null); };
+    const handleCameraCapturedFile = async (file: File) => {
+        setIsCameraCaptureOpen(false);
+        if (!businessId) return;
 
-    const handleSnap = () => {
-        if (videoRef.current && canvasRef.current) {
-            const video = videoRef.current;
-            const canvas = canvasRef.current;
-            const context = canvas.getContext('2d');
-            if (context) {
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
-                context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-                setCapturedImage(canvas.toDataURL('image/jpeg'));
-                stopCamera();
-            }
-        }
-    };
-
-    const handleUseImage = () => {
-        if (capturedImage) {
-            const file = dataURLtoFile(capturedImage, `capture-${Date.now()}.jpg`);
+        // If upload modal is currently open, queue it into uploadFiles
+        if (dialogOpen.upload) {
             setUploadFiles(prev => [...prev, file]);
-            setIsCameraOpen(false);
-            setCapturedImage(null);
+            toast({ title: "Document Scanned", description: `"${file.name}" added to upload queue.` });
+            return;
+        }
+
+        // Directly upload scanned document to the current folder
+        setIsUploading(true);
+        setDialogOpen(prev => ({ ...prev, upload: true }));
+        setUploadFiles([file]);
+        setCurrentFileIndex(0);
+        setUploadProgress(0);
+
+        try {
+            await uploadFile(
+                businessId,
+                effectivePath,
+                file,
+                (progress) => setUploadProgress(progress)
+            );
+
+            if (currentTab.id !== 'files' && loggedInUser) {
+                const managers = users.filter(u => ['Owner', 'Administrator', 'Manager'].includes(u.department));
+                for (const m of managers) {
+                    await addReminder({
+                        assignedTo: m.id,
+                        message: `New Filing (${currentTab.name}): ${file.name} (uploaded by ${loggedInUser.name})`,
+                        dueDate: new Date().toISOString(),
+                        status: 'Pending',
+                        createdBy: loggedInUser.id,
+                        createdAt: new Date().toISOString(),
+                    });
+                }
+            }
+
+            toast({ title: "Document Scanned & Uploaded", description: `"${file.name}" saved in ${currentTab.name}.` });
+            setUploadFiles([]);
+            setDialogOpen(prev => ({ ...prev, upload: false }));
+            fetchItems();
+        } catch (err: any) {
+            console.error("Error uploading scanned document:", err);
+            toast({ variant: 'destructive', title: "Upload Failed", description: err.message });
+        } finally {
+            setIsUploading(false);
         }
     };
 
@@ -450,29 +600,52 @@ export default function FileManagerPage() {
     }, [allTabs, isStaff]);
 
     return (
-        <div className="space-y-8">
+        <div className="space-y-6">
             <PageHeader 
-                title="File Manager" 
-                description="Your organization's cloud storage powered by Firebase."
+                title={mainSection === 'file-manager' ? "File Manager" : "Contract Management"} 
+                description={
+                    mainSection === 'file-manager'
+                        ? "Your organization's cloud storage powered by Firebase."
+                        : "Track client contracts, agreements, validity periods, live countdowns, and document archives."
+                }
             >
-                <div className="flex items-center gap-2">
-                    {canBulkDelete && selectedItems.size > 0 && (
-                        <Button onClick={handleBulkDelete} variant="destructive" size="sm">
-                            <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                {mainSection === 'file-manager' ? (
+                    <div className="flex items-center gap-2">
+                        {canBulkDelete && selectedItems.size > 0 && (
+                            <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                                <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                            </Button>
+                        )}
+                        {isPrivileged && (
+                            <Button variant="outline" size="sm" onClick={() => setDialogOpen({ ...dialogOpen, manageTabs: true })}>
+                                <Settings2 className="mr-2 h-4 w-4" /> Manage Tabs
+                            </Button>
+                        )}
+                        <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading} size="sm"><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
+                        <Button variant="outline" size="sm" onClick={() => setIsCameraCaptureOpen(true)} disabled={showLoading || !canUploadFiles} title="Scan Document with Camera (A4 Portrait / Landscape with perspective warp)">
+                            <Camera className="mr-2 h-4 w-4" /> Snap / Scan
                         </Button>
-                    )}
-                    {isPrivileged && (
-                        <Button variant="outline" size="sm" onClick={() => setDialogOpen({ ...dialogOpen, manageTabs: true })}>
-                            <Settings2 className="mr-2 h-4 w-4" /> Manage Tabs
-                        </Button>
-                    )}
-                    <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, create: true })} disabled={showLoading} size="sm"><FolderPlus className="mr-2 h-4 w-4" /> New Folder</Button>
-                    <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading} size="sm"><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
-                </div>
+                        <Button onClick={() => setDialogOpen({ ...dialogOpen, upload: true })} disabled={showLoading || !canUploadFiles} size="sm" title={!canUploadFiles ? "Permission required: Upload Files & Attachments" : "Upload"}><UploadCloud className="mr-2 h-4 w-4" /> Upload</Button>
+                    </div>
+                ) : null}
             </PageHeader>
 
-            <Tabs value={activeTabId} onValueChange={handleTabChange} className="w-full">
-                <TabsList className="mb-4 overflow-x-auto h-auto flex flex-wrap justify-start">
+            {/* Top-Level Tabs Switcher: File Manager Tab vs Contract Tab */}
+            <Tabs value={mainSection} onValueChange={(val: any) => setMainSection(val)} className="w-full">
+                <TabsList className="grid w-full max-w-md grid-cols-2 mb-6">
+                    <TabsTrigger value="file-manager" className="flex items-center gap-2 text-sm font-semibold">
+                        <Folder className="h-4 w-4" />
+                        <span>File Manager</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="contracts" className="flex items-center gap-2 text-sm font-semibold">
+                        <FileText className="h-4 w-4" />
+                        <span>Contracts</span>
+                    </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="file-manager" className="mt-0 space-y-6">
+                    <Tabs value={activeTabId} onValueChange={handleTabChange} className="w-full">
+                        <TabsList className="mb-4 overflow-x-auto h-auto flex flex-wrap justify-start">
                     {visibleTabs.map(tab => (
                         <TabsTrigger key={tab.id} value={tab.id} className="min-w-[100px]">
                             {tab.id === 'files' ? <Folder className="h-4 w-4 mr-2"/> : <ListChecks className="h-4 w-4 mr-2"/>}
@@ -590,6 +763,16 @@ export default function FileManagerPage() {
                                                                 {item.type === 'file' && <DropdownMenuItem onSelect={() => handlePreview(item)}><ExternalLink className="mr-2 h-4 w-4" /> Preview</DropdownMenuItem>}
                                                                 {item.type === 'file' && <DropdownMenuItem onSelect={() => handleDownload(item)}><Download className="mr-2 h-4 w-4" /> Download</DropdownMenuItem>}
                                                                 <DropdownMenuSeparator />
+                                                                <DropdownMenuItem onSelect={() => handleOpenRename(item)}>
+                                                                    <Edit className="mr-2 h-4 w-4" /> Rename
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem onSelect={() => handleOpenCopy(item)}>
+                                                                    <Copy className="mr-2 h-4 w-4" /> Copy to...
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem onSelect={() => handleOpenMove(item)}>
+                                                                    <Move className="mr-2 h-4 w-4" /> Move to...
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
                                                                 <AlertDialog>
                                                                     <AlertDialogTrigger asChild><DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive hover:!text-destructive focus:!text-destructive"><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem></AlertDialogTrigger>
                                                                     <AlertDialogContent>
@@ -612,6 +795,12 @@ export default function FileManagerPage() {
                     </CardContent>
                 </Card>
             </Tabs>
+        </TabsContent>
+
+        <TabsContent value="contracts" className="mt-0">
+            <ContractsSection businessId={businessId || ''} />
+        </TabsContent>
+    </Tabs>
 
             {/* Dialogs */}
             <Dialog open={dialogOpen.create} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, create: open })}>
@@ -623,70 +812,78 @@ export default function FileManagerPage() {
             </Dialog>
 
             <Dialog open={dialogOpen.upload} onOpenChange={(open) => setDialogOpen({ ...dialogOpen, upload: open })}>
-                <DialogContent>
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle>{isCameraOpen ? "Capture Document" : "Upload Files"}</DialogTitle>
-                        {!isCameraOpen && <DialogDescription>Select one or more files to upload.</DialogDescription>}
+                        <DialogTitle>Upload Files & Documents</DialogTitle>
+                        <DialogDescription>Select files from your device or use the document scanner to snap and crop.</DialogDescription>
                     </DialogHeader>
-                    {isCameraOpen ? (
-                        <div className="py-4 space-y-4">
-                            <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
-                                {hasCameraPermission === false && (
-                                    <Alert variant="destructive">
-                                        <AlertTitle>Camera Access Required</AlertTitle>
-                                        <AlertDescription>Please allow camera access.</AlertDescription>
-                                    </Alert>
-                                )}
-                                <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
-                                <div className="absolute inset-4 border-2 border-dashed border-white/50 pointer-events-none" />
-                                <canvas ref={canvasRef} className="hidden" />
-                                {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    className="absolute top-2 right-2"
-                                    onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
-                                >
-                                    <RefreshCcw className="h-4 w-4" />
-                                </Button>
-                            </div>
-                            <div className="flex justify-center gap-4">
-                                {!capturedImage ? (
-                                    <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button>
-                                ) : (
-                                    <>
-                                        <Button onClick={() => setCapturedImage(null)} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>
-                                        <Button onClick={handleUseImage}>Use Image</Button>
-                                    </>
-                                )}
-                            </div>
+                    <div className="space-y-4 py-2">
+                        <div className="space-y-2">
+                            <Label htmlFor="file-upload">Choose Files</Label>
+                            <Input 
+                                id="file-upload" 
+                                type="file" 
+                                multiple 
+                                onChange={(e) => {
+                                    const files = Array.from(e.target.files || []);
+                                    setUploadFiles(prev => [...prev, ...files]);
+                                }} 
+                            />
                         </div>
-                    ) : (
-                        <div className="grid gap-4 py-4">
-                            <Label htmlFor="file-upload">Files</Label>
-                            <Input id="file-upload" type="file" multiple onChange={(e) => setUploadFiles(Array.from(e.target.files || []))} />
-                            {isUploading && uploadFiles && (
-                                <div className="space-y-2">
-                                    <p className="text-sm text-muted-foreground">Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex].name}"</p>
-                                    <Progress value={uploadProgress} />
-                                </div>
-                            )}
+
+                        {/* Quick Camera Scan Option */}
+                        <div className="rounded-lg border border-dashed p-3 text-center bg-muted/30">
+                            <p className="text-xs text-muted-foreground mb-2">Need to capture a physical document, waybill, or receipt?</p>
+                            <Button 
+                                type="button" 
+                                variant="outline" 
+                                size="sm" 
+                                onClick={() => setIsCameraCaptureOpen(true)}
+                                className="gap-2"
+                            >
+                                <Camera className="h-4 w-4 text-primary" />
+                                <span>Scan with Camera (A4 Portrait / Landscape)</span>
+                            </Button>
                         </div>
-                    )}
-                    <DialogFooter>
-                         {isCameraOpen ? (
-                            <Button variant="outline" onClick={() => setIsCameraOpen(false)}>Back to Upload</Button>
-                        ) : (
-                            <>
-                                <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, upload: false })}>Cancel</Button>
-                                <Button variant="secondary" onClick={handleOpenCapture} disabled={isUploading}>
-                                    <Camera className="mr-2 h-4 w-4" /> Quick Capture
-                                </Button>
-                                <Button onClick={handleUploadFiles} disabled={uploadFiles.length === 0 || isUploading}>
-                                    {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : 'Upload'}
-                                </Button>
-                            </>
+
+                        {/* Selected files preview list */}
+                        {uploadFiles.length > 0 && (
+                            <div className="space-y-1.5 max-h-48 overflow-y-auto border rounded-md p-2">
+                                <Label className="text-xs text-muted-foreground">Files to Upload ({uploadFiles.length})</Label>
+                                {uploadFiles.map((file, idx) => (
+                                    <div key={idx} className="flex items-center justify-between text-xs p-1.5 rounded bg-muted/50">
+                                        <div className="truncate flex-1 font-medium">{file.name}</div>
+                                        <span className="text-[10px] text-muted-foreground mx-2">{(file.size / 1024).toFixed(0)} KB</span>
+                                        <Button 
+                                            type="button" 
+                                            variant="ghost" 
+                                            size="icon" 
+                                            className="h-5 w-5 text-destructive hover:bg-destructive/10" 
+                                            onClick={() => setUploadFiles(prev => prev.filter((_, i) => i !== idx))}
+                                        >
+                                            <X className="h-3 w-3" />
+                                        </Button>
+                                    </div>
+                                ))}
+                            </div>
                         )}
+
+                        {isUploading && uploadFiles.length > 0 && (
+                            <div className="space-y-2">
+                                <p className="text-xs text-muted-foreground">
+                                    Uploading file {currentFileIndex + 1} of {uploadFiles.length}: "{uploadFiles[currentFileIndex]?.name}"
+                                </p>
+                                <Progress value={uploadProgress} />
+                            </div>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, upload: false })} disabled={isUploading}>
+                            Cancel
+                        </Button>
+                        <Button onClick={handleUploadFiles} disabled={uploadFiles.length === 0 || isUploading}>
+                            {isUploading ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Uploading...</>) : `Upload (${uploadFiles.length})`}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -769,6 +966,162 @@ export default function FileManagerPage() {
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setDialogOpen({ ...dialogOpen, addTab: false, manageTabs: true })}>Cancel</Button>
                         <Button onClick={handleAddTab} disabled={!newTabName.trim()}>Add Tab</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <CameraCaptureDialog
+                open={isCameraCaptureOpen}
+                onOpenChange={setIsCameraCaptureOpen}
+                title="Capture & Scan Document"
+                description="Position the document within the A4 guide, snap, crop/warp perspective, and apply document enhancements."
+                onCapture={handleCameraCapturedFile}
+            />
+
+            {/* Rename Dialog */}
+            <Dialog open={Boolean(itemToRename)} onOpenChange={(open) => { if (!open) setItemToRename(null); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Edit className="h-4 w-4 text-primary" />
+                            Rename {itemToRename?.type === 'folder' ? 'Folder' : 'File'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            Enter a new name for "{itemToRename?.name}".
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-3">
+                        <Label htmlFor="rename-input" className="text-xs">New Name</Label>
+                        <Input
+                            id="rename-input"
+                            value={renameName}
+                            onChange={(e) => setRenameName(e.target.value)}
+                            className="mt-1.5 text-xs h-9"
+                            onKeyDown={(e) => e.key === 'Enter' && handleConfirmRename()}
+                            autoFocus
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" size="sm" onClick={() => setItemToRename(null)} disabled={isRenaming}>
+                            Cancel
+                        </Button>
+                        <Button size="sm" onClick={handleConfirmRename} disabled={!renameName.trim() || isRenaming}>
+                            {isRenaming ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+                            {isRenaming ? 'Renaming...' : 'Rename'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Move Dialog */}
+            <Dialog open={Boolean(itemToMove)} onOpenChange={(open) => { if (!open) setItemToMove(null); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Move className="h-4 w-4 text-primary" />
+                            Move {itemToMove?.type === 'folder' ? 'Folder' : 'File'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            Select the destination folder for "{itemToMove?.name}".
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-3 space-y-3">
+                        <div className="text-xs">
+                            <span className="text-muted-foreground">Current Location: </span>
+                            <span className="font-mono font-medium">{effectivePath || 'Root (/)'}</span>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="text-xs">Destination Folder</Label>
+                            <Select value={moveTargetFolder} onValueChange={setMoveTargetFolder}>
+                                <SelectTrigger className="h-9 text-xs">
+                                    <SelectValue placeholder="Select target folder..." />
+                                </SelectTrigger>
+                                <SelectContent className="max-h-60">
+                                    <SelectItem value=" ">📁 Root / Home (/)</SelectItem>
+                                    {allTabs.filter(t => t.id !== 'files').map(tab => (
+                                        <SelectItem key={tab.id} value={tab.path}>
+                                            📂 {tab.name} ({tab.path})
+                                        </SelectItem>
+                                    ))}
+                                    {availableFolders.map(folder => (
+                                        <SelectItem key={folder} value={folder}>
+                                            📁 /{folder}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            {isLoadingFolders && (
+                                <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                    <Loader2 className="h-3 w-3 animate-spin" /> Loading folder tree...
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" size="sm" onClick={() => setItemToMove(null)} disabled={isMoving}>
+                            Cancel
+                        </Button>
+                        <Button size="sm" onClick={handleConfirmMove} disabled={isMoving}>
+                            {isMoving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+                            {isMoving ? 'Moving...' : 'Move Here'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Copy Dialog */}
+            <Dialog open={Boolean(itemToCopy)} onOpenChange={(open) => { if (!open) setItemToCopy(null); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Copy className="h-4 w-4 text-primary" />
+                            Copy {itemToCopy?.type === 'folder' ? 'Folder' : 'File'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            Select destination folder and name for the copy of "{itemToCopy?.name}".
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="py-3 space-y-3">
+                        <div className="space-y-1.5">
+                            <Label className="text-xs">Destination Folder</Label>
+                            <Select value={copyTargetFolder} onValueChange={setCopyTargetFolder}>
+                                <SelectTrigger className="h-9 text-xs">
+                                    <SelectValue placeholder="Select target folder..." />
+                                </SelectTrigger>
+                                <SelectContent className="max-h-60">
+                                    <SelectItem value=" ">📁 Root / Home (/)</SelectItem>
+                                    {allTabs.filter(t => t.id !== 'files').map(tab => (
+                                        <SelectItem key={tab.id} value={tab.path}>
+                                            📂 {tab.name} ({tab.path})
+                                        </SelectItem>
+                                    ))}
+                                    {availableFolders.map(folder => (
+                                        <SelectItem key={folder} value={folder}>
+                                            📁 /{folder}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label htmlFor="copy-name" className="text-xs">Copy Name</Label>
+                            <Input
+                                id="copy-name"
+                                value={copyNewName}
+                                onChange={(e) => setCopyNewName(e.target.value)}
+                                className="text-xs h-9"
+                                placeholder="Enter name for the copy..."
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" size="sm" onClick={() => setItemToCopy(null)} disabled={isCopying}>
+                            Cancel
+                        </Button>
+                        <Button size="sm" onClick={handleConfirmCopy} disabled={!copyNewName.trim() || isCopying}>
+                            {isCopying ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+                            {isCopying ? 'Copying...' : 'Copy Here'}
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

@@ -16,6 +16,22 @@ export const JobStatusBadge = ({ job }: { job: Partial<JobOrder> }) => {
         }
     }
 
+    if (job.status === 'In Progress') {
+        return (
+            <Badge variant="outline" className="flex items-center gap-1.5 w-fit bg-amber-50 text-amber-800 border-amber-300 font-semibold text-xs animate-pulse shadow-xs">
+                <Wrench className="h-3 w-3 text-amber-600" /> In Progress
+            </Badge>
+        );
+    }
+
+    if (job.status === 'Not Started') {
+        return (
+            <Badge variant="outline" className="flex items-center gap-1.5 w-fit bg-blue-50 text-blue-800 border-blue-300 font-medium text-xs">
+                <Eye className="h-3 w-3 text-blue-600" /> Not Started
+            </Badge>
+        );
+    }
+
     const variants: Record<JobOrder['status'], { variant: "default" | "secondary" | "outline" | "destructive", icon: React.ElementType, label: string }> = {
         'Not Started': { variant: 'outline', icon: Eye, label: 'Not Started' },
         'In Progress': { variant: 'secondary', icon: Wrench, label: 'In Progress' },

@@ -73,6 +73,7 @@ export default function ClientBasePage() {
       setIsCustomerDialogOpen(false);
       setEditingCustomer(null);
     } catch(error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error saving customer", description: error.message, variant: "destructive" });
     }
   };
@@ -82,6 +83,7 @@ export default function ClientBasePage() {
       await deleteCustomer(id);
       toast({ title: "Customer Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting customer", description: error.message, variant: "destructive" });
     }
   };
@@ -95,6 +97,7 @@ export default function ClientBasePage() {
       await batch.commit();
       toast({ title: `${selectedIds.length} customer(s) deleted`, variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting customers", description: error.message, variant: "destructive" });
     }
   };
@@ -129,6 +132,7 @@ export default function ClientBasePage() {
       setIsSupplierDialogOpen(false);
       setEditingSupplier(null);
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error saving supplier", description: error.message, variant: "destructive" });
     }
   };
@@ -138,6 +142,7 @@ export default function ClientBasePage() {
       await deleteSupplier(id);
       toast({ title: "Supplier Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting supplier", description: error.message, variant: "destructive" });
     }
   };
@@ -151,6 +156,7 @@ export default function ClientBasePage() {
       await batch.commit();
       toast({ title: `${selectedIds.length} supplier(s) deleted`, variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting suppliers", description: error.message, variant: "destructive" });
     }
   };
@@ -178,7 +184,10 @@ export default function ClientBasePage() {
                   <CardTitle>Customers</CardTitle>
                   <CardDescription>A list of all your customers.</CardDescription>
                 </div>
-                <Button onClick={() => handleOpenCustomerDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add Customer</Button>
+                <Button onClick={() => handleOpenCustomerDialog(null)} size="sm" title="Add Customer">
+                  <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                  <span className="hidden lg:inline">Add Customer</span>
+                </Button>
               </div>
             </CardHeader>
             <CardContent>
@@ -196,7 +205,10 @@ export default function ClientBasePage() {
                   <CardTitle>Suppliers</CardTitle>
                   <CardDescription>A list of all your vendors and suppliers.</CardDescription>
                 </div>
-                <Button onClick={() => handleOpenSupplierDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add Supplier</Button>
+                <Button onClick={() => handleOpenSupplierDialog(null)} size="sm" title="Add Supplier">
+                  <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                  <span className="hidden lg:inline">Add Supplier</span>
+                </Button>
               </div>
             </CardHeader>
             <CardContent>

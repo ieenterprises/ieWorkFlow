@@ -252,6 +252,7 @@ export default function FinancialsPage() {
       await batch.commit();
       toast({ title: `${selectedIds.length} expenditure(s) deleted`, variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting expenditures", description: error.message, variant: "destructive" });
     }
   };
@@ -266,6 +267,7 @@ export default function FinancialsPage() {
             toast({ title: `${selectedIds.length} asset sale record(s) deleted`, variant: 'destructive' });
             setSelectedSoldAssetIds(new Set());
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error deleting asset sale records', description: error.message, variant: 'destructive' });
         }
     };
@@ -279,6 +281,7 @@ export default function FinancialsPage() {
             await batch.commit();
             toast({ title: `${selectedIds.length} asset(s) deleted`, variant: 'destructive' });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error deleting assets', description: error.message, variant: 'destructive' });
         }
     };
@@ -295,6 +298,7 @@ export default function FinancialsPage() {
       toast({ title: "Category Saved" });
       setIsCategoryDialogOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error creating category", description: error.message, variant: "destructive" });
     }
   };
@@ -334,6 +338,7 @@ export default function FinancialsPage() {
         toast({ title: "Expenditures Moved", description: `${selectedRowIds.length} item(s) moved to ${category.name}.` });
         setSelectedRowIds([]);
     } catch(error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error moving items", description: error.message, variant: "destructive" });
     }
   }
@@ -359,6 +364,7 @@ export default function FinancialsPage() {
         toast({ title: "Expenditures Unclassified", description: `${selectedRowIds.length} item(s) moved to Unclassified.` });
         setSelectedRowIds([]);
     } catch(error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error moving items", description: error.message, variant: "destructive" });
     }
 };
@@ -400,6 +406,7 @@ export default function FinancialsPage() {
         setIsDepreciationDialogOpen(false);
 
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: 'Error Saving Depreciation', description: error.message, variant: 'destructive' });
     }
   };
@@ -455,6 +462,7 @@ export default function FinancialsPage() {
       setIsNewCustomerDialogOpen(false);
       setCustomerPopoverOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error creating customer", description: error.message, variant: "destructive" });
     }
   };
@@ -486,6 +494,7 @@ export default function FinancialsPage() {
       setIsSaleDialogOpen(false);
       setAssetToSell(null);
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: 'Error Selling Asset', description: error.message, variant: 'destructive' });
     }
   };

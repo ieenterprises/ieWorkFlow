@@ -61,6 +61,7 @@ export default function SuperAdminSettingsPage() {
                 description: "Your preferences have been updated.",
             });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({
                 title: "Error Saving Settings",
                 description: error.message,

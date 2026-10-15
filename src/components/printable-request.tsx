@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 import { numberToWords } from "@/lib/utils";
+import { canUserViewFinancials } from "@/lib/merge-utils";
 
 type PrintableRequestProps = {
   data: Request;
@@ -17,6 +18,7 @@ type PrintableRequestProps = {
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
   ({ data, type }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
+    const canViewFinancials = canUserViewFinancials(loggedInUser);
     
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
     const businessNameColor = themeColors[0];
@@ -50,9 +52,25 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         }
     }
     
-    const approvedByName = data.approvedById ? (users.find(u => u.id === data.approvedById)?.name || 'N/A') : 'N/A';
+    const verbalApproval = (data.approvals || []).find(a => (a?.userName || '').includes('Verbal Consent'));
+    const approverUser = data.approvedById ? users.find(u => u.id === data.approvedById) : null;
+    const approvedByName = verbalApproval
+      ? verbalApproval.userName
+      : approverUser
+      ? approverUser.name
+      : (data.approvals && data.approvals.length > 0)
+      ? data.approvals[data.approvals.length - 1]?.userName || 'N/A'
+      : 'N/A';
 
-    const jobOrder = data.jobOrderId ? jobOrders.find(jo => jo.id === data.jobOrderId) : null;
+    const receivedByName = data.receivedByName || (data.receivedById ? users.find(u => u.id === data.receivedById)?.name : null);
+
+    const isForStock = data.requestAssociation === 'FOR_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FOR_STOCK' || Boolean(data.isPurchaseForStock)));
+    const isFromStock = !isForStock && (data.requestAssociation === 'FROM_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FROM_STOCK' || Boolean(data.isStockRequisition))));
+    const reqAssocLabel = isForStock ? 'For Stock (Restocking)' : isFromStock ? 'From Stock (Store Issue)' : 'General Expense';
+
+    const jobOrder = (data.jobOrderId && data.jobOrderId !== 'FROM_STOCK' && data.jobOrderId !== 'FOR_STOCK' && data.jobOrderId !== 'GENERAL_EXPENSE') 
+      ? jobOrders.find(jo => jo.id === data.jobOrderId) 
+      : null;
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
     
@@ -66,8 +84,15 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
-                <div className="relative w-16 h-16">
-                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src={businessProfile.logoUrl}
+                        alt={`${businessProfile.name || 'Company'} Logo`}
+                        className="max-h-16 max-w-[140px] object-contain shrink-0"
+                        crossOrigin="anonymous"
+                        referrerPolicy="no-referrer"
+                    />
                 </div>
             )}
             <div>
@@ -106,7 +131,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     <span className="whitespace-pre-wrap">{fullAssigneeName || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
                     <span>{data.status}</span>
-                    {type === 'Requisition' && data.vendorName && (
+                    {type === 'Requisition' && !isFromStock && data.vendorName && data.vendorName !== '—' && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>
                             <div className="flex flex-col">
@@ -118,17 +143,13 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 </div>
             </div>
              <div>
-                <h3 className="font-semibold mb-2 text-base text-gray-500">Job Association:</h3>
-                {jobOrder ? (
-                     <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                        <span className="font-medium text-gray-600">Job Order #:</span>
-                        <span>{jobOrder.jobOrderNumber}</span>
-                        <span className="font-medium text-gray-600">Customer:</span>
-                        <span>{jobOrder.customerName}</span>
-                    </div>
-                ) : (
-                    <p className="text-gray-600">{data.jobOrderId === 'GENERAL_EXPENSE' ? 'This is a general expense.' : 'This requisition is for general stock.'}</p>
-                )}
+                <h3 className="font-semibold mb-2 text-base text-gray-500">Request & Job Association:</h3>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                    <span className="font-medium text-gray-600">Request Type:</span>
+                    <span className="font-semibold text-gray-800">{reqAssocLabel}</span>
+                    <span className="font-medium text-gray-600">Job Order:</span>
+                    <span>{jobOrder ? `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName}` : 'None (No Job Linked)'}</span>
+                </div>
             </div>
         </section>
 
@@ -145,38 +166,151 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
                 <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
                 <TableHead className="border-r border-black text-black">Item Description</TableHead>
-                <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
-                <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>
+                {!canViewFinancials ? (
+                  <>
+                    <TableHead className="text-center w-24 border-r border-black text-black">
+                      {isForStock || isFromStock ? "Qty Requested" : "Quantity"}
+                    </TableHead>
+                    {isForStock && (
+                      <TableHead className="text-center w-24 border-r border-black text-black">Qty Stocked In</TableHead>
+                    )}
+                    {isFromStock && (
+                      <TableHead className="text-center w-24 border-r border-black text-black">Qty Issued</TableHead>
+                    )}
+                    <TableHead className="text-center w-28 border-r border-black text-black">Status</TableHead>
+                  </>
+                ) : isForStock ? (
+                  <>
+                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Requested</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Stocked In</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">Unit Price</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">Total Price</TableHead>
+                  </>
+                ) : isFromStock ? (
+                  <>
+                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Requested</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Issued</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">Issue Mode</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">Cost</TableHead>
+                  </>
+                ) : (
+                  <>
+                    <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>
+                  </>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.items.map((item, index) => (
-                <TableRow key={item.id} className="border-b border-black">
-                  <TableCell className="border-r border-black">{index + 1}</TableCell>
-                  <TableCell className="border-r border-black font-medium">{item.name}</TableCell>
-                  <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
-                  <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price)}</TableCell>
-                  <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price * item.quantity)}</TableCell>
-                </TableRow>
-              ))}
+              {data.items.map((item, index) => {
+                const isStockedIn = Boolean(data.isMovedToInventory || data.status === "Completed");
+                const qtyStockedIn = isStockedIn ? (item.inspectedQuantity ?? item.utilizedQuantity ?? item.quantity) : 0;
+                const isIssued = data.status === "Completed" || item.utilizedQuantity !== undefined;
+                const qtyIssued = item.utilizedQuantity !== undefined ? item.utilizedQuantity : (data.status === "Completed" ? item.quantity : 0);
+
+                return (
+                  <TableRow key={item.id} className="border-b border-black">
+                    <TableCell className="border-r border-black">{index + 1}</TableCell>
+                    <TableCell className="border-r border-black font-medium">{item.name}</TableCell>
+                    {!canViewFinancials ? (
+                      <>
+                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
+                        {isForStock && (
+                          <TableCell className="text-center border-r border-black font-semibold text-emerald-800">
+                            {isStockedIn ? qtyStockedIn : "0 (Pending)"}
+                          </TableCell>
+                        )}
+                        {isFromStock && (
+                          <TableCell className="text-center border-r border-black font-semibold text-blue-800">
+                            {isIssued ? qtyIssued : "0 (Pending)"}
+                          </TableCell>
+                        )}
+                        <TableCell className="text-center border-r border-black font-medium">
+                          {isFromStock ? (
+                            <div className="flex items-center justify-center gap-1 flex-wrap">
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-900 border border-blue-300">
+                                Utilized
+                              </span>
+                              {item.returned && (
+                                <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                  Returned
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            data.status === 'Completed' ? 'Fulfilled' : data.status === 'Approved' ? 'Approved' : 'Pending'
+                          )}
+                        </TableCell>
+                      </>
+                    ) : isForStock ? (
+                      <>
+                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
+                        <TableCell className="text-center border-r border-black font-semibold text-emerald-800">
+                          {isStockedIn ? qtyStockedIn : "0 (Pending)"}
+                        </TableCell>
+                        <TableCell className="text-right border-r border-black">
+                          {currency}{formatNumber(item.price)}
+                        </TableCell>
+                        <TableCell className="text-right border-r border-black font-semibold">
+                          {currency}{formatNumber(item.price * item.quantity)}
+                        </TableCell>
+                      </>
+                    ) : isFromStock ? (
+                      <>
+                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
+                        <TableCell className="text-center border-r border-black font-semibold text-blue-800">
+                          {isIssued ? qtyIssued : "0 (Pending)"}
+                        </TableCell>
+                        <TableCell className="text-center border-r border-black">
+                          <div className="flex items-center justify-center gap-1 flex-wrap">
+                            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-900 border border-blue-300">
+                              Utilized
+                            </span>
+                            {item.returned && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                Returned
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right border-r border-black">No Cost</TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
+                        <TableCell className="text-right border-r border-black">
+                          {currency}{formatNumber(item.price)}
+                        </TableCell>
+                        <TableCell className="text-right border-r border-black font-semibold">
+                          {currency}{formatNumber(item.price * item.quantity)}
+                        </TableCell>
+                      </>
+                    )}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
 
-          <div className="flex justify-end mt-6">
+          {canViewFinancials ? (
+            <>
+              <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
                         <span className="font-bold">Total Cost:</span>
-                        <span className="font-bold">{currency}{formatNumber(data.totalCost)}</span>
+                        <span className="font-bold">
+                          {isFromStock ? 'From Stock (No Cost)' : `${currency}${formatNumber(data.totalCost)}`}
+                        </span>
                     </div>
-                    {(data.payments || []).length > 0 && <Separator />}
-                    {(data.payments || []).map(p => (
+                    {!isFromStock && (data.payments || []).length > 0 && <Separator />}
+                    {!isFromStock && (data.payments || []).map(p => (
                         <div key={p.id} className="flex justify-between text-gray-600">
                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
                             <span>({currency}{formatNumber(p.amount)})</span>
                         </div>
                     ))}
-                    {(data.payments || []).length > 0 && (
+                    {!isFromStock && (data.payments || []).length > 0 && (
                       <>
                         <div className="flex justify-between font-semibold">
                             <span >Total Paid:</span>
@@ -185,24 +319,40 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                         <Separator />
                       </>
                     )}
-                    <div className="flex justify-between font-bold text-lg">
-                        <span>Balance Due:</span>
-                        <span>{currency}{formatNumber(balanceDue)}</span>
-                    </div>
+                    {!isFromStock && (
+                      <div className="flex justify-between font-bold text-lg">
+                          <span>Balance Due:</span>
+                          <span>{currency}{formatNumber(balanceDue)}</span>
+                      </div>
+                    )}
                 </div>
+              </div>
+              
+              {!isFromStock && (
+                <div className="mt-4 text-sm italic">
+                    <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost, currency)}</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex justify-end mt-6">
+              <div className="w-1/2 p-2 rounded border bg-gray-50 text-right text-sm">
+                <span className="font-bold">Total Items: </span>
+                <span className="font-bold">{data.items.reduce((acc, it) => acc + it.quantity, 0)} units</span>
+              </div>
             </div>
-            
-            <div className="mt-4 text-sm italic">
-                <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost, currency)}</p>
-            </div>
+          )}
         </section>
 
         <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
             <div className="grid grid-cols-3 gap-8">
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{creator?.name || requester?.name || '____________________'}</p>
-                    <p>{creator ? 'Created By' : 'Requested By'}</p>
+                    <p className="font-semibold text-sm text-black">{requester?.name || creator?.name || '____________________'}</p>
+                    <p>Requested By</p>
+                    {showCreatedBy && (
+                        <p className="text-[10px] text-gray-500 mt-0.5">(Entered by {creator?.name})</p>
+                    )}
                 </div>
                 
                 <div className="text-center">
@@ -213,6 +363,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
                  <div className="text-center">
                     <Separator className="bg-black h-[1px] mb-2"/>
+                    <p className="font-semibold text-sm text-black">{receivedByName || '____________________'}</p>
                     <p>Received By</p>
                 </div>
             </div>

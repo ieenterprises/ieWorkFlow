@@ -22,7 +22,6 @@ const auth = getAuth(app);
 // Initialize Firestore with multi-tab persistence
 const db = initializeFirestore(app, {
   cacheSizeBytes: CACHE_SIZE_UNLIMITED,
-  experimentalForceOwningTab: false, // Ensure this is false for multi-tab
 });
 
 // Enable offline persistence

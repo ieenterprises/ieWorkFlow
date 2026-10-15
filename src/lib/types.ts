@@ -1,4 +1,16 @@
 import type { AnyPermission } from "./permissions";
+export type { AnyPermission };
+
+export type Role = Department;
+
+export type BranchType = {
+  id: string;
+  name: string;
+  address?: string;
+  phone?: string;
+  businessId?: string;
+  isMain?: boolean;
+};
 
 export type ChatMessage = {
   id: string;
@@ -40,8 +52,42 @@ export type AssetReport = {
   requestDate: string;
   submissionDate?: string;
   businessId: string;
+  isRequestCreated?: boolean;
+  requestId?: string | null;
+  purchaseOrderNumber?: string | null;
 };
 
+
+export type DailyLogAttachment = {
+  name: string;
+  url: string;
+  type: string;
+  size?: number;
+  path?: string;
+};
+
+export type DailyLog = {
+  id: string;
+  businessId: string;
+  title: string;
+  category?: 'Waybill' | 'Delivery' | 'Stock Intake' | 'Job Note' | 'Workshop Activity' | 'General' | string;
+  description: string;
+  date: string;
+  time?: string;
+  loggedById: string;
+  loggedByName: string;
+  attachments?: DailyLogAttachment[];
+  isTreated: boolean;
+  treatedAt?: string | null;
+  treatedById?: string | null;
+  treatedByName?: string | null;
+  createdAt: string;
+  isFiled?: boolean;
+  filedFolderPath?: string | null;
+  filedAt?: string | null;
+  filedById?: string | null;
+  filedByName?: string | null;
+};
 
 export type Note = {
   id: string;
@@ -83,7 +129,7 @@ export type SubscriptionRequest = {
     duration: number; // in months
     selectedFeatures: FeatureSettings;
     totalCost: number;
-    proofOfPaymentUrl: string;
+    proofOfPaymentUrl?: string;
     status: 'Pending' | 'Approved' | 'Rejected';
 };
 
@@ -109,7 +155,17 @@ export interface FileItem {
 export type DocumentReference = {
     path: string;
     isPrivate?: boolean;
+    name?: string;
+    url?: string;
+    source?: 'upload' | 'file-manager' | 'camera' | string;
 }
+
+export type RentalCharge = {
+    id: string;
+    name: string;
+    amount: number;
+    description?: string;
+};
 
 export type JobOrderItem = {
     id: string;
@@ -118,6 +174,7 @@ export type JobOrderItem = {
     quantity: number;
     remark: string;
     price?: number;
+    rentalDays?: number | null;
     completedStages?: string[];
     isCompleted?: boolean;
     waybilled?: boolean;
@@ -216,6 +273,11 @@ export type JobOrder = {
     customerAddress?: string | null;
     date: string;
     type: 'Quote' | 'Order' | 'Rental';
+    rentalDays?: number | null;
+    rentalStartDate?: string | null;
+    rentalEndDate?: string | null;
+    rentalRatePerDay?: number | null;
+    rentalCharges?: RentalCharge[];
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed' | 'Rented Out';
     paymentStatus: PaymentStatus;
     payments: Payment[];
@@ -225,8 +287,26 @@ export type JobOrder = {
     deadline?: string;
     finalCost?: number;
     isTreated?: boolean;
+    treatedAt?: string;
+    isFiled?: boolean;
+    filedFolderPath?: string | null;
+    filedAt?: string | null;
+    isDeskItem?: boolean;
+    deskOrigin?: 'ACCOUNTANT_DESK' | 'REGISTRY_IMPORT' | string;
     generalRemark?: string;
     movements?: JobMovement[];
+    poNumber?: string;
+    contactPerson?: string;
+    description?: string;
+    isMerged?: boolean;
+    mergedFromJobOrders?: (Partial<JobOrder> & {
+        id: string;
+        jobOrderNumber?: string;
+        date?: string;
+        finalCost?: number;
+        customerName?: string;
+        description?: string;
+    })[];
 };
 
 export type InventoryCategory = {
@@ -252,6 +332,7 @@ export type InventoryItem = {
     imageUrl?: string | null;
     type?: 'Raw Material' | 'Finished Good';
     invoicePath?: string | null;
+    createdAt?: string;
 }
 
 export type RequestItem = {
@@ -262,7 +343,19 @@ export type RequestItem = {
     inventoryItemId: string | null;
     utilizedQuantity?: number;
     inspectedQuantity?: number;
+    returned?: boolean;
+    returnedQuantity?: number;
+    returnedAt?: string;
+    returnedBy?: string;
+    returnNotes?: string;
 }
+
+export type MovingItem = RequestItem & {
+    inventoryCategoryId?: string;
+    imageFile?: File | null;
+    invoiceFile?: File | null;
+    waybillFile?: File | null;
+};
 
 export type DepreciationEntry = {
     date: string;
@@ -290,11 +383,15 @@ export type Request = {
     id: string;
     purchaseOrderNumber?: string;
     jobOrderId?: string;
+    requestAssociation?: 'GENERAL_EXPENSE' | 'FOR_STOCK' | 'FROM_STOCK' | string;
     requestedById: string;
+    requesterName?: string;
     createdBy?: string; // ID of the user who actually created the request
     assignedToIds?: string[];
     approvedById?: string;
-    approvals?: { userId: string; userName: string; date: string }[];
+    receivedByName?: string;
+    receivedById?: string;
+    approvals?: { userId: string; userName: string; date: string; note?: string }[];
     approvalHierarchy?: { level: number; userIds: string[] }[];
     currentApprovalLevel?: number;
     vendorName?: string;
@@ -323,8 +420,31 @@ export type Request = {
     capitalAllowanceEntries?: CapitalAllowanceEntry[]; // For tax purposes
     saleDetails?: SaleDetails;
     isTreated?: boolean;
+    treatedAt?: string;
+    isFiled?: boolean;
+    filedFolderPath?: string | null;
+    filedAt?: string | null;
+    isDeskItem?: boolean;
+    deskOrigin?: 'ACCOUNTANT_DESK' | 'REGISTRY_IMPORT' | string;
+    isRemovedFromStockDesk?: boolean;
+    stockDeskOrigin?: string;
     isMovedFromStock?: boolean;
     isPurchaseForStock?: boolean;
+    invoicePath?: string;
+    receivedDate?: string;
+    issuedByName?: string;
+    issuedById?: string;
+    isMerged?: boolean;
+    mergedFromRequests?: (Partial<Request> & {
+      id: string;
+      purchaseOrderNumber?: string;
+      date?: string;
+      totalCost?: number;
+      vendorName?: string;
+      description?: string;
+    })[];
+    excludeFromRequisitions?: boolean;
+    operationsAccountStatus?: 'Added' | 'Removed';
 }
 
 export type GeneralJournalLedgerEntry = Request & {
@@ -438,6 +558,10 @@ export type User = Omit<Database['public']['Tables']['users']['Row'], 'permissio
     businessId: string;
     temp_access_given?: boolean;
     isSuperAdmin?: boolean;
+    allowedPages?: string[];
+    pageOverrides?: Record<string, boolean>;
+    customPermissions?: boolean;
+    canViewAmounts?: boolean;
 }
 export type Customer = {
   id: string;
@@ -558,9 +682,12 @@ export type Department = {
   name: string;
   permissions: AnyPermission[];
   businessId: string;
+  allowedPages?: string[];
+  created_at?: string;
+  canViewAmounts?: boolean;
 };
 
-export type UserDepartment = "Owner" | "Administrator" | "Manager" | "Staff";
+export type UserDepartment = "Owner" | "Administrator" | "Manager" | "Staff" | "Storekeeper" | string;
 
 export type VoidedLog = {
   id: string;
@@ -952,12 +1079,9 @@ export type Tables<
     | { schema: keyof Database },
   TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
     ? keyof (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
-        Database[PublicTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R
-    }
-    ? R
-    : never
-  : PublicTableNameOrOptions extends { schema: keyof Database }
+        Database[PublicTableNameOrOptions["schema"]]["Views"])
+    : never = never,
+> = PublicTableNameOrOptions extends { schema: keyof Database }
   ? (Database[PublicTableNameOrOptions["schema"]]["Tables"] &
       Database[PublicTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
@@ -980,7 +1104,7 @@ export type TablesInsert<
     | { schema: keyof Database },
   TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
     ? keyof Database[PublicTableNameOrOptions["schema"]]["Tables"]
-    : never = never
+    : never = never,
 > = PublicTableNameOrOptions extends { schema: keyof Database }
   ? Database[PublicTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I
@@ -1001,7 +1125,7 @@ export type TablesUpdate<
     | { schema: keyof Database },
   TableName extends PublicTableNameOrOptions extends { schema: keyof Database }
     ? keyof Database[PublicTableNameOrOptions["schema"]]["Tables"]
-    : never = never
+    : never = never,
 > = PublicTableNameOrOptions extends { schema: keyof Database }
   ? Database[PublicTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U
@@ -1022,9 +1146,36 @@ export type Enums<
     | { schema: keyof Database },
   EnumName extends PublicEnumNameOrOptions extends { schema: keyof Database }
     ? keyof Database[PublicEnumNameOrOptions["schema"]]["Enums"]
-    : never = never
-> = PublicEnumNameOrOptions extends { schema: keyof Database }
-  ? Database[PublicEnumNameOrOptions["schema"]]["Enums"][EnumName]
-  : PublicEnumNameOrOptions extends keyof Database["public"]["Enums"]
-  ? Database["public"]["Enums"][EnumName]
-  : never
+    : never = never,
+> = any;
+
+export type ContractStatus = 'Active' | 'Pending' | 'Expiring Soon' | 'Expired' | 'Terminated';
+
+export type Contract = {
+  id: string;
+  businessId: string;
+  contractNumber: string;
+  title: string;
+  customerId?: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  startDate: string;
+  endDate: string;
+  durationValue?: number;
+  durationUnit?: 'Days' | 'Weeks' | 'Months' | 'Years';
+  contractValue?: number;
+  status: ContractStatus;
+  description?: string;
+  documentUrl?: string;
+  documentPath?: string;
+  documentName?: string;
+  documentType?: string;
+  documentSize?: number;
+  createdById?: string;
+  createdByName?: string;
+  createdAt: string;
+  updatedAt?: string;
+};
+

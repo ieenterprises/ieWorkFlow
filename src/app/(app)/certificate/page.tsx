@@ -402,6 +402,7 @@ export default function CertificatePage() {
             await generatePdf(finalCertificateData as Certificate);
             
         } catch (error: any) {
+              console.error("Application error:", error);
              toast({ title: "Error Processing PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
              setIsGeneratingPdf(false);
         }
@@ -449,6 +450,7 @@ export default function CertificatePage() {
             router.push('/pdf-viewer');
       
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Generating PDF", description: `An unexpected error occurred: ${error.message}`, variant: "destructive" });
         } finally {
             setIsGeneratingPdf(false);
@@ -486,6 +488,7 @@ export default function CertificatePage() {
             document.body.removeChild(link);
             toast({ title: "Excel Downloaded", description: "Your certificate has been exported to Excel." });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsGeneratingExcel(false);

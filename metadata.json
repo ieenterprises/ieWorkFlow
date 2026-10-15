@@ -1,4 +1,6 @@
 {
-  "name": "iefileflow-87306218",
-  "description": "App imported from Firebase Studio"
+  "name": "ieWorkFlow",
+  "description": "Enterprise workflow and operations management platform with intelligent AI Agent for automated task assignment, job orders, purchase orders, inventory, and accounting bookkeeping.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

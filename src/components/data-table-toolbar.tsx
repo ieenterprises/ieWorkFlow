@@ -2,7 +2,7 @@
 "use client"
 
 import * as React from "react"
-import { X, Trash2, Download, Loader2 } from "lucide-react"
+import { X, Trash2, Download, Loader2, GitMerge } from "lucide-react"
 import { Table } from "@tanstack/react-table"
 import { DateRange } from "react-day-picker"
 import { format, startOfMonth, endOfMonth } from "date-fns"
@@ -22,12 +22,14 @@ import { useRouter, usePathname } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
 
 interface DataTableToolbarProps<TData> {
-  table: Table<TData>
+  table?: Table<TData>
   filterColumn?: string
   statusesFilterColumn?: string
   statuses?: { value: string, label: string }[]
   onDelete?: (selectedIds: string[]) => void
   deleteActionLabel?: string;
+  onMerge?: (selectedRows: TData[]) => void;
+  mergeActionLabel?: string;
   children?: React.ReactNode
 }
 
@@ -38,6 +40,8 @@ export function DataTableToolbar<TData extends {id: string}>({
   statuses = [],
   onDelete,
   deleteActionLabel = "Delete",
+  onMerge,
+  mergeActionLabel = "Merge Selected",
   children,
 }: DataTableToolbarProps<TData>) {
   const { loggedInUser } = useSettings();
@@ -45,6 +49,7 @@ export function DataTableToolbar<TData extends {id: string}>({
   const pathname = usePathname();
   const { toast } = useToast();
   const [isExporting, setIsExporting] = React.useState(false);
+  if (!table) return null;
   const hasDateColumn = table.getAllColumns().some(c => c.id === 'date');
 
 
@@ -154,23 +159,26 @@ export function DataTableToolbar<TData extends {id: string}>({
                     id="date"
                     variant={"outline"}
                     className={cn(
-                    "w-[260px] justify-start text-left font-normal h-8",
+                    "w-auto lg:w-[260px] justify-start text-left font-normal h-8",
                     !date && "text-muted-foreground"
                     )}
+                    title={date?.from ? (date.to ? `${format(date.from, "LLL dd, y")} - ${format(date.to, "LLL dd, y")}` : format(date.from, "LLL dd, y")) : "Pick a date"}
                 >
-                    <CalendarIcon className="mr-2 h-4 w-4" />
-                    {date?.from ? (
-                    date.to ? (
-                        <>
-                        {format(date.from, "LLL dd, y")} -{" "}
-                        {format(date.to, "LLL dd, y")}
-                        </>
-                    ) : (
-                        format(date.from, "LLL dd, y")
-                    )
-                    ) : (
-                    <span>Pick a date</span>
-                    )}
+                    <CalendarIcon className="mr-0 lg:mr-2 h-4 w-4" />
+                    <span className="hidden lg:inline">
+                      {date?.from ? (
+                      date.to ? (
+                          <>
+                          {format(date.from, "LLL dd, y")} -{" "}
+                          {format(date.to, "LLL dd, y")}
+                          </>
+                      ) : (
+                          format(date.from, "LLL dd, y")
+                      )
+                      ) : (
+                      <span>Pick a date</span>
+                      )}
+                    </span>
                 </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
@@ -194,24 +202,45 @@ export function DataTableToolbar<TData extends {id: string}>({
         )}
       </div>
       <div className="flex items-center space-x-2">
+        {table.getFilteredSelectedRowModel().rows.length >= 2 && onMerge && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-0 lg:gap-1.5 bg-indigo-50 border-indigo-300 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-700 font-medium"
+            onClick={() => {
+              const selected = table.getFilteredSelectedRowModel().rows.map(row => row.original);
+              onMerge(selected);
+            }}
+            title={`${mergeActionLabel} (${table.getFilteredSelectedRowModel().rows.length})`}
+          >
+            <GitMerge className="h-4 w-4 text-indigo-600" />
+            <span className="hidden lg:inline">
+              {mergeActionLabel} ({table.getFilteredSelectedRowModel().rows.length})
+            </span>
+          </Button>
+        )}
         {table.getFilteredSelectedRowModel().rows.length > 0 && onDelete && (
             <Button
                 variant={deleteActionLabel === "Delete" ? "destructive" : "default"}
                 size="sm"
-                className="h-8"
+                className="h-8 gap-0 lg:gap-1.5"
                 onClick={() => {
                     const selectedIds = table.getFilteredSelectedRowModel().rows.map(row => row.original.id);
                     onDelete(selectedIds);
                     table.resetRowSelection();
                 }}
+                title={`${deleteActionLabel} (${table.getFilteredSelectedRowModel().rows.length})`}
             >
-                {deleteActionLabel === "Delete" && <Trash2 className="mr-2 h-4 w-4" />}
-                {deleteActionLabel} ({table.getFilteredSelectedRowModel().rows.length})
+                {deleteActionLabel === "Delete" && <Trash2 className="h-4 w-4" />}
+                <span className="hidden lg:inline">
+                  {deleteActionLabel} ({table.getFilteredSelectedRowModel().rows.length})
+                </span>
             </Button>
         )}
         {children}
-        <Button onClick={handleExport} variant="outline" size="sm" className="h-8" disabled={isExporting}>
-            {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-2 h-4 w-4" />} Export
+        <Button onClick={handleExport} variant="outline" size="sm" className="h-8" disabled={isExporting} title="Export">
+            {isExporting ? <Loader2 className="h-4 w-4 animate-spin mr-0 lg:mr-2" /> : <Download className="h-4 w-4 mr-0 lg:mr-2" />}
+            <span className="hidden lg:inline">Export</span>
         </Button>
         <DataTableViewOptions table={table} />
       </div>

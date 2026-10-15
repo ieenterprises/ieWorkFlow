@@ -169,6 +169,7 @@ export default function SubscriptionRequestsPage() {
                 description: "Platform settings have been updated successfully.",
             });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({
                 title: "Error Saving Settings",
                 description: error.message,
@@ -182,6 +183,7 @@ export default function SubscriptionRequestsPage() {
             await deleteDoc(doc(db, "subscription_requests", requestId));
             toast({ title: "Request Deleted", variant: "destructive" });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: `Could not delete request: ${error.message}`, variant: "destructive" });
         }
     };
@@ -192,6 +194,7 @@ export default function SubscriptionRequestsPage() {
             toast({ title: "Request Marked as Treated" });
             setReviewRequest(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: `Could not update request: ${error.message}`, variant: "destructive" });
         }
     };
@@ -238,6 +241,7 @@ export default function SubscriptionRequestsPage() {
             toast({ title: "Success", description: "Business subscription updated successfully." });
             setIsManageDialogOpen(false);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: `Failed to update subscription: ${error.message}`, variant: 'destructive' });
         } finally {
             setIsSaving(false);

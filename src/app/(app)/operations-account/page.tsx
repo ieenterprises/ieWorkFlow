@@ -11,7 +11,8 @@ import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal, CheckCircle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,12 +35,14 @@ export default function OperationsAccountPage() {
     const { 
         requests, 
         operationsTransactions, 
+        jobOrders,
         currency, 
         loggedInUser, 
         addOperationsTransaction, 
         deleteOperationsTransaction,
         addRequest,
-        deleteRequest
+        deleteRequest,
+        operationsAccountNotificationCount,
     } = useSettings();
     
     const { toast } = useToast();
@@ -74,25 +77,135 @@ export default function OperationsAccountPage() {
     // Opening Balance State
     const [manualOpeningBalance, setManualOpeningBalance] = useState<number>(0);
 
+    // Helpers to classify requests
+    const isForStockReq = (r: Request) =>
+      r.requestAssociation === "FOR_STOCK" ||
+      (!r.requestAssociation && (r.jobOrderId === "FOR_STOCK" || Boolean(r.isPurchaseForStock)));
+
+    const isFromStockReq = (r: Request) => {
+      if (isForStockReq(r)) return false;
+      return (
+        r.requestAssociation === "FROM_STOCK" ||
+        r.jobOrderId === "FROM_STOCK" ||
+        Boolean(r.isStockRequisition) ||
+        Boolean((r as any).isInitialStockIssue)
+      );
+    };
+
     // 1. Compile all raw transactions
     const allTransactions = useMemo(() => {
-        const expenditures = requests
-            .filter(r => !r.isStockRequisition && r.status !== 'Rejected' && r.paymentStatus && r.paymentStatus !== 'Unpaid')
-            .map(r => {
-                // Calculate actual amount paid rather than total cost
-                const totalPaid = (r.payments || []).reduce((acc, p) => acc + p.amount, 0);
-                return {
+        // A. Debits (Outflows) - ONLY (General Expenses and For Stock) where payments have been made
+        // Exclude all From Stock store issuances (0 expenditure)
+        const expenditures: {
+            id: string;
+            date: string;
+            description: string;
+            debit: number;
+            credit: number;
+            type: 'Request';
+            originalData: Request;
+        }[] = [];
+
+        (requests || []).forEach(r => {
+            // Must not be From Stock store issuance
+            if (isFromStockReq(r)) return;
+            // Must not be Rejected
+            if (r.status === 'Rejected') return;
+            // Must not be excluded from Requisitions / Requests (e.g. Asset Register Only)
+            if (r.excludeFromRequisitions) return;
+
+            // Check if it is an Asset request
+            const isAsset =
+                r.expenseCategoryId === 'MANUAL_ASSET' ||
+                r.expenditureType === 'CAPEX' ||
+                r.expenseCategoryName?.toLowerCase().includes('non-current asset') ||
+                r.expenseCategoryName?.toLowerCase().includes('fixed asset');
+            if (isAsset && r.excludeFromRequisitions) return;
+
+            // Must have been explicitly moved/added to Operations Account
+            if (r.operationsAccountStatus !== 'Added') return;
+
+            // Calculate confirmed paid amount (partial or full)
+            const paymentsList = r.payments || [];
+            const paymentsSum = paymentsList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            let totalPaid = paymentsSum;
+            if (totalPaid === 0) {
+                if (typeof (r as any).amountPaid === 'number' && (r as any).amountPaid > 0) {
+                    totalPaid = (r as any).amountPaid;
+                } else if (r.paymentStatus === 'Fully Paid') {
+                    totalPaid = Number(r.totalCost) || 0;
+                }
+            }
+
+            // Only appear as Debit (Outflow) if company has fully or partly paid
+            if (totalPaid > 0) {
+                const latestPaymentDate = paymentsList.length > 0
+                    ? paymentsList[paymentsList.length - 1].date
+                    : r.date;
+
+                const isFull = r.paymentStatus === 'Fully Paid' || (r.totalCost && totalPaid >= r.totalCost);
+                const statusBadge = isFull ? 'Fully Paid' : 'Part Payment';
+                const associationBadge = isForStockReq(r) ? 'For Stock Restock' : 'General Expense';
+
+                expenditures.push({
                     id: r.id,
-                    date: r.date,
-                    description: r.description || 'Expenditure',
+                    date: latestPaymentDate,
+                    description: `${r.description || associationBadge} (PO #${r.purchaseOrderNumber || r.id.slice(0, 6)}) - ${statusBadge}`,
                     debit: totalPaid,
                     credit: 0,
-                    type: 'Request' as const,
+                    type: 'Request',
                     originalData: r
-                };
-            });
+                });
+            }
+        });
 
-        const manualInflows = operationsTransactions.map(t => ({
+        // B. Credits (Inflows) - Confirmed Client Invoices (where money hit the account)
+        const invoiceInflows: {
+            id: string;
+            date: string;
+            description: string;
+            debit: number;
+            credit: number;
+            type: 'Invoice';
+            originalData: any;
+        }[] = [];
+
+        (jobOrders || []).forEach(jo => {
+            const joTotal = jo.finalCost && jo.finalCost > 0
+                ? jo.finalCost
+                : (jo.items || []).reduce((acc, i) => acc + (Number(i.price) || 0) * (Number(i.quantity) || 1), 0);
+
+            const paymentsList = jo.payments || [];
+            const paymentsSum = paymentsList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+            let confirmedAmount = paymentsSum;
+            if (confirmedAmount === 0 && (jo.paymentStatus === 'Fully Paid' || (jo as any).isTreated === true)) {
+                confirmedAmount = joTotal;
+            }
+
+            // Only include if confirmed money hit the account of the organization
+            if (confirmedAmount > 0) {
+                const latestPaymentDate = paymentsList.length > 0
+                    ? paymentsList[paymentsList.length - 1].date
+                    : (jo.treatedAt || jo.date);
+
+                const isFull = (jo.paymentStatus === 'Fully Paid' || confirmedAmount >= joTotal) && joTotal > 0;
+                const statusLabel = isFull ? 'Fully Paid' : 'Part Payment';
+
+                invoiceInflows.push({
+                    id: `inv_${jo.id}`,
+                    date: latestPaymentDate,
+                    description: `Invoice #${jo.jobOrderNumber || jo.id.slice(0, 6)} - ${jo.customerName} (${statusLabel})`,
+                    debit: 0,
+                    credit: confirmedAmount,
+                    type: 'Invoice',
+                    originalData: jo,
+                });
+            }
+        });
+
+        // C. Credits (Inflows) - Manual Operations Inflows
+        const manualInflows = (operationsTransactions || []).map(t => ({
             id: t.id,
             date: t.date,
             description: t.description,
@@ -102,8 +215,8 @@ export default function OperationsAccountPage() {
             originalData: t
         }));
 
-        return [...expenditures, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    }, [requests, operationsTransactions]);
+        return [...expenditures, ...invoiceInflows, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    }, [requests, jobOrders, operationsTransactions]);
 
     // Function to calculate the actual balance brought forward from history
     const handleBroughtForward = () => {
@@ -168,6 +281,7 @@ export default function OperationsAccountPage() {
             setIsInflowDialogOpen(false);
             setInflowDesc(""); setInflowAmount(0);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: error.message, variant: "destructive" });
         } finally {
             setIsSaving(false);
@@ -201,6 +315,7 @@ export default function OperationsAccountPage() {
             setIsOutflowDialogOpen(false);
             setOutflowDesc(""); setOutflowAmount(0); setOutflowVendor("");
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: error.message, variant: "destructive" });
         } finally {
             setIsSaving(false);
@@ -211,11 +326,18 @@ export default function OperationsAccountPage() {
         try {
             if (row.type === 'Inflow') {
                 await deleteOperationsTransaction(row.id);
+                toast({ title: "Transaction Deleted", variant: "destructive" });
+            } else if (row.type === 'Invoice') {
+                toast({
+                    title: "Invoice Record",
+                    description: "Client invoice payment confirmations are managed from the Accountant Workflow Desk.",
+                });
             } else {
                 await deleteRequest(row.id);
+                toast({ title: "Transaction Deleted", variant: "destructive" });
             }
-            toast({ title: "Transaction Deleted", variant: "destructive" });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: error.message, variant: "destructive" });
         }
     };
@@ -252,6 +374,7 @@ export default function OperationsAccountPage() {
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Export Failed", description: error.message, variant: "destructive" });
         }
     };
@@ -285,6 +408,7 @@ export default function OperationsAccountPage() {
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: error.message, variant: "destructive" });
         } finally {
             setIsGeneratingPdf(false);
@@ -294,7 +418,14 @@ export default function OperationsAccountPage() {
 
     return (
         <div className="space-y-8">
-            <PageHeader title="Operations Account" description="Track account inflows and expenditures for full transparency." />
+            <PageHeader title="Operations Account" description="Track account inflows and expenditures for full transparency.">
+                {operationsAccountNotificationCount > 0 && (
+                    <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Completed requests awaiting ledger posting">
+                        <CheckCircle className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+                        <span>{operationsAccountNotificationCount} Pending Postings</span>
+                    </Badge>
+                )}
+            </PageHeader>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Card className="bg-primary/5 border-primary/20">
@@ -374,17 +505,23 @@ export default function OperationsAccountPage() {
                                     value={manualOpeningBalance}
                                     onChange={(e) => setManualOpeningBalance(parseFloat(e.target.value) || 0)}
                                 />
-                                <Button variant="ghost" size="sm" className="h-7 px-2 text-[10px]" onClick={handleBroughtForward}>
-                                    <ArrowRightLeft className="mr-1 h-3 w-3" /> Brought Fwd
+                                <Button variant="ghost" size="sm" className="h-7 px-2 text-[10px]" onClick={handleBroughtForward} title="Brought Forward">
+                                    <ArrowRightLeft className="mr-0 lg:mr-1 h-3 w-3" /> <span className="hidden lg:inline">Brought Fwd</span>
                                 </Button>
                             </div>
 
                             <Separator orientation="vertical" className="h-8 hidden sm:block" />
 
                             <div className="flex items-center gap-2">
-                                <Button variant="outline" size="sm" onClick={handleExportExcel} className="h-9"><FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel</Button>
-                                <Button size="sm" onClick={() => setIsInflowDialogOpen(true)} className="bg-green-600 hover:bg-green-700 text-white h-9"><ArrowUpCircle className="mr-2 h-4 w-4" /> Add Inflow</Button>
-                                <Button size="sm" onClick={() => setIsOutflowDialogOpen(true)} variant="destructive" className="h-9"><ArrowDownCircle className="mr-2 h-4 w-4" /> Add Outflow</Button>
+                                <Button variant="outline" size="sm" onClick={handleExportExcel} className="h-9" title="Export Excel">
+                                    <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Export Excel</span>
+                                </Button>
+                                <Button size="sm" onClick={() => setIsInflowDialogOpen(true)} className="bg-green-600 hover:bg-green-700 text-white h-9" title="Add Inflow">
+                                    <ArrowUpCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add Inflow</span>
+                                </Button>
+                                <Button size="sm" onClick={() => setIsOutflowDialogOpen(true)} variant="destructive" className="h-9" title="Add Outflow">
+                                    <ArrowDownCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add Outflow</span>
+                                </Button>
                             </div>
                         </div>
                     </div>
@@ -429,15 +566,22 @@ export default function OperationsAccountPage() {
                                                 <DropdownMenuContent align="end">
                                                     {row.type === 'Request' && (
                                                         <DropdownMenuItem onClick={() => handlePrintExpenditure(row.originalData as Request)}>
-                                                            <Printer className="mr-2 h-4 w-4" /> Print Expenditure
+                                                             <Printer className="mr-2 h-4 w-4" /> Print Expenditure
                                                         </DropdownMenuItem>
                                                     )}
-                                                    <DropdownMenuItem
-                                                        className="text-destructive focus:text-destructive"
-                                                        onClick={() => handleDeleteRow(row)}
-                                                    >
-                                                        <Trash2 className="mr-2 h-4 w-4" /> Delete Transaction
-                                                    </DropdownMenuItem>
+                                                    {row.type === 'Invoice' && (
+                                                        <DropdownMenuItem onClick={() => router.push('/accountant-workflow-desk')}>
+                                                            <FileText className="mr-2 h-4 w-4" /> View in Accountant Desk
+                                                        </DropdownMenuItem>
+                                                    )}
+                                                    {row.type !== 'Invoice' && (
+                                                        <DropdownMenuItem
+                                                            className="text-destructive focus:text-destructive"
+                                                            onClick={() => handleDeleteRow(row)}
+                                                        >
+                                                            <Trash2 className="mr-2 h-4 w-4" /> Delete Transaction
+                                                        </DropdownMenuItem>
+                                                    )}
                                                 </DropdownMenuContent>
                                             </DropdownMenu>
                                         </TableCell>

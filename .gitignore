@@ -19,6 +19,10 @@
 # misc
 .DS_Store
 *.pem
+node_storage.json*
+.remote-browser-data/
+scratch/
+public/downloads/*.pdf
 
 # debug
 npm-debug.log*

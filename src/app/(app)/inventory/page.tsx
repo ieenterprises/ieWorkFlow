@@ -19,7 +19,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder } from "lucide-react";
+import { format } from "date-fns";
+import { Switch } from "@/components/ui/switch";
+import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { FileManagerPickerModal, SelectedFileReference } from "@/components/file-manager-picker-modal";
+import { AddMultipleInventoryItemsDialog } from "@/components/add-multiple-inventory-items-dialog";
+import { StockInAndIssueDialog } from "@/components/stock-in-and-issue-dialog";
+import { MonthlyStockUsageAuditModal } from "@/components/monthly-stock-usage-audit-modal";
+import { InventoryImportModal, downloadInventoryTemplate, exportInventoryToCSV } from "@/components/inventory-import-modal";
+import { generatePurchaseOrderNumber } from "@/lib/numbering";
+import { hasActionPermission } from "@/lib/permissions";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,7 +62,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { InventoryItem, InventoryCategory, Request, RequestItem, DocumentReference } from "@/lib/types";
+import { InventoryItem, InventoryCategory, Request, RequestItem, DocumentReference, PaymentStatus, Payment, Supplier } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -64,6 +75,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
 import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 import { cn } from "@/lib/utils";
@@ -97,6 +109,7 @@ const InventoryTable = ({
     onPreviewInvoice,
     onPreviewImage,
     onPreview,
+    onGenerateRestock,
     isOutOfStock 
 }: { 
     items: InventoryItem[], 
@@ -110,6 +123,7 @@ const InventoryTable = ({
     onPreviewInvoice: (item: InventoryItem) => void,
     onPreviewImage: (item: InventoryItem) => void,
     onPreview: (item: InventoryItem) => void,
+    onGenerateRestock?: (item: InventoryItem) => void,
     isOutOfStock?: boolean;
 }) => {
     
@@ -159,7 +173,19 @@ const InventoryTable = ({
                     </TableCell>
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
-                    <TableCell className="text-right">{item.quantity}</TableCell>
+                    <TableCell className="text-right">
+                        {item.quantity < 0 ? (
+                            <Badge variant="destructive" className="bg-rose-600 text-white font-mono font-bold text-xs">
+                                Deficit: {item.quantity}
+                            </Badge>
+                        ) : item.quantity === 0 ? (
+                            <Badge variant="outline" className="border-rose-300 text-rose-700 bg-rose-50 text-[11px]">
+                                0 in stock
+                            </Badge>
+                        ) : (
+                            <span className="font-semibold">{item.quantity}</span>
+                        )}
+                    </TableCell>
                     <TableCell>
                         {item.invoicePath ? (
                              <Button variant="outline" size="sm" onClick={() => onPreviewInvoice(item)}>
@@ -169,7 +195,11 @@ const InventoryTable = ({
                             <span className="text-xs text-muted-foreground">N/A</span>
                         )}
                     </TableCell>
-                    <TableCell className="text-right">{currency}{(item.price * item.quantity).toFixed(2)}</TableCell>
+                    <TableCell className="text-right">
+                        <span className={cn(item.quantity < 0 && "text-rose-600 font-semibold")}>
+                            {currency}{(item.price * item.quantity).toFixed(2)}
+                        </span>
+                    </TableCell>
                     <TableCell className="text-right">
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -181,15 +211,16 @@ const InventoryTable = ({
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                         <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEdit(item, 'edit')}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                        {!isOutOfStock && (
-                            <>
-                                <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => onPreview(item)}>
-                                    <Eye className="mr-2 h-4 w-4" /> Preview Item
-                                </DropdownMenuItem>
-                            </>
+                        {onGenerateRestock && (
+                            <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
+                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
+                            </DropdownMenuItem>
                         )}
+                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onPreview(item)}>
+                            <Eye className="mr-2 h-4 w-4" /> Preview Item
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
                         </DropdownMenuContent>
@@ -204,6 +235,294 @@ const InventoryTable = ({
         </Table>
     </div>
 )};
+
+const InventoryGrid = ({ 
+    items, 
+    currency, 
+    categories = [],
+    selectedItems,
+    onSelectionChange,
+    onEdit, 
+    onDelete, 
+    onMove,
+    onMoveToRequisition,
+    onPreviewInvoice,
+    onPreviewImage,
+    onPreview,
+    onGenerateRestock,
+    isOutOfStock 
+}: { 
+    items: InventoryItem[], 
+    currency: string, 
+    categories?: InventoryCategory[],
+    selectedItems: Set<string>,
+    onSelectionChange: (id: string, isSelected: boolean) => void,
+    onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
+    onDelete: (id: string) => void, 
+    onMove: (item: InventoryItem) => void,
+    onMoveToRequisition: (item: InventoryItem) => void,
+    onPreviewInvoice: (item: InventoryItem) => void,
+    onPreviewImage: (item: InventoryItem) => void,
+    onPreview: (item: InventoryItem) => void,
+    onGenerateRestock?: (item: InventoryItem) => void,
+    isOutOfStock?: boolean;
+}) => {
+    const isAllSelected = items.length > 0 && items.every(item => selectedItems.has(item.id));
+    
+    const handleSelectAll = (isChecked: boolean) => {
+        items.forEach(item => onSelectionChange(item.id, isChecked));
+    };
+
+    if (items.length === 0) {
+        return (
+            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground border rounded-xl bg-muted/10">
+                <Package className="h-10 w-10 text-muted-foreground/50 mb-2" />
+                <p className="font-semibold text-foreground">No items in this category.</p>
+                <p className="text-xs text-muted-foreground mt-1 max-w-sm">No items matching your search or active filter were found.</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-3">
+            {/* Grid Select-All Bar */}
+            <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-muted/40 border text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                    <Checkbox
+                        id={`grid-select-all-${isOutOfStock ? 'out' : 'in'}`}
+                        checked={isAllSelected}
+                        onCheckedChange={(val) => handleSelectAll(Boolean(val))}
+                        aria-label="Select all items in grid"
+                    />
+                    <label 
+                        htmlFor={`grid-select-all-${isOutOfStock ? 'out' : 'in'}`}
+                        className="cursor-pointer font-medium select-none text-foreground"
+                    >
+                        Select All in Category ({items.length} {items.length === 1 ? 'item' : 'items'})
+                    </label>
+                </div>
+                {selectedItems.size > 0 && (
+                    <span className="font-semibold text-primary">
+                        {items.filter(i => selectedItems.has(i.id)).length} selected
+                    </span>
+                )}
+            </div>
+
+            {/* Product Cards Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+                {items.map((item) => {
+                    const isSelected = selectedItems.has(item.id);
+                    const cat = categories.find(c => c.id === item.inventoryCategoryId);
+                    const totalVal = item.price * item.quantity;
+
+                    return (
+                        <div
+                            key={item.id}
+                            className={cn(
+                                "group relative flex flex-col justify-between p-4 rounded-xl border bg-card text-card-foreground shadow-xs transition-all duration-200 hover:shadow-md",
+                                isSelected
+                                    ? "border-primary ring-2 ring-primary/20 bg-primary/[0.02]"
+                                    : "border-border hover:border-primary/40",
+                                isOutOfStock && "opacity-85 bg-muted/20"
+                            )}
+                        >
+                            <div>
+                                {/* Top Row: Checkbox, Category Badge, Stock Status */}
+                                <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <Checkbox
+                                            checked={isSelected}
+                                            onCheckedChange={(checked) => onSelectionChange(item.id, Boolean(checked))}
+                                            aria-label={`Select ${item.name}`}
+                                        />
+                                        <span className="text-[11px] font-medium text-muted-foreground truncate max-w-[110px] bg-muted/60 px-2 py-0.5 rounded-md">
+                                            {cat?.name || "General"}
+                                        </span>
+                                    </div>
+                                    <Badge
+                                        variant="outline"
+                                        className={cn(
+                                            "text-[10px] font-semibold border-0 px-2 py-0.5 shrink-0",
+                                            item.quantity > 5
+                                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                : item.quantity > 0
+                                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                                : item.quantity < 0
+                                                ? "bg-rose-600 text-white font-bold"
+                                                : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                                        )}
+                                    >
+                                        {item.quantity > 0 ? `${item.quantity} in stock` : item.quantity < 0 ? `Deficit: ${item.quantity} (Needs Restock)` : "Out of stock (0)"}
+                                    </Badge>
+                                </div>
+
+                                {/* Thumbnail Area */}
+                                <div
+                                    onClick={() => item.imageUrl ? onPreviewImage(item) : onPreview(item)}
+                                    className="h-36 w-full rounded-lg bg-muted/40 border flex items-center justify-center overflow-hidden mb-3 relative group-hover:bg-muted/60 transition-colors cursor-pointer"
+                                    title="Click to view image"
+                                >
+                                    {item.imageUrl ? (
+                                        <img
+                                            src={item.imageUrl}
+                                            alt={item.name}
+                                            className="h-full w-full object-contain p-2 group-hover:scale-105 transition-transform duration-200"
+                                        />
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center text-muted-foreground/60">
+                                            <Package className="h-10 w-10 stroke-[1.5] mb-1" />
+                                            <span className="text-[10px] text-muted-foreground font-medium">No Image</span>
+                                        </div>
+                                    )}
+
+                                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                                        <div className="bg-background/90 text-foreground text-[11px] font-medium px-2.5 py-1 rounded-md shadow-xs flex items-center gap-1.5 backdrop-blur-xs">
+                                            <Eye className="h-3.5 w-3.5" /> Preview
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Item Name */}
+                                <h4
+                                    className="text-sm font-semibold text-foreground leading-snug line-clamp-2 min-h-[2.5rem] group-hover:text-primary transition-colors cursor-pointer"
+                                    onClick={() => onPreview(item)}
+                                    title={item.name}
+                                >
+                                    {item.name}
+                                </h4>
+
+                                {/* Price & Stock Stats */}
+                                <div className="mt-2.5 pt-2 border-t space-y-1.5 text-xs">
+                                    <div className="flex justify-between items-center text-muted-foreground">
+                                        <span>Unit Price:</span>
+                                        <span className="font-bold text-foreground">
+                                            {currency}{item.price.toFixed(2)}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-muted-foreground">
+                                        <span>Quantity:</span>
+                                        <span className={cn(
+                                            "font-semibold",
+                                            item.quantity < 0 ? "text-rose-600 font-bold" : item.quantity === 0 ? "text-amber-600 font-semibold" : "text-foreground"
+                                        )}>
+                                            {item.quantity < 0 ? `Deficit: ${item.quantity}` : `${item.quantity} units`}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-muted-foreground">
+                                        <span>Total Value:</span>
+                                        <span className="font-bold text-primary">
+                                            {currency}{totalVal.toFixed(2)}
+                                        </span>
+                                    </div>
+                                    {item.invoicePath && (
+                                        <div className="flex justify-between items-center pt-1 border-t text-muted-foreground">
+                                            <span className="text-[11px]">Invoice:</span>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-6 px-1.5 text-[11px] text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 gap-1"
+                                                onClick={() => onPreviewInvoice(item)}
+                                            >
+                                                <FileIcon className="h-3 w-3" /> View
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Card Footer Actions */}
+                            <div className="pt-3 border-t mt-3 flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1">
+                                    {item.quantity <= 0 ? (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 px-2 text-xs gap-1 border-blue-300 text-blue-700 bg-blue-50/50 hover:bg-blue-100 dark:bg-blue-950/30 font-semibold"
+                                            onClick={() => onGenerateRestock ? onGenerateRestock(item) : onEdit(item, 'add-stock')}
+                                            title="Generate Restock Requisition"
+                                        >
+                                            <PackagePlus className="h-3.5 w-3.5 text-blue-600" />
+                                            <span>Restock</span>
+                                        </Button>
+                                    ) : (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 px-2 text-xs gap-1 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300 dark:hover:bg-emerald-950/30"
+                                            onClick={() => onEdit(item, 'add-stock')}
+                                            title="Add stock"
+                                        >
+                                            <PackagePlus className="h-3.5 w-3.5" />
+                                            <span>Stock</span>
+                                        </Button>
+                                    )}
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 px-2 text-xs gap-1 hover:bg-primary/5 hover:text-primary"
+                                        onClick={() => onEdit(item, 'edit')}
+                                        title="Edit item"
+                                    >
+                                        <Edit className="h-3.5 w-3.5" />
+                                        <span>Edit</span>
+                                    </Button>
+                                </div>
+
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button aria-haspopup="true" size="icon" variant="ghost" className="h-8 w-8">
+                                            <MoreHorizontal className="h-4 w-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                        <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}>
+                                            <PackagePlus className="mr-2 h-4 w-4" /> Add Stock
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => onEdit(item, 'edit')}>
+                                            <Edit className="mr-2 h-4 w-4" /> Edit
+                                        </DropdownMenuItem>
+                                        {onGenerateRestock && (
+                                            <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
+                                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuItem onClick={() => onMove(item)}>
+                                            <Package className="mr-2 h-4 w-4" /> Move Category
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}>
+                                            <Send className="mr-2 h-4 w-4"/> Move to Requisition
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => onPreview(item)}>
+                                            <Eye className="mr-2 h-4 w-4" /> Preview Item
+                                        </DropdownMenuItem>
+                                        {item.invoicePath && (
+                                            <DropdownMenuItem onClick={() => onPreviewInvoice(item)}>
+                                                <FileIcon className="mr-2 h-4 w-4" /> View Invoice
+                                            </DropdownMenuItem>
+                                        )}
+                                        {item.imageUrl && (
+                                            <DropdownMenuItem onClick={() => onPreviewImage(item)}>
+                                                <ImageIcon className="mr-2 h-4 w-4" /> View Image
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem className="text-destructive" onClick={() => onDelete(item.id)}>
+                                            <Trash2 className="mr-2 h-4 w-4" /> Delete
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
 
 
 const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: string }) => {
@@ -238,9 +557,13 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem, jobOrders } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem, jobOrders, users, suppliers, expenseCategories, paymentTypes, addSupplier, departments } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+  const [isAddMultipleItemsOpen, setIsAddMultipleItemsOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
+
+  const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
+  const canManageInventory = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_INVENTORY', userRole), [loggedInUser, userRole]);
   
   const [editingItem, setEditingItem] = useState<Partial<InventoryItem>>(EMPTY_INVENTORY_ITEM);
   const [originalItem, setOriginalItem] = useState<InventoryItem | null>(null);
@@ -268,6 +591,23 @@ export default function InventoryPage() {
 
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("inventory_view_mode");
+      if (saved === "grid" || saved === "list") {
+        setViewMode(saved as "grid" | "list");
+      }
+    } catch {}
+  }, []);
+
+  const handleSetViewMode = (mode: "grid" | "list") => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem("inventory_view_mode", mode);
+    } catch {}
+  };
   const { toast } = useToast();
   
   const [isSaving, setIsSaving] = useState(false);
@@ -281,9 +621,6 @@ export default function InventoryPage() {
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadContext, setUploadContext] = useState<{ item: MovingItem, requisition: Request } | null>(null);
 
-  const [isMoveToReqDialogOpen, setIsMoveToReqDialogOpen] = useState(false);
-  const [itemToMoveToReq, setItemToMoveToReq] = useState<InventoryItem | null>(null);
-  const [requisitionQuantity, setRequisitionQuantity] = useState(1);
 
   const [isItemPreviewDialogOpen, setIsItemPreviewDialogOpen] = useState(false);
   const [itemToPreview, setItemToPreview] = useState<InventoryItem | null>(null);
@@ -295,12 +632,95 @@ export default function InventoryPage() {
   const [isCameraCaptureOpen, setIsCameraCaptureOpen] = useState(false);
   const [cameraCaptureTarget, setCameraCaptureTarget] = useState<'image' | 'invoice' | null>(null);
 
+  const [isFmPickerOpen, setIsFmPickerOpen] = useState(false);
+  const [fmPickerTarget, setFmPickerTarget] = useState<'image' | 'invoice' | null>(null);
+
+  const handleFmFileConfirm = (selectedFiles: SelectedFileReference[]) => {
+    if (selectedFiles.length === 0) return;
+    const file = selectedFiles[0];
+
+    if (fmPickerTarget === 'invoice') {
+      if (itemToPreview) {
+        setItemToPreview(prev => prev ? { ...prev, invoicePath: file.path } : null);
+      } else {
+        setEditingItem(prev => ({ ...prev, invoicePath: file.path }));
+      }
+      toast({ title: "Invoice Linked", description: `Linked "${file.name}" from File Manager.` });
+    } else if (fmPickerTarget === 'image') {
+      if (itemToPreview) {
+        setItemToPreview(prev => prev ? { ...prev, imageUrl: file.url } : null);
+      } else {
+        setEditingItem(prev => ({ ...prev, imageUrl: file.url }));
+      }
+      toast({ title: "Image Linked", description: `Linked "${file.name}" from File Manager.` });
+    }
+    setIsFmPickerOpen(false);
+    setFmPickerTarget(null);
+  };
+
+  // Requisition Creation State (from inventory items)
+  const [isCreateRequisitionDialogOpen, setIsCreateRequisitionDialogOpen] = useState(false);
+  const [requisitionFormData, setRequisitionFormData] = useState<Partial<Request> | null>(null);
+  const [reqApprovalMode, setReqApprovalMode] = useState<"ALREADY_APPROVED" | "PENDING_APPROVAL">("PENDING_APPROVAL");
+  const [reqApprovedById, setReqApprovedById] = useState<string>("");
+  const [reqIsDirectAmount, setReqIsDirectAmount] = useState<boolean>(false);
+  const [reqVendorPopoverOpen, setReqVendorPopoverOpen] = useState(false);
+  const [reqVendorSearch, setReqVendorSearch] = useState("");
+  const [reqJobOrderPopoverOpen, setReqJobOrderPopoverOpen] = useState(false);
+  const [reqAssignToPopoverOpen, setReqAssignToPopoverOpen] = useState(false);
+  const [isReqPosOpen, setIsReqPosOpen] = useState(false);
+  const [isReqUploadDialogOpen, setIsReqUploadDialogOpen] = useState(false);
+  const [isReqNewVendorDialogOpen, setIsReqNewVendorDialogOpen] = useState(false);
+  const [newVendorName, setNewVendorName] = useState("");
+
+  // Add/Edit item dialog in requisition
+  const [isReqItemDialogOpen, setIsReqItemDialogOpen] = useState(false);
+  const [editingReqItem, setEditingReqItem] = useState<RequestItem | null>(null);
+  const [isReqItemManual, setIsReqItemManual] = useState(true);
+  const [reqItemInventoryPopover, setReqItemInventoryPopover] = useState(false);
+  const [reqItemInventorySearch, setReqItemInventorySearch] = useState("");
+
   // New states for multi-move to requisition
   const [isMultiMoveToReqDialogOpen, setIsMultiMoveToReqDialogOpen] = useState(false);
   const [itemsToMoveToReq, setItemsToMoveToReq] = useState<InventoryItem[]>([]);
   const [requisitionQuantities, setRequisitionQuantities] = useState<Record<string, number>>({});
   const [multiReqDescription, setMultiReqDescription] = useState('');
   const [multiReqJobId, setMultiReqJobId] = useState<string>('none');
+
+  const [isStockInAndIssueOpen, setIsStockInAndIssueOpen] = useState(false);
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+  const handleExportAllInventory = () => {
+    if (inventory.length === 0) {
+      toast({
+        title: "No Inventory to Export",
+        description: "Your inventory list is currently empty.",
+      });
+      return;
+    }
+    exportInventoryToCSV(inventory, inventoryCategories);
+    toast({
+      title: "Inventory Exported",
+      description: `Exported ${inventory.length} item(s) to CSV.`,
+    });
+  };
+
+  const handleExportSelectedInventory = () => {
+    const selected = inventory.filter((item) => selectedItems.has(item.id));
+    if (selected.length === 0) {
+      toast({
+        title: "No Items Selected",
+        description: "Please select at least one item to export.",
+      });
+      return;
+    }
+    exportInventoryToCSV(selected, inventoryCategories);
+    toast({
+      title: "Selected Items Exported",
+      description: `Exported ${selected.length} selected item(s) to CSV.`,
+    });
+  };
 
 
   useEffect(() => {
@@ -320,7 +740,7 @@ export default function InventoryPage() {
 
   const requisitionsAwaitingStocking = useMemo(() => {
     return requests
-      .filter(req => req.isPurchaseForStock && !req.isMovedToInventory)
+      .filter(req => (req.requestAssociation === 'FOR_STOCK' || req.isPurchaseForStock) && !req.isMovedToInventory)
       .map(req => {
         const updatedItems = req.items.map(item => ({
           ...item,
@@ -336,6 +756,88 @@ export default function InventoryPage() {
 
   const inStockItems = useMemo(() => inventory.filter(item => item.quantity > 0), [inventory]);
   const outOfStockItems = useMemo(() => inventory.filter(item => item.quantity <= 0), [inventory]);
+  const deficitItems = useMemo(() => inventory.filter(item => item.quantity < 0), [inventory]);
+
+  const handleGenerateRestockForItem = async (item: InventoryItem) => {
+    if (!loggedInUser) return;
+    const defQty = item.quantity < 0 ? Math.abs(item.quantity) : 1;
+    const nextPoNumber = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
+    
+    const newItem: RequestItem = {
+      id: `item_${Date.now()}`,
+      name: item.name,
+      quantity: defQty,
+      price: item.price || 0,
+      inventoryItemId: item.id,
+    };
+
+    const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+      requestedById: loggedInUser.id,
+      purchaseOrderNumber: nextPoNumber,
+      date: new Date().toISOString(),
+      status: 'Pending',
+      paymentStatus: 'Unpaid',
+      payments: [],
+      requestAssociation: 'FOR_STOCK',
+      isPurchaseForStock: true,
+      jobOrderId: '',
+      items: [newItem],
+      totalCost: defQty * (item.price || 0),
+      description: `Restock Requisition for ${item.name}${item.quantity < 0 ? ` (Warehouse Deficit: ${item.quantity})` : ''}`,
+    };
+
+    try {
+      await addRequest(requisitionData);
+      toast({
+        title: "Restock Requisition Created",
+        description: `Requisition for ${defQty} unit(s) of "${item.name}" has been generated as "For Stock".`,
+      });
+    } catch (error: any) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleGenerateBulkRestockForDeficits = async () => {
+    const deficits = inventory.filter(i => i.quantity < 0);
+    if (deficits.length === 0) {
+      toast({ title: "No Deficits Found", description: "There are currently no items in negative stock." });
+      return;
+    }
+    const nextPoNumber = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
+    const reqItems: RequestItem[] = deficits.map(item => ({
+      id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      name: item.name,
+      quantity: Math.abs(item.quantity),
+      price: item.price || 0,
+      inventoryItemId: item.id,
+    }));
+
+    const totalCost = reqItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
+    const requisitionData: Omit<Request, 'id' | 'businessId'> = {
+      requestedById: loggedInUser!.id,
+      purchaseOrderNumber: nextPoNumber,
+      date: new Date().toISOString(),
+      status: 'Pending',
+      paymentStatus: 'Unpaid',
+      payments: [],
+      requestAssociation: 'FOR_STOCK',
+      isPurchaseForStock: true,
+      jobOrderId: '',
+      items: reqItems,
+      totalCost,
+      description: `Deficit Clearance Restock Requisition (${deficits.length} items in warehouse deficit)`,
+    };
+
+    try {
+      await addRequest(requisitionData);
+      toast({
+        title: "Bulk Restock Requisition Created",
+        description: `Generated restock order for all ${deficits.length} deficit items totaling ${currency}${totalCost.toFixed(2)}.`,
+      });
+    } catch (error: any) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    }
+  };
 
   const filteredInStockItems = useMemo(() => {
     return inStockItems.filter(item => 
@@ -374,6 +876,7 @@ export default function InventoryPage() {
       await moveRequisitionToInventory(requisitionToMove, movingItems);
       toast({ title: "Inventory Updated", description: "Requisition items have been moved to inventory." });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error", description: `Could not move items to inventory: ${error.message}`, variant: "destructive" });
     } finally {
       setIsSaving(false);
@@ -441,6 +944,14 @@ export default function InventoryPage() {
   };
 
   const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new') => {
+    if (!canManageInventory) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to manage inventory items.",
+        variant: "destructive",
+      });
+      return;
+    }
     setDialogMode(mode);
 
     if (mode === 'new') {
@@ -460,6 +971,14 @@ export default function InventoryPage() {
   };
   
   const handleOpenCategoryDialog = (category: Partial<InventoryCategory> | null) => {
+    if (!canManageInventory) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to manage inventory categories.",
+        variant: "destructive",
+      });
+      return;
+    }
     setEditingCategory(category || { name: "" });
     setIsCategoryDialogOpen(true);
   };
@@ -539,6 +1058,7 @@ export default function InventoryPage() {
 
         setIsItemDialogOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error saving item", description: error.message, variant: "destructive" });
     } finally {
         setIsSaving(false);
@@ -548,10 +1068,19 @@ export default function InventoryPage() {
 
 
   const handleDeleteItem = async (itemId: string) => {
+    if (!canManageInventory) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to delete inventory items.",
+        variant: "destructive",
+      });
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'inventory', itemId));
       toast({ title: "Item Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error deleting item", description: error.message, variant: "destructive" });
     }
   };
@@ -570,6 +1099,7 @@ export default function InventoryPage() {
         toast({ title: `${idsToDelete.length} item(s) deleted`, variant: "destructive" });
         setSelectedItems(new Set());
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error deleting items", description: error.message, variant: "destructive" });
     }
   };
@@ -586,6 +1116,7 @@ export default function InventoryPage() {
         }
         setIsCategoryDialogOpen(false);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error saving category", description: error.message, variant: "destructive" });
     }
   };
@@ -624,6 +1155,7 @@ export default function InventoryPage() {
       setIsMoveItemDialogOpen(false);
       setItemToMove(null);
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: 'Error moving item', description: error.message, variant: 'destructive' });
     }
   };
@@ -648,6 +1180,7 @@ export default function InventoryPage() {
           });
           setIsPreviewDialogOpen(true);
       } catch (error: any) {
+            console.error("Application error:", error);
           toast({ variant: 'destructive', title: 'Error loading invoice', description: error.message });
       }
   };
@@ -713,6 +1246,7 @@ export default function InventoryPage() {
             toast({ title: "Item Updated" });
             setIsItemPreviewDialogOpen(false);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Update Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsUpdatingPreview(false);
@@ -751,6 +1285,7 @@ export default function InventoryPage() {
                 await uploadFile(loggedInUser.businessId, `inventory_invoices/${item.id}`, invoiceFile, () => {}); // No progress tracking for now in batch
                 newInvoicePath = invoiceFilePath;
             } catch (error) {
+                  console.error("Application error:", error);
                  toast({ title: `Invoice Upload Failed`, description: `Could not upload invoice for ${item.name}.`, variant: "destructive" });
                  // Continue to update stock even if invoice fails
             }
@@ -783,7 +1318,9 @@ export default function InventoryPage() {
             status: 'Pending',
             items: requisitionItems,
             totalCost: totalCost,
-            description: `Auto-generated for multiple stock update`
+            description: `Auto-generated for multiple stock update`,
+            paymentStatus: 'Unpaid',
+            payments: [],
         };
         const newReqRef = doc(collection(db, 'requests'));
         batch.set(newReqRef, {...requisitionData, businessId: loggedInUser.businessId });
@@ -799,137 +1336,295 @@ export default function InventoryPage() {
         setMultiUpdateTotalPrices({});
         setMultiUpdateInvoices({});
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error updating stock", description: error.message, variant: "destructive" });
     } finally {
         setIsSaving(false);
     }
   };
 
-  const handleOpenMoveToRequisitionDialog = (item: InventoryItem) => {
-    setItemToMoveToReq(item);
-    setRequisitionQuantity(1);
-    setIsMoveToReqDialogOpen(true);
-  };
-  
-  const handleConfirmMoveToRequisition = async () => {
-    if (!itemToMoveToReq || requisitionQuantity <= 0 || !loggedInUser) {
-        toast({ variant: 'destructive', title: 'Invalid Quantity', description: 'Please enter a valid quantity to requisition.' });
-        return;
-    }
-    
-    setIsSaving(true);
-    try {
-        const requisitionItem: RequestItem = {
-            id: `item_${Date.now()}`,
-            name: itemToMoveToReq.name,
-            quantity: requisitionQuantity,
-            price: itemToMoveToReq.price,
-            inventoryItemId: null, // Critical: This makes it a purchase
-        };
+  const handleOpenCreateRequisition = (itemsToUse?: InventoryItem[]) => {
+    const selected = itemsToUse && itemsToUse.length > 0
+      ? itemsToUse
+      : inventory.filter(item => selectedItems.has(item.id));
 
-        const requisitionData: Omit<Request, 'id' | 'businessId'> & { isMovedFromStock?: boolean } = {
-            requestedById: loggedInUser.id,
-            date: new Date().toISOString(),
-            status: 'Pending',
-            items: [requisitionItem],
-            totalCost: requisitionQuantity * itemToMoveToReq.price,
-            description: `Purchase record for existing stock: ${itemToMoveToReq.name}`,
-            isStockRequisition: false,
-            isMovedFromStock: true, // Add this flag
-        };
+    const reqItems: RequestItem[] = selected.map(item => ({
+      id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      name: item.name,
+      quantity: 1,
+      price: item.price || 0,
+      inventoryItemId: item.id,
+    }));
 
-        await addRequest(requisitionData);
-        toast({ title: 'Requisition Created', description: `A purchase record for ${requisitionQuantity} of ${itemToMoveToReq.name} has been created.`});
+    const totalCost = reqItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
 
-        setIsMoveToReqDialogOpen(false);
-        setItemToMoveToReq(null);
-    } catch (error: any) {
-        toast({ title: 'Error', description: `Could not create requisition: ${error.message}`, variant: 'destructive'});
-    } finally {
-        setIsSaving(false);
-    }
-  };
-  
-  const handleOpenMultiMoveToReqDialog = () => {
-    const selected = inStockItems.filter(item => selectedItems.has(item.id));
-    if (selected.length === 0) {
-        toast({ title: "No items selected", description: "Please select one or more items from the stock table.", variant: "destructive" });
-        return;
-    }
-    setItemsToMoveToReq(selected);
-    const initialQuantities: Record<string, number> = {};
-    selected.forEach(item => {
-        initialQuantities[item.id] = 1;
+    setRequisitionFormData({
+      purchaseOrderNumber: generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests }),
+      date: new Date().toISOString(),
+      requestedById: loggedInUser?.id || "",
+      assignedToIds: [],
+      requestAssociation: "FOR_STOCK",
+      jobOrderId: "",
+      vendorName: "",
+      vendorId: "",
+      vendorAddress: "",
+      expenseCategoryId: "",
+      description: selected.length > 0 ? `Restock requisition for ${selected.length} stock item(s): ${selected.map(i => i.name).slice(0, 3).join(', ')}${selected.length > 3 ? '...' : ''}` : "",
+      items: reqItems,
+      totalCost,
+      paymentStatus: "Unpaid",
+      payments: [],
+      requestDocuments: [],
+      status: "Pending",
     });
-    setRequisitionQuantities(initialQuantities);
-    setMultiReqDescription(`Requisition for ${selected.length} item(s)`);
-    setMultiReqJobId('none');
-    setIsMultiMoveToReqDialogOpen(true);
+
+    setReqApprovalMode("PENDING_APPROVAL");
+    setReqApprovedById("");
+    setReqIsDirectAmount(false);
+    setIsCreateRequisitionDialogOpen(true);
   };
-  
-  const handleConfirmMultiMoveToRequisition = async () => {
-    if (itemsToMoveToReq.length === 0 || !loggedInUser) {
-        toast({ variant: 'destructive', title: 'Invalid Selection', description: 'No items selected to requisition.' });
+
+  const handleOpenMoveToRequisitionDialog = (item: InventoryItem) => {
+    handleOpenCreateRequisition([item]);
+  };
+
+  const handleOpenMultiMoveToReqDialog = () => {
+    handleOpenCreateRequisition();
+  };
+
+  const handleConfirmReqPosPicks = (picks: SelectedInventoryPick[]) => {
+    if (!requisitionFormData) return;
+    const isFromStock = requisitionFormData.requestAssociation === 'FROM_STOCK';
+    const existing = [...(requisitionFormData.items || [])];
+    picks.forEach((pick) => {
+      const newItem: RequestItem = {
+        id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: pick.name,
+        quantity: pick.quantity,
+        price: isFromStock ? 0 : pick.price,
+        inventoryItemId: pick.inventoryItemId,
+      };
+      const idx = existing.findIndex((m) => m.inventoryItemId && m.inventoryItemId === newItem.inventoryItemId);
+      if (idx > -1) {
+        existing[idx] = {
+          ...existing[idx],
+          quantity: existing[idx].quantity + newItem.quantity,
+          price: isFromStock ? 0 : (newItem.price || existing[idx].price || 0),
+        };
+      } else {
+        existing.push(newItem);
+      }
+    });
+    const newTotal = isFromStock ? 0 : existing.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    setRequisitionFormData((prev) => ({
+      ...prev!,
+      items: existing,
+      totalCost: newTotal,
+    }));
+    setIsReqPosOpen(false);
+    toast({
+      title: isFromStock ? "Inventory Stock Selected" : "Restock Items Added",
+      description: `Added ${picks.length} item(s) to requisition.`,
+    });
+  };
+
+  const handleOpenReqItemDialog = (item: RequestItem | null) => {
+    if (item) {
+      setEditingReqItem({ ...item });
+      setIsReqItemManual(!item.inventoryItemId);
+    } else {
+      setEditingReqItem({
+        id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: "",
+        quantity: 1,
+        price: 0,
+        inventoryItemId: null,
+      });
+      setIsReqItemManual(true);
+    }
+    setIsReqItemDialogOpen(true);
+  };
+
+  const handleSaveReqItem = () => {
+    if (!editingReqItem || !editingReqItem.name.trim()) {
+      toast({ title: "Name required", description: "Please enter an item name.", variant: "destructive" });
+      return;
+    }
+    setRequisitionFormData((prev) => {
+      const existing = [...(prev?.items || [])];
+      const idx = existing.findIndex((i) => i.id === editingReqItem.id);
+      if (idx > -1) {
+        existing[idx] = editingReqItem;
+      } else {
+        existing.push(editingReqItem);
+      }
+      return { ...prev!, items: existing };
+    });
+    setIsReqItemDialogOpen(false);
+    setEditingReqItem(null);
+  };
+
+  const handleDeleteReqItem = (itemId: string) => {
+    setRequisitionFormData((prev) => ({
+      ...prev!,
+      items: (prev?.items || []).filter((i) => i.id !== itemId),
+    }));
+  };
+
+  const handleAddReqPayment = () => {
+    if (!requisitionFormData) return;
+    const newPayment: Payment = {
+      id: `pay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      amount: 0,
+      date: new Date().toISOString(),
+      method: paymentTypes?.[0]?.name || "Cash",
+    };
+    setRequisitionFormData((prev) => ({
+      ...prev!,
+      payments: [...(prev?.payments || []), newPayment],
+    }));
+  };
+
+  const handleReqPaymentChange = (paymentId: string, field: "amount" | "date" | "method", value: string | number) => {
+    setRequisitionFormData((prev) => {
+      const updated = (prev?.payments || []).map((p) => {
+        if (p.id === paymentId) {
+          return { ...p, [field]: value };
+        }
+        return p;
+      });
+      return { ...prev!, payments: updated };
+    });
+  };
+
+  const handleRemoveReqPayment = (paymentId: string) => {
+    setRequisitionFormData((prev) => ({
+      ...prev!,
+      payments: (prev?.payments || []).filter((p) => p.id !== paymentId),
+    }));
+  };
+
+  const handleReqDocumentUploadComplete = (uploadedPaths: DocumentReference[]) => {
+    setRequisitionFormData((prev) => ({
+      ...prev!,
+      requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths],
+    }));
+  };
+
+  const handleSaveRequisitionForm = async () => {
+    if (!requisitionFormData || !loggedInUser) return;
+
+    let finalItems: RequestItem[] = requisitionFormData.items || [];
+    let finalTotalCost: number;
+
+    const isForStock = requisitionFormData.requestAssociation === "FOR_STOCK";
+    const isFromStock = requisitionFormData.requestAssociation === "FROM_STOCK";
+
+    if (isFromStock) {
+      if (finalItems.length === 0) {
+        toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
         return;
+      }
+      finalTotalCost = 0;
+      finalItems = finalItems.map((it) => ({ ...it, price: 0 }));
+    } else if (reqIsDirectAmount) {
+      finalTotalCost = requisitionFormData.totalCost || 0;
+      finalItems = [
+        {
+          id: `item_${Date.now()}`,
+          name: requisitionFormData.description || "General Expenditure",
+          quantity: 1,
+          price: finalTotalCost,
+          inventoryItemId: null,
+        },
+      ];
+    } else {
+      if (finalItems.length === 0) {
+        toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
+        return;
+      }
+      finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
     }
 
-    if (!multiReqDescription) {
-        toast({ variant: 'destructive', title: 'Description Required', description: 'Please provide a description for the requisition.' });
-        return;
+    const totalPaid = (requisitionFormData.payments || []).reduce((acc, p) => acc + (p.amount || 0), 0);
+    let finalPaymentStatus: PaymentStatus = requisitionFormData.paymentStatus || "Unpaid";
+    if (finalTotalCost > 0 && totalPaid >= finalTotalCost) {
+      finalPaymentStatus = "Fully Paid";
+    } else if (totalPaid > 0) {
+      finalPaymentStatus = "Partially Paid";
+    } else {
+      finalPaymentStatus = requisitionFormData.paymentStatus || "Unpaid";
     }
+
+    const isAlreadyApproved = reqApprovalMode === "ALREADY_APPROVED";
+    
+    const finalAssignedToIds = (requisitionFormData.assignedToIds || []).filter((id) => id && id !== "NONE");
+    const finalApprovedById = (isAlreadyApproved && reqApprovedById && reqApprovedById !== "NONE") ? reqApprovedById : "";
+    const approver = finalApprovedById ? users.find((u) => u.id === finalApprovedById) : null;
+    const approverName = approver?.name || "Admin";
+
+    const poNumber = requisitionFormData.purchaseOrderNumber || generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
 
     setIsSaving(true);
     try {
-        const requisitionItems: RequestItem[] = itemsToMoveToReq.map(item => {
-            const quantity = requisitionQuantities[item.id] || 0;
-            if (quantity <= 0) {
-                throw new Error(`Quantity for "${item.name}" must be greater than zero.`);
-            }
-            return {
-                id: `item_${Date.now()}_${item.id}`,
-                name: item.name,
-                quantity: quantity,
-                price: item.price,
-                inventoryItemId: null, // Critical: This makes it a purchase request
-            };
-        }).filter(item => item.quantity > 0);
+      const reqData: Omit<Request, "id" | "businessId"> = {
+        purchaseOrderNumber: poNumber,
+        date: requisitionFormData.date || new Date().toISOString(),
+        requestedById: (requisitionFormData.requestedById && requisitionFormData.requestedById !== "NONE") ? requisitionFormData.requestedById : "",
+        jobOrderId: requisitionFormData.jobOrderId || "",
+        requestAssociation: requisitionFormData.requestAssociation || "FOR_STOCK",
+        vendorName: isFromStock ? "—" : (requisitionFormData.vendorName || ""),
+        vendorId: isFromStock ? "" : (requisitionFormData.vendorId || ""),
+        vendorAddress: isFromStock ? "" : (requisitionFormData.vendorAddress || ""),
+        assignedToIds: finalAssignedToIds,
+        expenseCategoryId: requisitionFormData.expenseCategoryId || "",
+        description: requisitionFormData.description || `Purchase requisition for ${finalItems.length} item(s)`,
+        items: finalItems,
+        totalCost: isFromStock ? 0 : finalTotalCost,
+        status: isAlreadyApproved ? "Approved" : "Pending",
+        approvals: isAlreadyApproved && finalApprovedById
+          ? [
+              {
+                userId: finalApprovedById,
+                userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
+                date: new Date().toISOString(),
+              },
+            ]
+          : [],
+        paymentStatus: isFromStock ? ("—" as any) : finalPaymentStatus,
+        payments: isFromStock ? [] : (requisitionFormData.payments || []),
+        requestDocuments: requisitionFormData.requestDocuments || [],
+        isPurchaseForStock: isForStock,
+        isStockRequisition: isFromStock,
+        isMovedFromStock: true,
+      };
 
-        if (requisitionItems.length === 0) {
-             throw new Error("No items with valid quantities to requisition.");
-        }
+      if (isAlreadyApproved && finalApprovedById) {
+        reqData.approvedById = finalApprovedById;
+      }
 
-        const totalCost = requisitionItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+      // Filter out any undefined fields so Firestore never rejects the document
+      const cleanReqData: Record<string, any> = {};
+      for (const [k, v] of Object.entries(reqData)) {
+        if (v !== undefined) cleanReqData[k] = v;
+      }
 
-        const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-            requestedById: loggedInUser.id,
-            date: new Date().toISOString(),
-            status: 'Pending',
-            items: requisitionItems,
-            totalCost: totalCost,
-            description: multiReqDescription,
-            isStockRequisition: false,
-            isMovedFromStock: true, // Flag to indicate it originated from stock items
-            jobOrderId: multiReqJobId === 'none' ? '' : multiReqJobId,
-        };
-        
-        await addRequest(requisitionData);
+      await addRequest(cleanReqData as any);
 
-        toast({ title: 'Purchase Requisition Created', description: `A purchase requisition for ${requisitionItems.length} item(s) has been created.`});
-        
-        setIsMultiMoveToReqDialogOpen(false);
-        setItemsToMoveToReq([]);
-        setRequisitionQuantities({});
-        setSelectedItems(new Set());
+      toast({
+        title: "Requisition Created",
+        description: `Purchase Requisition #${poNumber} created successfully.`,
+      });
 
+      setIsCreateRequisitionDialogOpen(false);
+      setRequisitionFormData(null);
+      setSelectedItems(new Set());
     } catch (error: any) {
-        toast({ title: 'Error', description: `Could not create requisition: ${error.message}`, variant: 'destructive'});
+      console.error("Error creating requisition:", error);
+      toast({ title: "Failed to create requisition", description: error.message, variant: "destructive" });
     } finally {
-        setIsSaving(false);
+      setIsSaving(false);
     }
-  };
-  
-  const handleMultiReqQuantityChange = (itemId: string, value: number) => {
-    setRequisitionQuantities(prev => ({ ...prev, [itemId]: value }));
   };
 
   const getDialogTitle = () => {
@@ -996,6 +1691,7 @@ export default function InventoryPage() {
             await updateDoc(doc(db, "requests", requisitionId), { isPurchaseForStock: false });
             toast({ title: "Requisition Removed", description: "The requisition has been removed from the stocking queue." });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error", description: `Could not remove requisition from queue: ${error.message}`, variant: "destructive" });
         }
     };
@@ -1012,51 +1708,44 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Inventory" description="Manage your stock of items and materials." />
+      <PageHeader title="Inventory" description="Manage your stock of items and materials.">
+        {outOfStockItems.length > 0 && (
+          <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Depleted inventory items needing restock">
+            <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+            <span>{outOfStockItems.length} Out of Stock</span>
+          </Badge>
+        )}
+      </PageHeader>
       
-      <Card>
-        <CardHeader>
-            <CardTitle>Requisitions Awaiting Stocking</CardTitle>
-            <CardDescription>Approved purchase requisitions waiting to be added to the inventory.</CardDescription>
-        </CardHeader>
-        <CardContent>
-            <Table>
-                <TableHeader>
-                    <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Description</TableHead>
-                        <TableHead>Items</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {requisitionsAwaitingStocking.length > 0 ? (
-                        requisitionsAwaitingStocking.map(req => (
-                            <TableRow key={req.id}>
-                                <TableCell>{new Date(req.date).toLocaleDateString()}</TableCell>
-                                <TableCell>{req.description}</TableCell>
-                                <TableCell>{req.items.length}</TableCell>
-                                <TableCell className="text-right space-x-2">
-                                     <Button size="sm" variant="outline" onClick={() => handleRemoveFromStockingQueue(req.id)}>
-                                        <Undo2 className="mr-2 h-4 w-4" /> Remove from Queue
-                                    </Button>
-                                    <Button size="sm" onClick={() => handleOpenMoveRequisitionDialog(req)}>
-                                        <Warehouse className="mr-2 h-4 w-4" /> Move to Inventory
-                                    </Button>
-                                </TableCell>
-                            </TableRow>
-                        ))
-                    ) : (
-                        <TableRow>
-                            <TableCell colSpan={4} className="text-center h-24">No requisitions awaiting stocking.</TableCell>
-                        </TableRow>
-                    )}
-                </TableBody>
-            </Table>
-        </CardContent>
-      </Card>
-      
-      <Separator />
+
+
+      {/* Warehouse Deficit Alert Banner if any items have negative stock */}
+      {deficitItems.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border border-rose-300 bg-rose-50/80 dark:bg-rose-950/30 dark:border-rose-900 text-rose-900 dark:text-rose-200">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-rose-200/70 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 shrink-0">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div>
+              <h4 className="font-bold text-sm">
+                Warehouse Stock Deficit Detected ({deficitItems.length} item{deficitItems.length === 1 ? "" : "s"})
+              </h4>
+              <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+                Items were issued to staff beyond current stock levels, resulting in negative inventory. Generate an automated restock requisition below to replenish.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9 gap-0 lg:gap-1.5 shrink-0"
+            onClick={handleGenerateBulkRestockForDeficits}
+            title={`Generate Bulk Restock (${deficitItems.length} items)`}
+          >
+            <PackagePlus className="w-4 h-4" />
+            <span className="hidden lg:inline">Generate Bulk Restock ({deficitItems.length} items)</span>
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -1065,42 +1754,164 @@ export default function InventoryPage() {
               <CardTitle>In Stock Items</CardTitle>
               <CardDescription>All items available in your company with a quantity greater than zero.</CardDescription>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    onClick={() => setIsAuditModalOpen(true)}
+                    variant="outline"
+                    size="sm"
+                    className="text-xs h-9 gap-0 lg:gap-1.5"
+                    title="Stock Audit Record"
+                >
+                    <UserCheck className="h-4 w-4 text-primary" />
+                    <span className="hidden lg:inline">Stock Audit Record</span>
+                </Button>
+
+                {/* Export Stock Dropdown */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-xs h-9 gap-0 lg:gap-1.5"
+                      title="Export Stock Data (CSV)"
+                    >
+                      <Download className="h-4 w-4 text-emerald-600" />
+                      <span className="hidden lg:inline">Export</span>
+                      <ChevronsUpDown className="h-3 w-3 opacity-60 ml-0.5 hidden lg:inline" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="text-xs">
+                    <DropdownMenuItem
+                      onClick={handleExportAllInventory}
+                      className="gap-2 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                      <span>Export All Stock ({inventory.length} items)</span>
+                    </DropdownMenuItem>
+                    {selectedItems.size > 0 && (
+                      <DropdownMenuItem
+                        onClick={handleExportSelectedInventory}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <Download className="h-4 w-4 text-primary" />
+                        <span>Export Selected ({selectedItems.size} items)</span>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={downloadInventoryTemplate}
+                      className="gap-2 cursor-pointer"
+                    >
+                      <FileText className="h-4 w-4 text-blue-600" />
+                      <span>Download Import Template (CSV)</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {/* Import Stock Button */}
+                <Button
+                  onClick={() => setIsImportModalOpen(true)}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-9 gap-0 lg:gap-1.5"
+                  title="Import & Update Stock (CSV)"
+                >
+                  <Upload className="h-4 w-4 text-blue-600" />
+                  <span className="hidden lg:inline">Import Stock</span>
+                </Button>
                 {selectedItems.size > 0 && (
-                    <Button onClick={handleOpenMultiMoveToReqDialog} variant="outline" size="sm">
-                        <ShoppingCart className="mr-2 h-4 w-4" /> Move to Requisition ({selectedItems.size})
+                    <Button onClick={() => handleOpenCreateRequisition()} variant="default" size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold" title={`Create a Requisition (${selectedItems.size})`}>
+                        <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
+                        <span className="hidden lg:inline">Create a Requisition ({selectedItems.size})</span>
                     </Button>
                 )}
                 {canBulkDelete && selectedItems.size > 0 && (
-                     <Button onClick={handleBulkDelete} variant="destructive" size="sm">
-                        <Trash2 className="mr-2 h-4 w-4" /> Delete ({selectedItems.size})
+                     <Button onClick={handleBulkDelete} variant="destructive" size="sm" title={`Delete (${selectedItems.size})`}>
+                        <Trash2 className="mr-0 lg:mr-2 h-4 w-4" />
+                        <span className="hidden lg:inline">Delete ({selectedItems.size})</span>
                     </Button>
                 )}
-                <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm"><Settings className="mr-2 h-4 w-4" />Manage Categories</Button>
-                <Button onClick={() => setIsMultiUpdateDialogOpen(true)} variant="outline" size="sm" disabled={inventory.length === 0}>
-                    <ShoppingCart className="mr-2 h-4 w-4" /> Update Stocks
+                <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm" disabled={!canManageInventory} title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Manage Categories"}>
+                    <Settings className="mr-0 lg:mr-2 h-4 w-4" />
+                    <span className="hidden lg:inline">Manage Categories</span>
                 </Button>
-                <Button onClick={() => handleOpenItemDialog(null, 'new')} size="sm" disabled={inventoryCategories.length === 0}>
-                    <PlusCircle className="mr-2 h-4 w-4" />Add Item
-                </Button>
+                <div className="flex items-center">
+                  <Button
+                    onClick={() => setIsAddMultipleItemsOpen(true)}
+                    size="sm"
+                    disabled={inventoryCategories.length === 0 || !canManageInventory}
+                    title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item(s) to Stock"}
+                    className="rounded-r-none"
+                  >
+                    <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                    <span className="hidden lg:inline">Add Item(s)</span>
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="sm"
+                        disabled={inventoryCategories.length === 0 || !canManageInventory}
+                        className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                        title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item Options"}
+                      >
+                        <ChevronsUpDown className="h-3.5 w-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="text-xs">
+                      <DropdownMenuItem onClick={() => setIsAddMultipleItemsOpen(true)} className="gap-2 cursor-pointer">
+                        <Boxes className="h-4 w-4 text-emerald-600" />
+                        <span>Add Item(s) — Multi & Single Entry</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleOpenItemDialog(null, 'new')} className="gap-2 cursor-pointer">
+                        <Package className="h-4 w-4 text-primary" />
+                        <span>Add Single Item (Classic Form)</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
             </div>
           </div>
         </CardHeader>
         <CardContent>
             {inventoryCategories.length > 0 ? (
                 <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
-                    <div className="flex justify-between items-center mb-4 gap-4">
-                        <TabsList className="overflow-x-auto whitespace-nowrap">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                        <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
                             {inventoryCategories.map(cat => (
                                 <TabsTrigger key={cat.id} value={cat.id}>{cat.name}</TabsTrigger>
                             ))}
                         </TabsList>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                            <div className="relative w-full max-w-sm">
+                        <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+                            {/* View Mode Switcher */}
+                            <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                                <Button
+                                    type="button"
+                                    variant={viewMode === "grid" ? "default" : "ghost"}
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                    onClick={() => handleSetViewMode("grid")}
+                                    title="Grid View (POS Cards)"
+                                >
+                                    <LayoutGrid className="h-3.5 w-3.5" />
+                                    <span className="hidden lg:inline">Grid</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant={viewMode === "list" ? "default" : "ghost"}
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                    onClick={() => handleSetViewMode("list")}
+                                    title="List View (Table)"
+                                >
+                                    <List className="h-3.5 w-3.5" />
+                                    <span className="hidden lg:inline">List</span>
+                                </Button>
+                            </div>
+                            <div className="relative w-full sm:w-64">
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                 <Input
-                                    placeholder="Search items..."
-                                    className="pl-9"
+                                    placeholder="Search in stock items..."
+                                    className="pl-9 h-9"
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                 />
@@ -1109,19 +1920,38 @@ export default function InventoryPage() {
                     </div>
                      {inventoryCategories.map(cat => (
                         <TabsContent key={cat.id} value={cat.id}>
-                            <InventoryTable 
-                                items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                currency={currency}
-                                selectedItems={selectedItems}
-                                onSelectionChange={handleSelectionChange} 
-                                onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                onDelete={handleDeleteItem}
-                                onMove={handleOpenMoveDialog}
-                                onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                onPreviewInvoice={handlePreviewInvoice}
-                                onPreviewImage={handlePreviewImage}
-                                onPreview={handleOpenItemPreview}
-                            />
+                            {viewMode === "grid" ? (
+                                <InventoryGrid 
+                                    items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                    currency={currency}
+                                    categories={inventoryCategories}
+                                    selectedItems={selectedItems}
+                                    onSelectionChange={handleSelectionChange} 
+                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                    onDelete={handleDeleteItem}
+                                    onMove={handleOpenMoveDialog}
+                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                    onPreviewInvoice={handlePreviewInvoice}
+                                    onPreviewImage={handlePreviewImage}
+                                    onPreview={handleOpenItemPreview}
+                                    onGenerateRestock={handleGenerateRestockForItem}
+                                />
+                            ) : (
+                                <InventoryTable 
+                                    items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                    currency={currency}
+                                    selectedItems={selectedItems}
+                                    onSelectionChange={handleSelectionChange} 
+                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                    onDelete={handleDeleteItem}
+                                    onMove={handleOpenMoveDialog}
+                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                    onPreviewInvoice={handlePreviewInvoice}
+                                    onPreviewImage={handlePreviewImage}
+                                    onPreview={handleOpenItemPreview}
+                                    onGenerateRestock={handleGenerateRestockForItem}
+                                />
+                            )}
                         </TabsContent>
                      ))}
                 </Tabs>
@@ -1141,28 +1971,98 @@ export default function InventoryPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Out of Stock Items</CardTitle>
+          <div className="flex items-center gap-2">
+            <CardTitle>Out of Stock Items</CardTitle>
+            {outOfStockItems.length > 0 && (
+              <Badge variant="destructive" className="text-xs px-2 py-0.5 font-bold">
+                {outOfStockItems.length} Depleted
+              </Badge>
+            )}
+          </div>
           <CardDescription>Items with a quantity of zero. Add stock to move them back to your main inventory.</CardDescription>
         </CardHeader>
         <CardContent>
            {inventoryCategories.length > 0 ? (
                 <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                        <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
+                            {inventoryCategories.map(cat => (
+                                <TabsTrigger key={`out-of-stock-${cat.id}`} value={cat.id}>{cat.name}</TabsTrigger>
+                            ))}
+                        </TabsList>
+                        <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+                            {/* View Mode Switcher */}
+                            <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                                <Button
+                                    type="button"
+                                    variant={viewMode === "grid" ? "default" : "ghost"}
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                    onClick={() => handleSetViewMode("grid")}
+                                    title="Grid View (POS Cards)"
+                                >
+                                    <LayoutGrid className="h-3.5 w-3.5" />
+                                    <span className="hidden lg:inline">Grid</span>
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant={viewMode === "list" ? "default" : "ghost"}
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                    onClick={() => handleSetViewMode("list")}
+                                    title="List View (Table)"
+                                >
+                                    <List className="h-3.5 w-3.5" />
+                                    <span className="hidden lg:inline">List</span>
+                                </Button>
+                            </div>
+                            <div className="relative w-full sm:w-64">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <Input
+                                    placeholder="Search out of stock..."
+                                    className="pl-9 h-9"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                />
+                            </div>
+                        </div>
+                    </div>
                      {inventoryCategories.map(cat => (
                         <TabsContent key={`out-of-stock-${cat.id}`} value={cat.id}>
-                            <InventoryTable 
-                                items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                currency={currency}
-                                selectedItems={selectedItems}
-                                onSelectionChange={handleSelectionChange} 
-                                onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                onDelete={handleDeleteItem}
-                                onMove={handleOpenMoveDialog}
-                                onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                onPreviewInvoice={handlePreviewInvoice}
-                                onPreviewImage={handlePreviewImage}
-                                onPreview={handleOpenItemPreview}
-                                isOutOfStock={true}
-                            />
+                            {viewMode === "grid" ? (
+                                <InventoryGrid 
+                                    items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                    currency={currency}
+                                    categories={inventoryCategories}
+                                    selectedItems={selectedItems}
+                                    onSelectionChange={handleSelectionChange} 
+                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                    onDelete={handleDeleteItem}
+                                    onMove={handleOpenMoveDialog}
+                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                    onPreviewInvoice={handlePreviewInvoice}
+                                    onPreviewImage={handlePreviewImage}
+                                    onPreview={handleOpenItemPreview}
+                                    onGenerateRestock={handleGenerateRestockForItem}
+                                    isOutOfStock={true}
+                                />
+                            ) : (
+                                <InventoryTable 
+                                    items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                    currency={currency}
+                                    selectedItems={selectedItems}
+                                    onSelectionChange={handleSelectionChange} 
+                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                    onDelete={handleDeleteItem}
+                                    onMove={handleOpenMoveDialog}
+                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                    onPreviewInvoice={handlePreviewInvoice}
+                                    onPreviewImage={handlePreviewImage}
+                                    onPreview={handleOpenItemPreview}
+                                    onGenerateRestock={handleGenerateRestockForItem}
+                                    isOutOfStock={true}
+                                />
+                            )}
                         </TabsContent>
                      ))}
                 </Tabs>
@@ -1211,28 +2111,56 @@ export default function InventoryPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="item-image">Item Image</Label>
-                <div className="flex items-center gap-2">
-                            {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                            <Input id="item-image" name="image" type="file" accept="image/*" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
-                            <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('image'); setIsCameraCaptureOpen(true); }}>
-                                <Camera className="h-4 w-4" />
-                            </Button>
-                             {editingItem?.imageUrl && (
-                                <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}>
-                                    <Trash2 className="mr-2 h-4 w-4 text-destructive" /> Remove
-                                </Button>
-                            )}
-                            </div>
-              </div>
-               <div className="space-y-2">
-                <Label htmlFor="item-invoice">Item Invoice</Label>
-                 <div className="flex items-center gap-2">
-                    {editingItem?.invoicePath && <Button variant="outline" size="sm" type="button" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
-                    <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="max-w-xs" />
-                    <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('invoice'); setIsCameraCaptureOpen(true); }}>
-                        <Camera className="h-4 w-4" />
+                <div className="flex flex-wrap items-center gap-2">
+                  {editingItem?.imageUrl && <Image src={editingItem.imageUrl} alt="Current image" width={64} height={64} className="rounded-md object-contain border p-1" />}
+                  <Input id="item-image" name="image" type="file" accept="image/*" onChange={(e) => setUploadFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                  <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('image'); setIsCameraCaptureOpen(true); }} title="Snap with Camera">
+                    <Camera className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setFmPickerTarget('image');
+                      setIsFmPickerOpen(true);
+                    }}
+                    className="h-9 text-xs gap-1 bg-amber-50/50 hover:bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900"
+                    title="Link Image from File Manager"
+                  >
+                    <Folder className="h-3.5 w-3.5 text-amber-500" />
+                    <span>File Manager</span>
+                  </Button>
+                  {editingItem?.imageUrl && (
+                    <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, imageUrl: null}))}>
+                      <Trash2 className="mr-2 h-4 w-4 text-destructive" /> Remove
                     </Button>
-                    {editingItem?.invoicePath && <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="mr-2 h-4 w-4 text-destructive" /></Button>}
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="item-invoice">Item Invoice</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {editingItem?.invoicePath && <Button variant="outline" size="sm" type="button" onClick={() => handlePreviewInvoice(editingItem as InventoryItem)}>{editingItem.invoicePath.split('/').pop()}</Button>}
+                  <Input id="item-invoice" name="invoice" type="file" onChange={(e) => setInvoiceFileState(e.target.files?.[0] || null)} className="max-w-xs" />
+                  <Button type="button" variant="outline" size="icon" onClick={() => { setCameraCaptureTarget('invoice'); setIsCameraCaptureOpen(true); }} title="Snap with Camera">
+                    <Camera className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setFmPickerTarget('invoice');
+                      setIsFmPickerOpen(true);
+                    }}
+                    className="h-9 text-xs gap-1 bg-amber-50/50 hover:bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900"
+                    title="Link Invoice from File Manager"
+                  >
+                    <Folder className="h-3.5 w-3.5 text-amber-500" />
+                    <span>File Manager</span>
+                  </Button>
+                  {editingItem?.invoicePath && <Button variant="ghost" size="sm" onClick={() => setEditingItem(p => ({...p!, invoicePath: null}))}><Trash2 className="mr-2 h-4 w-4 text-destructive" /></Button>}
                 </div>
               </div>
               {isSaving && <Progress value={uploadProgress} className="mt-2" />}
@@ -1328,95 +2256,717 @@ export default function InventoryPage() {
           </DialogContent>
       </Dialog>
       
-      {/* Move to Requisition Dialog */}
-        <Dialog open={isMoveToReqDialogOpen} onOpenChange={setIsMoveToReqDialogOpen}>
-            <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Move to Requisition</DialogTitle>
-                    <DialogDescription>Create a requisition record for an item already in stock.</DialogDescription>
-                </DialogHeader>
-                <div className="py-4 space-y-4">
-                    <p>Item: <span className="font-semibold">{itemToMoveToReq?.name}</span></p>
+      {/* Create Requisition Dialog (From Inventory Items) */}
+      <Dialog open={isCreateRequisitionDialogOpen} onOpenChange={setIsCreateRequisitionDialogOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Create New Requisition</DialogTitle>
+            <DialogDescription>Create a requisition for items or services.</DialogDescription>
+          </DialogHeader>
+
+          {requisitionFormData && (
+            <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 py-2">
+                {/* LEFT COLUMN */}
+                <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor="req-quantity">Quantity to Requisition</Label>
-                        <Input 
-                            id="req-quantity" 
-                            type="number" 
-                            value={requisitionQuantity}
-                            onChange={(e) => setRequisitionQuantity(Number(e.target.value))}
-                            max={itemToMoveToReq?.quantity}
-                            min={1}
+                        <Label htmlFor="inv-req-po-no">Purchase No.</Label>
+                        <div className="flex items-center gap-2">
+                            <Input
+                                id="inv-req-po-no"
+                                value={requisitionFormData.purchaseOrderNumber || ''}
+                                onChange={(e) => setRequisitionFormData(prev => ({...prev!, purchaseOrderNumber: e.target.value}))}
+                            />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                onClick={() => setRequisitionFormData(prev => ({...prev!, purchaseOrderNumber: generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests })}))}
+                                title="Generate New Number"
+                            >
+                                <RefreshCw className="h-4 w-4"/>
+                            </Button>
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-association">Request Association</Label>
+                        <Select
+                            value={requisitionFormData.requestAssociation || "FOR_STOCK"}
+                            onValueChange={(val) => {
+                                setRequisitionFormData(prev => ({...prev!, requestAssociation: val}));
+                                if (val === 'FROM_STOCK') {
+                                    setReqIsDirectAmount(false);
+                                }
+                            }}
+                        >
+                            <SelectTrigger id="inv-req-association">
+                                <SelectValue placeholder="Select type..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
+                                <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
+                                <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-job-order">Job Association (Optional)</Label>
+                        <Popover open={reqJobOrderPopoverOpen} onOpenChange={setReqJobOrderPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={reqJobOrderPopoverOpen}
+                                    className="w-full justify-between"
+                                >
+                                    <span className="truncate">
+                                        {requisitionFormData.jobOrderId
+                                            ? (() => {
+                                                const jo = jobOrders.find(j => j.id === requisitionFormData.jobOrderId);
+                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                                            })()
+                                            : "None (No Job Linked)"
+                                        }
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search job orders..." />
+                                    <CommandList>
+                                        <CommandEmpty>No job orders found.</CommandEmpty>
+                                        <CommandGroup>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setRequisitionFormData(prev => ({ ...prev!, jobOrderId: "" }));
+                                                    setReqJobOrderPopoverOpen(false);
+                                                }}
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", !requisitionFormData.jobOrderId ? "opacity-100" : "opacity-0")} />
+                                                None (No Job Linked)
+                                            </CommandItem>
+                                            <Separator className="my-1" />
+                                            {jobOrders.map((jo) => (
+                                                <CommandItem
+                                                    key={jo.id}
+                                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                                    onSelect={() => {
+                                                        setRequisitionFormData(prev => ({ ...prev!, jobOrderId: jo.id }));
+                                                        setReqJobOrderPopoverOpen(false);
+                                                    }}
+                                                >
+                                                    <Check className={cn("mr-2 h-4 w-4", requisitionFormData.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
+                                                    #{jo.jobOrderNumber} - {jo.customerName}
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+
+                    {requisitionFormData.requestAssociation !== 'FROM_STOCK' && (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor="inv-req-vendor-name">Vendor Name (Supplier)</Label>
+                                <Popover open={reqVendorPopoverOpen} onOpenChange={setReqVendorPopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            aria-expanded={reqVendorPopoverOpen}
+                                            className="w-full justify-between"
+                                        >
+                                            <span className="truncate">
+                                                {requisitionFormData.vendorName || "Select or create a supplier..."}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                        <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                            <CommandInput
+                                                placeholder="Search or type to create..."
+                                                onValueChange={(search) => setReqVendorSearch(search)}
+                                            />
+                                            <CommandList>
+                                                <CommandEmpty>
+                                                    <Button
+                                                        variant="ghost"
+                                                        className="w-full text-xs"
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setRequisitionFormData(prev => ({ ...prev!, vendorName: reqVendorSearch, vendorId: "" }));
+                                                            setReqVendorPopoverOpen(false);
+                                                        }}
+                                                    >
+                                                        Create "{reqVendorSearch}"
+                                                    </Button>
+                                                </CommandEmpty>
+                                                <CommandGroup>
+                                                    {suppliers.map(s => {
+                                                        const isSelected = requisitionFormData.vendorId === s.id || requisitionFormData.vendorName === s.name;
+                                                        return (
+                                                            <CommandItem
+                                                                key={s.id}
+                                                                value={s.name}
+                                                                onSelect={() => {
+                                                                    setRequisitionFormData(prev => ({
+                                                                        ...prev!,
+                                                                        vendorId: s.id,
+                                                                        vendorName: s.name,
+                                                                        vendorAddress: s.address || "",
+                                                                    }));
+                                                                    setReqVendorPopoverOpen(false);
+                                                                }}
+                                                            >
+                                                                <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                                {s.name}
+                                                            </CommandItem>
+                                                        );
+                                                    })}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="inv-req-vendor-address">Vendor Address</Label>
+                                <Textarea
+                                    id="inv-req-vendor-address"
+                                    value={requisitionFormData.vendorAddress || ''}
+                                    onChange={(e) => setRequisitionFormData(prev => ({...prev!, vendorAddress: e.target.value}))}
+                                    placeholder="Vendor physical address..."
+                                    rows={2}
+                                />
+                            </div>
+                        </>
+                    )}
+
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-assign-to">Assign To</Label>
+                        <Popover open={reqAssignToPopoverOpen} onOpenChange={setReqAssignToPopoverOpen}>
+                            <PopoverTrigger asChild>
+                                <Button variant="outline" role="combobox" className="w-full justify-between">
+                                    <span className="truncate">
+                                        {requisitionFormData.assignedToIds && requisitionFormData.assignedToIds.length > 0
+                                            ? requisitionFormData.assignedToIds.map(id => users.find(u => u.id === id)?.name).filter(Boolean).join(', ')
+                                            : "Nobody (Unassigned)"}
+                                    </span>
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                <Command>
+                                    <CommandInput placeholder="Search users..." />
+                                    <CommandList>
+                                        <CommandEmpty>No users found.</CommandEmpty>
+                                        <CommandGroup>
+                                            <CommandItem
+                                                onSelect={() => {
+                                                    setRequisitionFormData(p => ({ ...p!, assignedToIds: [] }));
+                                                }}
+                                                className="text-muted-foreground italic font-medium cursor-pointer"
+                                            >
+                                                <Check className={cn("mr-2 h-4 w-4", (!requisitionFormData.assignedToIds || requisitionFormData.assignedToIds.length === 0) ? "opacity-100" : "opacity-0")} />
+                                                -- Nobody (Unassigned) --
+                                            </CommandItem>
+                                            {users.map(u => {
+                                                const isSelected = requisitionFormData.assignedToIds?.includes(u.id);
+                                                return (
+                                                    <CommandItem
+                                                        key={u.id}
+                                                        onSelect={() => {
+                                                            const newIds = isSelected
+                                                                ? requisitionFormData.assignedToIds?.filter(id => id !== u.id) || []
+                                                                : [...(requisitionFormData.assignedToIds || []), u.id];
+                                                            setRequisitionFormData(p => ({ ...p!, assignedToIds: newIds }));
+                                                            if (!isSelected && !reqApprovedById) {
+                                                                setReqApprovedById(u.id);
+                                                            }
+                                                        }}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                                        {u.name}
+                                                    </CommandItem>
+                                                );
+                                            })}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-requesting-for">Requesting For</Label>
+                        <Select
+                            value={requisitionFormData.requestedById || "NONE"}
+                            onValueChange={(value) => setRequisitionFormData(prev => ({...prev!, requestedById: value === "NONE" ? "" : value}))}
+                        >
+                            <SelectTrigger id="inv-req-requesting-for"><SelectValue placeholder="Select requesting person..." /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="NONE" className="italic text-muted-foreground">-- Nobody --</SelectItem>
+                                {loggedInUser && (
+                                    <SelectItem value={loggedInUser.id}>Myself ({loggedInUser.name})</SelectItem>
+                                )}
+                                {users.filter(u => u.id !== loggedInUser?.id).map(user => (
+                                    <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-description">Description</Label>
+                        <Textarea
+                            id="inv-req-description"
+                            placeholder="Provide a brief description for this requisition..."
+                            value={requisitionFormData.description || ""}
+                            onChange={(e) => setRequisitionFormData(prev => ({...prev!, description: e.target.value}))}
+                            required
                         />
-                         <p className="text-xs text-muted-foreground mt-2">Available in stock: {itemToMoveToReq?.quantity}</p>
                     </div>
                 </div>
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsMoveToReqDialogOpen(false)}>Cancel</Button>
-                    <Button onClick={handleConfirmMoveToRequisition} disabled={isSaving}>
-                        {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Send className="mr-2 h-4 w-4"/>}
-                        Create Requisition
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
 
-      {/* Multi-item Move to Requisition Dialog */}
-      <Dialog open={isMultiMoveToReqDialogOpen} onOpenChange={setIsMultiMoveToReqDialogOpen}>
-          <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                  <DialogTitle>Move Multiple Items to Requisition</DialogTitle>
-                  <DialogDescription>Create a single purchase requisition for re-ordering multiple selected stock items.</DialogDescription>
-              </DialogHeader>
-              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto pr-2">
-                  <div className="space-y-2">
-                      <Label htmlFor="multi-req-desc">Requisition Description</Label>
-                      <Input id="multi-req-desc" value={multiReqDescription} onChange={(e) => setMultiReqDescription(e.target.value)} />
-                  </div>
-                  <div className="space-y-2">
-                      <Label htmlFor="multi-req-job">Job Association (Optional)</Label>
-                      <Select value={multiReqJobId} onValueChange={setMultiReqJobId}>
-                          <SelectTrigger id="multi-req-job"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                              <SelectItem value="none">None</SelectItem>
-                              {jobOrders.map(jo => (
-                                  <SelectItem key={jo.id} value={jo.id}>#{jo.jobOrderNumber} - {jo.customerName}</SelectItem>
+                {/* RIGHT COLUMN */}
+                <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                        <Label>Requested Items</Label>
+                        <div className="flex items-center gap-2">
+                            {requisitionFormData.requestAssociation === 'FROM_STOCK' ? (
+                                <Button size="sm" variant="default" type="button" onClick={() => setIsReqPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
+                                    <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                    <span className="hidden lg:inline">Pick (POS)</span>
+                                </Button>
+                            ) : requisitionFormData.requestAssociation === 'FOR_STOCK' ? (
+                                <>
+                                    <Button size="sm" variant="default" type="button" onClick={() => setIsReqPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
+                                        <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                        <span className="hidden lg:inline">Pick (POS)</span>
+                                    </Button>
+                                    {!reqIsDirectAmount && (
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenReqItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
+                                    )}
+                                    <div className="flex items-center space-x-2 ml-1">
+                                        <Switch id="inv-direct-amount-mode" checked={reqIsDirectAmount} onCheckedChange={setReqIsDirectAmount} />
+                                        <Label htmlFor="inv-direct-amount-mode" className="text-xs text-muted-foreground">Direct Amount</Label>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="flex items-center space-x-2">
+                                        <Switch id="inv-direct-amount-mode" checked={reqIsDirectAmount} onCheckedChange={setReqIsDirectAmount} />
+                                        <Label htmlFor="inv-direct-amount-mode" className="text-sm">Direct Amount</Label>
+                                    </div>
+                                    {!reqIsDirectAmount && (
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenReqItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    </div>
+
+                    {reqIsDirectAmount ? (
+                        <div className="space-y-2 pt-2">
+                            <Label htmlFor="inv-direct-amount">Amount</Label>
+                            <Input
+                                id="inv-direct-amount"
+                                type="number"
+                                step="0.01"
+                                placeholder="Enter total amount"
+                                value={requisitionFormData.totalCost || ''}
+                                onChange={(e) => setRequisitionFormData(prev => ({...prev!, totalCost: parseFloat(e.target.value) || 0}))}
+                            />
+                        </div>
+                    ) : (
+                        <>
+                        <div className="rounded-md border min-h-[150px] p-2 space-y-2">
+                            {(requisitionFormData.items || []).map(item => {
+                                const isFromStock = requisitionFormData.requestAssociation === 'FROM_STOCK';
+                                const isForStock = requisitionFormData.requestAssociation === 'FOR_STOCK';
+                                return (
+                                <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
+                                    <div>
+                                        <div className="flex items-center gap-1.5">
+                                            <p className="font-medium text-xs sm:text-sm">{item.name}</p>
+                                            {isForStock && (
+                                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-950/40">
+                                                    Restock
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {isFromStock ? (
+                                            <p className="text-xs text-muted-foreground font-medium">
+                                                Quantity: {item.quantity} units <span className="text-emerald-600 font-semibold">(From Stock)</span>
+                                            </p>
+                                        ) : (
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{(item.price || 0).toFixed(2)} = {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}</p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => handleOpenReqItemDialog(item)}><Edit className="h-3.5 w-3.5"/></Button>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteReqItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
+                                    </div>
+                                </div>
+                            );})}
+                            {(!requisitionFormData.items || requisitionFormData.items.length === 0) && (
+                                <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
+                            )}
+                        </div>
+                        <div className="flex justify-end font-bold text-lg pr-2">
+                            {requisitionFormData.requestAssociation === 'FROM_STOCK' ? (
+                                <div className="text-right">
+                                    <span className="text-base font-bold">
+                                        Total Items: {requisitionFormData.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
+                                    </span>
+                                    <span className="text-xs block font-normal text-muted-foreground">
+                                        (From Stock - No Cost)
+                                    </span>
+                                </div>
+                            ) : (
+                                <div className="text-right">
+                                    <span>Total: {currency}{(requisitionFormData.items?.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0) || 0).toFixed(2)}</span>
+                                    {requisitionFormData.requestAssociation === 'FOR_STOCK' && (
+                                        <span className="text-xs block font-normal text-muted-foreground">
+                                            ({requisitionFormData.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} restock units)
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        </>
+                    )}
+
+                    {requisitionFormData.requestAssociation !== 'FROM_STOCK' && (
+                        <>
+                            <Separator className="my-4" />
+                            <div className="space-y-4">
+                                <div className="space-y-2">
+                                    <Label>Payment Status</Label>
+                                    <Select value={requisitionFormData.paymentStatus || 'Unpaid'} onValueChange={(value) => setRequisitionFormData(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
+                                        <SelectTrigger><SelectValue/></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="Unpaid">Unpaid</SelectItem>
+                                            <SelectItem value="Partially Paid">Partially Paid</SelectItem>
+                                            <SelectItem value="Fully Paid">Fully Paid</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center">
+                                        <Label>Payment History</Label>
+                                        <Button size="sm" variant="outline" type="button" onClick={handleAddReqPayment} title="Add Payment">
+                                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Add Payment</span>
+                                        </Button>
+                                    </div>
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                        {(requisitionFormData.payments || []).length > 0 ? (
+                                            (requisitionFormData.payments || []).map(p => (
+                                                <div key={p.id} className="flex items-center gap-2">
+                                                    <Input type="date" value={p.date ? format(new Date(p.date), 'yyyy-MM-dd') : ''} onChange={(e) => handleReqPaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handleReqPaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                    <Select value={p.method} onValueChange={(value) => handleReqPaymentChange(p.id, 'method', value)}>
+                                                        <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                                                        <SelectContent>{(paymentTypes || []).map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent>
+                                                    </Select>
+                                                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemoveReqPayment(p.id)}>
+                                                        <XCircle className="h-4 w-4 text-destructive" />
+                                                    </Button>
+                                                </div>
+                                            ))
+                                        ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                    </div>
+                                </div>
+                            </div>
+                        </>
+                    )}
+
+                    <Separator className="my-4" />
+                    <div className="space-y-2">
+                        <div className="flex justify-between items-center">
+                            <Label>Supporting Documents</Label>
+                            <Button size="sm" variant="outline" type="button" onClick={() => setIsReqUploadDialogOpen(true)} title="Upload Documents">
+                                <UploadCloud className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Upload</span>
+                            </Button>
+                        </div>
+                        <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                            {(requisitionFormData.requestDocuments || []).length > 0 ? (
+                                (requisitionFormData.requestDocuments || []).map((doc, idx) => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    return (
+                                        <div key={idx} className="flex items-center justify-between gap-2 text-sm p-1">
+                                            <div className="flex items-center gap-2 truncate">
+                                                <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                                <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-destructive"
+                                                onClick={() => setRequisitionFormData(prev => ({
+                                                    ...prev!,
+                                                    requestDocuments: (prev?.requestDocuments || []).filter((_, i) => i !== idx)
+                                                }))}
+                                            >
+                                                <XCircle className="h-4 w-4 text-destructive" />
+                                            </Button>
+                                        </div>
+                                    );
+                                })
+                            ) : <p className="text-xs text-center text-muted-foreground p-2">No documents attached.</p>}
+                        </div>
+                    </div>
+
+                    {/* Approval Status Mode (Moved to Right Column Bottom) */}
+                    <div className="space-y-3 p-3 bg-muted/40 border rounded-lg">
+                      <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                        Approval Status Mode
+                      </Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={reqApprovalMode === "ALREADY_APPROVED" ? "default" : "outline"}
+                          className={cn(
+                            "text-xs font-semibold h-9",
+                            reqApprovalMode === "ALREADY_APPROVED" &&
+                              "bg-emerald-600 hover:bg-emerald-700 text-white"
+                          )}
+                          onClick={() => setReqApprovalMode("ALREADY_APPROVED")}
+                        >
+                          <CheckCircle className="h-3.5 w-3.5 mr-1" />
+                          Already Approved by Admin
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={reqApprovalMode === "PENDING_APPROVAL" ? "default" : "outline"}
+                          className={cn(
+                            "text-xs font-semibold h-9",
+                            reqApprovalMode === "PENDING_APPROVAL" &&
+                              "bg-amber-600 hover:bg-amber-700 text-white"
+                          )}
+                          onClick={() => setReqApprovalMode("PENDING_APPROVAL")}
+                        >
+                          <Clock className="h-3.5 w-3.5 mr-1" />
+                          Pending Admin Approval
+                        </Button>
+                      </div>
+
+                      {reqApprovalMode === "ALREADY_APPROVED" ? (
+                        <div className="space-y-2 pt-2 border-t">
+                          <Label
+                            htmlFor="inv-req-modal-approved-by"
+                            className="font-semibold text-xs flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300"
+                          >
+                            <UserCheck className="h-4 w-4 text-emerald-600" />
+                            Approved By (Admin / Authority Verbal Approval) *
+                          </Label>
+                          <Select
+                            value={reqApprovedById || "NONE"}
+                            onValueChange={(val) => {
+                              setReqApprovedById(val === "NONE" ? "" : val);
+                            }}
+                          >
+                            <SelectTrigger id="inv-req-modal-approved-by" className="bg-background h-9 text-xs">
+                              <SelectValue placeholder="Select Manager / Authority..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="NONE" className="italic text-muted-foreground text-xs">-- Nobody --</SelectItem>
+                              {users.map((u) => (
+                                <SelectItem key={u.id} value={u.id} className="text-xs">
+                                  {u.name} {u.department ? `(${u.department})` : ""}
+                                </SelectItem>
                               ))}
-                          </SelectContent>
-                      </Select>
-                  </div>
-                  <Separator />
-                  <h4 className="font-medium">Items to Requisition</h4>
-                  <div className="space-y-3">
-                      {itemsToMoveToReq.map(item => (
-                          <div key={item.id} className="grid grid-cols-3 gap-4 items-start p-3 border rounded-md">
-                              <div className="col-span-2">
-                                <p className="font-medium truncate">{item.name}</p>
-                                <p className="text-xs text-muted-foreground">Available: {item.quantity}</p>
-                              </div>
-                              <div className="space-y-1">
-                                  <Label htmlFor={`req-qty-${item.id}`} className="text-xs">Re-order Qty</Label>
-                                  <Input
-                                      id={`req-qty-${item.id}`}
-                                      type="number"
-                                      value={requisitionQuantities[item.id] || 1}
-                                      onChange={(e) => handleMultiReqQuantityChange(item.id, Number(e.target.value))}
-                                      min={1}
-                                      className="h-8"
-                                  />
-                              </div>
-                          </div>
-                      ))}
-                  </div>
-              </div>
-              <DialogFooter>
-                  <Button variant="outline" onClick={() => setIsMultiMoveToReqDialogOpen(false)}>Cancel</Button>
-                  <Button onClick={handleConfirmMultiMoveToRequisition} disabled={isSaving}>
-                      {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <Send className="mr-2 h-4 w-4"/>}
-                      Create Requisition
-                  </Button>
-              </DialogFooter>
-          </DialogContent>
+                            </SelectContent>
+                          </Select>
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                            Document will carry:{" "}
+                            <strong>
+                              Approved by:{" "}
+                              {users.find((u) => u.id === reqApprovedById)?.name || "Nobody"}{" "}
+                              (Verbal Request)
+                            </strong>
+                            .
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 bg-amber-500/10 border border-amber-300 rounded text-xs text-amber-900 dark:text-amber-300">
+                          <p className="font-semibold flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5 text-amber-600" />
+                            Will Save as Pending Admin Approval
+                          </p>
+                          <p className="text-[11px] mt-1 text-muted-foreground">
+                            This request will be created as pending admin approval. You can inform the authority to approve it before fulfillment.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                </div>
+            </div>
+
+            <DialogFooter className="flex-col sm:flex-row gap-2 pt-3 border-t">
+                <Button variant="outline" type="button" onClick={() => setIsCreateRequisitionDialogOpen(false)}>Cancel</Button>
+                <Button type="button" onClick={handleSaveRequisitionForm} disabled={isSaving}>
+                    {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Submit Requisition
+                </Button>
+            </DialogFooter>
+            </>
+          )}
+        </DialogContent>
       </Dialog>
+
+      {/* Add/Edit Item Dialog for Requisition */}
+      <Dialog open={isReqItemDialogOpen} onOpenChange={setIsReqItemDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add/Edit Requisition Item</DialogTitle>
+          </DialogHeader>
+          {editingReqItem && (
+            <div className="space-y-4 py-4">
+              <div className="flex items-center space-x-4">
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="radio"
+                    id="from-inv-stock"
+                    name="req-item-source"
+                    checked={!isReqItemManual}
+                    onChange={() => setIsReqItemManual(false)}
+                  />
+                  <Label htmlFor="from-inv-stock">Select from Inventory</Label>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="radio"
+                    id="manual-req-item"
+                    name="req-item-source"
+                    checked={isReqItemManual}
+                    onChange={() => {
+                      setIsReqItemManual(true);
+                      setEditingReqItem(prev => ({ ...prev!, inventoryItemId: null }));
+                    }}
+                  />
+                  <Label htmlFor="manual-req-item">Add Manually</Label>
+                </div>
+              </div>
+
+              {!isReqItemManual ? (
+                <div className="space-y-2">
+                  <Label>Inventory Item</Label>
+                  <Popover open={reqItemInventoryPopover} onOpenChange={setReqItemInventoryPopover}>
+                    <PopoverTrigger asChild>
+                      <Button variant="outline" role="combobox" className="w-full justify-between">
+                        <span className="truncate">{editingReqItem.name || "Select an item..."}</span>
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                      <Command>
+                        <CommandInput placeholder="Search item..." onValueChange={setReqItemInventorySearch} />
+                        <CommandList>
+                          <CommandEmpty>No item found.</CommandEmpty>
+                          <CommandGroup>
+                            {inventory.map(item => (
+                              <CommandItem
+                                key={item.id}
+                                value={item.name}
+                                onSelect={() => {
+                                  setEditingReqItem(prev => ({
+                                    ...prev!,
+                                    name: item.name,
+                                    price: item.price || 0,
+                                    inventoryItemId: item.id,
+                                  }));
+                                  setReqItemInventoryPopover(false);
+                                }}
+                              >
+                                <Check className={cn("mr-2 h-4 w-4", editingReqItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0")} />
+                                {item.name} - {currency}{(item.price || 0).toFixed(2)} ({item.quantity} in stock)
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label htmlFor="req-item-name">Item Name</Label>
+                  <Input
+                    id="req-item-name"
+                    value={editingReqItem.name}
+                    onChange={(e) => setEditingReqItem(prev => ({ ...prev!, name: e.target.value }))}
+                    placeholder="Enter item name..."
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="req-item-qty">Quantity</Label>
+                  <Input
+                    id="req-item-qty"
+                    type="number"
+                    min={1}
+                    value={editingReqItem.quantity}
+                    onChange={(e) => setEditingReqItem(prev => ({ ...prev!, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
+                  />
+                </div>
+                {requisitionFormData?.requestAssociation !== 'FROM_STOCK' && (
+                  <div className="space-y-2">
+                    <Label htmlFor="req-item-price">Unit Price ({currency})</Label>
+                    <Input
+                      id="req-item-price"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      value={editingReqItem.price}
+                      onChange={(e) => setEditingReqItem(prev => ({ ...prev!, price: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsReqItemDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSaveReqItem}>Save Item</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* POS Picker for Requisition Form */}
+      <InventoryPosPickerModal
+        isOpen={isReqPosOpen}
+        onClose={() => setIsReqPosOpen(false)}
+        onConfirm={handleConfirmReqPosPicks}
+        title={requisitionFormData?.requestAssociation === 'FROM_STOCK' ? "Select Store Items to Issue (From Stock)" : "Select Items to Restock (For Stock)"}
+        inventory={inventory}
+        categories={inventoryCategories}
+        currency={currency}
+      />
+
+      {/* Document Upload for Requisition Form */}
+      <DocumentUploadDialog
+        isOpen={isReqUploadDialogOpen}
+        onOpenChange={setIsReqUploadDialogOpen}
+        context={{ requisition: requisitionFormData }}
+        onUploadComplete={handleReqDocumentUploadComplete}
+      />
 
 
       {/* Multiple Stock Update Dialog */}
@@ -1682,7 +3232,21 @@ export default function InventoryPage() {
                                     <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, imageUrl: null} : null)}>Remove</Button>
                                 </div>
                             ) : (
-                                <Input type="file" accept="image/*" onChange={(e) => setPreviewImageFile(e.target.files?.[0] || null)} />
+                                <div className="flex items-center gap-2">
+                                  <Input type="file" accept="image/*" onChange={(e) => setPreviewImageFile(e.target.files?.[0] || null)} />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setFmPickerTarget('image');
+                                      setIsFmPickerOpen(true);
+                                    }}
+                                    className="shrink-0 gap-1 bg-amber-50/50 hover:bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900 text-xs"
+                                  >
+                                    <Folder className="h-3.5 w-3.5 text-amber-500" /> Link from FM
+                                  </Button>
+                                </div>
                             )}
                         </div>
                         <div className="space-y-2">
@@ -1695,7 +3259,21 @@ export default function InventoryPage() {
                                     <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, invoicePath: null} : null)}>Remove</Button>
                                 </div>
                             ) : (
-                                <Input type="file" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
+                                <div className="flex items-center gap-2">
+                                  <Input type="file" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setFmPickerTarget('invoice');
+                                      setIsFmPickerOpen(true);
+                                    }}
+                                    className="shrink-0 gap-1 bg-amber-50/50 hover:bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900 text-xs"
+                                  >
+                                    <Folder className="h-3.5 w-3.5 text-amber-500" /> Link from FM
+                                  </Button>
+                                </div>
                             )}
                         </div>
                     </div>
@@ -1724,6 +3302,39 @@ export default function InventoryPage() {
             open={isCameraCaptureOpen}
             onOpenChange={setIsCameraCaptureOpen}
             onCapture={handleCapturedFile}
+        />
+
+        <FileManagerPickerModal
+            isOpen={isFmPickerOpen}
+            onOpenChange={setIsFmPickerOpen}
+            title={fmPickerTarget === 'invoice' ? "Link Invoice from File Manager" : "Link Image from File Manager"}
+            description="Browse your business folders and select a file to link to this item."
+            multiSelect={false}
+            onConfirm={handleFmFileConfirm}
+        />
+
+        <StockInAndIssueDialog
+            isOpen={isStockInAndIssueOpen}
+            onClose={() => setIsStockInAndIssueOpen(false)}
+        />
+
+        <MonthlyStockUsageAuditModal
+            isOpen={isAuditModalOpen}
+            onClose={() => setIsAuditModalOpen(false)}
+        />
+
+        <AddMultipleInventoryItemsDialog
+            isOpen={isAddMultipleItemsOpen}
+            onClose={() => setIsAddMultipleItemsOpen(false)}
+            defaultCategoryId={activeTab || undefined}
+        />
+
+        <InventoryImportModal
+            isOpen={isImportModalOpen}
+            onClose={() => setIsImportModalOpen(false)}
+            existingInventory={inventory}
+            categories={inventoryCategories}
+            currency={currency}
         />
     </div>
   );

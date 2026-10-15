@@ -1,5 +1,3 @@
-
-
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
@@ -23,12 +21,37 @@ import {
 import { type User, type Department as Role } from "@/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Folder, Download, Eye, EyeOff, Search, Settings, Users as UsersIcon, Building, DollarSign, TrendingUp, Contact, Warehouse } from "lucide-react";
+import {
+  MoreHorizontal,
+  PlusCircle,
+  Edit,
+  Trash2,
+  Folder,
+  Download,
+  Eye,
+  EyeOff,
+  Search,
+  Settings,
+  Users as UsersIcon,
+  Building,
+  DollarSign,
+  TrendingUp,
+  Contact,
+  Warehouse,
+  ShieldCheck,
+  Check,
+  X,
+  Lock,
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -49,7 +72,28 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { fileManagementPermissions, teamManagementPermissions, settingsPermissions, pageAccessPermissions, inventoryPermissions, type AnyPermission } from "@/lib/permissions";
+import {
+  ACTION_PERMISSION_CATEGORIES,
+  ALL_ACTION_PERMISSIONS,
+  FINANCIAL_ACTION_PERMISSIONS,
+  INVENTORY_ACTION_PERMISSIONS,
+  WORKSHOP_ACTION_PERMISSIONS,
+  FILE_ACTION_PERMISSIONS,
+  TEAM_ACTION_PERMISSIONS,
+  SETTINGS_ACTION_PERMISSIONS,
+  type ActionPermissionDef,
+  type ActionPermissionCategory,
+  type AnyPermission,
+  APP_PAGE_DEFINITIONS,
+  DEFAULT_ROLE_PAGES,
+  DEFAULT_ROLE_PERMISSIONS,
+  getRolePageDefault,
+  getRoleCanViewAmountsDefault,
+  isPageAllowedForUser,
+  hasActionPermission,
+} from "@/lib/permissions";
+import { canUserViewFinancials } from "@/lib/merge-utils";
+import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -60,7 +104,6 @@ import { db, auth } from "@/lib/firebase";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import { collection, doc, setDoc, updateDoc, deleteDoc, writeBatch, query, where, getDocs, addDoc } from "firebase/firestore";
 import { updateUserPassword, updateUserEmail, deleteUserAuth } from './actions';
-
 
 const EMPTY_USER: Partial<User> = {
   name: "",
@@ -75,42 +118,93 @@ const EMPTY_USER: Partial<User> = {
 const EMPTY_ROLE: Partial<Role> = {
   name: "",
   permissions: [],
+  allowedPages: [],
+  canViewAmounts: false,
 };
 
-const allFileManagementPermissions = Object.keys(fileManagementPermissions) as (keyof typeof fileManagementPermissions)[];
-const allTeamManagementPermissions = Object.keys(teamManagementPermissions) as (keyof typeof teamManagementPermissions)[];
-const allSettingsPermissions = Object.keys(settingsPermissions) as (keyof typeof settingsPermissions)[];
-const allPageAccessPermissions = Object.keys(pageAccessPermissions) as (keyof typeof pageAccessPermissions)[];
-const allInventoryPermissions = Object.keys(inventoryPermissions) as (keyof typeof inventoryPermissions)[];
-
+const allActionPermissionIds = ALL_ACTION_PERMISSIONS.map(p => p.id);
 
 const systemRoles = ["Owner"];
 
 export default function TeamPage() {
-  const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings, updateUserTempAccess } = useSettings();
+  const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings } = useSettings();
   const [loading, setLoading] = useState(true);
-  
+
+  // User Dialog State
   const [isUserDialogOpen, setIsUserDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<Partial<User> | null>(null);
-  
+  const [userFormState, setUserFormState] = useState({
+    name: "",
+    email: "",
+    password: "",
+    department: "Manager",
+    temp_access_given: false,
+  });
+
+  // Role Dialog State
   const [isRoleDialogOpen, setIsRoleDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Partial<Role> | null>(null);
+  const [roleFormName, setRoleFormName] = useState("");
+  const [selectedRoleCanViewAmounts, setSelectedRoleCanViewAmounts] = useState<boolean>(true);
   const [selectedRolePermissions, setSelectedRolePermissions] = useState<AnyPermission[]>([]);
+  const [selectedRolePages, setSelectedRolePages] = useState<string[]>([]);
+  const [permissionSearchTerm, setPermissionSearchTerm] = useState("");
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+
+  const toggleSection = (sectionId: string) => {
+    setCollapsedSections(prev => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  };
 
   const [passwordVisible, setPasswordVisible] = useState(false);
-  
+
   const [userSearchTerm, setUserSearchTerm] = useState("");
   const [roleSearchTerm, setRoleSearchTerm] = useState("");
 
-
   const { toast } = useToast();
+
+  const currentUserRole = useMemo(() => {
+    return roles.find(r => r.name === loggedInUser?.department);
+  }, [roles, loggedInUser]);
+
+  const canManageUsers = useMemo(() => {
+    return hasActionPermission(loggedInUser, "MANAGE_USERS", currentUserRole);
+  }, [loggedInUser, currentUserRole]);
+
+  const canViewRoles = useMemo(() => {
+    return hasActionPermission(loggedInUser, "VIEW_DEPARTMENTS", currentUserRole);
+  }, [loggedInUser, currentUserRole]);
+
+  const canManageRoles = useMemo(() => {
+    return hasActionPermission(loggedInUser, "MANAGE_DEPARTMENTS", currentUserRole);
+  }, [loggedInUser, currentUserRole]);
+
+  useEffect(() => {
+    setLoading(false);
+  }, []);
+
+  // Auto-seed Storekeeper role if not already in departments for this business
+  useEffect(() => {
+    if (!loggedInUser?.businessId || roles.length === 0) return;
+    const hasStorekeeper = roles.some(r => r.name.toLowerCase() === 'storekeeper');
+    if (!hasStorekeeper) {
+      addDoc(collection(db, 'departments'), {
+        name: "Storekeeper",
+        permissions: DEFAULT_ROLE_PERMISSIONS["Storekeeper"] || [],
+        allowedPages: DEFAULT_ROLE_PAGES["Storekeeper"] || [],
+        canViewAmounts: false,
+        businessId: loggedInUser.businessId,
+        created_at: new Date().toISOString()
+      }).catch(err => console.error("Error auto-creating Storekeeper role:", err));
+    }
+  }, [roles, loggedInUser?.businessId]);
 
   const filteredUsers = useMemo(() => {
     if (!userSearchTerm) return users;
     const lowercasedTerm = userSearchTerm.toLowerCase();
     return users.filter(user => 
       user.name.toLowerCase().includes(lowercasedTerm) ||
-      user.email.toLowerCase().includes(lowercasedTerm)
+      user.email.toLowerCase().includes(lowercasedTerm) ||
+      (user.department && user.department.toLowerCase().includes(lowercasedTerm))
     );
   }, [users, userSearchTerm]);
 
@@ -119,248 +213,407 @@ export default function TeamPage() {
     return roles.filter(role => role.name.toLowerCase().includes(roleSearchTerm.toLowerCase()));
   }, [roles, roleSearchTerm]);
 
-  useEffect(() => {
-    setLoading(false);
-  }, []);
-  
-  useEffect(() => {
-    if (editingRole) {
-        const rolePerms = editingRole.permissions || [];
-        setSelectedRolePermissions(rolePerms);
-    }
-  }, [editingRole]);
-
+  // -------------------------------------------------------------------------
+  // USER HANDLERS (Role-Based)
+  // -------------------------------------------------------------------------
   const handleOpenUserDialog = (user: Partial<User> | null) => {
+    if (!canManageUsers) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to manage team members.",
+        variant: "destructive"
+      });
+      return;
+    }
     const targetUser = user ? { ...user } : { ...EMPTY_USER };
+    const initialRole = targetUser.department || (roles[0]?.name || "Manager");
     if (!user) {
-        const defaultRole = roles.find(d => d.name === 'Manager');
-        targetUser.permissions = defaultRole?.permissions || [];
+      const defaultRole = roles.find(d => d.name === initialRole);
+      targetUser.permissions = defaultRole?.permissions || [];
     }
     setEditingUser(targetUser);
+    setUserFormState({
+      name: targetUser.name || "",
+      email: targetUser.email || "",
+      password: targetUser.password || "",
+      department: initialRole,
+      temp_access_given: targetUser.temp_access_given || false,
+    });
     setPasswordVisible(false);
     setIsUserDialogOpen(true);
   };
-  
+
   const handleUserDialogClose = (open: boolean) => {
     if (!open) {
       setEditingUser(null);
     }
     setIsUserDialogOpen(open);
-  }
+  };
 
   const handleSaveUser = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!editingUser || !loggedInUser?.businessId) return;
+    if (!loggedInUser?.businessId) return;
+    if (!canManageUsers) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to manage team members.",
+        variant: "destructive"
+      });
+      return;
+    }
 
-    const formData = new FormData(event.currentTarget);
-    const newPassword = formData.get("password") as string;
-    const roleName = formData.get("department") as string;
-    const newEmail = formData.get("email") as string;
-    
-    // Correctly fetch permissions for the selected role
-    const permissionsForRole = getPermissionsForDepartment(roleName);
+    const newPassword = userFormState.password.trim();
+    const roleName = userFormState.department;
+    const newEmail = userFormState.email.trim();
+    const newName = userFormState.name.trim();
+
+    if (!newName || !newEmail) {
+      toast({ title: "Validation Error", description: "Name and email are required.", variant: "destructive" });
+      return;
+    }
+
+    // Inherit permissions, allowed pages, and amount visibility strictly from Role
+    const currentRoleObj = roles.find(r => r.name === roleName);
+    const permissionsForRole = currentRoleObj?.permissions || getPermissionsForDepartment(roleName);
+    const roleAllowedPages = (currentRoleObj?.allowedPages && currentRoleObj.allowedPages.length > 0)
+      ? currentRoleObj.allowedPages
+      : (DEFAULT_ROLE_PAGES[roleName] || DEFAULT_ROLE_PAGES["Staff"] || []);
+    const roleCanViewAmounts = getRoleCanViewAmountsDefault(currentRoleObj, roleName);
 
     const userData: Partial<User> = {
-        name: formData.get("name") as string,
-        email: newEmail,
-        department: roleName,
-        permissions: permissionsForRole,
-        avatar_url: editingUser.avatar_url || EMPTY_USER.avatar_url!,
-        businessId: loggedInUser.businessId,
-        temp_access_given: editingUser.temp_access_given || false,
+      name: newName,
+      email: newEmail,
+      department: roleName,
+      permissions: permissionsForRole,
+      allowedPages: roleAllowedPages,
+      canViewAmounts: roleCanViewAmounts,
+      avatar_url: editingUser?.avatar_url || EMPTY_USER.avatar_url!,
+      businessId: loggedInUser.businessId,
+      temp_access_given: userFormState.temp_access_given || false,
     };
 
     try {
-        if ('id' in editingUser && editingUser.id) {
-            const userId = editingUser.id;
-            const firestoreData: any = { ...userData };
-            
-            // Handle email change
-            if (newEmail !== editingUser.email) {
-                const emailUpdateResult = await updateUserEmail(userId, newEmail);
-                if (!emailUpdateResult.success) {
-                    throw new Error(emailUpdateResult.error);
-                }
-                toast({ title: "Email Updated", description: "The user's sign-in email has been changed." });
-            }
+      if (editingUser?.id) {
+        const userId = editingUser.id;
+        const firestoreData: any = { ...userData };
 
-            // Handle password change
-            if (newPassword && newPassword !== editingUser.password) {
-                const result = await updateUserPassword(userId, newPassword);
-                if (!result.success) {
-                    throw new Error(result.error);
-                }
-                firestoreData.password = newPassword; // Also update password in Firestore for display
-                toast({ title: "Password Updated", description: "The user's password has been successfully changed." });
-            } else {
-                firestoreData.password = editingUser.password;
-            }
+        if (newEmail !== editingUser.email) {
+          const emailUpdateResult = await updateUserEmail(userId, newEmail);
+          if (!emailUpdateResult.success) {
+            throw new Error(emailUpdateResult.error);
+          }
+          toast({ title: "Email Updated", description: "The user's sign-in email has been changed." });
+        }
 
-            await updateDoc(doc(db, 'users', userId), firestoreData);
-            toast({ title: "User Updated", description: `${userData.name}'s details have been updated.` });
+        if (newPassword && newPassword !== editingUser.password) {
+          const result = await updateUserPassword(userId, newPassword);
+          if (!result.success) {
+            throw new Error(result.error);
+          }
+          firestoreData.password = newPassword;
+          toast({ title: "Password Updated", description: "The user's password has been successfully changed." });
         } else {
-            if (!newPassword) {
-                toast({ title: "Password Required", description: "A password is required for new users.", variant: "destructive" });
-                return;
-            }
-            // Create user in Firebase Auth
-            const userCredential = await createUserWithEmailAndPassword(auth, userData.email!, newPassword);
-            const newAuthUser = userCredential.user;
+          firestoreData.password = editingUser.password;
+        }
 
-            // Save user profile to Firestore
-            const userDocRef = doc(db, "users", newAuthUser.uid);
-            await setDoc(userDocRef, {
-                ...userData,
-                password: newPassword, // Storing for display as requested
-                created_at: new Date().toISOString(),
+        await updateDoc(doc(db, 'users', userId), firestoreData);
+        toast({
+          title: "User Updated",
+          description: `${userData.name} is now assigned to the '${roleName}' role.`
+        });
+      } else {
+        if (!newPassword) {
+          toast({ title: "Password Required", description: "A password is required for new users.", variant: "destructive" });
+          return;
+        }
+        const userCredential = await createUserWithEmailAndPassword(auth, userData.email!, newPassword);
+        const newAuthUser = userCredential.user;
+
+        const userDocRef = doc(db, "users", newAuthUser.uid);
+        await setDoc(userDocRef, {
+          ...userData,
+          password: newPassword,
+          created_at: new Date().toISOString(),
+        });
+
+        if (loggedInUser && loggedInUser.email && loggedInUser.password) {
+          try {
+            await signInWithEmailAndPassword(auth, loggedInUser.email, loggedInUser.password);
+          } catch (reauthError) {
+            console.error("Application error:", reauthError);
+            toast({
+              title: "Session Warning",
+              description: "Could not re-authenticate. You may need to sign in again.",
+              variant: "destructive",
             });
-
-            // Re-sign in the owner to refresh their token and avoid session interruption
-             if (loggedInUser && loggedInUser.email && loggedInUser.password) {
-                try {
-                    await signInWithEmailAndPassword(auth, loggedInUser.email, loggedInUser.password);
-                } catch (reauthError) {
-                     toast({
-                        title: "Session Warning",
-                        description: "Could not re-authenticate. You may need to sign in again.",
-                        variant: "destructive",
-                    });
-                }
-            } else {
-                 toast({
-                    title: "Session Warning",
-                    description: "Could not re-authenticate admin. You may need to sign in again.",
-                    variant: "destructive"
-                });
-            }
-
-            toast({ title: "User Created", description: `User ${userData.name} has been created.` });
+          }
         }
-        handleUserDialogClose(false);
-    } catch(error: any) {
-        console.error("Error saving user:", error);
-        let errorMessage = "An unknown error occurred.";
-        if (error.code === 'auth/email-already-in-use') {
-            errorMessage = "This email is already registered. Please use a different email.";
-        } else if (error.message) {
-            errorMessage = error.message;
-        }
-        toast({ title: "Error saving user", description: errorMessage, variant: "destructive" });
+
+        toast({ title: "User Created", description: `User ${userData.name} has been created and assigned to ${roleName}.` });
+      }
+      handleUserDialogClose(false);
+    } catch (error: any) {
+      console.error("Error saving user:", error);
+      let errorMessage = "An unknown error occurred.";
+      if (error.code === 'auth/email-already-in-use') {
+        errorMessage = "This email is already registered. Please use a different email.";
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      toast({ title: "Error saving user", description: errorMessage, variant: "destructive" });
     }
   };
 
-
   const handleDeleteUser = async (userId: string) => {
+    if (!canManageUsers) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to manage team members.",
+        variant: "destructive"
+      });
+      return;
+    }
     try {
-      // Step 1: Delete user from Firebase Authentication
       const authDeleteResult = await deleteUserAuth(userId);
       if (!authDeleteResult.success) {
         throw new Error(authDeleteResult.error || "Failed to delete user's authentication record.");
       }
-      
-      // Step 2: Delete user from Firestore database
       await deleteDoc(doc(db, 'users', userId));
-
       toast({
-          title: "User Deleted",
-          description: "The user has been permanently removed from the system.",
-          variant: "destructive"
+        title: "User Deleted",
+        description: "The user has been permanently removed from the system.",
+        variant: "destructive"
       });
     } catch (error: any) {
-        toast({ title: "Error Deleting User", description: error.message, variant: "destructive" });
+      console.error("Application error:", error);
+      toast({ title: "Error Deleting User", description: error.message, variant: "destructive" });
     }
-  }
+  };
 
-  const handleUserRoleChange = (roleName: string) => {
-    if(editingUser) {
-        const permissionsForRole = getPermissionsForDepartment(roleName);
-        setEditingUser({ 
-            ...editingUser, 
-            department: roleName,
-            permissions: permissionsForRole
-        });
-    }
-  }
-  
-  // Role Handlers
+  // -------------------------------------------------------------------------
+  // ROLE HANDLERS (Actions Permission + Amount Toggle on Role)
+  // -------------------------------------------------------------------------
   const handleOpenRoleDialog = (role: Partial<Role> | null) => {
-    setEditingRole(role ? { ...role } : { ...EMPTY_ROLE });
+    if (!canManageRoles) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to configure roles and permissions.",
+        variant: "destructive"
+      });
+      return;
+    }
+    const targetRole = role ? { ...role } : { ...EMPTY_ROLE };
+    setEditingRole(targetRole);
+    setRoleFormName(targetRole.name || "");
+
+    const initialCanViewAmounts = getRoleCanViewAmountsDefault(targetRole, targetRole.name);
+    setSelectedRoleCanViewAmounts(initialCanViewAmounts);
+
+    const isTargetOwner = targetRole.name === "Owner";
+
+    const defaultPerms = isTargetOwner
+      ? ALL_ACTION_PERMISSIONS.map(p => p.id)
+      : (targetRole.name && DEFAULT_ROLE_PERMISSIONS[targetRole.name]
+          ? DEFAULT_ROLE_PERMISSIONS[targetRole.name]
+          : (Array.isArray(targetRole.permissions) ? targetRole.permissions : (DEFAULT_ROLE_PERMISSIONS["Staff"] || [])));
+
+    const initialPerms = isTargetOwner
+      ? ALL_ACTION_PERMISSIONS.map(p => p.id)
+      : (Array.isArray(targetRole.permissions)
+          ? [...targetRole.permissions]
+          : [...defaultPerms]);
+
+    const syncedPerms = initialCanViewAmounts
+      ? Array.from(new Set([...initialPerms, "CAN_VIEW_AMOUNTS"]))
+      : initialPerms.filter(p => p !== "CAN_VIEW_AMOUNTS");
+    setSelectedRolePermissions(syncedPerms);
+
+    const defaultPages = isTargetOwner
+      ? APP_PAGE_DEFINITIONS.map(p => p.href)
+      : (targetRole.name && DEFAULT_ROLE_PAGES[targetRole.name]
+          ? DEFAULT_ROLE_PAGES[targetRole.name]
+          : DEFAULT_ROLE_PAGES["Staff"] || []);
+
+    const initialPages = isTargetOwner
+      ? APP_PAGE_DEFINITIONS.map(p => p.href)
+      : (Array.isArray(targetRole.allowedPages)
+          ? [...targetRole.allowedPages]
+          : [...defaultPages]);
+
+    setSelectedRolePages(initialPages);
+    setPermissionSearchTerm("");
+    setCollapsedSections({});
     setIsRoleDialogOpen(true);
   };
-  
+
   const handleRoleDialogClose = (open: boolean) => {
     if (!open) setEditingRole(null);
     setIsRoleDialogOpen(open);
-  }
-  
+  };
+
+  // Toggle page within Specialized Page Access
+  const handleToggleRolePage = (pageHref: string, checked: boolean) => {
+    setSelectedRolePages(prev =>
+      checked ? (prev.includes(pageHref) ? prev : [...prev, pageHref]) : prev.filter(p => p !== pageHref)
+    );
+    // Sync linked action permission if defined
+    const pageDef = APP_PAGE_DEFINITIONS.find(p => p.href === pageHref);
+    if (pageDef?.permission) {
+      setSelectedRolePermissions(prev =>
+        checked ? (prev.includes(pageDef.permission!) ? prev : [...prev, pageDef.permission!]) : prev.filter(p => p !== pageDef.permission)
+      );
+    }
+  };
+
+  // Toggle action permission (two-way syncs CAN_VIEW_AMOUNTS with selectedRoleCanViewAmounts)
+  const handleToggleRolePermission = (permission: string, checked: boolean) => {
+    if (permission === "CAN_VIEW_AMOUNTS") {
+      setSelectedRoleCanViewAmounts(checked);
+    }
+    setSelectedRolePermissions(prev =>
+      checked ? (prev.includes(permission) ? prev : [...prev, permission]) : prev.filter(p => p !== permission)
+    );
+  };
+
+  const handleApplyRolePreset = (presetName: string) => {
+    if (presetName === "ALL") {
+      setSelectedRolePages(APP_PAGE_DEFINITIONS.map(p => p.href));
+      setSelectedRoleCanViewAmounts(true);
+      setSelectedRolePermissions(ALL_ACTION_PERMISSIONS.map(p => p.id));
+      toast({ title: "All Pages & Permissions Selected", description: "Granted all 24 pages and all action permissions." });
+    } else if (presetName === "CLEAR") {
+      setSelectedRolePages([]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([]);
+      toast({ title: "Cleared", description: "All specialized pages and action permissions removed." });
+    } else if (presetName === "Storekeeper") {
+      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Storekeeper"]]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Storekeeper"]]);
+      toast({ title: "Storekeeper Preset Applied", description: "Loaded inventory & stock pages and warehouse actions. Amounts restricted (hidden)." });
+    } else if (presetName === "Staff") {
+      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Staff"]]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Staff"]]);
+      toast({ title: "Staff Preset Applied", description: "Loaded staff operational pages and actions. Amounts restricted (hidden)." });
+    } else if (presetName === "Manager") {
+      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Manager"]]);
+      setSelectedRoleCanViewAmounts(true);
+      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Manager"]]);
+      toast({ title: "Manager Preset Applied", description: "Loaded manager pages, commercial valuation and operations. Amounts visible." });
+    }
+  };
+
   const handleSaveRole = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!editingRole || !loggedInUser?.businessId) return;
-    const formData = new FormData(event.currentTarget);
-    const roleName = formData.get("name") as string;
-    
+    if (!loggedInUser?.businessId) return;
+    if (!canManageRoles) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to configure roles and permissions.",
+        variant: "destructive"
+      });
+      return;
+    }
+    const roleName = roleFormName.trim();
+    if (!roleName) {
+      toast({ title: "Name Required", description: "Role name cannot be empty.", variant: "destructive" });
+      return;
+    }
+
+    const updatedPermissions: AnyPermission[] = selectedRoleCanViewAmounts
+      ? Array.from(new Set([...selectedRolePermissions, "CAN_VIEW_AMOUNTS" as AnyPermission]))
+      : selectedRolePermissions.filter(p => p !== "CAN_VIEW_AMOUNTS");
+
     const roleData = {
       name: roleName,
-      permissions: selectedRolePermissions,
+      permissions: updatedPermissions,
+      allowedPages: selectedRolePages,
+      canViewAmounts: selectedRoleCanViewAmounts,
       businessId: loggedInUser.businessId,
     };
-    
+
     try {
-      if (editingRole.id) {
-          const batch = writeBatch(db);
-          const roleDocRef = doc(db, 'departments', editingRole.id);
-          batch.update(roleDocRef, roleData);
-          
-          const usersQuery = query(collection(db, 'users'), where('department', '==', editingRole.name), where('businessId', '==', loggedInUser.businessId));
-          const usersSnapshot = await getDocs(usersQuery);
-          usersSnapshot.forEach(userDoc => {
-              batch.update(doc(db, 'users', userDoc.id), { permissions: selectedRolePermissions, department: roleName });
+      if (editingRole?.id) {
+        const batch = writeBatch(db);
+        const roleDocRef = doc(db, 'departments', editingRole.id);
+        batch.update(roleDocRef, roleData);
+
+        // Update all users belonging to this role immediately
+        const usersQuery = query(
+          collection(db, 'users'),
+          where('department', '==', editingRole.name),
+          where('businessId', '==', loggedInUser.businessId)
+        );
+        const usersSnapshot = await getDocs(usersQuery);
+        usersSnapshot.forEach(userDoc => {
+          batch.update(doc(db, 'users', userDoc.id), {
+            permissions: updatedPermissions,
+            department: roleName,
+            allowedPages: selectedRolePages,
+            canViewAmounts: selectedRoleCanViewAmounts,
           });
-          
-          await batch.commit();
-          toast({ title: "Role Updated", description: `Permissions for all users in the '${roleName}' role have been updated.` });
+        });
+
+        await batch.commit();
+        toast({
+          title: "Role Updated",
+          description: `'${roleName}' saved. ${selectedRolePages.length} specialized pages configured. ${selectedRoleCanViewAmounts ? "Amounts are visible." : "Amounts are restricted (hidden)."}`
+        });
       } else {
-          await addDoc(collection(db, 'departments'), roleData);
-          toast({ title: "Role Added" });
+        await addDoc(collection(db, 'departments'), {
+          ...roleData,
+          created_at: new Date().toISOString()
+        });
+        toast({
+          title: "Role Added",
+          description: `Role '${roleName}' created with ${selectedRolePages.length} specialized pages.`
+        });
       }
       handleRoleDialogClose(false);
-    } catch(error: any) {
-       toast({ title: "Error Saving Role", description: error.message, variant: "destructive" });
+    } catch (error: any) {
+      console.error("Application error:", error);
+      toast({ title: "Error Saving Role", description: error.message, variant: "destructive" });
     }
   };
 
   const handleDeleteRole = async (roleId: string) => {
+    if (!canManageRoles) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to configure roles and permissions.",
+        variant: "destructive"
+      });
+      return;
+    }
     const roleToDelete = roles.find(d => d.id === roleId);
     if (!roleToDelete || users.some(user => user.department === roleToDelete.name)) {
-        toast({ title: "Cannot Delete Role", description: "This role is assigned to one or more users.", variant: "destructive" });
-        return;
+      toast({ title: "Cannot Delete Role", description: "This role is currently assigned to one or more users.", variant: "destructive" });
+      return;
     }
     try {
       await deleteDoc(doc(db, 'departments', roleId));
       toast({ title: "Role Deleted" });
     } catch (error: any) {
+      console.error("Application error:", error);
       toast({ title: "Error deleting role", description: error.message, variant: "destructive" });
-    }
-  };
-  
-  const getRoleBadgeVariant = (role: string): BadgeProps['variant'] => {
-    switch (role) {
-      case "Owner": return "destructive";
-      case "Administrator": return "default";
-      case "Manager": return "secondary";
-      default: return "outline";
     }
   };
 
   const isRoleNameLocked = systemRoles.includes(editingRole?.name || "");
 
   const handleExport = () => {
-    let dataToExport = filteredUsers.map(u => ({
-      "Name": u.name,
-      "Email": u.email,
-      "Role": u.department,
-    }));
-    let filename = `team_members_${new Date().toISOString().split('T')[0]}.csv`;
+    const dataToExport = filteredUsers.map(u => {
+      const uRole = roles.find(r => r.name === u.department);
+      return {
+        "Name": u.name,
+        "Email": u.email,
+        "Role": u.department,
+        "Can View Amounts": canUserViewFinancials(u, uRole) ? "Yes" : "No",
+        "Accessible Pages Count": (uRole?.allowedPages?.length ?? DEFAULT_ROLE_PAGES[u.department]?.length ?? 0),
+      };
+    });
+    const filename = `team_members_${new Date().toISOString().split('T')[0]}.csv`;
 
     const csv = Papa.unparse(dataToExport);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -374,276 +627,899 @@ export default function TeamPage() {
     toast({ title: "Export Complete", description: `Team list has been downloaded.` });
   };
 
-  const renderPermissions = (
-    permissions: AnyPermission[], 
-    onToggle: (permission: AnyPermission, checked: boolean) => void,
-    isLocked: boolean
-    ) => (
-    <ScrollArea className="h-72 p-4 border rounded-md">
-        <div className="space-y-6">
-            <div>
-                <h4 className="flex items-center gap-2 text-md font-semibold mb-4"><Building className="h-5 w-5" />Page Access</h4>
-                 <div className="space-y-2">
-                    {allPageAccessPermissions.map(p => (
-                        <div key={p} className="flex items-center justify-between">
-                            <Label htmlFor={p} className="font-normal text-sm">{pageAccessPermissions[p].label}</Label>
-                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            <Separator />
-            <div>
-                <h4 className="flex items-center gap-2 text-md font-semibold mb-2"><Warehouse className="h-5 w-5" />Inventory</h4>
-                <div className="space-y-2">
-                    {allInventoryPermissions.map(p => (
-                        <div key={p} className="flex items-center justify-between">
-                            <Label htmlFor={p} className="font-normal text-sm">{inventoryPermissions[p].label}</Label>
-                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            <Separator />
-            <div>
-                <h4 className="flex items-center gap-2 text-md font-semibold mb-2"><Folder className="h-5 w-5" />File Management</h4>
-                <div className="space-y-2">
-                    {allFileManagementPermissions.map(p => (
-                        <div key={p} className="flex items-center justify-between">
-                            <Label htmlFor={p} className="font-normal text-sm">{fileManagementPermissions[p].label}</Label>
-                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            <Separator />
-            <div>
-                <h4 className="flex items-center gap-2 text-md font-semibold mb-2"><UsersIcon className="h-5 w-5" />Team Management</h4>
-                <div className="space-y-2">
-                    {allTeamManagementPermissions.map(p => (
-                        <div key={p} className="flex items-center justify-between">
-                            <Label htmlFor={p} className="font-normal text-sm">{teamManagementPermissions[p].label}</Label>
-                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
-                        </div>
-                    ))}
-                </div>
-            </div>
-            <Separator />
-            <div>
-                <h4 className="flex items-center gap-2 text-md font-semibold mb-2"><Settings className="h-5 w-5" />Settings</h4>
-                <div className="space-y-2">
-                    {allSettingsPermissions.map(p => (
-                        <div key={p} className="flex items-center justify-between">
-                            <Label htmlFor={p} className="font-normal text-sm">{settingsPermissions[p].label}</Label>
-                            <Switch id={p} checked={permissions.includes(p)} onCheckedChange={(c) => onToggle(p, c)} disabled={isLocked}/>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </div>
-    </ScrollArea>
-  );
+  // Helper to render role badge with distinctive Storekeeper styling
+  const renderRoleBadge = (roleName: string) => {
+    switch (roleName) {
+      case "Owner":
+        return <Badge variant="destructive" className="font-semibold">Owner</Badge>;
+      case "Administrator":
+        return <Badge variant="default" className="font-semibold">Administrator</Badge>;
+      case "Manager":
+        return <Badge variant="secondary" className="font-semibold">Manager</Badge>;
+      case "Storekeeper":
+        return (
+          <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 font-semibold inline-flex items-center gap-1.5 shadow-sm">
+            <Warehouse className="h-3.5 w-3.5 text-amber-600" />
+            Storekeeper
+          </Badge>
+        );
+      default:
+        return <Badge variant="outline">{roleName}</Badge>;
+    }
+  };
+
+  // Filter helper for search term
+  const searchLower = permissionSearchTerm.toLowerCase();
+
+  const filteredPages = useMemo(() => {
+    if (!searchLower) return APP_PAGE_DEFINITIONS;
+    return APP_PAGE_DEFINITIONS.filter(p =>
+      p.label.toLowerCase().includes(searchLower) ||
+      p.description.toLowerCase().includes(searchLower) ||
+      p.href.toLowerCase().includes(searchLower)
+    );
+  }, [searchLower]);
+
+  const filteredCategories = useMemo(() => {
+    if (!searchLower) return ACTION_PERMISSION_CATEGORIES;
+    return ACTION_PERMISSION_CATEGORIES.map(cat => ({
+      ...cat,
+      permissions: cat.permissions.filter(p =>
+        p.label.toLowerCase().includes(searchLower) ||
+        p.description.toLowerCase().includes(searchLower) ||
+        p.tag.toLowerCase().includes(searchLower) ||
+        cat.title.toLowerCase().includes(searchLower)
+      )
+    })).filter(cat => cat.permissions.length > 0);
+  }, [searchLower]);
+
+  const getCategoryThemeStyles = (color: string) => {
+    switch (color) {
+      case "emerald":
+        return {
+          iconBg: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+          cardActiveBg: "bg-emerald-50/20 dark:bg-emerald-950/20 border-emerald-500/30",
+        };
+      case "amber":
+        return {
+          iconBg: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+          cardActiveBg: "bg-amber-50/20 dark:bg-amber-950/20 border-amber-500/30",
+        };
+      case "blue":
+        return {
+          iconBg: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+          cardActiveBg: "bg-blue-50/20 dark:bg-blue-950/20 border-blue-500/30",
+        };
+      case "sky":
+        return {
+          iconBg: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+          cardActiveBg: "bg-sky-50/20 dark:bg-sky-950/20 border-sky-500/30",
+        };
+      case "purple":
+        return {
+          iconBg: "bg-purple-500/10 text-purple-600 dark:text-purple-400",
+          cardActiveBg: "bg-purple-50/20 dark:bg-purple-950/20 border-purple-500/30",
+        };
+      default:
+        return {
+          iconBg: "bg-slate-500/10 text-slate-600 dark:text-slate-400",
+          cardActiveBg: "bg-slate-50/20 dark:bg-slate-950/20 border-slate-500/30",
+        };
+    }
+  };
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Team Management" description="Manage your team members and their roles." />
+      <PageHeader
+        title="Team & Access Control"
+        description="Manage your team members and configure role-based permissions, specialized page access, and financial amount visibility."
+      />
+
       <Tabs defaultValue="users">
         <TabsList className="mb-4 grid w-full grid-cols-2">
-            <TabsTrigger value="users">Users</TabsTrigger>
-            <TabsTrigger value="roles">Roles</TabsTrigger>
+          <TabsTrigger value="users" className="flex items-center gap-2">
+            <UsersIcon className="h-4 w-4" /> Team Members
+          </TabsTrigger>
+          <TabsTrigger value="roles" className="flex items-center gap-2" disabled={!canViewRoles}>
+            <ShieldCheck className="h-4 w-4" /> Roles & Permissions {!canViewRoles && "(Restricted)"}
+          </TabsTrigger>
         </TabsList>
+
+        {/* ================================================================= */}
+        {/* USERS TAB (Simple Role Assignment)                                */}
+        {/* ================================================================= */}
         <TabsContent value="users">
-            <Card>
-                <CardHeader>
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                        <div>
-                            <CardTitle>Users</CardTitle>
-                            <CardDescription>A list of all users in your system.</CardDescription>
-                        </div>
-                        <div className="flex items-center gap-2 self-end">
-                            <Button onClick={handleExport} variant="outline" size="sm">
-                                <Download className="mr-2 h-4 w-4" /> Export
-                            </Button>
-                            {featureSettings.team !== false && (
-                                <Button onClick={() => handleOpenUserDialog(null)} size="sm"><PlusCircle className="mr-2 h-4 w-4" />Add User</Button>
-                            )}
-                        </div>
-                    </div>
-                </CardHeader>
-                <CardContent>
-                <div className="mb-4">
-                    <div className="relative w-full max-w-sm">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input 
-                            placeholder="Search users..."
-                            className="pl-9"
-                            value={userSearchTerm}
-                            onChange={(e) => setUserSearchTerm(e.target.value)}
-                        />
-                    </div>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <CardTitle>Team Members</CardTitle>
+                  <CardDescription>
+                    All users in your system. Each member inherits page access, action permissions, and financial amount visibility strictly from their assigned Role.
+                  </CardDescription>
                 </div>
-                <div className="overflow-x-auto">
-                    <Table>
-                        <TableHeader><TableRow><TableHead>User</TableHead><TableHead>Role</TableHead><TableHead className="hidden md:table-cell">Email</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-                        <TableBody>
-                        {loading ? (
-                            <TableRow><TableCell colSpan={4} className="h-24 text-center">Loading...</TableCell></TableRow>
-                        ) : filteredUsers.length > 0 ? (
-                            filteredUsers.map((user) => (
-                                <TableRow key={user.id}>
-                                <TableCell>
-                                    <div className="flex items-center gap-3">
-                                    <Avatar><AvatarImage src={user.avatar_url || ''} alt={user.name} data-ai-hint="person portrait" /><AvatarFallback>{user.name.charAt(0)}</AvatarFallback></Avatar>
-                                    <span className="font-medium">{user.name}</span>
-                                    </div>
-                                </TableCell>
-                                <TableCell><Badge variant={getRoleBadgeVariant(user.department as string)}>{user.department}</Badge></TableCell>
-                                <TableCell className="hidden md:table-cell">{user.email}</TableCell>
-                                <TableCell>
-                                    <DropdownMenu>
-                                    <DropdownMenuTrigger asChild><Button aria-haspopup="true" size="icon" variant="ghost"><MoreHorizontal className="h-4 w-4" /><span className="sr-only">Toggle menu</span></Button></DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                                        <DropdownMenuItem onClick={() => handleOpenUserDialog(user)}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                                        <DropdownMenuItem className="text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => handleDeleteUser(user.id)}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                    </DropdownMenu>
-                                </TableCell>
-                                </TableRow>
-                            ))
-                        ) : (
-                            <TableRow><TableCell colSpan={4} className="h-24 text-center">No users found.</TableCell></TableRow>
-                        )}
-                        </TableBody>
-                    </Table>
+                <div className="flex items-center gap-2 self-end">
+                  <Button onClick={handleExport} variant="outline" size="sm" title="Export">
+                    <Download className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Export</span>
+                  </Button>
+                  {featureSettings.team !== false && (
+                    <Button onClick={() => handleOpenUserDialog(null)} size="sm" title="Add User">
+                      <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                      <span className="hidden lg:inline">Add User</span>
+                    </Button>
+                  )}
                 </div>
-                </CardContent>
-            </Card>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-4">
+                <div className="relative w-full max-w-sm">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search by name, email, or role..."
+                    className="pl-9"
+                    value={userSearchTerm}
+                    onChange={(e) => setUserSearchTerm(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Member</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Accessible Pages</TableHead>
+                      <TableHead>Amounts & Financial Values</TableHead>
+                      <TableHead className="hidden md:table-cell">Email</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {loading ? (
+                      <TableRow><TableCell colSpan={6} className="h-24 text-center">Loading team members...</TableCell></TableRow>
+                    ) : filteredUsers.length > 0 ? (
+                      filteredUsers.map((user) => {
+                        const userRole = roles.find(r => r.name === user.department);
+                        const canViewAmounts = canUserViewFinancials(user, userRole);
+                        const allowedPagesCount = user.department === "Owner" || user.temp_access_given
+                          ? APP_PAGE_DEFINITIONS.length
+                          : (userRole?.allowedPages?.length ?? DEFAULT_ROLE_PAGES[user.department]?.length ?? DEFAULT_ROLE_PAGES["Staff"]?.length ?? 0);
+
+                        return (
+                          <TableRow key={user.id}>
+                            <TableCell>
+                              <div className="flex items-center gap-3">
+                                <Avatar>
+                                  <AvatarImage src={user.avatar_url || ''} alt={user.name} />
+                                  <AvatarFallback>{user.name.charAt(0)}</AvatarFallback>
+                                </Avatar>
+                                <div>
+                                  <span className="font-medium text-slate-900 dark:text-slate-100">{user.name}</span>
+                                  {user.temp_access_given && (
+                                    <div className="text-[11px] text-amber-600 font-medium">Temporary Master Access</div>
+                                  )}
+                                </div>
+                              </div>
+                            </TableCell>
+
+                            <TableCell>{renderRoleBadge(user.department as string)}</TableCell>
+
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Badge variant="secondary" className="font-mono text-xs">
+                                  {allowedPagesCount} / {APP_PAGE_DEFINITIONS.length} pages
+                                </Badge>
+                              </div>
+                            </TableCell>
+
+                            {/* AMOUNT & VALUE RESTRICTION STATUS */}
+                            <TableCell>
+                              {canViewAmounts ? (
+                                <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 flex items-center gap-1.5 w-fit">
+                                  <Eye className="h-3.5 w-3.5 text-emerald-600" /> Amounts Visible
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-xs bg-amber-50 text-amber-800 border-amber-300 flex items-center gap-1.5 w-fit font-medium">
+                                  <EyeOff className="h-3.5 w-3.5 text-amber-600" /> Amounts Hidden (Restricted)
+                                </Badge>
+                              )}
+                            </TableCell>
+
+                            <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                              {user.email}
+                            </TableCell>
+
+                            <TableCell className="text-right">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="icon" variant="ghost">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                    <span className="sr-only">Toggle menu</span>
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuLabel>Member Actions</DropdownMenuLabel>
+                                  <DropdownMenuItem onClick={() => handleOpenUserDialog(user)}>
+                                    <Edit className="mr-2 h-4 w-4" /> Edit Profile & Role
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                                    onClick={() => handleDeleteUser(user.id)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" /> Delete Member
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    ) : (
+                      <TableRow><TableCell colSpan={6} className="h-24 text-center">No users found matching your search.</TableCell></TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
+
+        {/* ================================================================= */}
+        {/* ROLES TAB (All Permissions & Amount Visibility Configured Here)  */}
+        {/* ================================================================= */}
         <TabsContent value="roles">
-            <Card>
-                <CardHeader>
-                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                        <div>
-                            <CardTitle>Roles</CardTitle>
-                            <CardDescription>Define roles and their permissions for your team.</CardDescription>
-                        </div>
-                        <Button onClick={() => handleOpenRoleDialog(null)} size="sm" className="self-end"><PlusCircle className="mr-2 h-4 w-4" />Add Role</Button>
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    <div className="mb-4">
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input 
-                                placeholder="Search roles..."
-                                className="pl-9"
-                                value={roleSearchTerm}
-                                onChange={(e) => setRoleSearchTerm(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <Table>
-                            <TableHeader><TableRow><TableHead>Role Name</TableHead><TableHead>Permissions</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
-                            <TableBody>
-                            {filteredRoles.length > 0 ? (
-                                filteredRoles.map((role) => (
-                                    <TableRow key={role.id}>
-                                        <TableCell><Badge variant={getRoleBadgeVariant(role.name as string)}>{role.name}</Badge></TableCell>
-                                        <TableCell>{role.permissions.length} permissions</TableCell>
-                                        <TableCell className="text-right">
-                                            <Button variant="ghost" size="icon" onClick={() => handleOpenRoleDialog(role)}><Edit className="h-4 w-4" /></Button>
-                                            {!systemRoles.includes(role.name) && (
-                                                <Button variant="ghost" size="icon" onClick={() => handleDeleteRole(role.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            ) : (
-                                <TableRow><TableCell colSpan={3} className="h-24 text-center">No roles found.</TableCell></TableRow>
-                            )}
-                            </TableBody>
-                        </Table>
-                    </div>
-                </CardContent>
-            </Card>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <CardTitle>Roles & Access Controls</CardTitle>
+                  <CardDescription>
+                    Define roles (e.g. Storekeeper, Manager, Staff) and configure which pages they can access under Specialized Page Access, whether they can see financial amounts/prices, and their system action permissions.
+                  </CardDescription>
+                </div>
+                <Button
+                  onClick={() => handleOpenRoleDialog(null)}
+                  size="sm"
+                  className={cn("self-end", !canManageRoles && "opacity-60 cursor-not-allowed")}
+                  disabled={!canManageRoles}
+                  title="Add Role"
+                >
+                  <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                  <span className="hidden lg:inline">Add Role</span>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-4">
+                <div className="relative w-full max-w-sm">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search roles..."
+                    className="pl-9"
+                    value={roleSearchTerm}
+                    onChange={(e) => setRoleSearchTerm(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Role Name</TableHead>
+                      <TableHead>Specialized Page Access</TableHead>
+                      <TableHead>Amount/Value Visibility</TableHead>
+                      <TableHead>Action Permissions</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRoles.length > 0 ? (
+                      filteredRoles.map((role) => {
+                        const isOwnerRole = role.name === "Owner";
+
+                        const pageCount = isOwnerRole
+                          ? APP_PAGE_DEFINITIONS.length
+                          : (Array.isArray(role.allowedPages)
+                              ? role.allowedPages.length
+                              : (DEFAULT_ROLE_PAGES[role.name]?.length ?? DEFAULT_ROLE_PAGES["Staff"]?.length ?? 0));
+                        const canViewAmounts = isOwnerRole
+                          ? true
+                          : (role.canViewAmounts !== undefined
+                              ? Boolean(role.canViewAmounts)
+                              : getRoleCanViewAmountsDefault(role, role.name));
+
+                        const roleActionPerms = isOwnerRole
+                          ? ALL_ACTION_PERMISSIONS.map(p => p.id)
+                          : (Array.isArray(role.permissions)
+                              ? role.permissions
+                              : (DEFAULT_ROLE_PERMISSIONS[role.name] || DEFAULT_ROLE_PERMISSIONS["Staff"] || []));
+
+                        const actionPermsCount = isOwnerRole
+                          ? ALL_ACTION_PERMISSIONS.length
+                          : (roleActionPerms.filter(p => p !== "CAN_VIEW_AMOUNTS").length + (canViewAmounts ? 1 : 0));
+
+                        const totalConfiguredActions = isOwnerRole
+                          ? (APP_PAGE_DEFINITIONS.length + ALL_ACTION_PERMISSIONS.length)
+                          : (pageCount + actionPermsCount);
+
+                        return (
+                          <TableRow key={role.id}>
+                            <TableCell>{renderRoleBadge(role.name as string)}</TableCell>
+
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <Badge variant="secondary" className="font-mono text-xs">
+                                  {pageCount} / {APP_PAGE_DEFINITIONS.length} pages
+                                </Badge>
+                                <span className="text-xs text-muted-foreground">
+                                  {role.name === "Storekeeper" ? "Inventory & stock focused" : isOwnerRole ? "Full access" : "Role baseline"}
+                                </span>
+                              </div>
+                            </TableCell>
+
+                            {/* ROLE AMOUNT VISIBILITY STATUS */}
+                            <TableCell>
+                              {canViewAmounts ? (
+                                <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 flex items-center gap-1.5 w-fit font-medium">
+                                  <Eye className="h-3.5 w-3.5 text-emerald-600" /> Amounts Visible
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-xs bg-amber-50 text-amber-800 border-amber-300 flex items-center gap-1.5 w-fit font-semibold">
+                                  <EyeOff className="h-3.5 w-3.5 text-amber-600" /> Amounts Hidden (Restricted)
+                                </Badge>
+                              )}
+                            </TableCell>
+
+                            <TableCell className="text-sm text-muted-foreground">
+                              {totalConfiguredActions} actions configured
+                            </TableCell>
+
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleOpenRoleDialog(role)}
+                                className="mr-1"
+                              >
+                                <Edit className="h-4 w-4 mr-1 text-primary" /> Edit Permissions
+                              </Button>
+                              {!systemRoles.includes(role.name) && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDeleteRole(role.id)}
+                                  className="text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    ) : (
+                      <TableRow><TableCell colSpan={5} className="h-24 text-center">No roles found.</TableCell></TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
+
+      {/* ================================================================= */}
+      {/* USER DIALOG (CLEAN & SIMPLE ROLE ASSIGNMENT)                      */}
+      {/* ================================================================= */}
       <Dialog open={isUserDialogOpen} onOpenChange={handleUserDialogClose}>
-          <DialogContent className="sm:max-w-xl">
-            <form onSubmit={handleSaveUser}>
-              <DialogHeader>
-                <DialogTitle>{editingUser?.id ? 'Edit User' : 'Add New User'}</DialogTitle>
-                <DialogDescription>{editingUser?.id ? "Update the user's details and permissions." : "Fill in the details for a new team member."}</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                  <div className="space-y-2"><Label htmlFor="name">Name</Label><Input id="name" name="name" defaultValue={editingUser?.name} required /></div>
-                  <div className="space-y-2"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" defaultValue={editingUser?.email} required /></div>
-                  <div className="space-y-2">
-                      <Label htmlFor="password">Password</Label>
-                      <div className="relative">
-                        <Button type="button" variant="ghost" size="icon" className="absolute top-1/2 left-2 -translate-y-1/2 h-7 w-7" onClick={() => setPasswordVisible(!passwordVisible)}>
-                          {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </Button>
-                        <Input 
-                          id="password" 
-                          name="password" 
-                          type={passwordVisible ? "text" : "password"} 
-                          placeholder={editingUser?.id ? "Leave blank to keep current" : ""}
-                          defaultValue={editingUser?.password ?? ''}
-                          required={!editingUser?.id}
-                          className="pl-10"
-                        />
-                      </div>
-                  </div>
-                  <div className="space-y-2"><Label htmlFor="department">Role</Label>
-                      <Select name="department" required defaultValue={editingUser?.department} onValueChange={handleUserRoleChange}>
-                      <SelectTrigger id="department"><SelectValue placeholder="Select a role" /></SelectTrigger>
-                      <SelectContent>{roles.map(role => (<SelectItem key={role.id} value={role.name}>{role.name}</SelectItem>))}</SelectContent>
-                      </Select>
-                  </div>
-                  <div className="flex items-center space-x-2 pt-2">
-                    <Switch
-                        id="temp-access"
-                        checked={editingUser?.temp_access_given || false}
-                        onCheckedChange={(checked) => {
-                            if (editingUser) {
-                                setEditingUser({ ...editingUser, temp_access_given: checked });
-                            }
-                        }}
-                    />
-                    <Label htmlFor="temp-access">Grant Temporary Access</Label>
-                  </div>
-                  <p className="text-sm text-muted-foreground pt-2">Permissions are inherited from the assigned role. To change permissions, please edit the role.</p>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleSaveUser}>
+            <DialogHeader>
+              <DialogTitle>
+                {editingUser?.id ? `Edit Member: ${editingUser.name || 'User'}` : 'Add New Team Member'}
+              </DialogTitle>
+              <DialogDescription>
+                Assign this team member to a role. All page permissions and amount restrictions are managed directly on the Role.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="user-name">Full Name</Label>
+                <Input
+                  id="user-name"
+                  value={userFormState.name}
+                  onChange={(e) => setUserFormState(prev => ({ ...prev, name: e.target.value }))}
+                  placeholder="e.g. John Doe"
+                  required
+                />
               </div>
-              <DialogFooter className="pt-4"><Button type="submit">Save Changes</Button></DialogFooter>
-            </form>
-          </DialogContent>
+
+              <div className="space-y-2">
+                <Label htmlFor="user-email">Email Address</Label>
+                <Input
+                  id="user-email"
+                  type="email"
+                  value={userFormState.email}
+                  onChange={(e) => setUserFormState(prev => ({ ...prev, email: e.target.value }))}
+                  placeholder="e.g. john@company.com"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="user-password">Password</Label>
+                <div className="relative">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-1/2 left-2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
+                    onClick={() => setPasswordVisible(!passwordVisible)}
+                  >
+                    {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </Button>
+                  <Input
+                    id="user-password"
+                    type={passwordVisible ? "text" : "password"}
+                    placeholder={editingUser?.id ? "Leave blank to keep current password" : "Enter password"}
+                    value={userFormState.password}
+                    onChange={(e) => setUserFormState(prev => ({ ...prev, password: e.target.value }))}
+                    required={!editingUser?.id}
+                    className="pl-10"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="user-role">Assigned Role</Label>
+                <Select
+                  value={userFormState.department}
+                  onValueChange={(val) => setUserFormState(prev => ({ ...prev, department: val }))}
+                >
+                  <SelectTrigger id="user-role">
+                    <SelectValue placeholder="Select a role" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roles.map(role => (
+                      <SelectItem key={role.id} value={role.name}>
+                        <div className="flex items-center gap-2">
+                          <span>{role.name}</span>
+                          {role.name === "Storekeeper" && (
+                            <span className="text-xs text-amber-600 font-medium">(Store & Inventory)</span>
+                          )}
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="p-3 bg-muted/40 rounded-lg border text-xs text-muted-foreground space-y-1">
+                <p className="font-semibold text-slate-800 dark:text-slate-200">Role-Based Access:</p>
+                <p>
+                  This member will automatically inherit all allowed pages, permissions, and amount visibility configured for the <strong>{userFormState.department}</strong> role.
+                </p>
+              </div>
+
+              <div className="flex items-center space-x-2 pt-2 border-t">
+                <Switch
+                  id="temp-access"
+                  checked={userFormState.temp_access_given}
+                  onCheckedChange={(checked) => setUserFormState(prev => ({ ...prev, temp_access_given: checked }))}
+                />
+                <div>
+                  <Label htmlFor="temp-access" className="cursor-pointer text-sm">Grant Temporary Master Access</Label>
+                  <p className="text-xs text-muted-foreground">Grants full admin access across all pages while active.</p>
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" onClick={() => handleUserDialogClose(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">
+                {editingUser?.id ? 'Save Changes' : 'Create Member'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
       </Dialog>
+
+      {/* ================================================================= */}
+      {/* ROLE DIALOG (SMOOTHLY SCROLLABLE WITH PINNED HEADER & FOOTER)     */}
+      {/* ================================================================= */}
       <Dialog open={isRoleDialogOpen} onOpenChange={handleRoleDialogClose}>
-          <DialogContent className="sm:max-w-4xl">
-            <form onSubmit={handleSaveRole}>
-              <DialogHeader>
-                <DialogTitle>{editingRole?.id ? 'Edit Role' : 'Add New Role'}</DialogTitle>
-                <DialogDescription>{editingRole?.id ? "Update the role's details." : "Define a new role and assign permissions."}</DialogDescription>
-              </DialogHeader>
-              <div className="grid md:grid-cols-2 gap-8 py-4">
-                  <div className="space-y-4">
-                    <div className="space-y-2"><Label htmlFor="name">Role Name</Label><Input id="name" name="name" defaultValue={editingRole?.name} required disabled={isRoleNameLocked} /></div>
-                  </div>
-                  <div className="space-y-4">
-                      <h3 className="text-lg font-medium">Permissions</h3>
-                       {renderPermissions(selectedRolePermissions, (permission, checked) => {
-                          setSelectedRolePermissions(prev =>
-                              checked ? [...prev, permission] : prev.filter(p => p !== permission)
-                          );
-                      }, isRoleNameLocked)}
-                  </div>
+        <DialogContent className="sm:max-w-3xl w-[96vw] h-[90vh] max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden shadow-2xl">
+          {/* Pinned Header */}
+          <DialogHeader className="p-5 sm:p-6 pb-4 border-b shrink-0 bg-background z-10">
+            <DialogTitle className="text-xl">
+              {editingRole?.id ? `Edit Role: ${editingRole.name}` : 'Create New Role'}
+            </DialogTitle>
+            <DialogDescription>
+              Configure role name, commercial amount/value restrictions, specialized page access, and system action permissions.
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Smoothly Scrollable Body with Native Scrollbar */}
+          <form
+            id="role-edit-form"
+            onSubmit={handleSaveRole}
+            className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-6 overscroll-contain"
+          >
+            {/* Role Name */}
+            <div>
+              <Label htmlFor="role-name" className="text-sm font-medium">Role Name</Label>
+              <Input
+                id="role-name"
+                value={roleFormName}
+                onChange={(e) => setRoleFormName(e.target.value)}
+                placeholder="e.g. Storekeeper, Inventory Officer"
+                required
+                disabled={isRoleNameLocked}
+                className="mt-1"
+              />
+            </div>
+
+            {/* Actions Permission Container */}
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-primary" />
+                  <h3 className="font-semibold text-base text-slate-900 dark:text-slate-100">Actions Permission</h3>
+                  <Badge variant="secondary" className="ml-1 text-xs font-mono">
+                    {selectedRolePages.length + (selectedRoleCanViewAmounts ? 1 : 0) + selectedRolePermissions.filter(p => p !== "CAN_VIEW_AMOUNTS").length} enabled
+                  </Badge>
+                </div>
+
+                {/* Search input */}
+                <div className="relative w-full sm:w-64">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    placeholder="Search permissions & pages..."
+                    className="h-8 pl-8 text-xs"
+                    value={permissionSearchTerm}
+                    onChange={(e) => setPermissionSearchTerm(e.target.value)}
+                  />
+                </div>
               </div>
-              <DialogFooter className="pt-4"><Button type="submit">Save Changes</Button></DialogFooter>
-            </form>
-          </DialogContent>
+
+              {/* Quick Presets Toolbar */}
+              <div className="p-2.5 bg-slate-50 dark:bg-slate-900 border rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs font-semibold text-muted-foreground mr-1">Quick Presets:</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                    onClick={() => handleApplyRolePreset("Storekeeper")}
+                  >
+                    <Warehouse className="h-3 w-3 mr-1 text-amber-600" /> Storekeeper
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2"
+                    onClick={() => handleApplyRolePreset("Staff")}
+                  >
+                    Staff
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2"
+                    onClick={() => handleApplyRolePreset("Manager")}
+                  >
+                    Manager
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2"
+                    onClick={() => handleApplyRolePreset("ALL")}
+                  >
+                    Select All
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2"
+                    onClick={() => handleApplyRolePreset("CLEAR")}
+                  >
+                    Clear All
+                  </Button>
+                </div>
+              </div>
+
+              {/* Quick Jump Section Bar */}
+              <div className="flex items-center gap-1.5 flex-wrap p-2 bg-muted/30 rounded-lg border text-xs">
+                <span className="text-muted-foreground font-semibold text-[11px] mr-1">Quick Jump:</span>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById("section-pages")?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}
+                  className="px-2.5 py-1 rounded-md bg-background border hover:bg-muted text-slate-800 dark:text-slate-200 text-[11px] font-medium transition-colors inline-flex items-center gap-1"
+                >
+                  <Building className="h-3 w-3 text-primary" />
+                  Specialized Pages ({selectedRolePages.length}/{APP_PAGE_DEFINITIONS.length})
+                </button>
+                {ACTION_PERMISSION_CATEGORIES.map(cat => {
+                  const CatIcon = cat.icon;
+                  const enabledCount = cat.permissions.filter(p =>
+                    p.id === "CAN_VIEW_AMOUNTS" ? selectedRoleCanViewAmounts : selectedRolePermissions.includes(p.id)
+                  ).length;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => document.getElementById(cat.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}
+                      className="px-2.5 py-1 rounded-md bg-background border hover:bg-muted text-slate-800 dark:text-slate-200 text-[11px] font-medium transition-colors inline-flex items-center gap-1"
+                    >
+                      <CatIcon className="h-3 w-3 text-primary" />
+                      {cat.title.split(' ')[0]} ({enabledCount}/{cat.permissions.length})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Permissions & Pages Sections */}
+              <div className="space-y-6 pt-1">
+                {/* SECTION 1: SPECIALIZED PAGE ACCESS */}
+                <div id="section-pages" className="border rounded-lg p-4 bg-card shadow-sm space-y-3 scroll-mt-2">
+                  <div className="flex items-center justify-between pb-2 border-b">
+                    <div className="flex items-center gap-2">
+                      <Building className="h-4 w-4 text-primary" />
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Specialized Page Access
+                      </h4>
+                      <Badge variant="secondary" className="text-[11px] font-mono">
+                        {selectedRolePages.length} of {APP_PAGE_DEFINITIONS.length} enabled
+                      </Badge>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+                      onClick={() => toggleSection("section-pages")}
+                    >
+                      {!collapsedSections["section-pages"] ? (
+                        <>
+                          <ChevronUp className="h-3.5 w-3.5" /> Collapse
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="h-3.5 w-3.5" /> Expand 24 Pages
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {!collapsedSections["section-pages"] ? (
+                    filteredPages.length > 0 ? (
+                      <div className="space-y-2">
+                        {filteredPages.map(page => {
+                          const Icon = page.icon;
+                          const isChecked = selectedRolePages.includes(page.href);
+
+                          return (
+                            <div
+                              key={page.href}
+                              className={`flex items-center justify-between p-2.5 rounded-lg border transition-colors ${
+                                isChecked
+                                  ? "bg-primary/5 border-primary/20"
+                                  : "hover:bg-muted/40 border-slate-200 dark:border-slate-800"
+                              }`}
+                            >
+                              <div className="flex items-start gap-3 min-w-0 pr-2">
+                                <div className="p-2 rounded-md bg-primary/10 text-primary mt-0.5 sm:mt-0 shrink-0">
+                                  <Icon className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-semibold text-sm">{page.label}</span>
+                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground font-mono">
+                                      {page.href}
+                                    </Badge>
+                                  </div>
+                                  <p className="text-xs text-muted-foreground line-clamp-1">{page.description}</p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-3 shrink-0">
+                                <Badge
+                                  variant={isChecked ? "default" : "outline"}
+                                  className={`text-[11px] px-2 py-0.5 ${
+                                    isChecked ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "text-slate-400"
+                                  }`}
+                                >
+                                  {isChecked ? "Allowed" : "Blocked"}
+                                </Badge>
+                                <Switch
+                                  checked={isChecked}
+                                  onCheckedChange={(val) => handleToggleRolePage(page.href, val)}
+                                  disabled={isRoleNameLocked}
+                                  className="data-[state=checked]:bg-emerald-600"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground italic py-2">No pages match the search query.</p>
+                    )
+                  ) : (
+                    <div
+                      onClick={() => toggleSection("section-pages")}
+                      className="p-3 bg-muted/40 hover:bg-muted/60 border rounded-lg cursor-pointer flex items-center justify-between transition-colors"
+                    >
+                      <span className="text-xs text-muted-foreground">
+                        {selectedRolePages.length} pages enabled out of {APP_PAGE_DEFINITIONS.length} total application pages.
+                      </span>
+                      <span className="text-xs text-primary font-medium flex items-center gap-1">
+                        Show all pages <ChevronDown className="h-3 w-3" />
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* REVAMPED ACTION PERMISSION CATEGORIES (MATCHING EXACT PAGE DESIGN) */}
+                {filteredCategories.map(cat => {
+                  const CatIcon = cat.icon;
+                  const theme = getCategoryThemeStyles(cat.themeColor);
+                  const isCollapsed = Boolean(collapsedSections[cat.id]);
+                  const enabledCount = cat.permissions.filter(p =>
+                    p.id === "CAN_VIEW_AMOUNTS" ? selectedRoleCanViewAmounts : selectedRolePermissions.includes(p.id)
+                  ).length;
+
+                  return (
+                    <div key={cat.id} id={cat.id} className="border rounded-lg p-4 bg-card shadow-sm space-y-3 scroll-mt-2">
+                      <div className="flex items-center justify-between pb-2 border-b">
+                        <div className="flex items-center gap-2">
+                          <div className={`p-1.5 rounded-md ${theme.iconBg}`}>
+                            <CatIcon className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {cat.title}
+                              </h4>
+                              <Badge variant="secondary" className="text-[11px] font-mono">
+                                {enabledCount} of {cat.permissions.length} enabled
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground hidden sm:block">
+                              {cat.description}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+                          onClick={() => toggleSection(cat.id)}
+                        >
+                          {!isCollapsed ? (
+                            <>
+                              <ChevronUp className="h-3.5 w-3.5" /> Collapse
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="h-3.5 w-3.5" /> Expand
+                            </>
+                          )}
+                        </Button>
+                      </div>
+
+                      {!isCollapsed ? (
+                        <div className="space-y-2">
+                          {cat.permissions.map(perm => {
+                            const PermIcon = perm.icon;
+                            const isChecked = perm.id === "CAN_VIEW_AMOUNTS"
+                              ? selectedRoleCanViewAmounts
+                              : selectedRolePermissions.includes(perm.id);
+
+                            return (
+                              <div
+                                key={perm.id}
+                                className={`flex items-center justify-between p-2.5 rounded-lg border transition-colors ${
+                                  isChecked
+                                    ? perm.isValuationToggle
+                                      ? "bg-amber-50/50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-700 shadow-xs"
+                                      : `${theme.cardActiveBg}`
+                                    : "hover:bg-muted/40 border-slate-200 dark:border-slate-800"
+                                }`}
+                              >
+                                <div className="flex items-start gap-3 min-w-0 pr-2">
+                                  <div className={`p-2 rounded-md ${theme.iconBg} mt-0.5 sm:mt-0 shrink-0`}>
+                                    <PermIcon className="h-4 w-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                                        {perm.label}
+                                      </span>
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground font-mono">
+                                        {perm.tag}
+                                      </Badge>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground line-clamp-1 sm:line-clamp-2">
+                                      {perm.description}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-3 shrink-0">
+                                  <Badge
+                                    variant={isChecked ? "default" : "outline"}
+                                    className={`text-[11px] px-2 py-0.5 ${
+                                      isChecked
+                                        ? "bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                                        : perm.isValuationToggle
+                                          ? "text-amber-800 bg-amber-100 border-amber-300 font-semibold"
+                                          : "text-slate-400"
+                                    }`}
+                                  >
+                                    {isChecked
+                                      ? (perm.activeBadgeText || "Allowed")
+                                      : (perm.inactiveBadgeText || "Blocked")}
+                                  </Badge>
+                                  <Switch
+                                    checked={isChecked}
+                                    onCheckedChange={(checked) => handleToggleRolePermission(perm.id, checked)}
+                                    disabled={isRoleNameLocked}
+                                    className="data-[state=checked]:bg-emerald-600"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div
+                          onClick={() => toggleSection(cat.id)}
+                          className="p-3 bg-muted/40 hover:bg-muted/60 border rounded-lg cursor-pointer flex items-center justify-between transition-colors"
+                        >
+                          <span className="text-xs text-muted-foreground">
+                            {enabledCount} of {cat.permissions.length} actions enabled in {cat.title}.
+                          </span>
+                          <span className="text-xs text-primary font-medium flex items-center gap-1">
+                            Show actions <ChevronDown className="h-3 w-3" />
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </form>
+
+          {/* Pinned Footer */}
+          <DialogFooter className="p-4 px-6 border-t shrink-0 bg-background flex flex-row justify-between items-center z-10">
+            <Button type="button" variant="outline" onClick={() => handleRoleDialogClose(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="role-edit-form">
+              {editingRole?.id ? 'Save Role Changes' : 'Create Role'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </div>
   );

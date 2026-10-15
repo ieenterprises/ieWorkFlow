@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request as GeneralJournalLedgerEntry, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
+import { GeneralJournalLedgerEntry, Request, RequestItem, DocumentReference, Payment, PaymentStatus } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send, RefreshCw } from "lucide-react";
@@ -221,7 +221,7 @@ export default function GeneralJournalLedgerPage() {
         vendorId: editingEntry.vendorId || "",
         vendorName: editingEntry.vendorName || "",
         jobOrderId: editingEntry.jobOrderId || "",
-        date: editingRequisition.date || new Date().toISOString(),
+        date: editingEntry.date || new Date().toISOString(),
         status: editingEntry.status || "Pending",
         items: finalItems,
         totalCost: finalTotalCost,
@@ -262,6 +262,7 @@ export default function GeneralJournalLedgerPage() {
         await deleteDoc(doc(db, 'general_journal_ledger', entryId));
         toast({ title: "Entry Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error deleting entry", description: error.message, variant: "destructive" });
     }
   };
@@ -279,6 +280,7 @@ export default function GeneralJournalLedgerPage() {
         variant: "destructive",
       });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({
         title: "Error deleting entries",
         description: error.message,
@@ -314,6 +316,7 @@ export default function GeneralJournalLedgerPage() {
             description: "The entry has been successfully moved.",
         });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({
             title: "Error Moving Entry",
             description: `Could not move the entry to requisitions: ${error.message}`,
@@ -451,6 +454,7 @@ export default function GeneralJournalLedgerPage() {
         });
         setIsDocPreviewOpen(true);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
   };
@@ -546,13 +550,14 @@ export default function GeneralJournalLedgerPage() {
         sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
     }
   };
 
   const handleImportItems = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file || !editingRequisition) return;
+    if (!file || !editingEntry) return;
 
     Papa.parse(file, {
         header: true,
@@ -587,12 +592,13 @@ export default function GeneralJournalLedgerPage() {
                     };
                 });
 
-                const combinedItems = [...(editingRequisition.items || []), ...newItems];
-                setEditingRequisition(prev => ({ ...prev, items: combinedItems }));
+                const combinedItems = [...(editingEntry.items || []), ...newItems];
+                setEditingEntry(prev => prev ? ({ ...prev, items: combinedItems }) : null);
                 toast({ title: "Import Successful", description: `${newItems.length} items have been added.` });
                 setIsItemDialogOpen(false);
 
             } catch (error: any) {
+                  console.error("Application error:", error);
                 toast({ title: "Import Error", description: error.message, variant: "destructive" });
             }
         },
@@ -607,26 +613,26 @@ export default function GeneralJournalLedgerPage() {
   };
   
   const handleAddPayment = () => {
-    if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
-    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
+    if (!editingEntry) return;
+    const newPayments = [...(editingEntry.payments || []), { ...EMPTY_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
+    setEditingEntry(prev => prev ? ({ ...prev, payments: newPayments }) : null);
   };
 
   const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).map(p => {
+      if (!editingEntry) return;
+      const updatedPayments = (editingEntry.payments || []).map((p: any) => {
           if (p.id === paymentId) {
               return { ...p, [field]: value };
           }
           return p;
       });
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+      setEditingEntry(prev => prev ? ({ ...prev, payments: updatedPayments }) : null);
   };
 
   const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+      if (!editingEntry) return;
+      const updatedPayments = (editingEntry.payments || []).filter((p: any) => p.id !== paymentId);
+      setEditingEntry(prev => prev ? ({ ...prev, payments: updatedPayments }) : null);
   };
 
   const handleSelectVendor = (vendorId: string) => {
@@ -666,6 +672,7 @@ export default function GeneralJournalLedgerPage() {
       if (newSupplier) { handleSelectVendor(newSupplier.id); }
       setNewVendorName('');
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
     }
   };
@@ -686,9 +693,9 @@ export default function GeneralJournalLedgerPage() {
             .map(approval => approval.userName)
             .filter(Boolean);
 
-        const currentAssigneeNames = (req.assignedToIds || [])
+        const currentAssigneeNames: string[] = (req.assignedToIds || [])
             .map(id => users.find(u => u.id === id)?.name)
-            .filter(Boolean);
+            .filter((name): name is string => Boolean(name));
         
         let fullAssigneeName = approvalNames.join(' -> ');
         if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {

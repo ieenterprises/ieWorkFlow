@@ -43,6 +43,7 @@ export default function SuperAdminSignInPage() {
           description: `Welcome, Super Admin!`,
       });
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({
         title: "Sign-in Error",
         description: "Please check your email and password.",

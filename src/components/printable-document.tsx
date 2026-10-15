@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 import { numberToWords } from "@/lib/utils";
 import { History, MapPin } from "lucide-react";
+import { canUserViewFinancials } from "@/lib/merge-utils";
 
 type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report';
 
@@ -27,6 +28,8 @@ type PrintableDocumentProps = {
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
   ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientName, recipientAddress }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
+    const canViewFinancials = canUserViewFinancials(loggedInUser);
+    const effectiveHidePrices = hidePrices || !canViewFinancials;
 
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
     const businessNameColor = themeColors[0];
@@ -49,12 +52,31 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return complaints.filter(c => c.jobOrderId === jobOrder.id);
     }, [complaints, jobOrder.id]);
 
+    const isRental = jobOrder.type === 'Rental';
+
+    const equipmentRentalSubtotal = useMemo(() => {
+        if (!isRental) return 0;
+        const defaultDays = (jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 1;
+        return (items || []).reduce((acc, item) => {
+            const days = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
+            return acc + (item.price || 0) * item.quantity * days;
+        }, 0);
+    }, [isRental, items, jobOrder.rentalDays]);
+
+    const rentalChargesTotal = useMemo(() => {
+        if (!isRental) return 0;
+        return (jobOrder.rentalCharges || []).reduce((acc, ch) => acc + (ch.amount || 0), 0);
+    }, [isRental, jobOrder.rentalCharges]);
+
     const totalCost = useMemo(() => {
+        if (isRental) {
+            return equipmentRentalSubtotal + rentalChargesTotal;
+        }
         if (jobOrder.finalCost && jobOrder.finalCost > 0) {
             return jobOrder.finalCost;
         }
-        return jobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-    }, [jobOrder]);
+        return (items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+    }, [jobOrder.finalCost, isRental, equipmentRentalSubtotal, rentalChargesTotal, items]);
 
     const totalPaid = useMemo(() => {
         return (jobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -99,8 +121,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <header className="flex justify-between items-start pb-4 border-b">
                     <div className="flex items-center gap-4">
                         {businessProfile?.logoUrl && (
-                            <div className="relative w-16 h-16">
-                                <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                            <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                    src={businessProfile.logoUrl}
+                                    alt={`${businessProfile.name || 'Company'} Logo`}
+                                    className="max-h-16 max-w-[140px] object-contain shrink-0"
+                                    crossOrigin="anonymous"
+                                    referrerPolicy="no-referrer"
+                                />
                             </div>
                         )}
                         <div>
@@ -135,6 +164,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             <p><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
                         </div>
                         <div className="text-right">
+                             <p><span className="font-medium text-gray-600">Order Type:</span> <span className="font-bold">{isRental ? 'Rental Order' : 'Non-Rental Order'}</span></p>
                              <p><span className="font-medium text-gray-600">Status:</span> {jobOrder.status}</p>
                              <p><span className="font-medium text-gray-600">Deadline:</span> {jobOrder.deadline ? format(new Date(jobOrder.deadline), "PPP") : 'N/A'}</p>
                         </div>
@@ -156,12 +186,19 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
                                 <TableHead className="border-r border-black text-black">Description</TableHead>
                                 <TableHead className="text-center w-20 border-r border-black text-black">Qty</TableHead>
-                                <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
+                                {isRental && <TableHead className="text-center w-20 border-r border-black text-black">Days</TableHead>}
+                                <TableHead className="text-right w-32 border-r border-black text-black">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>
                                 <TableHead className="text-right w-32 border-r border-black text-black">Total</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {jobOrder.items.map((item, index) => (
+                            {jobOrder.items.map((item, index) => {
+                                const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 0);
+                                const daysMultiplier = itemDays > 0 ? itemDays : 1;
+                                const lineTotal = isRental
+                                    ? (item.price || 0) * item.quantity * daysMultiplier
+                                    : (item.price || 0) * item.quantity;
+                                return (
                                 <TableRow key={item.id} className="border-b border-black">
                                     <TableCell className="border-r border-black">{index + 1}</TableCell>
                                     <TableCell className="border-r border-black">
@@ -171,12 +208,37 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                         </div>
                                     </TableCell>
                                     <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
+                                    {isRental && <TableCell className="text-center border-r border-black font-semibold">{itemDays > 0 ? itemDays : '—'}</TableCell>}
                                     <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>
-                                    <TableCell className="text-right border-r border-black">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>
+                                    <TableCell className="text-right border-r border-black">{currency}{formatNumber(lineTotal)}</TableCell>
                                 </TableRow>
-                            ))}
+                            );})}
                         </TableBody>
                     </Table>
+
+                    {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && (
+                        <div className="mt-4">
+                            <h4 className="font-semibold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
+                            <Table className="border border-black border-collapse">
+                                <TableHeader>
+                                    <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
+                                        <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
+                                        <TableHead className="border-r border-black text-black">Charge Description</TableHead>
+                                        <TableHead className="text-right w-36 border-r border-black text-black">Amount</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {jobOrder.rentalCharges!.map((ch, idx) => (
+                                        <TableRow key={ch.id || idx} className="border-b border-black">
+                                            <TableCell className="border-r border-black">{idx + 1}</TableCell>
+                                            <TableCell className="border-r border-black font-medium">{ch.name}</TableCell>
+                                            <TableCell className="text-right border-r border-black">{currency}{formatNumber(ch.amount)}</TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
                 </section>
 
                 <section className="my-4">
@@ -185,6 +247,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <div className="w-1/2 space-y-2 text-sm">
                             <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currency}{formatNumber(associatedCost)}</span></div>
                             <Separator />
+                            {isRental && (
+                                <div className="space-y-1 pb-1 border-b text-xs">
+                                    <div className="flex justify-between text-gray-600"><span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'}:</span><span>{currency}{formatNumber(equipmentRentalSubtotal)}</span></div>
+                                    {(jobOrder.rentalCharges || []).map((ch, idx) => (
+                                        <div key={ch.id || idx} className="flex justify-between text-gray-600"><span>• {ch.name || 'Additional Charge'}:</span><span>{currency}{formatNumber(ch.amount || 0)}</span></div>
+                                    ))}
+                                </div>
+                            )}
                             <div className="flex justify-between p-1 rounded" style={{ backgroundColor: invoiceTotalBg }}><span className="font-semibold">Subtotal:</span><span className="font-bold">{currency}{formatNumber(totalCost)}</span></div>
                             
                             {taxCalcs.length > 0 && (
@@ -274,8 +344,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         <header className="flex justify-between items-start pb-4 border-b">
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
-                <div className="relative w-16 h-16">
-                    <Image src={businessProfile.logoUrl} alt={`${businessProfile.name} Logo`} fill style={{objectFit: 'contain'}} />
+                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src={businessProfile.logoUrl}
+                        alt={`${businessProfile.name || 'Company'} Logo`}
+                        className="max-h-16 max-w-[140px] object-contain shrink-0"
+                        crossOrigin="anonymous"
+                        referrerPolicy="no-referrer"
+                    />
                 </div>
             )}
             <div>
@@ -295,9 +372,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <>
                     <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
                     <p className="text-sm font-bold">Invoice No: {invoiceNumber}</p>
+                    {jobOrder.poNumber && <p className="text-sm font-semibold text-gray-800">PO No: {jobOrder.poNumber}</p>}
                 </>
             ) : (
-                <p className="text-sm">Ref No: {documentNumber}</p>
+                <>
+                    <p className="text-sm">Ref No: {documentNumber}</p>
+                    {jobOrder.poNumber && <p className="text-sm font-semibold">PO No: {jobOrder.poNumber}</p>}
+                </>
             )}
             <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
           </div>
@@ -307,17 +388,47 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <div>
                 <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
                 <p className="font-bold">{recipientName || jobOrder.customerName}</p>
-                {(recipientAddress || jobOrder.customerAddress) && <p className="text-gray-600 whitespace-pre-line">{recipientAddress || jobOrder.customerAddress}</p>}
+                {jobOrder.contactPerson && (
+                    <p className="text-gray-800 mt-1 font-medium">
+                        <span className="font-semibold text-gray-600">Contact Person:</span> {jobOrder.contactPerson}
+                    </p>
+                )}
+                {(recipientAddress || jobOrder.customerAddress) && <p className="text-gray-600 whitespace-pre-line mt-0.5">{recipientAddress || jobOrder.customerAddress}</p>}
             </div>
              <div className="text-right">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                    {isRental ? 'Rental Order' : 'Non-Rental Order'}
+                </p>
                 {type === 'Invoice' && (
                     <>
                         <h3 className="font-semibold mb-1">Job Order No:</h3>
                         <p className="text-gray-700">{jobOrder.jobOrderNumber}</p>
                     </>
                 )}
+                {jobOrder.poNumber && (
+                    <div className="mt-1">
+                        <h3 className="font-semibold mb-0.5">Customer PO No:</h3>
+                        <p className="text-gray-900 font-bold">{jobOrder.poNumber}</p>
+                    </div>
+                )}
                 <h3 className="font-semibold mb-1 mt-2">Job Date:</h3>
                 <p className="text-gray-700">{format(new Date(jobOrder.date), "PPP")}</p>
+                {isRental && (
+                    <div className="mt-1 text-xs">
+                        <span className="font-semibold text-gray-600">Rental Period:</span>{' '}
+                        <span className="font-medium">
+                            {jobOrder.rentalDays && jobOrder.rentalDays > 0 && jobOrder.rentalEndDate ? (
+                                <>
+                                    {format(new Date(jobOrder.rentalStartDate || jobOrder.date), "MMM d, yyyy")} – {format(new Date(jobOrder.rentalEndDate), "MMM d, yyyy")} ({jobOrder.rentalDays} {jobOrder.rentalDays === 1 ? 'Day' : 'Days'})
+                                </>
+                            ) : jobOrder.rentalStartDate ? (
+                                <>From {format(new Date(jobOrder.rentalStartDate), "MMM d, yyyy")} (Open-Ended / Days: —)</>
+                            ) : (
+                                <>Open-Ended (Return Date Undetermined / Days: —)</>
+                            )}
+                        </span>
+                    </div>
+                )}
             </div>
         </section>
 
@@ -333,36 +444,84 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             <TableHeader>
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
                 <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
-                <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : 'Item / Service Description'}</TableHead>
+                <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : (isRental ? 'Equipment Description' : 'Item / Service Description')}</TableHead>
                 <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                {type !== 'Waybill' && !hidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>}
-                {type !== 'Waybill' && !hidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>}
+                {isRental && <TableHead className="text-center w-20 border-r border-black text-black">Days</TableHead>}
+                {type !== 'Waybill' && !effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>}
+                {type !== 'Waybill' && !effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {itemsToDisplay.map((item, index) => (
-                <TableRow key={index} className="border-b border-black">
-                  <TableCell className="border-r border-black">{index + 1}</TableCell>
-                  <TableCell className="border-r border-black">
-                    <p className="font-medium">{item.description}</p>
-                    {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
-                  </TableCell>
-                  <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
-                  {type !== 'Waybill' && !hidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>}
-                  {type !== 'Waybill' && !hidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber((item.price || 0) * item.quantity)}</TableCell>}
-                </TableRow>
-              ))}
+              {itemsToDisplay.map((item, index) => {
+                const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 0);
+                const daysMultiplier = itemDays > 0 ? itemDays : 1;
+                const lineTotal = isRental 
+                  ? (item.price || 0) * item.quantity * daysMultiplier
+                  : (item.price || 0) * item.quantity;
+
+                return (
+                  <TableRow key={index} className="border-b border-black">
+                    <TableCell className="border-r border-black">{index + 1}</TableCell>
+                    <TableCell className="border-r border-black">
+                      <p className="font-medium">{item.description}</p>
+                      {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
+                    </TableCell>
+                    <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
+                    {isRental && <TableCell className="text-center border-r border-black font-semibold">{itemDays > 0 ? itemDays : '—'}</TableCell>}
+                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber(item.price || 0)}</TableCell>}
+                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currency}{formatNumber(lineTotal)}</TableCell>}
+                  </TableRow>
+                );
+              })}
               {itemsToDisplay.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={type === 'Waybill' || hidePrices ? 3 : 5} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
+                  <TableCell colSpan={isRental ? (type === 'Waybill' || effectiveHidePrices ? 4 : 6) : (type === 'Waybill' || effectiveHidePrices ? 3 : 5)} className="text-center py-8 text-gray-500 border-r border-black">{type === 'Waybill' ? 'No completed items to ship.' : 'No items listed for this job.'}</TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
 
-          {type !== 'Waybill' && !hidePrices && (
+          {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && type !== 'Waybill' && !effectiveHidePrices && (
+            <div className="mt-4">
+              <h4 className="font-semibold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
+              <Table className="border border-black border-collapse">
+                <TableHeader>
+                  <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
+                    <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
+                    <TableHead className="border-r border-black text-black">Charge Description</TableHead>
+                    <TableHead className="text-right w-36 border-r border-black text-black">Amount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {jobOrder.rentalCharges!.map((ch, idx) => (
+                    <TableRow key={ch.id || idx} className="border-b border-black">
+                      <TableCell className="border-r border-black">{idx + 1}</TableCell>
+                      <TableCell className="border-r border-black font-medium">{ch.name}</TableCell>
+                      <TableCell className="text-right border-r border-black">{currency}{formatNumber(ch.amount)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          {type !== 'Waybill' && !effectiveHidePrices && (
             <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
+                    {isRental && (
+                      <div className="space-y-1 pb-1 border-b text-xs">
+                        <div className="flex justify-between text-gray-600">
+                          <span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'}:</span>
+                          <span className="font-semibold">{currency}{formatNumber(equipmentRentalSubtotal)}</span>
+                        </div>
+                        {(jobOrder.rentalCharges || []).map((ch, idx) => (
+                          <div key={ch.id || idx} className="flex justify-between text-gray-600">
+                            <span>• {ch.name || 'Other Charge'}:</span>
+                            <span className="font-semibold">{currency}{formatNumber(ch.amount || 0)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
                         <span className="font-bold">{type === 'Invoice' ? 'Subtotal:' : 'Grand Total:'}</span>
                         <span className="font-bold">{currency}{formatNumber(totalCost)}</span>
@@ -407,7 +566,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
            )}
 
-           {type !== 'Waybill' && !hidePrices && (
+           {type !== 'Waybill' && !effectiveHidePrices && (
                <div className="mt-4 text-sm italic">
                    <p><span className="font-bold">Amount in words:</span> {numberToWords(finalGrandTotal, currency)}</p>
                </div>

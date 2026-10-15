@@ -41,15 +41,17 @@ export type ExpectedIncome = {
 }
 
 const currencyFormatter = (amount: number, currency: string) => {
-    try {
-        return new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: currency,
-        }).format(amount);
-    } catch (e) {
-        // Fallback for invalid currency code
-        return `${currency}${amount.toFixed(2)}`;
+    const num = typeof amount === "number" && !isNaN(amount) ? amount : 0;
+    if (currency && /^[A-Z]{3}$/i.test(currency.trim())) {
+        try {
+            return new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: currency.trim().toUpperCase(),
+            }).format(num);
+        } catch {}
     }
+    const formatted = num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${currency || ""}${formatted}`;
 };
 
 export const getIncomeColumns = (currency: string): ColumnDef<Income>[] => [

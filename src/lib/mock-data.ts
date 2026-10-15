@@ -3,18 +3,64 @@
 import { WriteBatch, doc, collection } from "firebase/firestore";
 import { db } from "./firebase";
 import type { JobOrder, JobOrderItem, Customer, Role, AnyPermission } from "./types";
-import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "./permissions";
+import { 
+  ALL_ACTION_PERMISSIONS, 
+  APP_PAGE_DEFINITIONS, 
+  DEFAULT_ROLE_PAGES, 
+  DEFAULT_ROLE_PERMISSIONS 
+} from "./permissions";
 
 // --- MOCK DATA GENERATION ---
 
 export const MOCK_INITIAL_DEPARTMENTS: Omit<Role, 'businessId' | 'id'>[] = [
-    { name: "Owner", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions), ...Object.keys(inventoryPermissions), ...Object.keys(pageAccessPermissions)] as AnyPermission[] },
-    { name: "Administrator", permissions: [...Object.keys(fileManagementPermissions), ...Object.keys(teamManagementPermissions), ...Object.keys(settingsPermissions), ...Object.keys(inventoryPermissions), ...Object.keys(pageAccessPermissions)] as AnyPermission[] },
-    { name: "Manager", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES", "APPROVE_DOCUMENTS", "VIEW_USERS", "MANAGE_USERS"] },
-    { name: "Staff", permissions: ["VIEW_FILES", "UPLOAD_FILES", "DOWNLOAD_FILES"] },
-    { name: 'Cashier', permissions: [] },
-    { name: 'Waitress', permissions: [] },
-    { name: 'Bar Man', permissions: [] },
+    { 
+      name: "Owner", 
+      permissions: ALL_ACTION_PERMISSIONS.map(p => p.id) as AnyPermission[], 
+      allowedPages: APP_PAGE_DEFINITIONS.map(p => p.href),
+      canViewAmounts: true 
+    },
+    { 
+      name: "Administrator", 
+      permissions: ALL_ACTION_PERMISSIONS.map(p => p.id) as AnyPermission[], 
+      allowedPages: APP_PAGE_DEFINITIONS.map(p => p.href),
+      canViewAmounts: true 
+    },
+    { 
+      name: "Manager", 
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Manager"] || []) as AnyPermission[], 
+      allowedPages: DEFAULT_ROLE_PAGES["Manager"] || [],
+      canViewAmounts: true 
+    },
+    {
+      name: "Storekeeper",
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Storekeeper"] || []) as AnyPermission[],
+      allowedPages: DEFAULT_ROLE_PAGES["Storekeeper"] || [],
+      canViewAmounts: false,
+    },
+    { 
+      name: "Staff", 
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Staff"] || []) as AnyPermission[], 
+      allowedPages: DEFAULT_ROLE_PAGES["Staff"] || [],
+      canViewAmounts: false 
+    },
+    { 
+      name: 'Cashier', 
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Cashier"] || ["CAN_VIEW_AMOUNTS"]) as AnyPermission[], 
+      allowedPages: DEFAULT_ROLE_PAGES["Cashier"] || [],
+      canViewAmounts: true 
+    },
+    { 
+      name: 'Waitress', 
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Waitress"] || []) as AnyPermission[], 
+      allowedPages: DEFAULT_ROLE_PAGES["Waitress"] || [],
+      canViewAmounts: false 
+    },
+    { 
+      name: 'Bar Man', 
+      permissions: (DEFAULT_ROLE_PERMISSIONS["Bar Man"] || ["VIEW_FILES"]) as AnyPermission[], 
+      allowedPages: DEFAULT_ROLE_PAGES["Bar Man"] || [],
+      canViewAmounts: false 
+    },
 ];
 
 // Helper to generate unique IDs

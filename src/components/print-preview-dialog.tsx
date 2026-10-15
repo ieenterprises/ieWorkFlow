@@ -74,7 +74,7 @@ const formatTextForBluetoothPrinter = (data: any, type: 'receipt' | 'ticket', cu
 
 
 export function PrintPreviewDialog() {
-    const { printableData, setPrintableData, isPrintModalOpen, setIsPrintModalOpen, loggedInUser, currency, branches } = useSettings();
+    const { printableData, setPrintableData, isPrintModalOpen, setIsPrintModalOpen, loggedInUser, currency, selectedBranch } = useSettings();
     const [printFormat, setPrintFormat] = useState<'thermal' | 'a4'>('thermal');
     const [isGenerating, setIsGenerating] = useState(false);
     const [isBluetoothPrinting, setIsBluetoothPrinting] = useState(false);
@@ -133,7 +133,7 @@ export function PrintPreviewDialog() {
 
         setIsBluetoothPrinting(true);
         try {
-            const device = await navigator.bluetooth.requestDevice({
+            const device = await (navigator as any).bluetooth.requestDevice({
                 acceptAllDevices: true,
             });
 
@@ -157,7 +157,7 @@ export function PrintPreviewDialog() {
                 throw new Error("No characteristic found for the service.");
             }
             
-            const branch = branches.find(s => s.id === (printableData.pos_devices?.branch_id || branches[0]?.id));
+            const branch = selectedBranch || undefined;
             const receiptText = formatTextForBluetoothPrinter(printableData, printableData.type, currency, branch);
             
             const encoder = new TextEncoder();

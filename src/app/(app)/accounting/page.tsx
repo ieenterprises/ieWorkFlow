@@ -240,6 +240,7 @@ export default function AccountingPage() {
                 await updateGeneralJournalLedgerEntry(id, { isDismissedFromAccounting: true });
                 toast({ title: 'Adjustment Hidden', description: 'The item has been removed from this view but remains in the General Journal.', variant: 'destructive' });
             } catch (error: any) {
+                  console.error("Application error:", error);
                 toast({ title: 'Error Hiding Adjustment', description: error.message, variant: 'destructive' });
             }
         } else if (category === 'assets') {
@@ -247,6 +248,7 @@ export default function AccountingPage() {
                 await deleteRequest(id);
                 toast({ title: 'Asset Deleted', description: 'The manually added asset has been removed.', variant: 'destructive' });
             } catch (error: any) {
+                  console.error("Application error:", error);
                 toast({ title: 'Error Deleting Asset', description: error.message, variant: 'destructive' });
             }
         } else {
@@ -718,6 +720,7 @@ export default function AccountingPage() {
         try {
             return new Intl.NumberFormat("en-US", { style: "currency", currency: currency }).format(amount);
         } catch (e) {
+              console.error("Application error:", e);
             return `${currency}${amount.toFixed(2)}`;
         }
     };
@@ -1036,6 +1039,7 @@ export default function AccountingPage() {
                 router.push('/pdf-viewer');
             }
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Export Failed", description: error.message, variant: "destructive" });
         } finally {
             setIsExporting(false);

@@ -69,6 +69,7 @@ export default function SuperAdminSignUpPage() {
         router.push("/super-admin/sign-in");
 
     } catch (error: any) {
+          console.error("Application error:", error);
          toast({
             title: "Sign Up Failed",
             description: error.message,

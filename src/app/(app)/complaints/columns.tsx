@@ -82,8 +82,15 @@ export const getColumns = (
     header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
-      const variant = status === 'Open' ? 'destructive' : 'default';
-      return <Badge variant={variant}>{status}</Badge>
+      if (status === 'Open') {
+        return (
+          <Badge variant="destructive" className="animate-pulse flex items-center gap-1.5 w-fit font-semibold text-xs shadow-xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+            Open
+          </Badge>
+        );
+      }
+      return <Badge variant="default" className="bg-emerald-600 hover:bg-emerald-700">{status}</Badge>;
     },
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id))

@@ -152,12 +152,27 @@ export const getColumns = (
     header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
+      if (status === 'In Progress') {
+        return (
+          <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 font-semibold text-xs animate-pulse flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+            In Progress
+          </Badge>
+        );
+      }
+      if (status === 'Pending') {
+        return (
+          <Badge variant="outline" className="bg-purple-50 text-purple-900 border-purple-300 font-medium text-xs flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-purple-500 shrink-0" />
+            Pending
+          </Badge>
+        );
+      }
       let variant: "default" | "secondary" | "outline" | "destructive" = "outline";
       if (status === 'Completed') variant = 'default';
-      else if (status === 'In Progress') variant = 'secondary';
       else if (status === 'Rejected') variant = 'destructive';
       
-      return <Badge variant={variant}>{status}</Badge>
+      return <Badge variant={variant}>{status}</Badge>;
     },
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id))

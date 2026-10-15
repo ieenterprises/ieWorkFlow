@@ -30,7 +30,8 @@ import { useSettings } from "@/hooks/use-settings";
 import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink } from "lucide-react";
+import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -49,12 +50,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { generatePurchaseOrderNumber } from "@/lib/numbering";
+import { canUserViewFinancials } from "@/lib/merge-utils";
+import { hasActionPermission } from "@/lib/permissions";
+import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
   purchaseOrderNumber: '',
+  requestAssociation: 'GENERAL_EXPENSE',
   jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
@@ -119,7 +125,16 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, setRequests: setRequisitions } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requisitionsNotificationCount } = useSettings();
+  
+  const currentUserRole = useMemo(() => {
+    return (departments || []).find((d: any) => d.name === loggedInUser?.department);
+  }, [departments, loggedInUser]);
+
+  const canApproveRequisitions = useMemo(() => {
+    return hasActionPermission(loggedInUser, "APPROVE_REQUISITIONS", currentUserRole);
+  }, [loggedInUser, currentUserRole]);
+
   const [isRequisitionDialogOpen, setIsRequisitionDialogOpen] = useState(false);
   const [editingRequisition, setEditingRequisition] = useState<Partial<Request> | null>(null);
   const [isDirectAmount, setIsDirectAmount] = useState(false);
@@ -136,6 +151,7 @@ export default function RequisitionsPage() {
   
   const [isManualItem, setIsManualItem] = useState(true);
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
+  const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
@@ -154,76 +170,120 @@ export default function RequisitionsPage() {
   const [newVendorName, setNewVendorName] = useState('');
   const [isNewVendorDialogOpen, setIsNewVendorDialogOpen] = useState(false);
 
+  // Approval Status Mode
+  const [approvalMode, setApprovalMode] = useState<"ALREADY_APPROVED" | "PENDING_APPROVAL">("PENDING_APPROVAL");
+  const [approvedById, setApprovedById] = useState<string>("");
+
   const { toast } = useToast();
   const router = useRouter();
   const pathname = usePathname();
 
-  const isPrivilegedUser = useMemo(() => {
+  const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
+  const isPrivilegedUser = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
+
+  const isAdmin = useMemo(() => {
     if (!loggedInUser) return false;
-    const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-    return privilegedRoles.includes(loggedInUser.department);
+    const adminRoles = ['Owner', 'Administrator'];
+    return (
+      adminRoles.includes(loggedInUser.department) ||
+      loggedInUser.department?.toLowerCase().includes('admin') ||
+      loggedInUser.department?.toLowerCase().includes('owner') ||
+      Boolean(loggedInUser.isSuperAdmin)
+    );
   }, [loggedInUser]);
+
+  const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
+  const [requestsToMerge, setRequestsToMerge] = useState<Request[]>([]);
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
+      .filter(req => !req.excludeFromRequisitions)
       .map(req => {
-        let jobOrderNumber = 'For Stock';
-        if (req.jobOrderId && req.jobOrderId === 'GENERAL_EXPENSE') {
-            jobOrderNumber = 'General Expense';
-        } else if (req.jobOrderId) {
-            const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
-            if (jobOrder) {
-                jobOrderNumber = `#${jobOrder.jobOrderNumber}`;
-            }
+        const isFromStock =
+          req.requestAssociation === 'FROM_STOCK' ||
+          req.jobOrderId === 'FROM_STOCK' ||
+          Boolean(req.isStockRequisition);
+        const isForStock =
+          req.requestAssociation === 'FOR_STOCK' ||
+          req.jobOrderId === 'FOR_STOCK' ||
+          Boolean(req.isPurchaseForStock);
+        const reqAssoc =
+          req.requestAssociation ||
+          (isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE');
+
+        let jobOrderNumber = '—';
+        if (
+          req.jobOrderId &&
+          req.jobOrderId !== 'FROM_STOCK' &&
+          req.jobOrderId !== 'FOR_STOCK' &&
+          req.jobOrderId !== 'GENERAL_EXPENSE'
+        ) {
+          const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
+          if (jobOrder) {
+            jobOrderNumber = `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName || ''}`;
+          }
         }
 
         const amountPaid = (req.payments || []).reduce((acc, p) => acc + p.amount, 0);
         
-        const approvalNames = (req.approvals || [])
-            .map(approval => approval.userName)
-            .filter(Boolean);
+        const assignedNames = (req.assignedToIds || [])
+            .map(id => users.find(u => u.id === id)?.name)
+            .filter((name): name is string => Boolean(name));
 
-        const currentAssigneeNames = (req.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
-        let fullAssigneeName = approvalNames.join(' -> ');
-        if (req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Completed' && currentAssigneeNames.length > 0) {
-            if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
-              fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
-            } else if (currentAssigneeNames.length > 1) {
-              fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
-            }
+        const approverUser = req.approvedById ? users.find(u => u.id === req.approvedById) : null;
+        let approverCleanName = approverUser?.name || null;
+        if (!approverCleanName && req.approvals && req.approvals.length > 0) {
+          const raw = req.approvals[req.approvals.length - 1].userName || "";
+          approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
         }
+
+        const movementSteps: { name: string; isFinalApprover: boolean }[] = [];
+        assignedNames.forEach(name => {
+          movementSteps.push({ name, isFinalApprover: false });
+        });
+
+        const isApprovedOrDone = req.status === 'Approved' || req.status === 'Completed' || Boolean((req as any).isTreated) || Boolean(req.approvals && req.approvals.length > 0);
+
+        if (isApprovedOrDone && approverCleanName) {
+          const existingIdx = movementSteps.findIndex(s => s.name.toLowerCase() === approverCleanName!.toLowerCase());
+          if (existingIdx !== -1) {
+            movementSteps[existingIdx].isFinalApprover = true;
+          } else {
+            movementSteps.push({ name: approverCleanName, isFinalApprover: true });
+          }
+        } else if (!isApprovedOrDone && approverCleanName && assignedNames.length === 0) {
+          movementSteps.push({ name: approverCleanName, isFinalApprover: false });
+        }
+
+        const fullAssigneeName = movementSteps.length > 0
+          ? movementSteps.map(s => s.isFinalApprover ? `${s.name} (Approved)` : s.name).join(' -> ')
+          : 'Unassigned';
         
-        const approvedByName = req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || 'N/A') : 'N/A';
+        const approvedByName = approverCleanName || (isApprovedOrDone ? 'Approved' : 'Pending');
         const createdByName = req.createdBy ? (users.find(u => u.id === req.createdBy)?.name || 'N/A') : (users.find(u => u.id === req.requestedById)?.name || 'N/A');
 
         return {
           ...req,
+          requestAssociation: reqAssoc,
           amountPaid,
           jobOrderNumber: jobOrderNumber,
-          requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+          requesterName: req.requestedById ? (users.find(u => u.id === req.requestedById)?.name || 'Nobody') : 'Nobody',
           createdByName,
-          assigneeName: fullAssigneeName || 'Unassigned',
+          assigneeName: fullAssigneeName,
           approvedByName,
-          currentAssigneeNames,
+          currentAssigneeNames: assignedNames,
+          movementSteps,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [requests, jobOrders, users]);
   
   const generateNewPurchaseNumber = useCallback(() => {
-    const currentYear = new Date().getFullYear();
-    const yearPrefix = `PO-${currentYear}-`;
-    
-    const currentYearNumbers = requests
-        .map(req => req.purchaseOrderNumber)
-        .filter(num => num && num.startsWith(yearPrefix))
-        .map(num => parseInt(num.substring(yearPrefix.length), 10))
-        .filter(num => !isNaN(num));
-
-    const maxNumber = currentYearNumbers.length > 0 ? Math.max(...currentYearNumbers) : 0;
-    const nextNumber = maxNumber + 1;
-    return `${yearPrefix}${nextNumber.toString().padStart(4, '0')}`;
-  }, [requests]);
+    return generatePurchaseOrderNumber({
+      date: editingRequisition?.date || new Date(),
+      existingRequests: requests,
+    });
+  }, [requests, editingRequisition?.date]);
 
   const handleGeneratePurchaseNumber = useCallback(() => {
       setEditingRequisition(prev => ({...prev, purchaseOrderNumber: generateNewPurchaseNumber()}));
@@ -231,11 +291,51 @@ export default function RequisitionsPage() {
 
   const handleOpenRequisitionDialog = useCallback((requisition: Partial<Request> | null) => {
     const nextPoNumber = generateNewPurchaseNumber();
-    const initialRequisition = requisition ? { ...requisition } : { ...EMPTY_REQUISITION, requestedById: loggedInUser?.id, purchaseOrderNumber: nextPoNumber };
+    let initialRequisition: Partial<Request>;
+    if (requisition) {
+      const isFromStock =
+        requisition.requestAssociation === 'FROM_STOCK' ||
+        requisition.jobOrderId === 'FROM_STOCK' ||
+        Boolean(requisition.isStockRequisition);
+      const isForStock =
+        requisition.requestAssociation === 'FOR_STOCK' ||
+        requisition.jobOrderId === 'FOR_STOCK' ||
+        Boolean(requisition.isPurchaseForStock);
+      const reqAssoc =
+        requisition.requestAssociation || (isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE');
+      const realJobId =
+        requisition.jobOrderId &&
+        requisition.jobOrderId !== 'FROM_STOCK' &&
+        requisition.jobOrderId !== 'FOR_STOCK' &&
+        requisition.jobOrderId !== 'GENERAL_EXPENSE'
+          ? requisition.jobOrderId
+          : '';
+
+      initialRequisition = {
+        ...requisition,
+        requestAssociation: reqAssoc,
+        jobOrderId: realJobId,
+      };
+      setApprovalMode(requisition.status === 'Approved' ? "ALREADY_APPROVED" : "PENDING_APPROVAL");
+      const initialApprover = requisition.approvedById || "";
+      setApprovedById(initialApprover);
+    } else {
+      initialRequisition = {
+        ...EMPTY_REQUISITION,
+        requestAssociation: 'GENERAL_EXPENSE',
+        jobOrderId: '',
+        requestedById: loggedInUser?.id || '',
+        assignedToIds: [],
+        purchaseOrderNumber: nextPoNumber,
+        paymentStatus: 'Unpaid',
+      };
+      setApprovalMode("PENDING_APPROVAL");
+      setApprovedById("");
+    }
     setEditingRequisition(initialRequisition);
     setIsDirectAmount(initialRequisition.items?.length === 1 && initialRequisition.items[0]?.name === initialRequisition.description);
     setIsRequisitionDialogOpen(true);
-  }, [loggedInUser?.id, generateNewPurchaseNumber]);
+  }, [loggedInUser?.id, generateNewPurchaseNumber, users]);
   
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) {
@@ -251,7 +351,23 @@ export default function RequisitionsPage() {
     let finalItems: RequestItem[] = editingRequisition.items || [];
     let finalTotalCost: number;
 
-    if (isDirectAmount) {
+    const isForStock =
+      editingRequisition.requestAssociation === 'FOR_STOCK' ||
+      (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)));
+    const isFromStock =
+      !isForStock && (
+        editingRequisition.requestAssociation === 'FROM_STOCK' ||
+        (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)))
+      );
+
+    if (isFromStock) {
+        if (finalItems.length === 0) {
+            toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
+            return;
+        }
+        finalTotalCost = 0;
+        finalItems = finalItems.map(it => ({ ...it, price: 0 }));
+    } else if (isDirectAmount) {
         finalTotalCost = editingRequisition.totalCost || 0;
         finalItems = [{
             id: uid(),
@@ -276,77 +392,109 @@ export default function RequisitionsPage() {
     } else if (totalPaid > 0) {
         paymentStatus = 'Partially Paid';
     } else {
-        paymentStatus = 'Unpaid';
+        paymentStatus = editingRequisition.paymentStatus || 'Unpaid';
     }
     
-    const isFromStock = finalItems.length > 0 && finalItems.every(item => item.inventoryItemId);
     const createdById = (editingRequisition.id && editingRequisition.createdBy) 
         ? editingRequisition.createdBy 
         : (editingRequisition.requestedById !== loggedInUser.id ? loggedInUser.id : undefined);
 
+    const isAlreadyApproved = approvalMode === "ALREADY_APPROVED";
+    if (isAlreadyApproved && !canApproveRequisitions) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to grant financial approval on purchase requisitions.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    const finalAssignedToIds = (editingRequisition.assignedToIds || []).filter((id) => id && id !== "NONE");
+    const finalApprovedById = (isAlreadyApproved && approvedById && approvedById !== "NONE") ? approvedById : "";
+    const approver = finalApprovedById ? users.find((u) => u.id === finalApprovedById) : null;
+    const approverName = approver?.name || "Admin";
+
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
-        jobOrderId: editingRequisition.jobOrderId || "",
-        requestedById: editingRequisition.requestedById || loggedInUser.id,
-        assignedToIds: editingRequisition.assignedToIds || [],
-        vendorName: editingRequisition.vendorName || "",
-        vendorId: editingRequisition.vendorId || "",
-        vendorAddress: editingRequisition.vendorAddress || "",
+        requestAssociation: editingRequisition.requestAssociation || (isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
+        jobOrderId: editingRequisition.jobOrderId || (editingRequisition.requestAssociation || "GENERAL_EXPENSE"),
+        requestedById: (editingRequisition.requestedById && editingRequisition.requestedById !== "NONE") ? editingRequisition.requestedById : "",
+        assignedToIds: finalAssignedToIds,
+        vendorName: isFromStock ? "—" : (editingRequisition.vendorName || ""),
+        vendorId: isFromStock ? "" : (editingRequisition.vendorId || ""),
+        vendorAddress: isFromStock ? "" : (editingRequisition.vendorAddress || ""),
         date: editingRequisition.date || new Date().toISOString(),
-        status: editingRequisition.status || "Pending",
-        paymentStatus,
-        payments: editingRequisition.payments || [],
+        status: isAlreadyApproved ? "Approved" : "Pending",
+        approvals: isAlreadyApproved && finalApprovedById ? [
+          {
+            userId: finalApprovedById,
+            userName: isFromStock ? `${approverName} (Stock Request Approval)` : `${approverName} (Verbal Request)`,
+            date: new Date().toISOString(),
+          }
+        ] : [],
+        paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
+        payments: isFromStock ? [] : (editingRequisition.payments || []),
         items: finalItems,
-        totalCost: finalTotalCost,
+        totalCost: isFromStock ? 0 : finalTotalCost,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
         isMovedToInventory: editingRequisition.isMovedToInventory || false,
         businessId: loggedInUser.businessId,
-        isPurchaseForStock: editingRequisition.jobOrderId === 'FOR_STOCK',
+        isPurchaseForStock: isForStock,
     };
-    
+
+    if (isAlreadyApproved && finalApprovedById) {
+      requisitionData.approvedById = finalApprovedById;
+    }
+
     if (createdById) {
       requisitionData.createdBy = createdById;
     }
 
+    // Filter out any undefined fields so Firestore never rejects the document
+    const cleanRequisitionData: Record<string, any> = {};
+    for (const [k, v] of Object.entries(requisitionData)) {
+      if (v !== undefined) cleanRequisitionData[k] = v;
+    }
+
     try {
         if (editingRequisition.id) {
-            await updateDoc(doc(db, 'requests', editingRequisition.id), requisitionData);
+            await updateDoc(doc(db, 'requests', editingRequisition.id), cleanRequisitionData);
             toast({ title: "Requisition Updated" });
         } else {
-            await addDoc(collection(db, 'requests'), requisitionData);
+            await addDoc(collection(db, 'requests'), cleanRequisitionData);
             toast({ title: "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
     } catch(error: any) {
+          console.error("Application error:", error);
        toast({ title: "Error saving requisition", description: error.message, variant: "destructive" });
     }
   };
 
   const handleDeleteRequisition = async (requisitionId: string) => {
     try {
-        await deleteDoc(doc(db, 'requests', requisitionId));
+        setRequests(prev => prev.filter(r => r.id !== requisitionId && r.purchaseOrderNumber !== requisitionId));
+        await deleteRequest(requisitionId);
         toast({ title: "Requisition Deleted", variant: "destructive" });
     } catch (error: any) {
+        console.error("Application error:", error);
         toast({ title: "Error deleting requisition", description: error.message, variant: "destructive" });
     }
   };
   
   const handleBulkDelete = async (selectedIds: string[]) => {
-    const batch = writeBatch(db);
-    selectedIds.forEach(id => {
-      batch.delete(doc(db, "requests", id));
-    });
-
+    setRequests(prev => prev.filter(r => !selectedIds.includes(r.id) && !selectedIds.includes(r.purchaseOrderNumber || "")));
     try {
-      await batch.commit();
+      await Promise.all(selectedIds.map(id => deleteRequest(id)));
       toast({
         title: `${selectedIds.length} requisition(s) deleted`,
         variant: "destructive",
       });
     } catch (error: any) {
+      console.error("Application error:", error);
       toast({
         title: "Error deleting requisitions",
         description: error.message,
@@ -407,7 +555,13 @@ export default function RequisitionsPage() {
         updatedItems.push(editingItem);
     }
 
-    setEditingRequisition(prev => ({ ...prev, items: updatedItems }));
+    const isFromStock =
+      editingRequisition.requestAssociation === 'FROM_STOCK' ||
+      editingRequisition.jobOrderId === 'FROM_STOCK' ||
+      Boolean(editingRequisition.isStockRequisition);
+    const newTotal = isFromStock ? 0 : updatedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+
+    setEditingRequisition(prev => ({ ...prev, items: updatedItems, totalCost: newTotal }));
     setIsItemDialogOpen(false);
     setEditingItem(null);
   };
@@ -429,14 +583,24 @@ export default function RequisitionsPage() {
   
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
+    const updated = editingRequisition?.items?.filter(i => i.id !== itemId) || [];
+    const isFromStock =
+      editingRequisition.requestAssociation === 'FROM_STOCK' ||
+      editingRequisition.jobOrderId === 'FROM_STOCK' ||
+      Boolean(editingRequisition.isStockRequisition);
+    const newTotal = isFromStock ? 0 : updated.reduce((sum, it) => sum + (it.price * it.quantity), 0);
     setEditingRequisition(prev => ({
         ...prev,
-        items: prev?.items?.filter(i => i.id !== itemId),
+        items: updated,
+        totalCost: newTotal,
     }));
   };
 
   const handleSetManualItem = (manual: boolean) => {
     setIsManualItem(manual);
+    if (!manual) {
+      setIsInventoryPosOpen(true);
+    }
     if (manual && editingItem) {
         setEditingItem(prev => ({
             ...prev!,
@@ -446,6 +610,62 @@ export default function RequisitionsPage() {
         }));
         setItemTotalPrice(0);
     }
+  };
+
+  const handleConfirmPosPicks = (picks: SelectedInventoryPick[]) => {
+    if (!editingRequisition) return;
+    const isFromStock =
+      editingRequisition.requestAssociation === 'FROM_STOCK' ||
+      editingRequisition.jobOrderId === 'FROM_STOCK' ||
+      Boolean(editingRequisition.isStockRequisition);
+    const existing = editingRequisition.items || [];
+
+    const newItems: RequestItem[] = picks.map((p) => ({
+      id: uid(),
+      name: p.name,
+      quantity: p.quantity,
+      price: isFromStock ? 0 : (p.price || 0),
+      inventoryItemId: p.inventoryItemId,
+    }));
+
+    if (isItemDialogOpen && editingItem) {
+      const filtered = existing.filter(i => i.id !== editingItem.id);
+      const combined = [...filtered, ...newItems];
+      const newTotal = isFromStock ? 0 : combined.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+      setEditingRequisition(prev => ({
+        ...prev,
+        items: combined,
+        totalCost: newTotal,
+      }));
+      setIsItemDialogOpen(false);
+      setEditingItem(null);
+    } else {
+      const merged = [...existing];
+      newItems.forEach(newItem => {
+        const idx = merged.findIndex(m => m.inventoryItemId && m.inventoryItemId === newItem.inventoryItemId);
+        if (idx > -1) {
+          merged[idx] = { 
+            ...merged[idx], 
+            quantity: merged[idx].quantity + newItem.quantity,
+            price: isFromStock ? 0 : (newItem.price || merged[idx].price || 0)
+          };
+        } else {
+          merged.push(newItem);
+        }
+      });
+      const newTotal = isFromStock ? 0 : merged.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+      setEditingRequisition(prev => ({
+        ...prev,
+        items: merged,
+        totalCost: newTotal,
+      }));
+    }
+
+    setIsInventoryPosOpen(false);
+    toast({
+      title: isFromStock ? "Inventory Stock Selected" : "Restock Items Added",
+      description: `Added ${picks.length} item(s) to requisition.`,
+    });
   };
   
   const handleOpenUploadDialog = () => {
@@ -457,6 +677,61 @@ export default function RequisitionsPage() {
   const handleUploadComplete = (uploadedPaths: DocumentReference[]) => {
       if (!editingRequisition) return;
       setEditingRequisition(prev => ({ ...prev, requestDocuments: [...(prev?.requestDocuments || []), ...uploadedPaths] }));
+  };
+
+  const handleUnlinkComplete = (updatedDocs: DocumentReference[]) => {
+    if (editingRequisition) {
+      setEditingRequisition(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+    }
+    if (requestToPreview) {
+      setRequestToPreview(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled: updatedDocs.length > 0 } : null);
+    }
+    if (uploadContext?.requisition?.id) {
+      const reqId = uploadContext.requisition.id;
+      setRequests(prev => prev.map(r => r.id === reqId ? { ...r, requestDocuments: updatedDocs, isFiled: updatedDocs.length > 0 } : r));
+    }
+  };
+
+  const handleUnlinkDocumentFromRequisition = async (reqId: string, docPath: string) => {
+    try {
+      const targetReq = requests.find(r => r.id === reqId) || requestToPreview;
+      if (!targetReq) return;
+
+      const currentDocs = (targetReq.requestDocuments || []) as (DocumentReference | string)[];
+      const updatedDocs = currentDocs.filter(d => (typeof d === "string" ? d : d.path) !== docPath) as DocumentReference[];
+
+      await updateDoc(doc(db, "requests", reqId), {
+        requestDocuments: updatedDocs,
+        isFiled: updatedDocs.length > 0 ? (targetReq.isFiled ?? true) : false,
+        filedFolderPath: updatedDocs.length > 0 ? targetReq.filedFolderPath : null,
+      });
+
+      setRequests(prev => prev.map(r => r.id === reqId ? { ...r, requestDocuments: updatedDocs, isFiled: updatedDocs.length > 0 } : r));
+      if (requestToPreview && requestToPreview.id === reqId) {
+        setRequestToPreview(prev => prev ? { ...prev, requestDocuments: updatedDocs, isFiled: updatedDocs.length > 0 } : null);
+      }
+      if (editingRequisition && editingRequisition.id === reqId) {
+        setEditingRequisition(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
+      }
+
+      toast({
+        title: "Document Unlinked / Unattached",
+        description: "The document has been detached from this requisition. The original file remains in File Manager.",
+      });
+    } catch (err: any) {
+      console.error("Error unlinking document:", err);
+      toast({
+        variant: "destructive",
+        title: "Unlink Failed",
+        description: err.message || "Failed to unlink document.",
+      });
+    }
+  };
+
+  const handleRemoveDocFromEditing = (docPath: string) => {
+    if (!editingRequisition) return;
+    const updatedDocs = (editingRequisition.requestDocuments || []).filter(d => (typeof d === "string" ? d : d.path) !== docPath);
+    setEditingRequisition(prev => prev ? { ...prev, requestDocuments: updatedDocs } : null);
   };
 
   const handleOpenPrintDialog = (requisition: Request) => {
@@ -569,6 +844,7 @@ export default function RequisitionsPage() {
         document.body.removeChild(link);
         toast({ title: "Excel Downloaded", description: "Your requisition has been exported to Excel." });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
     } finally {
         setIsGeneratingExcel(false);
@@ -590,6 +866,7 @@ export default function RequisitionsPage() {
         sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Template Generation Failed", description: error.message, variant: "destructive" });
     }
   };
@@ -637,6 +914,7 @@ export default function RequisitionsPage() {
                 setIsItemDialogOpen(false);
 
             } catch (error: any) {
+                  console.error("Application error:", error);
                 toast({ title: "Import Error", description: error.message, variant: "destructive" });
             }
         },
@@ -681,23 +959,29 @@ export default function RequisitionsPage() {
   const handlePreviewDocument = async (doc: DocumentReference) => {
     if (!loggedInUser?.businessId) return;
     try {
-        const url = await getPublicUrl(loggedInUser.businessId, doc.path);
+        let url = (typeof doc === 'object' && doc.url && doc.url.startsWith('http')) ? doc.url : '';
+        if (!url) {
+            url = await getPublicUrl(loggedInUser.businessId, doc.path);
+        }
         const extension = doc.path.split('.').pop()?.toLowerCase();
         let fileType = 'application/octet-stream';
         if (extension === 'pdf') fileType = 'application/pdf';
-        else if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension || '')) {
-            fileType = `image/${extension}`;
+        else if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(extension || '')) {
+            fileType = `image/${extension === 'jpg' ? 'jpeg' : extension}`;
         } else if (['doc', 'docx'].includes(extension || '')) {
             fileType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        } else if (['xls', 'xlsx'].includes(extension || '')) {
+            fileType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
         }
         
         setPreviewFile({
             url,
-            name: doc.path.split('/').pop() || 'Document',
+            name: (typeof doc === 'object' && doc.name) || doc.path.split('/').pop() || 'Document',
             type: fileType, 
         });
         setIsDocPreviewOpen(true);
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
     }
   };
@@ -708,6 +992,7 @@ export default function RequisitionsPage() {
         await updateDoc(doc(db, 'requests', requisitionId), { isPurchaseForStock: true });
         toast({ title: "Requisition Marked for Stocking", description: "This will now appear in the inventory page." });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error", description: "Could not mark requisition for stocking.", variant: "destructive" });
     }
   };
@@ -722,7 +1007,102 @@ export default function RequisitionsPage() {
     return { isInventorySource: hasInventoryItem, isManualSource: hasManualItem };
   }, [editingRequisition?.items]);
 
-  const columns = useMemo(() => getColumns({ currency, isPrivilegedUser, loggedInUser, handleOpenRequisitionDialog, handleOpenPrintDialog, handleDeleteRequisition, onPreviewRequest: handlePreviewRequest, onMoveToInventory: handleMoveToInventory }), [currency, isPrivilegedUser, loggedInUser]);
+  const handleGenerateRestockFromRequest = useCallback((sourceReq: Request) => {
+    const nextPoNumber = generateNewPurchaseNumber();
+    const restockItems: RequestItem[] = (sourceReq.items || []).map(item => {
+      const matchedInv = inventory.find(i => i.id === item.inventoryItemId || i.name === item.name);
+      const defQty = matchedInv && matchedInv.quantity < 0 ? Math.abs(matchedInv.quantity) : item.quantity;
+      return {
+        id: uid(),
+        name: item.name,
+        quantity: Math.max(1, defQty || item.quantity || 1),
+        price: matchedInv?.price || item.price || 0,
+        inventoryItemId: matchedInv?.id || item.inventoryItemId || null,
+      };
+    });
+
+    const restockReq: Partial<Request> = {
+      ...EMPTY_REQUISITION,
+      requestAssociation: 'FOR_STOCK',
+      isPurchaseForStock: true,
+      jobOrderId: sourceReq.jobOrderId && sourceReq.jobOrderId !== 'FROM_STOCK' && sourceReq.jobOrderId !== 'GENERAL_EXPENSE' ? sourceReq.jobOrderId : '',
+      requestedById: loggedInUser?.id,
+      purchaseOrderNumber: nextPoNumber,
+      description: `Restock Requisition for Issue #${sourceReq.purchaseOrderNumber || sourceReq.id.slice(0, 6)} (${sourceReq.description || 'Warehouse replenishment'})`.trim(),
+      items: restockItems,
+      totalCost: restockItems.reduce((acc, it) => acc + (it.price * it.quantity), 0),
+    };
+
+    setEditingRequisition(restockReq);
+    setIsDirectAmount(false);
+    setIsRequisitionDialogOpen(true);
+    toast({
+      title: "Restock Requisition Prepared",
+      description: `Loaded ${restockItems.length} item(s) to restock. Review vendor and pricing, then save.`,
+    });
+  }, [generateNewPurchaseNumber, inventory, loggedInUser?.id, toast]);
+
+  const handleToggleOperationsAccount = async (req: Request) => {
+    try {
+      const willRemove = req.operationsAccountStatus === 'Added';
+      const newStatus = willRemove ? 'Removed' : 'Added';
+
+      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalPaid = paymentsSum > 0
+        ? paymentsSum
+        : typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0
+        ? (req as any).amountPaid
+        : req.paymentStatus === 'Fully Paid'
+        ? Number(req.totalCost) || 0
+        : 0;
+      const totalCost = Number(req.totalCost) || 0;
+      const pendingAmount = Math.max(0, totalCost - totalPaid);
+      const isFullyPaid = req.paymentStatus === 'Fully Paid' || (totalPaid >= totalCost && totalCost > 0);
+      const paidStr = `${currency || ""}${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const pendingStr = `${currency || ""}${pendingAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      await updateDoc(doc(db, 'requests', req.id), {
+        operationsAccountStatus: newStatus,
+      });
+
+      if (willRemove) {
+        toast({
+          title: "Removed from Operations Account",
+          description: `Request #${req.purchaseOrderNumber || req.id.slice(0, 6)} (${paidStr}) has been removed from Operations Account.`,
+        });
+      } else {
+        toast({
+          title: "Moved to Operations Account",
+          description: isFullyPaid
+            ? `Full payment of ${paidStr} for Request #${req.purchaseOrderNumber || req.id.slice(0, 6)} moved to Operations Account.`
+            : `Part payment of ${paidStr} for Request #${req.purchaseOrderNumber || req.id.slice(0, 6)} moved to Operations Account (${pendingStr} yet to be moved).`,
+        });
+      }
+    } catch (error: any) {
+      console.error("Error toggling Operations Account status:", error);
+      toast({
+        variant: "destructive",
+        title: "Error Updating Operations Account Status",
+        description: error.message,
+      });
+    }
+  };
+
+  const columns = useMemo(() => getColumns({
+    currency,
+    isPrivilegedUser,
+    loggedInUser,
+    handleOpenRequisitionDialog,
+    handleOpenPrintDialog,
+    handleDeleteRequisition,
+    onPreviewRequest: handlePreviewRequest,
+    onToggleOperationsAccount: handleToggleOperationsAccount,
+    onGenerateRestock: handleGenerateRestockFromRequest,
+    onUploadDocuments: (req: Request) => {
+      setUploadContext({ requisition: req });
+      setIsUploadDialogOpen(true);
+    },
+  }), [currency, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -790,6 +1170,7 @@ export default function RequisitionsPage() {
       setNewVendorName('');
 
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({ title: "Error creating supplier", description: error.message, variant: "destructive" });
     }
   };
@@ -797,18 +1178,42 @@ export default function RequisitionsPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requisitions/purchase orders." />
+      <PageHeader title="Requisitions/Purchases Order" description="Create and manage all material and service requisitions/purchase orders.">
+        {requisitionsNotificationCount > 0 && (
+          <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Purchase requisitions awaiting review or approval">
+            <Clock className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
+            <span>{requisitionsNotificationCount} Pending Approval</span>
+          </Badge>
+        )}
+      </PageHeader>
       
       <DataTable columns={columns} data={tableData}>
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
+          onMerge={isAdmin ? (selectedRows) => {
+            setRequestsToMerge(selectedRows as Request[]);
+            setIsMergeDialogOpen(true);
+          } : undefined}
         >
             <div className="flex items-center gap-2">
-                <Button onClick={() => handleOpenRequisitionDialog(null)}><ShoppingCart className="mr-2 h-4 w-4" /> New Requisition</Button>
+                <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Requisition">
+                  <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
+                  <span className="hidden lg:inline">New Requisition</span>
+                </Button>
             </div>
         </DataTableToolbar>
       </DataTable>
+
+      <MergeRequestsDialog
+        open={isMergeDialogOpen}
+        onOpenChange={setIsMergeDialogOpen}
+        selectedRequests={requestsToMerge}
+        onSuccess={() => {
+          setIsMergeDialogOpen(false);
+          setRequestsToMerge([]);
+        }}
+      />
 
       {/* Add/Edit Requisition Dialog */}
       <Dialog open={isRequisitionDialogOpen} onOpenChange={setIsRequisitionDialogOpen}>
@@ -829,6 +1234,31 @@ export default function RequisitionsPage() {
                         </div>
                     </div>
                      <div className="space-y-2">
+                        <Label htmlFor="request-association">Request Association</Label>
+                        <Select
+                            value={editingRequisition.requestAssociation || (editingRequisition.jobOrderId === 'FROM_STOCK' ? 'FROM_STOCK' : editingRequisition.jobOrderId === 'FOR_STOCK' ? 'FOR_STOCK' : 'GENERAL_EXPENSE')}
+                            onValueChange={(value) => {
+                                setEditingRequisition(prev => ({
+                                    ...prev!,
+                                    requestAssociation: value,
+                                    isStockRequisition: value === 'FROM_STOCK',
+                                    isPurchaseForStock: value === 'FOR_STOCK',
+                                }));
+                                if (value === 'FROM_STOCK') {
+                                    setIsDirectAmount(false);
+                                }
+                            }}
+                        >
+                            <SelectTrigger id="request-association"><SelectValue placeholder="Select type..." /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
+                                <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
+                                <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-2">
                         <Label htmlFor="job-order">Job Association (Optional)</Label>
                         <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
                             <PopoverTrigger asChild>
@@ -839,16 +1269,10 @@ export default function RequisitionsPage() {
                                     className="w-full justify-between"
                                 >
                                     <span className="truncate">
-                                      {(() => {
-                                          const id = editingRequisition.jobOrderId;
-                                          if (id === 'FOR_STOCK') return "For Stock";
-                                          if (id === 'GENERAL_EXPENSE') return "General Expense";
-                                          if (id) {
-                                              const jo = jobOrders.find(jo => jo.id === id);
-                                              return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "Select...";
-                                          }
-                                          return "Select...";
-                                      })()}
+                                      {editingRequisition.jobOrderId && editingRequisition.jobOrderId !== 'FROM_STOCK' && editingRequisition.jobOrderId !== 'FOR_STOCK' && editingRequisition.jobOrderId !== 'GENERAL_EXPENSE' ? (() => {
+                                          const jo = jobOrders.find(jo => jo.id === editingRequisition.jobOrderId);
+                                          return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                                      })() : "None (No Job Linked)"}
                                     </span>
                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
@@ -861,21 +1285,12 @@ export default function RequisitionsPage() {
                                         <CommandGroup>
                                             <CommandItem
                                                 onSelect={() => {
-                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'FOR_STOCK'}));
+                                                    setEditingRequisition(prev => ({...prev!, jobOrderId: ''}));
                                                     setJobOrderPopover(false);
                                                 }}
                                             >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'FOR_STOCK' ? "opacity-100" : "opacity-0")}/>
-                                                For Stock
-                                            </CommandItem>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setEditingRequisition(prev => ({...prev, jobOrderId: 'GENERAL_EXPENSE'}));
-                                                    setJobOrderPopover(false);
-                                                }}
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === 'GENERAL_EXPENSE' ? "opacity-100" : "opacity-0")}/>
-                                                General Expense
+                                                <Check className={cn("mr-2 h-4 w-4", (!editingRequisition.jobOrderId || editingRequisition.jobOrderId === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || editingRequisition.jobOrderId === 'GENERAL_EXPENSE') ? "opacity-100" : "opacity-0")}/>
+                                                None (No Job Linked)
                                             </CommandItem>
                                             <Separator className="my-1"/>
                                             {jobOrders.map(jo => (
@@ -883,7 +1298,7 @@ export default function RequisitionsPage() {
                                                     key={jo.id}
                                                     value={`${jo.jobOrderNumber} ${jo.customerName}`}
                                                     onSelect={() => {
-                                                        setEditingRequisition(prev => ({...prev, jobOrderId: jo.id}));
+                                                        setEditingRequisition(prev => ({...prev!, jobOrderId: jo.id}));
                                                         setJobOrderPopover(false);
                                                     }}
                                                 >
@@ -902,75 +1317,132 @@ export default function RequisitionsPage() {
                             </PopoverContent>
                         </Popover>
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
-                        <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {editingRequisition.vendorName || "Select or create a supplier..."}
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
-                                    <CommandInput
-                                        placeholder="Search or type to create..."
-                                        onValueChange={(search) => setNewVendorName(search)}
-                                    />
-                                    <CommandList>
-                                        <CommandEmpty>
-                                             <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
-                                                Create "{newVendorName}"
-                                            </Button>
-                                        </CommandEmpty>
-                                        <CommandGroup>
-                                            {suppliers.map(s => {
-                                                const isSelected = (editingRequisition.vendorId?.split(',') || []).includes(s.id);
-                                                return (
-                                                    <CommandItem
-                                                        key={s.id}
-                                                        value={s.name}
-                                                        onSelect={() => handleSelectVendor(s.id)}
-                                                    >
-                                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
-                                                        {s.name}
-                                                    </CommandItem>
-                                            )})}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="vendor-address">Vendor Address</Label>
-                        <Textarea 
-                            id="vendor-address" 
-                            value={editingRequisition.vendorAddress || ''} 
-                            onChange={(e) => setEditingRequisition(prev => ({...prev!, vendorAddress: e.target.value}))} 
-                            placeholder="Vendor physical address..."
-                            rows={2}
-                        />
-                    </div>
-                     <div className="space-y-2">
+
+                    {canViewFinancials && editingRequisition.requestAssociation !== 'FROM_STOCK' && editingRequisition.jobOrderId !== 'FROM_STOCK' && (
+                      <>
+                        <div className="space-y-2">
+                            <Label htmlFor="vendor-name">Vendor Name (Supplier)</Label>
+                            <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                                <PopoverTrigger asChild>
+                                    <Button
+                                        variant="outline"
+                                        role="combobox"
+                                        className="w-full justify-between"
+                                    >
+                                        <span className="truncate">
+                                            {editingRequisition.vendorName || "Select or create a supplier..."}
+                                        </span>
+                                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                    <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                                        <CommandInput
+                                            placeholder="Search or type to create..."
+                                            onValueChange={(search) => setNewVendorName(search)}
+                                        />
+                                        <CommandList>
+                                            <CommandEmpty>
+                                                 <Button variant="ghost" className="w-full" onClick={() => handleCreateNewVendor(newVendorName)}>
+                                                    Create "{newVendorName}"
+                                                </Button>
+                                            </CommandEmpty>
+                                            <CommandGroup>
+                                                {suppliers.map(s => {
+                                                    const isSelected = (editingRequisition.vendorId?.split(',') || []).includes(s.id);
+                                                    return (
+                                                        <CommandItem
+                                                            key={s.id}
+                                                            value={s.name}
+                                                            onSelect={() => handleSelectVendor(s.id)}
+                                                        >
+                                                            <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
+                                                            {s.name}
+                                                        </CommandItem>
+                                                )})}
+                                            </CommandGroup>
+                                        </CommandList>
+                                    </Command>
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="vendor-address">Vendor Address</Label>
+                            <Textarea 
+                                id="vendor-address" 
+                                value={editingRequisition.vendorAddress || ''} 
+                                onChange={(e) => setEditingRequisition(prev => ({...prev!, vendorAddress: e.target.value}))} 
+                                placeholder="Vendor physical address..."
+                                rows={2}
+                            />
+                        </div>
+                      </>
+                    )}
+                      <div className="space-y-2">
                         <Label htmlFor="assign-to">Assign To</Label>
-                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}><PopoverTrigger asChild><Button variant="outline" role="combobox" className="w-full justify-between"><span className="truncate">{editingRequisition.assignedToIds && editingRequisition.assignedToIds.length>0 ? editingRequisition.assignedToIds.map(id=>users.find(u=>u.id===id)?.name).filter(Boolean).join(', '):"Select..."}</span></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0"><Command><CommandInput/><CommandList><CommandEmpty>No users found.</CommandEmpty><CommandGroup>{users.map(u=>{const isSelected = editingRequisition.assignedToIds?.includes(u.id); return (<CommandItem key={u.id} onSelect={()=>{setEditingRequisition(p=>{const newIds=isSelected?p?.assignedToIds?.filter(id=>id!==u.id):[...(p?.assignedToIds||[]),u.id];return {...p,assignedToIds:newIds}});}}><Check className={cn("mr-2 h-4 w-4",isSelected?"opacity-100":"opacity-0")}/>{u.name}</CommandItem>)})}</CommandGroup></CommandList></Command></PopoverContent></Popover>
-                    </div>
+                        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+                          <PopoverTrigger asChild>
+                            <Button variant="outline" role="combobox" className="w-full justify-between">
+                              <span className="truncate">
+                                {editingRequisition.assignedToIds && editingRequisition.assignedToIds.length > 0
+                                  ? editingRequisition.assignedToIds.map((id) => users.find((u) => u.id === id)?.name).filter(Boolean).join(", ")
+                                  : "Nobody (Unassigned)"}
+                              </span>
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                            <Command>
+                              <CommandInput placeholder="Search users..." />
+                              <CommandList>
+                                <CommandEmpty>No users found.</CommandEmpty>
+                                <CommandGroup>
+                                  <CommandItem
+                                    onSelect={() => {
+                                      setEditingRequisition((p) => ({ ...p!, assignedToIds: [] }));
+                                    }}
+                                    className="text-muted-foreground italic font-medium cursor-pointer"
+                                  >
+                                    <Check className={cn("mr-2 h-4 w-4", (!editingRequisition.assignedToIds || editingRequisition.assignedToIds.length === 0) ? "opacity-100" : "opacity-0")} />
+                                    -- Nobody (Unassigned) --
+                                  </CommandItem>
+                                  {users.map((u) => {
+                                    const isSelected = editingRequisition.assignedToIds?.includes(u.id);
+                                    return (
+                                      <CommandItem
+                                        key={u.id}
+                                        onSelect={() => {
+                                          const newIds = isSelected
+                                            ? editingRequisition.assignedToIds?.filter((id) => id !== u.id) || []
+                                            : [...(editingRequisition.assignedToIds || []), u.id];
+                                          setEditingRequisition((p) => ({ ...p!, assignedToIds: newIds }));
+                                          if (!isSelected && !approvedById) {
+                                            setApprovedById(u.id);
+                                          }
+                                        }}
+                                      >
+                                        <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                        {u.name}
+                                      </CommandItem>
+                                    );
+                                  })}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
                     <div className="space-y-2">
                         <Label htmlFor="requesting-for">Requesting For</Label>
                         <Select
-                            value={editingRequisition.requestedById || loggedInUser?.id}
-                            onValueChange={(value) => setEditingRequisition(prev => ({...prev, requestedById: value}))}
+                            value={editingRequisition.requestedById || "NONE"}
+                            onValueChange={(value) => setEditingRequisition(prev => ({...prev!, requestedById: value === "NONE" ? "" : value}))}
                         >
-                            <SelectTrigger id="requesting-for"><SelectValue /></SelectTrigger>
+                            <SelectTrigger id="requesting-for"><SelectValue placeholder="Select requesting person..." /></SelectTrigger>
                             <SelectContent>
-                                <SelectItem value={loggedInUser!.id}>Myself</SelectItem>
+                                <SelectItem value="NONE" className="italic text-muted-foreground">-- Nobody --</SelectItem>
+                                {loggedInUser && (
+                                    <SelectItem value={loggedInUser.id}>Myself ({loggedInUser.name})</SelectItem>
+                                )}
                                 {users.filter(u => u.id !== loggedInUser?.id).map(user => (
                                     <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>
                                 ))}
@@ -992,13 +1464,42 @@ export default function RequisitionsPage() {
                    <div className="flex justify-between items-center">
                         <Label>Requested Items</Label>
                         <div className="flex items-center gap-2">
-                            <div className="flex items-center space-x-2">
-                                <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
-                                <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount Entry</Label>
-                            </div>
-                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} disabled={isDirectAmount}>
-                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                            </Button>
+                            {(editingRequisition.requestAssociation === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)) ? (
+                                <Button size="sm" variant="default" type="button" onClick={() => setIsInventoryPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
+                                    <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                    <span className="hidden lg:inline">Pick (POS)</span>
+                                </Button>
+                            ) : (editingRequisition.requestAssociation === 'FOR_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)) ? (
+                                <>
+                                    <Button size="sm" variant="default" type="button" onClick={() => setIsInventoryPosOpen(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs" title="Pick (POS)">
+                                        <Store className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                        <span className="hidden lg:inline">Pick (POS)</span>
+                                    </Button>
+                                    {!isDirectAmount && (
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
+                                    )}
+                                    <div className="flex items-center space-x-2 ml-1">
+                                        <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                        <Label htmlFor="direct-amount-mode" className="text-xs text-muted-foreground">Direct Amount</Label>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <div className="flex items-center space-x-2">
+                                        <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
+                                        <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
+                                    </div>
+                                    {!isDirectAmount && (
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
+                                    )}
+                                </>
+                            )}
                         </div>
                     </div>
                     
@@ -1017,71 +1518,228 @@ export default function RequisitionsPage() {
                     ) : (
                         <>
                         <div className="rounded-md border min-h-[150px] p-2 space-y-2">
-                            {editingRequisition.items?.map(item => (
+                            {editingRequisition.items?.map(item => {
+                                const isFromStock = editingRequisition.requestAssociation === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition);
+                                const isForStock = editingRequisition.requestAssociation === 'FOR_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock);
+                                return (
                                 <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
                                     <div>
-                                        <p className="font-medium">{item.name}</p>
-                                        <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                        <div className="flex items-center gap-1.5">
+                                            <p className="font-medium">{item.name}</p>
+                                            {isForStock && (
+                                                <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-950/40">
+                                                    Restock
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {isFromStock || (!canViewFinancials && item.inventoryItemId) ? (
+                                            <p className="text-xs text-muted-foreground font-medium">
+                                                Quantity: {item.quantity} units {item.inventoryItemId ? <span className="text-blue-600 font-semibold">(Stock Item)</span> : <span className="text-emerald-600 font-semibold">(From Stock)</span>}
+                                            </p>
+                                        ) : (
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                        )}
                                     </div>
                                     <div>
                                         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenItemDialog(item)}><Edit className="h-4 w-4"/></Button>
                                         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteItem(item.id)}><XCircle className="h-4 w-4 text-destructive"/></Button>
                                     </div>
                                 </div>
-                            ))}
+                            );})}
                             {(!editingRequisition.items || editingRequisition.items.length === 0) && (
                                 <p className="text-xs text-muted-foreground text-center p-4">No items added yet.</p>
                             )}
                         </div>
                         <div className="flex justify-end font-bold text-lg pr-2">
-                            Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}
+                            {(editingRequisition.requestAssociation === 'FROM_STOCK' || editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)) ? (
+                                <div className="text-right">
+                                    <span className="text-base font-bold">
+                                        Total Items: {editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
+                                    </span>
+                                    <span className="text-xs block font-normal text-muted-foreground">
+                                        (From Stock - No Cost)
+                                    </span>
+                                </div>
+                            ) : (
+                                <div className="text-right">
+                                    {canViewFinancials ? (
+                                        <span>Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                    ) : isDirectAmount ? (
+                                        <span>Total: {currency}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
+                                    ) : !editingRequisition.items?.some(it => it.inventoryItemId) && (editingRequisition.items || []).length > 0 ? (
+                                        <span>Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                    ) : (
+                                        <span className="text-base font-bold">
+                                            Total Items: {editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
+                                        </span>
+                                    )}
+                                    {(editingRequisition.requestAssociation === 'FOR_STOCK' || editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)) && (
+                                        <span className="text-xs block font-normal text-muted-foreground">
+                                            ({editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} restock units)
+                                        </span>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         </>
                     )}
-                    <fieldset disabled={editingRequisition.isStockRequisition}>
-                        <Separator className="my-4" />
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>Payment Status</Label>
-                                <Select value={editingRequisition.paymentStatus} onValueChange={(value) => setEditingRequisition(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
-                                    <SelectTrigger><SelectValue/></SelectTrigger>
-                                    <SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <div className="flex justify-between items-center"><Label>Payment History</Label><Button size="sm" variant="outline" type="button" onClick={handleAddPayment}><PlusCircle className="mr-2 h-4 w-4"/> Add Payment</Button></div>
-                                <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
-                                    {(editingRequisition.payments || []).length > 0 ? (
-                                        (editingRequisition.payments || []).map(p => (
-                                            <div key={p.id} className="flex items-center gap-2">
-                                                <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                                <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
-                                                <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select>
-                                                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
-                                            </div>
-                                        ))
-                                    ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
-                                </div>
-                            </div>
+                    {editingRequisition.requestAssociation !== 'FROM_STOCK' && editingRequisition.jobOrderId !== 'FROM_STOCK' && (
+                        <>
                             <Separator className="my-4" />
-                            <div className="space-y-2">
-                                <div className="flex justify-between items-center"><Label>Supporting Documents</Label><Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog}><UploadCloud className="mr-2 h-4 w-4"/> Upload</Button></div>
-                                <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
-                                    {(editingRequisition.requestDocuments || []).length > 0 ? (
-                                        (editingRequisition.requestDocuments || []).map(doc => {
-                                            const docPath = typeof doc === 'string' ? doc : doc.path;
-                                            return (
-                                                <div key={docPath} className="flex items-center gap-2 text-sm p-1">
-                                                    <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                                                    <span className="truncate flex-1">{docPath.split('/').pop()}</span>
+                            <div className="space-y-4">
+                                <div className="space-y-2">
+                                    <Label>Payment Status</Label>
+                                    <Select value={editingRequisition.paymentStatus} onValueChange={(value) => setEditingRequisition(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
+                                        <SelectTrigger><SelectValue/></SelectTrigger>
+                                        <SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="space-y-2">
+                                    <div className="flex justify-between items-center"><Label>Payment History</Label><Button size="sm" variant="outline" type="button" onClick={handleAddPayment} title="Add Payment"><PlusCircle className="mr-0 lg:mr-2 h-4 w-4"/><span className="hidden lg:inline">Add Payment</span></Button></div>
+                                    <div className="space-y-2 rounded-md border p-2 min-h-[60px]">
+                                        {(editingRequisition.payments || []).length > 0 ? (
+                                            (editingRequisition.payments || []).map(p => (
+                                                <div key={p.id} className="flex items-center gap-2">
+                                                    <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                    <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select>
+                                                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
                                                 </div>
-                                            )
-                                        })
-                                    ) : <p className="text-xs text-center text-muted-foreground p-2">No documents attached.</p>}
+                                            ))
+                                        ) : <p className="text-xs text-center text-muted-foreground p-2">No payments recorded.</p>}
+                                    </div>
                                 </div>
                             </div>
+                        </>
+                    )}
+                    <Separator className="my-4" />
+                    <div className="space-y-2">
+                        <div className="flex justify-between items-center"><Label>Supporting Documents</Label><Button size="sm" variant="outline" type="button" onClick={handleOpenUploadDialog} title="Upload Documents"><UploadCloud className="mr-0 lg:mr-2 h-4 w-4"/><span className="hidden lg:inline">Upload</span></Button></div>
+                        <div className="space-y-1 rounded-md border p-2 min-h-[60px]">
+                            {(editingRequisition.requestDocuments || []).length > 0 ? (
+                                (editingRequisition.requestDocuments || []).map(doc => {
+                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                    const docName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop();
+                                    return (
+                                        <div key={docPath} className="flex items-center justify-between gap-2 text-xs p-1.5 bg-muted/20 hover:bg-muted/40 rounded border border-transparent hover:border-muted">
+                                            <div className="flex items-center gap-2 truncate flex-1 min-w-0">
+                                                <Paperclip className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+                                                <span className="truncate font-medium">{docName}</span>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/10 gap-1 shrink-0"
+                                                onClick={() => handleRemoveDocFromEditing(docPath)}
+                                                title="Unlink this document from requisition"
+                                            >
+                                                <Unlink className="h-3 w-3" />
+                                                <span className="hidden sm:inline">Unlink</span>
+                                            </Button>
+                                        </div>
+                                    )
+                                })
+                            ) : <p className="text-xs text-center text-muted-foreground p-2">No documents attached.</p>}
                         </div>
-                    </fieldset>
+                    </div>
+
+                    {/* Approval Status Mode (Moved to Right Column Bottom) */}
+                    <div className="space-y-3 p-3 bg-muted/40 border rounded-lg">
+                      <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                        Approval Status Mode
+                      </Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={approvalMode === "ALREADY_APPROVED" ? "default" : "outline"}
+                          className={cn(
+                            "text-xs font-semibold h-9",
+                            approvalMode === "ALREADY_APPROVED" &&
+                              "bg-emerald-600 hover:bg-emerald-700 text-white",
+                            !canApproveRequisitions && "opacity-60 cursor-not-allowed"
+                          )}
+                          onClick={() => {
+                            if (!canApproveRequisitions) {
+                              toast({
+                                title: "Permission Denied",
+                                description: "Your role does not have permission to approve purchase orders & requisitions.",
+                                variant: "destructive",
+                              });
+                              return;
+                            }
+                            setApprovalMode("ALREADY_APPROVED");
+                          }}
+                        >
+                          <CheckCircle className="h-3.5 w-3.5 mr-1" />
+                          Already Approved by Admin
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={approvalMode === "PENDING_APPROVAL" ? "default" : "outline"}
+                          className={cn(
+                            "text-xs font-semibold h-9",
+                            approvalMode === "PENDING_APPROVAL" &&
+                              "bg-amber-600 hover:bg-amber-700 text-white"
+                          )}
+                          onClick={() => setApprovalMode("PENDING_APPROVAL")}
+                        >
+                          <Clock className="h-3.5 w-3.5 mr-1" />
+                          Pending Admin Approval
+                        </Button>
+                      </div>
+
+                      {approvalMode === "ALREADY_APPROVED" ? (
+                        <div className="space-y-2 pt-2 border-t">
+                          <Label
+                            htmlFor="req-modal-approved-by"
+                            className="font-semibold text-xs flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300"
+                          >
+                            <UserCheck className="h-4 w-4 text-emerald-600" />
+                            Approved By (Admin / Authority Verbal Approval) *
+                          </Label>
+                          <Select
+                            value={approvedById || "NONE"}
+                            onValueChange={(val) => {
+                              setApprovedById(val === "NONE" ? "" : val);
+                            }}
+                          >
+                            <SelectTrigger id="req-modal-approved-by" className="bg-background h-9 text-xs">
+                              <SelectValue placeholder="Select Manager / Authority..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="NONE" className="italic text-muted-foreground text-xs">-- Nobody --</SelectItem>
+                              {users.map((u) => (
+                                <SelectItem key={u.id} value={u.id} className="text-xs">
+                                  {u.name} {u.department ? `(${u.department})` : ""}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                            Document will carry:{" "}
+                            <strong>
+                              Approved by:{" "}
+                              {users.find((u) => u.id === approvedById)?.name || "Nobody"}{" "}
+                              (Verbal Request)
+                            </strong>
+                            .
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 bg-amber-500/10 border border-amber-300 rounded text-xs text-amber-900 dark:text-amber-300">
+                          <p className="font-semibold flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5 text-amber-600" />
+                            Will Save as Pending Admin Approval
+                          </p>
+                          <p className="text-[11px] mt-1 text-muted-foreground">
+                            This request will be created as pending admin approval. You can inform the authority to approve it before fulfillment.
+                          </p>
+                        </div>
+                      )}
+                    </div>
                 </div>
             </div>
             <DialogFooter className="flex-col sm:flex-row gap-2">
@@ -1101,8 +1759,8 @@ export default function RequisitionsPage() {
                 <div className="flex justify-between items-center">
                     <DialogTitle>Add/Edit Requisition Item</DialogTitle>
                     <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
-                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
+                        <Button variant="outline" size="sm" onClick={handleExportTemplate} title="Export CSV Template"><Download className="mr-0 lg:mr-2 h-4 w-4" /><span className="hidden lg:inline">Template</span></Button>
+                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} title="Import Items CSV"><Import className="mr-0 lg:mr-2 h-4 w-4" /><span className="hidden lg:inline">Import</span></Button>
                         <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
                     </div>
                 </div>
@@ -1229,6 +1887,7 @@ export default function RequisitionsPage() {
         jobOrder={uploadContext?.jobOrder}
         requisition={uploadContext?.requisition}
         onUploadComplete={handleUploadComplete}
+        onUnlinkComplete={handleUnlinkComplete}
       />
       
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
@@ -1247,14 +1906,14 @@ export default function RequisitionsPage() {
             <DialogFooter className="flex-col sm:flex-row gap-2">
                 <div className="flex gap-2">
                     <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                    <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
-                        {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
-                        Download Excel
+                    <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel} title="Download Excel">
+                        {isGeneratingExcel ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4"/>}
+                        <span className="hidden lg:inline">Download Excel</span>
                     </Button>
                 </div>
-                <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                    {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                    {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf} title="Download PDF">
+                    {isGeneratingPdf ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-0 lg:mr-2 h-4 w-4"/>}
+                    <span className="hidden lg:inline">{isGeneratingPdf ? 'Generating...' : 'Download PDF'}</span>
                 </Button>
             </DialogFooter>
             </DialogContent>
@@ -1277,59 +1936,188 @@ export default function RequisitionsPage() {
                   <Separator />
                   <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                            <span className="font-semibold">Request For:</span> {users.find(u => u.id === requestToPreview.requestedById)?.name || 'N/A'}
+                            <span className="font-semibold">Request For:</span> {requestToPreview.requestedById ? (users.find(u => u.id === requestToPreview.requestedById)?.name || 'Nobody') : 'Nobody'}
                         </div>
                         {requestToPreview.createdBy && requestToPreview.createdBy !== requestToPreview.requestedById && (
                             <div>
                                 <span className="font-semibold">Created By:</span> {users.find(u => u.id === requestToPreview.createdBy)?.name || 'N/A'}
                             </div>
                         )}
-                      <div><span className="font-semibold">Date:</span> {format(new Date(requestToPreview.date), 'PPP')}</div>
-                      <div>
-                        <span className="font-semibold">Assigned To:</span> {(() => {
-                            const approvalNames = (requestToPreview.approvals || []).map(approval => approval.userName).filter(Boolean);
-                            const currentAssigneeNames = (requestToPreview.assignedToIds || []).map(id => users.find(u => u.id === id)?.name).filter(Boolean);
-                            let fullAssigneeName = approvalNames.join(' -> ');
-                            if (requestToPreview.status !== 'Approved' && requestToPreview.status !== 'Rejected' && requestToPreview.status !== 'Completed' && currentAssigneeNames.length > 0) {
-                                if (approvalNames.length === 0 || approvalNames[approvalNames.length - 1] !== currentAssigneeNames[0]) {
-                                  fullAssigneeName += (fullAssigneeName ? ' -> ' : '') + currentAssigneeNames.join(', ');
-                                } else if (currentAssigneeNames.length > 1) {
-                                  fullAssigneeName += ' -> ' + currentAssigneeNames.slice(1).join(', ');
-                                }
+                      <div><span className="font-semibold">Date:</span> {requestToPreview.date ? (() => { try { return format(new Date(requestToPreview.date), 'PPP'); } catch { return String(requestToPreview.date); } })() : '—'}</div>
+                      {(() => {
+                          const assignedNames = (requestToPreview.assignedToIds || [])
+                            .map(id => users.find(u => u.id === id)?.name)
+                            .filter((name): name is string => Boolean(name));
+                          const approverUser = requestToPreview.approvedById ? users.find(u => u.id === requestToPreview.approvedById) : null;
+                          let approverCleanName = approverUser?.name || null;
+                          if (!approverCleanName && requestToPreview.approvals && requestToPreview.approvals.length > 0) {
+                            const raw = requestToPreview.approvals[requestToPreview.approvals.length - 1].userName || "";
+                            approverCleanName = raw.replace(/\s*\([^)]*\)/g, "").trim() || raw;
+                          }
+                          const isApprovedOrDone = requestToPreview.status === 'Approved' || requestToPreview.status === 'Completed' || Boolean((requestToPreview as any).isTreated) || Boolean(requestToPreview.approvals && requestToPreview.approvals.length > 0);
+                          const steps: string[] = [...assignedNames];
+                          if (isApprovedOrDone && approverCleanName) {
+                            const existingIdx = steps.findIndex(s => s.toLowerCase() === approverCleanName!.toLowerCase());
+                            if (existingIdx !== -1) {
+                              steps[existingIdx] = `${approverCleanName} (Approved)`;
+                            } else {
+                              steps.push(`${approverCleanName} (Final Approver)`);
                             }
-                            return fullAssigneeName || 'N/A';
-                        })()}
-                    </div>
-                      <div>
-                            <span className="font-semibold">Approved By:</span> {users.find(u=>u.id === requestToPreview.approvedById)?.name || 'N/A'}
+                          } else if (steps.length === 0 && approverCleanName) {
+                            steps.push(approverCleanName);
+                          }
+                          const assignedFlowText = steps.length > 0 ? steps.join(' ➔ ') : 'Nobody (Unassigned)';
+                          const finalApproverDisplay = approverCleanName || (requestToPreview.approvedById ? (users.find(u=>u.id === requestToPreview.approvedById)?.name || 'Nobody') : (isApprovedOrDone ? 'Approved' : 'Pending'));
+
+                          return (
+                            <>
+                              <div>
+                                <span className="font-semibold">Assigned To:</span> {assignedFlowText}
+                              </div>
+                              <div>
+                                <span className="font-semibold">Approved By:</span> {finalApproverDisplay}
+                              </div>
+                            </>
+                          );
+                      })()}
+                      {(requestToPreview.receivedByName || requestToPreview.receivedById) && (
+                        <div>
+                            <span className="font-semibold">Received By:</span> {requestToPreview.receivedByName || users.find(u => u.id === requestToPreview.receivedById)?.name || '—'}
                         </div>
+                      )}
                       <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      {requestToPreview.vendorName && <div><span className="font-semibold">Vendor:</span> {requestToPreview.vendorName}</div>}
-                      <div><span className="font-semibold">Total Cost:</span> {currency}{requestToPreview.totalCost.toFixed(2)}</div>
+                      <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : (requestToPreview.vendorName || "—")}</div>
+                      {canViewFinancials && (
+                        <div><span className="font-semibold">Total Cost:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}</div>
+                      )}
                   </div>
                   <Separator />
-                  <div>
-                      <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
-                      <Table>
-                          <TableHeader>
-                              <TableRow>
-                                  <TableHead>Item</TableHead>
-                                  <TableHead className="text-right">Qty</TableHead>
-                                  <TableHead className="text-right">Price</TableHead>
-                              </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                              {requestToPreview.items.map(item => (
-                                  <TableRow key={item.id}>
-                                      <TableCell>{item.name}</TableCell>
-                                      <TableCell className="text-right">{item.quantity}</TableCell>
-                                      <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
-                                  </TableRow>
-                              ))}
-                          </TableBody>
-                      </Table>
-                  </div>
-                    {(requestToPreview.payments && requestToPreview.payments.length > 0) && (
+                  {(() => {
+                      const isForStock = requestToPreview.requestAssociation === 'FOR_STOCK' || requestToPreview.jobOrderId === 'FOR_STOCK' || Boolean(requestToPreview.isPurchaseForStock);
+                      const isFromStock = !isForStock && (requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition));
+
+                      return (
+                          <div>
+                              <h4 className="font-semibold text-sm mb-2">Items Requested</h4>
+                              <Table>
+                                  <TableHeader>
+                                      <TableRow>
+                                          <TableHead>Item</TableHead>
+                                          <TableHead className="text-center">
+                                              {isForStock || isFromStock ? "Qty Requested" : "Qty"}
+                                          </TableHead>
+                                          {isForStock && (
+                                              <TableHead className="text-center font-semibold text-emerald-700 dark:text-emerald-400">
+                                                  Qty Stocked In
+                                              </TableHead>
+                                          )}
+                                          {isFromStock && (
+                                              <TableHead className="text-center font-semibold text-blue-700 dark:text-blue-400">
+                                                  Qty Issued
+                                              </TableHead>
+                                          )}
+                                           {!canViewFinancials ? (
+                                               <TableHead className="text-center">Status</TableHead>
+                                           ) : isFromStock ? (
+                                               <>
+                                                   <TableHead className="text-center">Status</TableHead>
+                                                   <TableHead className="text-right">Cost</TableHead>
+                                               </>
+                                           ) : (
+                                               <>
+                                                   <TableHead className="text-right">Unit Price</TableHead>
+                                                   <TableHead className="text-right">Total</TableHead>
+                                               </>
+                                           )}
+                                      </TableRow>
+                                  </TableHeader>
+                                  <TableBody>
+                                      {(requestToPreview.items || []).length === 0 ? (
+                                          <TableRow>
+                                              <TableCell colSpan={!canViewFinancials ? (isForStock || isFromStock ? 4 : 3) : (isForStock || isFromStock ? 5 : 4)} className="text-center text-xs text-muted-foreground py-3">
+                                                  No individual item list attached (Direct Requisition: {requestToPreview.description || "N/A"})
+                                              </TableCell>
+                                          </TableRow>
+                                      ) : (
+                                          (requestToPreview.items || []).map(item => {
+                                              const isStockedIn = Boolean(requestToPreview.isMovedToInventory || requestToPreview.status === 'Completed');
+                                              const qtyStockedIn = isStockedIn ? (item.inspectedQuantity ?? item.utilizedQuantity ?? item.quantity) : 0;
+                                              const isIssued = requestToPreview.status === 'Completed' || item.utilizedQuantity !== undefined;
+                                              const qtyIssued = item.utilizedQuantity !== undefined ? item.utilizedQuantity : (requestToPreview.status === 'Completed' ? item.quantity : 0);
+
+                                              return (
+                                                  <TableRow key={item.id}>
+                                                      <TableCell className="font-medium">{item.name}</TableCell>
+                                                      <TableCell className="text-center font-mono font-medium">{item.quantity}</TableCell>
+                                                      {isForStock && (
+                                                          <TableCell className="text-center font-mono">
+                                                              {isStockedIn ? (
+                                                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                                                      {qtyStockedIn}
+                                                                  </span>
+                                                              ) : (
+                                                                  <span className="text-muted-foreground text-xs font-medium">0 (Pending Intake)</span>
+                                                              )}
+                                                          </TableCell>
+                                                      )}
+                                                      {isFromStock && (
+                                                          <TableCell className="text-center font-mono">
+                                                              {isIssued && qtyIssued > 0 ? (
+                                                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                                                                      {qtyIssued}
+                                                                  </span>
+                                                              ) : (
+                                                                  <span className="text-muted-foreground text-xs font-medium">0 (Pending Release)</span>
+                                                              )}
+                                                          </TableCell>
+                                                      )}
+                                                       {!canViewFinancials ? (
+                                                           <TableCell className="text-center">
+                                                               <Badge
+                                                                   variant={requestToPreview.status === 'Completed' ? 'default' : requestToPreview.status === 'Approved' ? 'secondary' : 'outline'}
+                                                                   className={cn("text-[10px]", requestToPreview.status === 'Completed' && "bg-emerald-600 text-white")}
+                                                               >
+                                                                   {requestToPreview.status === 'Completed' ? (isFromStock ? 'Fully Issued' : 'Fulfilled') : requestToPreview.status === 'Approved' ? 'Approved' : 'Pending'}
+                                                               </Badge>
+                                                           </TableCell>
+                                                       ) : isFromStock ? (
+                                                           <>
+                                                               <TableCell className="text-center">
+                                                                  <div className="flex items-center justify-center gap-1 flex-wrap">
+                                                                      <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-800 border-blue-300 font-medium">
+                                                                          Utilized
+                                                                      </Badge>
+                                                                      {Boolean((item as any).returned) && (
+                                                                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-300 font-medium">
+                                                                              Returned
+                                                                          </Badge>
+                                                                      )}
+                                                                  </div>
+                                                              </TableCell>
+                                                               <TableCell className="text-right text-xs font-mono text-muted-foreground">
+                                                                   — (No Cost)
+                                                               </TableCell>
+                                                           </>
+                                                       ) : (
+                                                           <>
+                                                               <TableCell className="text-right font-mono">
+                                                                   {currency}{(item.price || 0).toFixed(2)}
+                                                               </TableCell>
+                                                               <TableCell className="text-right font-mono font-semibold">
+                                                                   {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
+                                                               </TableCell>
+                                                           </>
+                                                       )}
+                                                  </TableRow>
+                                              );
+                                          })
+                                      )}
+                                  </TableBody>
+                              </Table>
+                          </div>
+                      );
+                  })()}
+                    {(canViewFinancials && requestToPreview.jobOrderId !== 'FROM_STOCK' && requestToPreview.payments && requestToPreview.payments.length > 0) && (
                     <>
                         <Separator />
                         <div>
@@ -1343,11 +2131,11 @@ export default function RequisitionsPage() {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {requestToPreview.payments.map(p => (
+                                    {(requestToPreview.payments || []).map(p => (
                                         <TableRow key={p.id}>
-                                            <TableCell>{format(new Date(p.date), 'PPP')}</TableCell>
+                                            <TableCell>{p.date ? (() => { try { return format(new Date(p.date), 'PPP'); } catch { return p.date; } })() : '—'}</TableCell>
                                             <TableCell>{p.method}</TableCell>
-                                            <TableCell className="text-right">{currency}{p.amount.toFixed(2)}</TableCell>
+                                            <TableCell className="text-right">{currency}{(p.amount || 0).toFixed(2)}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>
@@ -1363,15 +2151,59 @@ export default function RequisitionsPage() {
                     )}
                    <Separator />
                    <div>
-                      <h4 className="font-semibold text-sm mb-2">Attached Documents</h4>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-semibold text-sm">Attached Documents</h4>
+                          {requestToPreview.isFiled ? (
+                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium flex items-center gap-1">
+                              <FolderCheck className="h-3 w-3 text-emerald-600" />
+                              <span>Filed: {requestToPreview.filedFolderPath}</span>
+                            </Badge>
+                          ) : (requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
+                            <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-medium flex items-center gap-1">
+                              <FolderUp className="h-3 w-3 text-amber-600" />
+                              <span>Unfiled Documents</span>
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs gap-1.5"
+                          onClick={() => {
+                            setIsPreviewDialogOpen(false);
+                            setUploadContext({ requisition: requestToPreview });
+                            setIsUploadDialogOpen(true);
+                          }}
+                        >
+                          <FolderUp className="h-3.5 w-3.5 text-primary" />
+                          <span>Upload & File / Link</span>
+                        </Button>
+                      </div>
                        {(requestToPreview.requestDocuments && requestToPreview.requestDocuments.length > 0) ? (
                           <div className="space-y-2">
                               {requestToPreview.requestDocuments.map((doc: DocumentReference | string) => {
                                   const docPath = typeof doc === 'string' ? doc : doc.path;
+                                  const fileName = docPath.split('/').pop() || docPath;
                                   return (
-                                      <Button key={docPath} variant="outline" className="w-full justify-start" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
-                                          <Paperclip className="mr-2 h-4 w-4" /> {docPath.split('/').pop()}
-                                      </Button>
+                                      <div key={docPath} className="flex items-center gap-2">
+                                          <Button variant="outline" className="flex-1 justify-start truncate" onClick={() => handlePreviewDocument(typeof doc === 'string' ? {path: doc} : doc)}>
+                                              <Paperclip className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+                                              <span className="truncate">{fileName}</span>
+                                          </Button>
+                                          <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              className="text-destructive hover:bg-destructive/10 hover:text-destructive h-9 px-2.5 gap-1 shrink-0"
+                                              title="Unlink this document from this requisition"
+                                              onClick={() => handleUnlinkDocumentFromRequisition(requestToPreview.id, docPath)}
+                                          >
+                                              <Unlink className="h-4 w-4" />
+                                              <span className="text-xs">Unlink</span>
+                                          </Button>
+                                      </div>
                                   )
                               })}
                           </div>
@@ -1381,11 +2213,35 @@ export default function RequisitionsPage() {
                    </div>
               </div>
               )}
+              {requestToPreview && (
+                <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 border-blue-300 text-blue-700 bg-blue-50/60 hover:bg-blue-100 dark:bg-blue-950/30 font-semibold"
+                    onClick={() => {
+                      setIsPreviewDialogOpen(false);
+                      handleGenerateRestockFromRequest(requestToPreview);
+                    }}
+                  >
+                    <PackagePlus className="w-4 h-4 text-blue-600" />
+                    Generate Restock Requisition
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsPreviewDialogOpen(false)}
+                  >
+                    Close
+                  </Button>
+                </DialogFooter>
+              )}
           </DialogContent>
       </Dialog>
 
       <Dialog open={isDocPreviewOpen} onOpenChange={setIsDocPreviewOpen}>
-        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+        <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
             {previewFile && (
                 <>
                     <DialogHeader>
@@ -1434,6 +2290,29 @@ export default function RequisitionsPage() {
             </form>
             </DialogContent>
         </Dialog>
+
+        <InventoryPosPickerModal
+            isOpen={isInventoryPosOpen}
+            onClose={() => setIsInventoryPosOpen(false)}
+            onConfirm={handleConfirmPosPicks}
+            title={
+                (editingRequisition?.requestAssociation === 'FOR_STOCK' || editingRequisition?.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition?.isPurchaseForStock))
+                    ? "Select Stock Items to Restock (POS)"
+                    : "Select Requisition Items from Stock"
+            }
+            description={
+                (editingRequisition?.requestAssociation === 'FOR_STOCK' || editingRequisition?.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition?.isPurchaseForStock))
+                    ? "Browse warehouse inventory, switch between Grid and List POS view, and pick items with prices to restock."
+                    : "Browse warehouse inventory, switch between Grid and List POS view, and pick items to issue from stock."
+            }
+            hidePrice={
+                editingRequisition?.requestAssociation === 'FROM_STOCK' || editingRequisition?.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition?.isStockRequisition)
+            }
+            isRestock={
+                editingRequisition?.requestAssociation === 'FOR_STOCK' || editingRequisition?.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition?.isPurchaseForStock)
+            }
+            initialItems={editingRequisition?.items || []}
+        />
     </div>
   );
 }

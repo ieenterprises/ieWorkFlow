@@ -43,6 +43,7 @@ export default function SignInPage() {
       });
       // The useEffect below will handle redirection.
     } catch (error: any) {
+          console.error("Application error:", error);
       toast({
         title: "Sign-in Error",
         description: error.message,

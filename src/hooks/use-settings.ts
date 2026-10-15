@@ -4,7 +4,7 @@
 import { createContext, useContext, useState, ReactNode, createElement, useEffect, useCallback, useRef } from 'react';
 import { collection, onSnapshot, doc, getDoc, writeBatch, where, query, getDocs, addDoc, updateDoc, deleteDoc, setDoc, limit, orderBy } from "firebase/firestore";
 import type { AnyPermission } from "@/lib/permissions";
-import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group, OperationsTransaction, FileManagerTab } from "@/lib/types";
+import type { User, BranchType, PosDeviceType, Department as Role, PrinterType, ReceiptSettings, Tax, Sale, Debt, Reservation, Category, Product, OpenTicket, VoidedLog, UserDepartment, SaleItem, Shift, AccessCode, OfflineAction, JobOrder, Customer, InventoryItem, Request, InventoryCategory, WorkshopStage, BusinessSettings, Business, Complaint, Reminder, Supplier, PaymentType, RequestItem, SubscriptionRequest, CertificateStatusOption, Task, Note, ExpenseCategory, GeneralJournalLedgerEntry, AssetReport, ChatMessage, Group, OperationsTransaction, FileManagerTab, FeatureSettings } from "@/lib/types";
 import { teamManagementPermissions, pageAccessPermissions, fileManagementPermissions, settingsPermissions, inventoryPermissions } from "@/lib/permissions";
 import { seedDatabaseWithMockData } from "@/lib/mock-data";
 import { useRouter } from 'next/navigation';
@@ -14,9 +14,7 @@ import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl as getStoragePublicUrl } from '@/lib/firebase-storage';
 import { useToast } from './use-toast';
 
-export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption } from '@/lib/types';
-
-export type FeatureSettings = Record<string, boolean>;
+export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption, User, AccessCode, WorkshopStage, BankAccount, Business, SubscriptionRequest } from '@/lib/types';
 
 // --- Context and Provider ---
 
@@ -66,7 +64,9 @@ type SettingsContextType = {
     groups: Group[];
     products: Product[];
     inventory: InventoryItem[];
+    inventoryItems: InventoryItem[];
     inventoryCategories: InventoryCategory[];
+    rawMaterialCategories: InventoryCategory[];
     expenseCategories: ExpenseCategory[];
     requests: Request[];
     generalJournalLedgerEntries: GeneralJournalLedgerEntry[];
@@ -96,6 +96,13 @@ type SettingsContextType = {
     issuanceNotificationCount: number;
     fileManagerNotificationCount: number;
     operationsAccountNotificationCount: number;
+    accountantWorkflowNotificationCount: number;
+    jobOrdersNotificationCount: number;
+    tasksNotificationCount: number;
+    requestsNotificationCount: number;
+    requisitionsNotificationCount: number;
+    assetInspectionNotificationCount: number;
+    dailyLogsNotificationCount: number;
     
     // Data setters (now write to DB)
     setPlatformSettings: React.Dispatch<React.SetStateAction<PlatformSettings>>;
@@ -127,7 +134,7 @@ type SettingsContextType = {
     addSupplier: (supplier: Omit<Supplier, 'id' | 'businessId' | 'created_at'>) => Promise<void>;
     updateSupplier: (id: string, supplier: Partial<Omit<Supplier, 'id' | 'businessId' | 'created_at'>>) => Promise<void>;
     deleteSupplier: (id: string) => Promise<void>;
-    addInventoryItem: (item: Omit<InventoryItem, 'id' | 'businessId'>, id: string) => Promise<void>;
+    addInventoryItem: (item: Omit<InventoryItem, 'id' | 'businessId'>, id?: string) => Promise<void>;
     updateInventoryItem: (id: string, data: Partial<InventoryItem>) => Promise<void>;
     addInventoryCategory: (category: Omit<InventoryCategory, 'id' | 'businessId'>) => Promise<void>;
     updateInventoryCategory: (id: string, category: Partial<InventoryCategory>) => Promise<void>;
@@ -136,12 +143,15 @@ type SettingsContextType = {
     updateExpenseCategory: (id: string, category: Partial<ExpenseCategory>) => Promise<void>;
     deleteExpenseCategory: (id: string) => Promise<boolean>;
     addRequest: (request: Omit<Request, 'id' | 'businessId'>) => Promise<void>;
+    updateRequest: (id: string, request: Partial<Request>) => Promise<void>;
     deleteRequest: (requestId: string) => Promise<void>;
     addGeneralJournalLedgerEntry: (entry: Omit<GeneralJournalLedgerEntry, 'id' | 'businessId'>) => Promise<void>;
     updateGeneralJournalLedgerEntry: (id: string, entry: Partial<GeneralJournalLedgerEntry>) => Promise<void>;
     deleteGeneralJournalLedgerEntry: (id: string) => Promise<void>;
     addGroup: (group: Omit<Group, 'id' | 'businessId'>) => Promise<void>;
     addJobOrder: (jobOrder: Omit<JobOrder, 'id' | 'businessId'>) => Promise<void>;
+    updateJobOrder: (id: string, jobOrder: Partial<JobOrder>) => Promise<void>;
+    deleteJobOrder: (id: string) => Promise<void>;
     addOperationsTransaction: (transaction: Omit<OperationsTransaction, 'id' | 'businessId'>) => Promise<void>;
     deleteOperationsTransaction: (id: string) => Promise<void>;
     moveRequisitionToInventory: (requisition: Request, items: MovingItem[]) => Promise<void>;
@@ -153,6 +163,7 @@ type SettingsContextType = {
     deleteReminder: (id: string) => Promise<void>;
     addTask: (task: Omit<Task, 'id' | 'businessId'>) => Promise<void>;
     updateTask: (id: string, task: Partial<Task>) => Promise<void>;
+    deleteTask: (id: string) => Promise<void>;
     addNote: (note: Omit<Note, 'id' | 'businessId' | 'userId'>) => Promise<void>;
     deleteNote: (id: string) => Promise<void>;
     addAssetReport: (report: Omit<AssetReport, 'id' | 'businessId'>) => Promise<any>;
@@ -299,6 +310,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [issuanceNotificationCount, setIssuanceNotificationCount] = useState(0);
     const [fileManagerNotificationCount, setFileManagerNotificationCount] = useState(0);
     const [operationsAccountNotificationCount, setOperationsAccountNotificationCount] = useState(0);
+    const [accountantWorkflowNotificationCount, setAccountantWorkflowNotificationCount] = useState(0);
+    const [jobOrdersNotificationCount, setJobOrdersNotificationCount] = useState(0);
+    const [tasksNotificationCount, setTasksNotificationCount] = useState(0);
+    const [requestsNotificationCount, setRequestsNotificationCount] = useState(0);
+    const [requisitionsNotificationCount, setRequisitionsNotificationCount] = useState(0);
+    const [assetInspectionNotificationCount, setAssetInspectionNotificationCount] = useState(0);
+    const [dailyLogsNotificationCount, setDailyLogsNotificationCount] = useState(0);
     
     const [loggedInUser, setLoggedInUser] = useState<User | null>(null);
     const [loadingUser, setLoadingUser] = useState(true);
@@ -338,6 +356,22 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                         if (!querySnapshot.empty) {
                             const adminRole = querySnapshot.docs[0].data() as Role;
                             userProfile.permissions = adminRole.permissions;
+                            userProfile.canViewAmounts = true;
+                        }
+                    } else if (userProfile.businessId && userProfile.department) {
+                        const deptQuery = query(collection(db, "departments"), where("businessId", "==", userProfile.businessId), where("name", "==", userProfile.department));
+                        const deptSnap = await getDocs(deptQuery);
+                        if (!deptSnap.empty) {
+                            const roleData = deptSnap.docs[0].data() as Role;
+                            if (roleData.canViewAmounts !== undefined) {
+                                userProfile.canViewAmounts = roleData.canViewAmounts;
+                            }
+                            if (roleData.allowedPages && roleData.allowedPages.length > 0) {
+                                userProfile.allowedPages = roleData.allowedPages;
+                            }
+                            if (roleData.permissions) {
+                                userProfile.permissions = roleData.permissions;
+                            }
                         }
                     }
 
@@ -406,10 +440,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             setIssuanceNotificationCount(0);
             setFileManagerNotificationCount(0);
             setOperationsAccountNotificationCount(0);
+            setAccountantWorkflowNotificationCount(0);
+            setJobOrdersNotificationCount(0);
+            setTasksNotificationCount(0);
+            setRequestsNotificationCount(0);
+            setRequisitionsNotificationCount(0);
+            setAssetInspectionNotificationCount(0);
+            setDailyLogsNotificationCount(0);
             return;
         }
 
-        // Dashboard Count
+        // 1. Dashboard Count (Pending approvals & reviews assigned to user)
         const assignedRequests = requests.filter(req => {
             const currentLevel = req.currentApprovalLevel ?? 0;
             const approvalHierarchy = req.approvalHierarchy || [];
@@ -428,31 +469,114 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
         setDashboardNotificationCount(assignedRequests.length + pendingAssetReports.length + submittedForReview.length);
 
-        // Workflow Count
+        // 2. Workshop Count (In-progress jobs in the workshop)
         const inProgressJobs = jobOrders.filter(jo => jo.status === 'In Progress');
         setWorkflowNotificationCount(inProgressJobs.length);
 
-        // Complaints Count
+        // 3. Complaints Count (Open customer complaints)
         const openComplaints = complaints.filter(c => c.status === 'Open');
         setComplaintsNotificationCount(openComplaints.length);
         
-        // Out of Stock Count
+        // 4. Out of Stock Count (Inventory items with 0 or negative quantity)
         const outOfStockItemsCount = inventory.filter(item => item.quantity <= 0).length;
         setOutOfStockCount(outOfStockItemsCount);
 
-        // Issuance Count
-        const pendingIssuances = requests.filter(r => r.status === 'Pending' || r.status === 'For Review').length;
+        // 5. Stock In & Out (Issuance) Count
+        const isForStockReq = (r: Request) =>
+            r.requestAssociation === 'FOR_STOCK' ||
+            (!r.requestAssociation && (r.jobOrderId === 'FOR_STOCK' || Boolean(r.isPurchaseForStock)));
+
+        const isFromStockReq = (r: Request) => {
+            if (isForStockReq(r)) return false;
+            return (
+                r.requestAssociation === 'FROM_STOCK' ||
+                r.jobOrderId === 'FROM_STOCK' ||
+                Boolean(r.isStockRequisition) ||
+                Boolean(r.isMovedFromStock) ||
+                (!r.requestAssociation && Boolean(r.items && r.items.length > 0 && r.items.some(i => Boolean(i.inventoryItemId))))
+            );
+        };
+
+        const pendingIssuances = requests.filter(r => {
+            if (r.isRemovedFromStockDesk || r.status === 'Rejected') return false;
+            if (isForStockReq(r)) {
+                return !r.isMovedToInventory && r.status !== 'Completed' && (r.status === 'Pending' || r.status === 'For Review' || r.status === 'Approved');
+            }
+            if (isFromStockReq(r)) {
+                return r.status !== 'Completed' && (r.status === 'Pending' || r.status === 'For Review' || r.status === 'Approved');
+            }
+            return false;
+        }).length;
         setIssuanceNotificationCount(pendingIssuances);
 
-        // File Manager Count (Workshop reports for office review)
-        const submittedReports = assetReports.filter(r => r.status === 'Submitted').length;
-        setFileManagerNotificationCount(submittedReports);
+        // 6. File Manager Count: ALWAYS 0 (no notifications on File Manager as requested)
+        setFileManagerNotificationCount(0);
 
-        // Operations Account Count (Completed requests that might need posting)
-        const pendingAccountPostings = requests.filter(r => r.status === 'Completed' && r.paymentStatus === 'Fully Paid').length;
+        // 7. Operations Account Count (Completed requests that need ledger posting)
+        const pendingAccountPostings = requests.filter(r => !r.excludeFromRequisitions && r.operationsAccountStatus === 'Added' && (r.status === 'Completed' || r.paymentStatus === 'Fully Paid')).length;
         setOperationsAccountNotificationCount(pendingAccountPostings);
+
+        // 8. Asset Inspection (Situation Report) Count
+        const pendingAssetInspection = assetReports.filter(r => r.status === 'Submitted' || r.status === 'Pending').length;
+        setAssetInspectionNotificationCount(pendingAssetInspection);
+
+        // 9. Accountant Workflow Desk Count (Alerts Follow-up: Invoices awaiting bank alert + Fast Requests awaiting approval)
+        const deskAlertInvoices = jobOrders.filter(jo => Boolean(jo.isDeskItem) && !jo.isTreated && jo.paymentStatus !== "Fully Paid" && !(jo as any).isPaid).length;
+        const deskAlertRequests = requests.filter(r => 
+            (Boolean(r.isDeskItem) || (r.description || '').includes('[PENDING VERBAL APPROVAL]') || (r.description || '').includes('[FAST REQUEST FULFILLED]')) && 
+            (r.status === 'Pending' || r.status === 'For Review') && 
+            !r.isTreated
+        ).length;
+        setAccountantWorkflowNotificationCount(deskAlertInvoices + deskAlertRequests);
+
+        // 10. Job Orders Count (Active / Uncompleted jobs)
+        const activeJobsCount = jobOrders.filter(jo => jo.status === 'Not Started' || jo.status === 'In Progress').length;
+        setJobOrdersNotificationCount(activeJobsCount);
+
+        // 11. Tasks Count (Open tasks assigned to user or uncompleted for owner/admin)
+        const pendingTasksCount = (tasks || []).filter(t => t.status !== 'Completed' && (
+            (t.assignedToIds && t.assignedToIds.includes(loggedInUser.id)) ||
+            loggedInUser.department === 'Owner' || 
+            loggedInUser.department === 'Administrator' ||
+            loggedInUser.isSuperAdmin
+        )).length;
+        setTasksNotificationCount(pendingTasksCount);
+
+        // 12. Requests Count (Pending & For Review requests)
+        const pendingRequestsList = requests.filter(r => !r.excludeFromRequisitions && (r.status === 'Pending' || r.status === 'For Review')).length;
+        setRequestsNotificationCount(pendingRequestsList);
+
+        // 13. Requisitions / Purchase Orders Count
+        const pendingRequisitionsList = requests.filter(r => 
+            !r.excludeFromRequisitions &&
+            (r.status === 'Pending' || r.status === 'For Review') && 
+            (Boolean(r.purchaseOrderNumber) || r.requestAssociation === 'FOR_STOCK' || r.requestAssociation === 'GENERAL_EXPENSE' || !r.requestAssociation)
+        ).length;
+        setRequisitionsNotificationCount(pendingRequisitionsList);
         
-    }, [loggedInUser, requests, assetReports, jobOrders, complaints, inventory]);
+    }, [loggedInUser, requests, assetReports, jobOrders, complaints, inventory, tasks]);
+
+    // 14. Quick Add / Daily Logs Count (Real-time listener for untreated logs)
+    useEffect(() => {
+        if (!loggedInUser?.businessId || loggedInUser.isSuperAdmin) {
+            setDailyLogsNotificationCount(0);
+            return;
+        }
+
+        const q = query(
+            collection(db, "daily_logs"),
+            where("businessId", "==", loggedInUser.businessId)
+        );
+
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const untreated = snapshot.docs.filter(docSnap => !docSnap.data().isTreated).length;
+            setDailyLogsNotificationCount(untreated);
+        }, (err) => {
+            console.error("Error listening to daily_logs count:", err);
+        });
+
+        return () => unsubscribe();
+    }, [loggedInUser?.businessId, loggedInUser?.isSuperAdmin]);
     
     useEffect(() => {
         if (!loggedInUser || !loggedInUser.businessId || loggedInUser.isSuperAdmin) {
@@ -513,6 +637,32 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             groupListeners.forEach(unsub => unsub());
         };
     }, [loggedInUser, groups]);
+
+    // Live-sync loggedInUser when role configurations (allowedPages, canViewAmounts, permissions) update
+    useEffect(() => {
+        if (!loggedInUser || !departments.length || loggedInUser.isSuperAdmin) return;
+        const currentRole = departments.find(d => d.name === loggedInUser.department);
+        if (currentRole) {
+            setLoggedInUser(prev => {
+                if (!prev) return null;
+                let changed = false;
+                const updated = { ...prev };
+                if (currentRole.canViewAmounts !== undefined && prev.canViewAmounts !== currentRole.canViewAmounts) {
+                    updated.canViewAmounts = currentRole.canViewAmounts;
+                    changed = true;
+                }
+                if (currentRole.allowedPages && JSON.stringify(prev.allowedPages) !== JSON.stringify(currentRole.allowedPages)) {
+                    updated.allowedPages = currentRole.allowedPages;
+                    changed = true;
+                }
+                if (currentRole.permissions && JSON.stringify(prev.permissions) !== JSON.stringify(currentRole.permissions)) {
+                    updated.permissions = currentRole.permissions;
+                    changed = true;
+                }
+                return changed ? updated : prev;
+            });
+        }
+    }, [departments, loggedInUser?.department]);
 
     useEffect(() => {
         let subscriptions: Unsubscribe[] = [];
@@ -604,8 +754,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     
                     // Business profile
                     const businessDocRef = doc(db, 'businesses', businessId);
-                    const businessUnsub = onSnapshot(businessDocRef, (doc) => {
-                        if (doc.exists()) setBusinessProfile({ id: doc.id, ...doc.data() } as Business);
+                    const businessUnsub = onSnapshot(businessDocRef, (docSnap) => {
+                        if (docSnap.exists()) {
+                            const data = docSnap.data() as Business;
+                            setBusinessProfile({ ...data, id: docSnap.id });
+                        }
                     });
                     subscriptions.push(businessUnsub);
     
@@ -778,13 +931,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         await updateDoc(userRef, { temp_access_given: hasAccess });
     };
 
-    const addDocFactory = (collectionName: string) => async (data: any) => { 
+    const addDocFactory = (collectionName: string) => async (data: any): Promise<void> => { 
         if (!loggedInUser?.businessId) return;
-        const docRef = await addDoc(collection(db, collectionName), { ...data, businessId: loggedInUser.businessId }); 
-        return docRef;
+        const rawData = { ...data, businessId: loggedInUser.businessId };
+        const cleanedData: Record<string, any> = {};
+        for (const [k, v] of Object.entries(rawData)) {
+            if (v !== undefined) cleanedData[k] = v;
+        }
+        await addDoc(collection(db, collectionName), cleanedData); 
     };
     const updateDocFactory = (collectionName: string) => async (id: string, data: any) => { 
-        await updateDoc(doc(db, collectionName, id), data); 
+        const cleanedData: Record<string, any> = {};
+        for (const [k, v] of Object.entries(data || {})) {
+            if (v !== undefined) cleanedData[k] = v;
+        }
+        await setDoc(doc(db, collectionName, id), cleanedData, { merge: true }); 
     };
     const deleteDocFactory = (collectionName: string) => async (id: string) => { 
         await deleteDoc(doc(db, collectionName, id)); 
@@ -823,9 +984,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     };
     const updateSupplier = updateDocFactory('suppliers');
     const deleteSupplier = deleteDocFactory('suppliers');
-    const addInventoryItem = async (item: Omit<InventoryItem, 'id' | 'businessId'>, id: string) => {
+    const addInventoryItem = async (item: Omit<InventoryItem, 'id' | 'businessId'>, id?: string) => {
         if (!loggedInUser?.businessId) return;
-        await setDoc(doc(db, 'inventory', id), { ...item, businessId: loggedInUser.businessId });
+        const targetId = id || doc(collection(db, 'inventory')).id;
+        await setDoc(doc(db, 'inventory', targetId), { ...item, businessId: loggedInUser.businessId });
     };
     const updateInventoryItem = updateDocFactory('inventory');
     const addInventoryCategory = addDocFactory('inventory_categories');
@@ -847,8 +1009,45 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         return true;
     };
     const addRequest = addDocFactory('requests');
-    const deleteRequest = deleteDocFactory('requests');
+    const updateRequest = async (id: string, data: Partial<Request>) => {
+        setRequestsState(prev => prev.map(r => (r.id === id || r.purchaseOrderNumber === id) ? { ...r, ...data } : r));
+        await updateDocFactory('requests')(id, data);
+    };
+    const deleteRequest = async (idOrPo: string) => {
+        const matchingReq = requests.find((r: Request) => r.id === idOrPo || r.purchaseOrderNumber === idOrPo);
+        const targetId = matchingReq?.id || idOrPo;
+        // Optimistically update local state immediately so UI refreshes without delay
+        setRequestsState(prev => prev.filter((r: Request) => r.id !== targetId && r.purchaseOrderNumber !== idOrPo));
+
+        if (isOnline) {
+            try {
+                await deleteDoc(doc(db, 'requests', targetId));
+            } catch (error) {
+                console.error("Error deleting request from Firestore by doc ID:", error);
+            }
+            // Fallback: delete any requests that match either id or purchaseOrderNumber
+            try {
+                const q1 = query(collection(db, 'requests'), where('purchaseOrderNumber', '==', idOrPo));
+                const snap1 = await getDocs(q1);
+                snap1.forEach(async (d) => {
+                    await deleteDoc(d.ref);
+                });
+            } catch (e) {
+                // Ignore query error if not indexed or offline
+            }
+        } else {
+            const action: OfflineAction = {
+                id: targetId,
+                collection: 'requests',
+                type: 'delete',
+                timestamp: new Date().toISOString(),
+            };
+            setPendingActions(prev => [...prev, action]);
+        }
+    };
     const addJobOrder = addDocFactory('job_orders');
+    const updateJobOrder = updateDocFactory('job_orders');
+    const deleteJobOrder = deleteDocFactory('job_orders');
     
     const addGeneralJournalLedgerEntry = addDocFactory('general_journal_ledger');
     const updateGeneralJournalLedgerEntry = updateDocFactory('general_journal_ledger');
@@ -876,7 +1075,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             const quantityToAdd = item.quantity;
             if (quantityToAdd <= 0) continue;
             
-            let finalInvoicePath: string | null = null;
+            let finalInvoicePath: string | null = (item as any).invoicePath || null;
             let finalImageUrl: string | null = null;
             let finalWaybillPath: string | null = null;
 
@@ -963,6 +1162,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const deleteReminder = deleteDocFactory('reminders');
     const addTask = addDocFactory('tasks');
     const updateTask = updateDocFactory('tasks');
+    const deleteTask = deleteDocFactory('tasks');
     const addAssetReport = addDocFactory('asset_reports');
     const updateAssetReport = updateDocFactory('asset_reports');
     const deleteAssetReport = deleteDocFactory('asset_reports');
@@ -1125,14 +1325,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         groups, addGroup,
         products, setProducts,
         inventory, setInventory,
+        inventoryItems: inventory,
         inventoryCategories, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory,
+        rawMaterialCategories: inventoryCategories,
         expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
         requests, setRequests,
         generalJournalLedgerEntries, setGeneralJournalLedgerEntries,
         addRequest,
+        updateRequest,
         deleteRequest,
         addGeneralJournalLedgerEntry, updateGeneralJournalLedgerEntry, deleteGeneralJournalLedgerEntry,
         addJobOrder,
+        updateJobOrder,
+        deleteJobOrder,
         addOperationsTransaction,
         deleteOperationsTransaction,
         customers, setCustomers, addCustomer, updateCustomer, deleteCustomer,
@@ -1140,7 +1345,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         jobOrders, setJobOrders: setJobOrdersState,
         complaints, addComplaint, updateComplaint, deleteComplaint,
         reminders, addReminder, updateReminder, deleteReminder,
-        tasks, addTask, updateTask,
+        tasks, addTask, updateTask, deleteTask,
         notes, setNotes: setNotesState, addNote, deleteNote,
         assetReports, addAssetReport, updateAssetReport, deleteAssetReport,
         operationsTransactions,
@@ -1161,6 +1366,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         issuanceNotificationCount,
         fileManagerNotificationCount,
         operationsAccountNotificationCount,
+        accountantWorkflowNotificationCount,
+        jobOrdersNotificationCount,
+        tasksNotificationCount,
+        requestsNotificationCount,
+        requisitionsNotificationCount,
+        assetInspectionNotificationCount,
+        dailyLogsNotificationCount,
         addCertificateStatusOption, updateCertificateStatusOption, deleteCertificateStatusOption,
         moveRequisitionToInventory,
         addInventoryItem, updateInventoryItem,

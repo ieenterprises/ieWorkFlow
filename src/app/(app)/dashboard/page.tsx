@@ -293,6 +293,7 @@ export default function DashboardPage() {
                 toast({ title: 'Request Approved' });
             }
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error approving request', description: error.message, variant: 'destructive' });
         } finally {
             setIsSubmitting(false);
@@ -311,6 +312,7 @@ export default function DashboardPage() {
                 toast({ title: 'Request Rejected', variant: 'destructive' });
             }
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error rejecting request', description: error.message, variant: 'destructive' });
         } finally {
             setIsSubmitting(false);
@@ -344,6 +346,7 @@ export default function DashboardPage() {
             }
             toast({ title: 'Request Approved & Re-assigned' });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error re-assigning request', description: error.message, variant: 'destructive' });
         } finally {
             setIsSubmitting(false);
@@ -357,6 +360,7 @@ export default function DashboardPage() {
             await updateAssetReport(reportId, { status: 'Acknowledged' });
             toast({ title: 'Report Acknowledged' });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error', description: error.message, variant: 'destructive' });
         }
     };
@@ -481,6 +485,7 @@ export default function DashboardPage() {
             setIsReminderDialogOpen(false);
             setEditingReminder(null);
         } catch(error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error saving reminder", description: error.message, variant: "destructive" });
         }
     };
@@ -490,6 +495,7 @@ export default function DashboardPage() {
             await deleteReminder(id);
             toast({ title: "Reminder Deleted", variant: "destructive" });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error deleting reminder", description: error.message, variant: "destructive" });
         }
     };
@@ -499,6 +505,7 @@ export default function DashboardPage() {
             await deleteReminder(reminder.id);
             toast({ title: `Reminder Completed` });
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error completing reminder", description: error.message, variant: "destructive" });
         }
     };
@@ -520,6 +527,7 @@ export default function DashboardPage() {
             });
             setIsDocPreviewOpen(true);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ variant: 'destructive', title: 'Error Loading Document', description: error.message });
         }
     };
@@ -553,6 +561,7 @@ export default function DashboardPage() {
             setIsTaskReassignDialogOpen(false);
             setTaskToReassign(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error Re-assigning Task', description: error.message, variant: 'destructive' });
         }
     };
@@ -593,6 +602,7 @@ export default function DashboardPage() {
             setIsResponseDialogOpen(false);
             setReportToRespond(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: 'Error Submitting Report', description: error.message, variant: 'destructive' });
         }
     };
@@ -692,13 +702,13 @@ export default function DashboardPage() {
                     <div className="flex justify-end items-center gap-2">
                         {task.status === 'Pending' && (
                             <>
-                                <Button size="sm" variant="destructive" onClick={() => handleTaskAction(task, 'Rejected')}><ThumbsDown className="mr-2 h-4 w-4"/> Reject</Button>
-                                <Button size="sm" variant="outline" onClick={() => handleOpenReassignDialog(task)}><UserCheck className="mr-2 h-4 w-4"/> Re-assign</Button>
-                                <Button size="sm" onClick={() => handleTaskAction(task, 'In Progress')}><Play className="mr-2 h-4 w-4"/> Accept & Start</Button>
+                                <Button size="sm" variant="destructive" onClick={() => handleTaskAction(task, 'Rejected')} title="Reject"><ThumbsDown className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Reject</span></Button>
+                                <Button size="sm" variant="outline" onClick={() => handleOpenReassignDialog(task)} title="Re-assign"><UserCheck className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Re-assign</span></Button>
+                                <Button size="sm" onClick={() => handleTaskAction(task, 'In Progress')} title="Accept & Start"><Play className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Accept & Start</span></Button>
                             </>
                         )}
                          {task.status === 'In Progress' && (
-                            <Button size="sm" onClick={() => handleTaskAction(task, 'Completed')}><CheckCircle className="mr-2 h-4 w-4"/> Mark as Completed</Button>
+                            <Button size="sm" onClick={() => handleTaskAction(task, 'Completed')} title="Mark as Completed"><CheckCircle className="mr-0 lg:mr-2 h-4 w-4"/> <span className="hidden lg:inline">Mark as Completed</span></Button>
                          )}
                     </div>
                 </CardContent>
@@ -727,8 +737,8 @@ export default function DashboardPage() {
                             <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                         {!isSent && (
-                            <Button size="sm" variant="outline" onClick={() => handleCompleteReminder(reminder)}>
-                                <Check className="mr-2 h-4 w-4" /> Treated
+                            <Button size="sm" variant="outline" onClick={() => handleCompleteReminder(reminder)} title="Treated">
+                                <Check className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Treated</span>
                             </Button>
                         )}
                     </div>
@@ -772,6 +782,7 @@ export default function DashboardPage() {
             setIsTaskEditOpen(false);
             setEditingTask(null);
         } catch (error: any) {
+              console.error("Application error:", error);
             toast({ title: "Error Saving Task", description: error.message, variant: "destructive" });
         }
     };
@@ -791,10 +802,14 @@ export default function DashboardPage() {
                 description="Here's a quick overview of your assigned tasks and notifications."
             >
                 <div className="flex gap-2">
-                    <Button onClick={() => handleOpenReminderDialog(null)} variant="outline"><Bell className="mr-2 h-4 w-4" /> New Reminder</Button>
+                    <Button onClick={() => handleOpenReminderDialog(null)} variant="outline" title="New Reminder">
+                        <Bell className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">New Reminder</span>
+                    </Button>
                      <AlertDialog>
                         <AlertDialogTrigger asChild>
-                           <Button variant="outline"><ArrowRightLeft className="mr-2 h-4 w-4" /> Switch User</Button>
+                           <Button variant="outline" title="Switch User">
+                               <ArrowRightLeft className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Switch User</span>
+                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                             <AlertDialogHeader>
@@ -1048,8 +1063,8 @@ export default function DashboardPage() {
                                         <Table>
                                             <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Price</TableHead></TableRow></TableHeader>
                                             <TableBody>
-                                                {(reviewingRequest as Request).items.map(item => (
-                                                    <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell></TableRow>
+                                                {(((reviewingRequest as Request).items || [])).map(item => (
+                                                    <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currency}{(item.price ?? 0).toFixed(2)}</TableCell></TableRow>
                                                 ))}
                                             </TableBody>
                                         </Table>

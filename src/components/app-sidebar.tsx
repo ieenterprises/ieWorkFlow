@@ -45,11 +45,14 @@ import {
   MessageSquare,
   Building,
   HandHelping,
+  Workflow,
+  ArrowLeftRight,
+  Globe,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { useSettings } from "@/hooks/use-settings";
-import type { AnyPermission } from "@/lib/permissions";
+import { type AnyPermission, isPageAllowedForUser } from "@/lib/permissions";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
@@ -96,7 +99,8 @@ const allNavItems: NavItem[] = [
   { href: "/certificate", icon: FileSignature, label: "Certificate", featureFlag: 'certificate' },
   { href: "/complaints", icon: MessageSquareWarning, label: "Complaints", featureFlag: 'complaints' },
   { href: "/requests", icon: FileText, label: "Requests", featureFlag: 'requests' },
-  { href: "/issuance", icon: HandHelping, label: "Issuance", featureFlag: 'issuance' },
+  { href: "/stockmovement", icon: ArrowLeftRight, label: "Stock In & Out", featureFlag: 'issuance' },
+  { href: "/accountant-workflow-desk", icon: Workflow, label: "Accountant Workflow Desk" },
   { href: "/requisitions", icon: ShoppingCart, label: "Requisitions/Purchases Order", featureFlag: 'requisitions' },
   { href: "/general-journal-ledger", icon: BookUser, label: "General Journal Ledger", featureFlag: 'requisitions' },
   { href: "/financials", icon: DollarSign, label: "Financials", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
@@ -106,8 +110,9 @@ const allNavItems: NavItem[] = [
   { href: "/asset-inspection", icon: Building2, label: "Asset Inspection", permission: "VIEW_FINANCIALS", featureFlag: 'financials' },
   { href: "/usage-inspection", icon: ClipboardCheck, label: "Usage Inspection", permission: "PERFORM_USAGE_INSPECTION", featureFlag: 'usage-inspection' },
   { href: "/inventory", icon: Warehouse, label: "Inventory", permission: "MANAGE_INVENTORY", featureFlag: 'inventory' },
-  { href: "/quick-inventory", icon: Camera, label: "Quick Add", featureFlag: 'quick-inventory' },
+  { href: "/quick-inventory", icon: FileText, label: "Daily Logs", featureFlag: 'quick-inventory' },
   { href: "/file-manager", icon: Folder, label: "File Manager", featureFlag: 'file-manager' },
+  { href: "/web-browser", icon: Globe, label: "Web Browser & Mails" },
   { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE", featureFlag: 'client-base' },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true, featureFlag: 'team' },
 ];
@@ -127,8 +132,15 @@ export function AppSidebar() {
     complaintsNotificationCount,
     outOfStockCount,
     issuanceNotificationCount,
-    fileManagerNotificationCount,
-    operationsAccountNotificationCount
+    operationsAccountNotificationCount,
+    accountantWorkflowNotificationCount,
+    jobOrdersNotificationCount,
+    tasksNotificationCount,
+    requestsNotificationCount,
+    requisitionsNotificationCount,
+    assetInspectionNotificationCount,
+    dailyLogsNotificationCount,
+    departments,
   } = useSettings();
   const isOnline = useOnlineStatus();
   const { toast } = useToast();
@@ -219,17 +231,21 @@ export function AppSidebar() {
         return [];
     }
     
-    if (loggedInUser.department === 'Staff' && !loggedInUser.isSuperAdmin) {
-        const staffPages = ['/dashboard', '/workshop', '/complaints', '/requests', '/chat', '/quick-inventory', '/issuance'];
-        return allNavItems
-            .filter(item => (staffPages.includes(item.href) || (loggedInUser.temp_access_given)) && isFeatureEnabled(item.featureFlag) && !item.superAdminOnly)
-            .map(item => ({ ...item, label: getDynamicLabel(item) }));
+    if (loggedInUser.isSuperAdmin) {
+      return allNavItems.filter(item => item.superAdminOnly === true);
     }
 
+    const userRole = (departments || []).find(d => d.name === loggedInUser.department);
+
     return allNavItems
-      .filter(item => hasPermission(item) && isFeatureEnabled(item.featureFlag))
+      .filter(item => !item.superAdminOnly)
+      .filter(item => {
+        if (!isFeatureEnabled(item.featureFlag)) return false;
+        // Double-Layer Access Control (Individual Override -> Role Allowed Pages -> Defaults)
+        return isPageAllowedForUser(item.href, loggedInUser, userRole);
+      })
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
-  }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired]);
+  }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired, departments]);
   
   const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
 
@@ -249,22 +265,49 @@ export function AppSidebar() {
             const isDisabled = (item.offlineDisabled && !isOnline);
             
             let badgeCount = 0;
+            let badgeDescription = "";
             if (item.href === '/chat') {
                 badgeCount = unreadChatCount;
+                badgeDescription = "unread messages";
             } else if (item.href === '/dashboard') {
                 badgeCount = dashboardNotificationCount;
+                badgeDescription = "pending approvals & reports assigned to you";
             } else if (item.href === '/workshop') {
                 badgeCount = workflowNotificationCount;
+                badgeDescription = "in-progress jobs in workshop";
             } else if (item.href === '/complaints') {
                 badgeCount = complaintsNotificationCount;
+                badgeDescription = "open customer complaints & callbacks";
             } else if (item.href === '/inventory') {
                 badgeCount = outOfStockCount;
-            } else if (item.href === '/issuance') {
+                badgeDescription = "out-of-stock items (quantity ≤ 0)";
+            } else if (item.href === '/stock-movement' || item.href === '/stockmovement' || item.href === '/issuance') {
                 badgeCount = issuanceNotificationCount;
-            } else if (item.href === '/file-manager') {
-                badgeCount = fileManagerNotificationCount;
+                badgeDescription = "material requests pending stock issuance / restocking";
             } else if (item.href === '/operations-account') {
                 badgeCount = operationsAccountNotificationCount;
+                badgeDescription = "completed requests awaiting ledger posting";
+            } else if (item.href === '/accountant-workflow-desk') {
+                badgeCount = accountantWorkflowNotificationCount;
+                badgeDescription = "payment credit alerts & approval alerts awaiting follow-up";
+            } else if (item.href === '/job-orders') {
+                badgeCount = jobOrdersNotificationCount;
+                badgeDescription = "active & in-progress job orders";
+            } else if (item.href === '/tasks') {
+                badgeCount = tasksNotificationCount;
+                badgeDescription = "open tasks assigned to you";
+            } else if (item.href === '/requests') {
+                badgeCount = requestsNotificationCount;
+                badgeDescription = "pending & under-review requests";
+            } else if (item.href === '/requisitions') {
+                badgeCount = requisitionsNotificationCount;
+                badgeDescription = "requisitions / POs awaiting approval";
+            } else if (item.href === '/asset-inspection') {
+                badgeCount = assetInspectionNotificationCount;
+                badgeDescription = "situation reports pending inspection / review";
+            } else if (item.href === '/quick-inventory') {
+                badgeCount = dailyLogsNotificationCount;
+                badgeDescription = "untreated daily log entries";
             }
             const showBadge = badgeCount > 0;
             
@@ -294,7 +337,14 @@ export function AppSidebar() {
                 ) : (
                   button
                 )}
-                {showBadge && <SidebarMenuBadge>{badgeCount}</SidebarMenuBadge>}
+                {showBadge && (
+                  <SidebarMenuBadge
+                    title={`${badgeCount} ${badgeDescription}`}
+                    className="cursor-help"
+                  >
+                    {badgeCount}
+                  </SidebarMenuBadge>
+                )}
               </SidebarMenuItem>
             );
           })}

@@ -168,22 +168,73 @@ export default function SettingsPage() {
     toast({ title: 'WorkFlow title updated' });
   };
   
+  const readFileAsOptimizedDataUrl = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = (e) => {
+        const rawResult = e.target?.result as string;
+        const img = new window.Image();
+        img.onerror = () => resolve(rawResult);
+        img.onload = () => {
+          const MAX_WIDTH = 600;
+          const MAX_HEIGHT = 400;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > MAX_WIDTH || height > MAX_HEIGHT) {
+            if (width / height > MAX_WIDTH / MAX_HEIGHT) {
+              height = Math.round((height * MAX_WIDTH) / width);
+              width = MAX_WIDTH;
+            } else {
+              width = Math.round((width * MAX_HEIGHT) / height);
+              height = MAX_HEIGHT;
+            }
+          }
+
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(rawResult);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const isPng = file.type === "image/png";
+          const dataUrl = canvas.toDataURL(isPng ? "image/png" : "image/jpeg", 0.92);
+          resolve(dataUrl);
+        };
+        img.src = rawResult;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleSaveProfile = async (removeLogo: boolean = false) => {
     if (!loggedInUser?.businessId || !businessProfile) return;
     
     setIsSavingProfile(true);
     let logoUrl = businessProfile.logoUrl;
     
-    if(removeLogo) {
+    if (removeLogo) {
         logoUrl = null;
     }
 
     try {
       if (logoFile) {
-        setUploadProgress(10);
-        const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
-        await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(10 + p*0.4));
-        logoUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+        setUploadProgress(20);
+        // 1. Convert to high-resolution, lightweight Base64 Data URL (bypasses Firebase storage quota & CORS in PDF generation)
+        logoUrl = await readFileAsOptimizedDataUrl(logoFile);
+        setUploadProgress(60);
+
+        // 2. Also try background sync to cloud storage if possible
+        try {
+          const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
+          await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(60 + p*0.35));
+        } catch (storageErr) {
+          console.info("Using embedded optimized logo URL directly (storage skipped/offline):", storageErr);
+        }
       }
       setUploadProgress(100);
 
@@ -466,10 +517,24 @@ export default function SettingsPage() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="business-logo">Business Logo</Label>
-                            <div className="flex items-center gap-4">
-                            {businessProfile?.logoUrl && <Image src={businessProfile.logoUrl} alt="Current logo" width={64} height={64} className="rounded-md object-contain border p-1" />}
-                            <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
-                             {businessProfile?.logoUrl && (
+                            <div className="flex items-center gap-4 flex-wrap">
+                            {(logoFile || businessProfile?.logoUrl) && (
+                              <div className="relative h-16 w-28 border rounded-md p-1 bg-muted/20 flex items-center justify-center overflow-hidden">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={logoFile ? URL.createObjectURL(logoFile) : businessProfile?.logoUrl!}
+                                  alt="Business logo preview"
+                                  className="max-h-full max-w-full object-contain"
+                                />
+                              </div>
+                            )}
+                            <div className="flex flex-col gap-1">
+                              <Input id="business-logo" type="file" accept="image/*" onChange={(e) => setLogoFile(e.target.files?.[0] || null)} className="max-w-xs" />
+                              {logoFile && (
+                                <p className="text-[11px] text-amber-600 font-medium">New logo selected. Click &quot;Save Business Profile&quot; below to apply.</p>
+                              )}
+                            </div>
+                            {businessProfile?.logoUrl && (
                                 <Button variant="destructive" size="sm" onClick={() => handleSaveProfile(true)}>
                                     <Trash2 className="mr-2 h-4 w-4" /> Remove Logo
                                 </Button>

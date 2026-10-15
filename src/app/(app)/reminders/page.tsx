@@ -108,6 +108,7 @@ export default function RemindersPage() {
         setIsDialogOpen(false);
         setEditingReminder(null);
     } catch(error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error saving reminder", description: error.message, variant: "destructive" });
     }
   };
@@ -117,6 +118,7 @@ export default function RemindersPage() {
         await deleteReminder(id);
         toast({ title: "Reminder Deleted", variant: "destructive" });
     } catch (error: any) {
+          console.error("Application error:", error);
         toast({ title: "Error deleting reminder", description: error.message, variant: "destructive" });
     }
   };
@@ -142,8 +144,8 @@ export default function RemindersPage() {
                             <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                         {!isSent && (
-                            <Button size="sm" variant="outline" onClick={() => handleDeleteReminder(reminder.id)}>
-                                <Check className="mr-2 h-4 w-4" /> Treated
+                            <Button size="sm" variant="outline" onClick={() => handleDeleteReminder(reminder.id)} title="Treated">
+                                <Check className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Treated</span>
                             </Button>
                         )}
                     </div>
@@ -168,7 +170,9 @@ export default function RemindersPage() {
   return (
     <div className="space-y-8">
       <PageHeader title="Reminders" description="Manage your tasks and reminders.">
-        <Button onClick={() => handleOpenDialog(null)}><PlusCircle className="mr-2 h-4 w-4" /> New Reminder</Button>
+        <Button onClick={() => handleOpenDialog(null)} title="New Reminder">
+          <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">New Reminder</span>
+        </Button>
       </PageHeader>
       
       <div className="grid md:grid-cols-2 gap-8">

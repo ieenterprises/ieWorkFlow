@@ -139,26 +139,26 @@ export function ChatClient() {
         }
         if (!q) return;
 
-        const unsubscribe = onSnapshot(q, async (snapshot) => {
-            const newMessages = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage));
+        const unsubscribe = onSnapshot(q, async (snapshot: any) => {
+            const newMessages = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() } as ChatMessage));
             if (activeChatMode === 'individual' && selectedChatUser) {
-                const individualMessages = newMessages.filter(m => !m.groupId && m.senderId !== m.receiverId);
-                individualMessages.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+                const individualMessages = newMessages.filter((m: any) => !m.groupId && m.senderId !== m.receiverId);
+                individualMessages.sort((a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
                 setMessages(individualMessages);
                 const batch = writeBatch(db);
                 let hasUnread = false;
-                snapshot.docs.forEach(doc => {
+                snapshot.docs.forEach((doc: any) => {
                     if (doc.data().receiverId === loggedInUser!.id && !doc.data().isRead) {
                         batch.update(doc.ref, { isRead: true }); hasUnread = true;
                     }
                 });
                 if (hasUnread) await batch.commit();
             } else if (activeChatMode === 'group' && selectedGroup) {
-                newMessages.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+                newMessages.sort((a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
                 setMessages(newMessages);
                 const batch = writeBatch(db);
                 let hasUnread = false;
-                snapshot.docs.forEach(doc => {
+                snapshot.docs.forEach((doc: any) => {
                     const msg = doc.data() as ChatMessage;
                     if (msg.senderId !== loggedInUser!.id && !(msg as any).readBy?.[loggedInUser!.id]) {
                         batch.update(doc.ref, { [`readBy.${loggedInUser!.id}`]: true }); hasUnread = true;
@@ -216,7 +216,8 @@ export function ChatClient() {
             
             await addDoc(collection(db, 'chatMessages'), messageData);
             setNewMessage(''); setReplyingToMessage(null); setAttachments([]);
-        } catch (error) { toast({ variant: 'destructive', title: 'Error sending message' }); } finally { setIsSending(false); }
+        } catch (error) {
+              console.error("Application error:", error); toast({ variant: 'destructive', title: 'Error sending message' }); } finally { setIsSending(false); }
     };
     
     const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -261,7 +262,8 @@ export function ChatClient() {
             toast({ title: `${selectedMessages.length} message(s) deleted.` });
             setMessages(prev => prev.filter(msg => !selectedMessages.includes(msg.id)));
             setIsSelectionMode(false); setSelectedMessages([]);
-        } catch (error) { toast({ variant: 'destructive', title: 'Error deleting messages' }); }
+        } catch (error) {
+              console.error("Application error:", error); toast({ variant: 'destructive', title: 'Error deleting messages' }); }
     };
 
     const handleForwardMessage = async () => {
@@ -277,7 +279,8 @@ export function ChatClient() {
             await batch.commit();
             toast({ title: `Message forwarded to ${forwardRecipients.length} user(s).` });
             setForwardingMessage(null); setForwardRecipients([]); setForwardUserSearch('');
-        } catch (error) { toast({ variant: 'destructive', title: 'Error forwarding message' }); }
+        } catch (error) {
+              console.error("Application error:", error); toast({ variant: 'destructive', title: 'Error forwarding message' }); }
     };
 
     const handleCreateGroupChat = async () => {
@@ -288,7 +291,8 @@ export function ChatClient() {
             await addGroup(newGroup);
             setIsGroupChatDialogOpen(false); setGroupRecipients([]); setGroupUserSearch(''); setGroupName('');
             toast({ title: "Group Created!", description: `You can now chat in "${newGroup.name}".`});
-        } catch (error) { toast({ variant: 'destructive', title: "Error Creating Group" }); }
+        } catch (error) {
+              console.error("Application error:", error); toast({ variant: 'destructive', title: "Error Creating Group" }); }
     };
 
     const handleDeleteGroup = async () => {
@@ -303,7 +307,8 @@ export function ChatClient() {
             await batch.commit();
             toast({ title: 'Group Deleted' });
             setSelectedGroup(null); setMessages([]);
-        } catch (error) { toast({ variant: 'destructive', title: 'Error Deleting Group' }); } finally { setIsDeletingGroup(false); }
+        } catch (error) {
+              console.error("Application error:", error); toast({ variant: 'destructive', title: 'Error Deleting Group' }); } finally { setIsDeletingGroup(false); }
     };
 
     const handleSelectIndividualChat = (user: User) => { setActiveChatMode('individual'); setSelectedChatUser(user); setSelectedGroup(null); setIsSelectionMode(false); setSelectedMessages([]); };
@@ -331,11 +336,11 @@ export function ChatClient() {
             return (
                 <CardTitle className="flex items-center gap-3">
                     <div className="flex -space-x-4">
-                        {selectedGroup.members.slice(0, 3).map(user => (
+                        {(selectedGroup.members || []).slice(0, 3).map(user => (
                             <Avatar key={user.id} className="h-9 w-9 border-2 border-background"><AvatarImage src={user.avatar_url || ''} /><AvatarFallback>{user.name.charAt(0)}</AvatarFallback></Avatar>
                         ))}
                     </div>
-                    <div className="truncate"><p className="truncate">{selectedGroup.name}</p><p className="text-sm font-normal text-muted-foreground">Group Chat ({selectedGroup.members.length})</p></div>
+                    <div className="truncate"><p className="truncate">{selectedGroup.name}</p><p className="text-sm font-normal text-muted-foreground">Group Chat ({selectedGroup.members?.length || 0})</p></div>
                 </CardTitle>
             );
         }
@@ -364,7 +369,7 @@ export function ChatClient() {
                     <div className="relative mt-2"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input placeholder="Search users or groups..." className="pl-9" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} /></div>
                 </CardHeader>
                 <ScrollArea className="flex-1">
-                    {myGroups.filter(g => g.name.toLowerCase().includes(userSearch.toLowerCase())).map(group => (<button key={group.id} className={`w-full text-left p-3 hover:bg-accent ${selectedGroup?.id === group.id && activeChatMode === 'group' ? 'bg-accent' : ''}`} onClick={() => handleSelectGroupChat(group)}><div className="flex items-center gap-3"><Avatar><AvatarFallback><Users className="h-5 w-5"/></AvatarFallback></Avatar><div className="flex-1 truncate"><p className="font-semibold truncate">{group.name}</p><p className="text-xs text-muted-foreground">{group.members.length} members</p></div>{unreadGroups.has(group.id) && (<div className="h-2.5 w-2.5 rounded-full bg-primary" />)}</div></button>))}
+                    {myGroups.filter(g => g.name.toLowerCase().includes(userSearch.toLowerCase())).map(group => (<button key={group.id} className={`w-full text-left p-3 hover:bg-accent ${selectedGroup?.id === group.id && activeChatMode === 'group' ? 'bg-accent' : ''}`} onClick={() => handleSelectGroupChat(group)}><div className="flex items-center gap-3"><Avatar><AvatarFallback><Users className="h-5 w-5"/></AvatarFallback></Avatar><div className="flex-1 truncate"><p className="font-semibold truncate">{group.name}</p><p className="text-xs text-muted-foreground">{group.members?.length || 0} members</p></div>{unreadGroups.has(group.id) && (<div className="h-2.5 w-2.5 rounded-full bg-primary" />)}</div></button>))}
                     {filteredUsers.map(user => (<button key={user.id} className={`w-full text-left p-3 hover:bg-accent ${selectedChatUser?.id === user.id && activeChatMode === 'individual' ? 'bg-accent' : ''}`} onClick={() => handleSelectIndividualChat(user)}><div className="flex items-center gap-3"><Avatar><AvatarImage src={user.avatar_url || ''} alt={user.name} data-ai-hint="person portrait" /><AvatarFallback>{user.name.charAt(0)}</AvatarFallback></Avatar><div className="flex-1"><p className="font-semibold">{user.name}</p><p className="text-xs text-muted-foreground">{user.department}</p></div>{unreadSenders.has(user.id) && (<div className="h-2.5 w-2.5 rounded-full bg-primary" />)}</div></button>))}
                 </ScrollArea>
             </div>

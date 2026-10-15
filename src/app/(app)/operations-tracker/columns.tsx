@@ -7,7 +7,7 @@ import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { JobStatusBadge, PaymentStatusBadge } from "@/components/job-status-badge" 
 import { Checkbox } from "@/components/ui/checkbox"
 import { Button } from "@/components/ui/button"
-import { MoreHorizontal, FileText, Briefcase } from "lucide-react"
+import { MoreHorizontal, FileText, Briefcase, PackagePlus, Warehouse, ShoppingCart } from "lucide-react"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { JobOrder, Request, RequestItem } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
@@ -50,17 +50,20 @@ export type TrackerRow = {
 
 
 const currencyFormatter = (amount: number, currency: string) => {
-    try {
-        return new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: currency,
-        }).format(amount);
-    } catch (e) {
-        return `${currency}${amount.toFixed(2)}`;
+    const num = typeof amount === "number" && !isNaN(amount) ? amount : 0;
+    if (currency && /^[A-Z]{3}$/i.test(currency.trim())) {
+        try {
+            return new Intl.NumberFormat("en-US", {
+                style: "currency",
+                currency: currency.trim().toUpperCase(),
+            }).format(num);
+        } catch {}
     }
+    const formatted = num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${currency || ""}${formatted}`;
 };
 
-export const getTrackerColumns = (currency: string, onReviewAndTreat: (item: TrackerRow) => void): ColumnDef<TrackerRow>[] => [
+export const getTrackerColumns = (currency: string, onReviewAndTreat: (item: TrackerRow) => void, canViewFinancials: boolean = true): ColumnDef<TrackerRow>[] => [
     {
     id: "select",
     header: ({ table }) => (
@@ -130,6 +133,7 @@ export const getTrackerColumns = (currency: string, onReviewAndTreat: (item: Tra
     accessorKey: "total",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.total;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
@@ -152,7 +156,7 @@ export const getTrackerColumns = (currency: string, onReviewAndTreat: (item: Tra
   },
 ];
 
-export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderRow) => void): ColumnDef<JobOrderRow>[] => [
+export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderRow) => void, canViewFinancials: boolean = true): ColumnDef<JobOrderRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -191,7 +195,34 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
   },
   {
     accessorKey: "jobOrderNumber",
-    header: "Job Order",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order Number" />,
+    cell: ({ row }) => (
+      <span className="font-mono font-semibold text-xs text-foreground">
+        {row.original.jobOrderNumber}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "type",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Job Type" />,
+    cell: ({ row }) => {
+      const type = row.original.type;
+      if (type === 'Rental') {
+        return (
+          <Badge className="bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs">
+            Rental Order
+          </Badge>
+        );
+      }
+      return (
+        <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 font-medium text-xs">
+          Non-Rental Order
+        </Badge>
+      );
+    },
+    filterFn: (row, id, value) => {
+      return value.includes(row.getValue(id));
+    },
   },
   {
     accessorKey: "customerName",
@@ -205,12 +236,13 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
   {
     accessorKey: "paymentStatus",
     header: "Payment Status",
-    cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus} />,
+    cell: ({ row }) => !canViewFinancials ? <div className="text-center text-muted-foreground">—</div> : <PaymentStatusBadge status={row.original.paymentStatus} />,
   },
   {
     accessorKey: "finalCost",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Billed" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.finalCost || 0;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
@@ -219,6 +251,7 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
     accessorKey: "amountPaid",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.amountPaid;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
@@ -227,6 +260,7 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
     accessorKey: "balanceDue",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.balanceDue;
       const isUnpaid = row.original.paymentStatus !== 'Fully Paid' && amount > 0;
       return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
@@ -252,7 +286,7 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
   },
 ];
 
-export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: ExpenseRow) => void): ColumnDef<ExpenseRow>[] => [
+export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: ExpenseRow) => void, canViewFinancials: boolean = true): ColumnDef<ExpenseRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -290,12 +324,97 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
     },
   },
   {
+    id: "purchaseOrderNumber",
+    accessorFn: (row) => row.purchaseOrderNumber || `#${row.id.substring(0, 7)}`,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Request Number (PO)" />,
+    cell: ({ row }) => (
+      <span className="font-mono font-semibold text-xs text-foreground">
+        {row.original.purchaseOrderNumber || `#${row.original.id.substring(0, 7)}`}
+      </span>
+    ),
+  },
+  {
+    id: "requestType",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Request Type" />,
+    accessorFn: (row) => {
+      const isForStock = row.requestAssociation === 'FOR_STOCK' || (!row.requestAssociation && (row.jobOrderId === 'FOR_STOCK' || Boolean(row.isPurchaseForStock)));
+      if (isForStock) return 'For Stock';
+      const isFromStock = row.requestAssociation === 'FROM_STOCK' || (!row.requestAssociation && (row.jobOrderId === 'FROM_STOCK' || Boolean(row.isStockRequisition)));
+      if (isFromStock) return 'From Stock';
+      return 'General Expense';
+    },
+    cell: ({ row }) => {
+      const req = row.original;
+      const isForStock = req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
+      const isFromStock = !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+
+      if (isForStock) {
+        return (
+          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs font-medium">
+            <PackagePlus className="mr-1 h-3 w-3" />
+            For Stock
+          </Badge>
+        );
+      }
+      if (isFromStock) {
+        return (
+          <Badge variant="secondary" className="bg-amber-100 text-amber-800 border-amber-200 text-xs font-medium">
+            <Warehouse className="mr-1 h-3 w-3" />
+            From Stock
+          </Badge>
+        );
+      }
+      return (
+        <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-xs font-medium">
+          <ShoppingCart className="mr-1 h-3 w-3" />
+          General Expense
+        </Badge>
+      );
+    },
+    filterFn: (row, id, value) => {
+      return value.includes(row.getValue(id));
+    },
+  },
+  {
+    accessorKey: "jobOrderNumber",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
+    cell: ({ row }) => {
+      const jobDesc = row.original.jobOrderNumber;
+      const hasJob = jobDesc && jobDesc !== 'General Expense' && jobDesc !== 'For Stock' && jobDesc !== 'From Stock' && jobDesc !== 'N/A' && jobDesc !== '—';
+      return hasJob ? (
+        <span className="font-mono font-semibold text-xs text-foreground">
+          {jobDesc}
+        </span>
+      ) : (
+        <span className="text-muted-foreground text-xs">—</span>
+      );
+    },
+    filterFn: (row, id, value) => {
+      return value.includes(row.getValue(id));
+    },
+  },
+  {
     accessorKey: "vendorName",
-    header: "Vendor",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
+    cell: ({ row }) => row.original.vendorName || "—",
   },
   {
     accessorKey: "description",
     header: "Description",
+    cell: ({ row }) => {
+      const jobDesc = row.original.jobOrderNumber;
+      const hasJob = jobDesc && jobDesc !== 'General Expense' && jobDesc !== 'For Stock' && jobDesc !== 'From Stock' && jobDesc !== 'N/A' && jobDesc !== '—';
+      return (
+        <div className="flex flex-col">
+          <span>{row.original.description || "—"}</span>
+          {hasJob && (
+            <span className="text-[11px] text-muted-foreground font-mono">
+              Job: {jobDesc}
+            </span>
+          )}
+        </div>
+      );
+    },
   },
   {
     accessorKey: "requesterName",
@@ -304,12 +423,13 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
   {
     accessorKey: "paymentStatus",
     header: "Payment Status",
-    cell: ({ row }) => <PaymentStatusBadge status={row.original.paymentStatus || 'Unpaid'} />,
+    cell: ({ row }) => !canViewFinancials ? <div className="text-center text-muted-foreground">—</div> : <PaymentStatusBadge status={row.original.paymentStatus || 'Unpaid'} />,
   },
   {
     accessorKey: "totalCost",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.totalCost;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
@@ -318,6 +438,7 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
     accessorKey: "amountPaid",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount Paid" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.amountPaid;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },
@@ -326,6 +447,7 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
     accessorKey: "balanceDue",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.balanceDue;
       const isUnpaid = row.original.paymentStatus !== 'Fully Paid' && amount > 0;
       return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
@@ -351,7 +473,7 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
   },
 ];
 
-export const getStockRequestColumns = (currency: string, onUpdatePayment: (expense: ExpenseRow) => void): ColumnDef<ExpenseRow>[] => [
+export const getStockRequestColumns = (currency: string, onUpdatePayment: (expense: ExpenseRow) => void, canViewFinancials: boolean = true): ColumnDef<ExpenseRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -389,6 +511,16 @@ export const getStockRequestColumns = (currency: string, onUpdatePayment: (expen
     },
   },
   {
+    id: "purchaseOrderNumber",
+    accessorFn: (row) => row.purchaseOrderNumber || `#${row.id.substring(0, 7)}`,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Request Number (PO)" />,
+    cell: ({ row }) => (
+      <span className="font-mono font-semibold text-xs text-foreground">
+        {row.original.purchaseOrderNumber || `#${row.original.id.substring(0, 7)}`}
+      </span>
+    ),
+  },
+  {
     accessorKey: "vendorName",
     header: "Vendor",
   },
@@ -404,6 +536,7 @@ export const getStockRequestColumns = (currency: string, onUpdatePayment: (expen
     accessorKey: "totalCost",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
     cell: ({ row }) => {
+      if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.totalCost;
       return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
     },

@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit } from "lucide-react"
+import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit, PackagePlus } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -26,6 +26,59 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu"
+
+export function getRequestType(req: Request | Partial<Request>): 'For Stock' | 'From Stock' | 'General Expense' {
+  if (!req) return 'General Expense';
+  const isForStock =
+    req.requestAssociation === 'FOR_STOCK' ||
+    (!req.requestAssociation && (
+      req.jobOrderId === 'FOR_STOCK' ||
+      Boolean((req as any).isPurchaseForStock) ||
+      (req as any).jobOrderNumber === 'For Stock'
+    ));
+
+  if (isForStock) return 'For Stock';
+
+  const isFromStock =
+    req.requestAssociation === 'FROM_STOCK' ||
+    (!req.requestAssociation && (
+      req.jobOrderId === 'FROM_STOCK' ||
+      Boolean((req as any).isStockRequisition) ||
+      Boolean((req as any).isMovedFromStock) ||
+      (req as any).jobOrderNumber === 'From Stock' ||
+      (Array.isArray(req.items) && req.items.length > 0 && req.items.some(i => Boolean(i?.inventoryItemId)))
+    ));
+
+  if (isFromStock) return 'From Stock';
+
+  return 'General Expense';
+}
+
+export function RequestTypeBadge({ request }: { request: Request | Partial<Request> }) {
+  const type = getRequestType(request);
+  if (type === 'For Stock') {
+    return (
+      <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-xs font-medium flex items-center gap-1.5 w-fit">
+        <PackagePlus className="h-3 w-3" />
+        For Stock
+      </Badge>
+    );
+  }
+  if (type === 'From Stock') {
+    return (
+      <Badge variant="secondary" className="bg-amber-100 text-amber-800 border-amber-200 text-xs font-medium flex items-center gap-1.5 w-fit">
+        <Warehouse className="h-3 w-3" />
+        From Stock
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-xs font-medium flex items-center gap-1.5 w-fit">
+      <ShoppingCart className="h-3 w-3" />
+      General Expense
+    </Badge>
+  );
+}
 
 export type DashboardRequestRow = (Request | AssetReport) & {
   jobOrder?: { jobOrderNumber: string };
@@ -53,24 +106,29 @@ export const getAssignedRequestsColumns = (
         accessorFn: row => row.isAssetReport ? (row as AssetReport).requestDate : (row as Request).date,
     },
     {
-        accessorKey: "jobOrder",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+        id: "requestType",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Request Type" />,
         cell: ({ row }) => {
             if (row.original.isAssetReport) {
                 return <Badge variant="outline" className="flex items-center gap-1.5 w-fit"><Building className="h-3 w-3" /> Asset Report</Badge>;
             }
-            const isRequisition = (row.original as Request).items?.every(item => item.inventoryItemId !== null);
-            return isRequisition ? (
-                <Badge variant="outline" className="flex items-center gap-1.5 w-fit">
-                    <Warehouse className="h-3 w-3" /> From Stock
-                </Badge>
+            return <RequestTypeBadge request={row.original as Request} />;
+        },
+        accessorFn: row => row.isAssetReport ? 'Asset Report' : getRequestType(row as Request),
+    },
+    {
+        accessorKey: "jobOrder",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
+        cell: ({ row }) => {
+            if (row.original.isAssetReport) return <span className="text-muted-foreground text-xs">—</span>;
+            const joNum = row.original.jobOrder?.jobOrderNumber;
+            return joNum ? (
+                <span className="font-mono font-semibold text-xs text-foreground">#{joNum}</span>
             ) : (
-                <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
-                    <ShoppingCart className="h-3 w-3" /> Requisition
-                </Badge>
+                <span className="text-muted-foreground text-xs">—</span>
             );
         },
-        accessorFn: row => row.isAssetReport ? 'Asset Report' : (row.jobOrder?.jobOrderNumber || 'For Stock'),
+        accessorFn: row => row.jobOrder?.jobOrderNumber || '—',
     },
     {
         accessorKey: "requester",
@@ -169,25 +227,22 @@ export const getDashboardColumns = (
     },
     {
         accessorKey: "jobOrder",
-        header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
-        cell: ({ row }) => row.original.jobOrder ? `#${row.original.jobOrder.jobOrderNumber}` : 'For Stock',
-        accessorFn: row => row.jobOrder?.jobOrderNumber || 'For Stock',
-    },
-     {
-        id: "type",
-        header: "Type",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
         cell: ({ row }) => {
-            const isRequisition = (row.original as Request).items?.every(item => item.inventoryItemId !== null);
-            return isRequisition ? (
-                <Badge variant="outline" className="flex items-center gap-1.5 w-fit">
-                    <Warehouse className="h-3 w-3" /> From Stock
-                </Badge>
+            const joNum = row.original.jobOrder?.jobOrderNumber;
+            return joNum ? (
+                <span className="font-mono font-semibold text-xs text-foreground">#{joNum}</span>
             ) : (
-                <Badge variant="secondary" className="flex items-center gap-1.5 w-fit">
-                    <ShoppingCart className="h-3 w-3" /> Requisition
-                </Badge>
+                <span className="text-muted-foreground text-xs">—</span>
             );
-        }
+        },
+        accessorFn: row => row.jobOrder?.jobOrderNumber || '—',
+    },
+    {
+        id: "type",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Request Type" />,
+        cell: ({ row }) => <RequestTypeBadge request={row.original as Request} />,
+        accessorFn: row => getRequestType(row as Request),
     },
     {
         accessorKey: "status",

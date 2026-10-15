@@ -149,32 +149,34 @@ export async function deleteFolderRecursive(businessId: string, folderPath: stri
 
 // Helper to copy a single file
 async function copyFile(fromRef: any, toRef: any) {
-    const downloadUrl = await getDownloadURL(fromRef);
+    const [downloadUrl, meta] = await Promise.all([
+        getDownloadURL(fromRef),
+        getMetadata(fromRef).catch(() => null)
+    ]);
     // Fetch the file as a blob
     const response = await fetch(downloadUrl);
     const blob = await response.blob();
-    // Upload the blob to the new location
-    await uploadBytesResumable(toRef, blob);
+    // Upload the blob to the new location preserving contentType
+    const customMetadata = meta?.contentType ? { contentType: meta.contentType } : undefined;
+    await uploadBytesResumable(toRef, blob, customMetadata);
 }
 
 // 5. Rename an item
 export async function renameItem(businessId: string, item: FileItem, newName: string, currentPath: string) {
-    const fromPath = [businessId, currentPath, item.name].filter(Boolean).join('/');
-    const toPath = [businessId, currentPath, newName].filter(Boolean).join('/');
-
-    if (item.type === 'folder') {
-        // Move folder contents
-        await moveItem(businessId, fromPath, toPath, true);
-    } else {
-        // Move a single file
-        await moveItem(businessId, fromPath, toPath, false);
-    }
+    const fromPath = [currentPath, item.name].filter(Boolean).join('/');
+    const toPath = [currentPath, newName].filter(Boolean).join('/');
+    await moveItem(businessId, fromPath, toPath, item.type === 'folder');
 }
 
 
 // 6. Get public URL for a file
 export async function getPublicUrl(businessId: string, path: string): Promise<string> {
-    const fullPath = `${businessId}/${path}`;
+    if (!path) return "";
+    if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:") || path.startsWith("blob:")) {
+        return path;
+    }
+    const cleanPath = path.startsWith(`${businessId}/`) ? path.slice(businessId.length + 1) : path;
+    const fullPath = `${businessId}/${cleanPath}`;
     const fileRef = ref(storage, fullPath);
     return getDownloadURL(fileRef);
 }
@@ -182,16 +184,18 @@ export async function getPublicUrl(businessId: string, path: string): Promise<st
 
 // 7. Move an item
 export async function moveItem(businessId: string, fromPath: string, toPath: string, isFolder: boolean) {
-    const fromRef = ref(storage, fromPath);
+    const cleanFrom = fromPath.startsWith(`${businessId}/`) ? fromPath : [businessId, fromPath].filter(Boolean).join('/');
+    const cleanTo = toPath.startsWith(`${businessId}/`) ? toPath : [businessId, toPath].filter(Boolean).join('/');
+    const fromRef = ref(storage, cleanFrom);
     
     if (!isFolder) {
-        const toRef = ref(storage, toPath);
+        const toRef = ref(storage, cleanTo);
         await copyFile(fromRef, toRef);
         await deleteObject(fromRef);
     } else {
         const allFiles = await listAllRecursive(fromRef);
         // Also handle the placeholder for potentially empty folders
-        const placeholderRef = ref(storage, `${fromPath}/.emptyFolderPlaceholder`);
+        const placeholderRef = ref(storage, `${cleanFrom}/.emptyFolderPlaceholder`);
         try {
             await getMetadata(placeholderRef);
             allFiles.push(placeholderRef);
@@ -200,7 +204,7 @@ export async function moveItem(businessId: string, fromPath: string, toPath: str
 
         for (const fileRef of allFiles) {
             const relativePath = fileRef.fullPath.substring(fromRef.fullPath.length);
-            const newPath = `${toPath}${relativePath}`;
+            const newPath = `${cleanTo}${relativePath}`;
             const newFileRef = ref(storage, newPath);
             await copyFile(fileRef, newFileRef);
             await deleteObject(fileRef);
@@ -210,15 +214,17 @@ export async function moveItem(businessId: string, fromPath: string, toPath: str
 
 // 8. Copy an item
 export async function copyItem(businessId: string, fromPath: string, toPath: string, isFolder: boolean) {
-    const fromRef = ref(storage, fromPath);
+    const cleanFrom = fromPath.startsWith(`${businessId}/`) ? fromPath : [businessId, fromPath].filter(Boolean).join('/');
+    const cleanTo = toPath.startsWith(`${businessId}/`) ? toPath : [businessId, toPath].filter(Boolean).join('/');
+    const fromRef = ref(storage, cleanFrom);
 
     if (!isFolder) {
-        const toRef = ref(storage, toPath);
+        const toRef = ref(storage, cleanTo);
         await copyFile(fromRef, toRef);
     } else {
         const allFiles = await listAllRecursive(fromRef);
          // Also handle the placeholder for potentially empty folders
-        const placeholderRef = ref(storage, `${fromPath}/.emptyFolderPlaceholder`);
+        const placeholderRef = ref(storage, `${cleanFrom}/.emptyFolderPlaceholder`);
         try {
             await getMetadata(placeholderRef);
             allFiles.push(placeholderRef);
@@ -226,9 +232,54 @@ export async function copyItem(businessId: string, fromPath: string, toPath: str
 
         for (const fileRef of allFiles) {
             const relativePath = fileRef.fullPath.substring(fromRef.fullPath.length);
-            const newPath = `${toPath}${relativePath}`;
+            const newPath = `${cleanTo}${relativePath}`;
             const newFileRef = ref(storage, newPath);
             await copyFile(fileRef, newFileRef);
         }
     }
 }
+
+// 9. Copy file from URL into a target folder
+export async function copyUrlFileToFolder(
+    businessId: string,
+    url: string,
+    targetFolderPath: string,
+    fileName: string
+): Promise<{ path: string; url: string }> {
+    const cleanFolder = targetFolderPath.replace(/^\/+|\/+$/g, '');
+    const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fullPath = `${businessId}/${cleanFolder}/${cleanFileName}`;
+    const targetRef = ref(storage, fullPath);
+
+    const response = await fetch(url);
+    const blob = await response.blob();
+    await uploadBytesResumable(targetRef, blob);
+    const downloadUrl = await getDownloadURL(targetRef);
+
+    return {
+        path: `${cleanFolder}/${cleanFileName}`,
+        url: downloadUrl
+    };
+}
+
+// 10. List all folder paths recursively for folder selection
+export async function listAllFolderPaths(businessId: string, currentPath: string = ''): Promise<string[]> {
+    const fullPath = [businessId, currentPath].filter(Boolean).join('/');
+    const folderRef = ref(storage, fullPath);
+    try {
+        const res = await listAll(folderRef);
+        const folderPaths: string[] = [];
+        for (const prefix of res.prefixes) {
+            const folderName = prefix.name;
+            const subPath = currentPath ? `${currentPath}/${folderName}` : folderName;
+            folderPaths.push(subPath);
+            const nested = await listAllFolderPaths(businessId, subPath);
+            folderPaths.push(...nested);
+        }
+        return folderPaths;
+    } catch (e) {
+        console.error("Error listing folder paths:", e);
+        return [];
+    }
+}
+

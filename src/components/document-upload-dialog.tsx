@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -10,57 +9,104 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { JobOrder, Request, DocumentReference, FileItem } from "@/lib/types";
-import { uploadFile, createFolder, listItems } from "@/lib/firebase-storage";
-import { Loader2, FolderPlus, Camera, RefreshCcw } from "lucide-react";
+import { uploadFile, createFolder, listItems, getPublicUrl } from "@/lib/firebase-storage";
+import {
+  Loader2,
+  FolderPlus,
+  Camera,
+  RefreshCcw,
+  UploadCloud,
+  Folder,
+  FolderOpen,
+  FileText,
+  Search,
+  CheckCircle,
+  Home,
+  ChevronRight,
+  Paperclip,
+  Check,
+  FolderCheck,
+  ArrowRight,
+  Unlink,
+  Eye,
+  ExternalLink,
+} from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "./ui/scroll-area";
 import { Alert, AlertTitle, AlertDescription } from "./ui/alert";
-import { cn } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import FileIcon from "@/components/file-icon";
+import { doc, updateDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { CameraCaptureDialog } from "@/components/camera-capture-dialog";
 
 type DocumentUploadDialogProps = {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  folder?: string;
   jobOrder?: JobOrder | null;
-  requisition?: Request | null;
+  requisition?: Partial<Request> | Request | null;
   assetSale?: {
     assetId: string;
     buyerName: string;
   } | null;
+  context?: {
+    jobOrder?: JobOrder | null;
+    requisition?: Partial<Request> | Request | null;
+    assetSale?: {
+      assetId: string;
+      buyerName: string;
+    } | null;
+  };
   subfolder?: string;
   onUploadComplete: (uploadedPaths: DocumentReference[]) => void;
+  onUnlinkComplete?: (updatedDocs: DocumentReference[]) => void;
 };
 
 const dataURLtoFile = (dataurl: string, filename: string): File => {
-    const arr = dataurl.split(',');
-    const mimeMatch = arr[0].match(/:(.*?);/);
-    if (!mimeMatch) throw new Error('Invalid data URL');
-    const mime = mimeMatch[1];
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-        u8arr[n] = bstr.charCodeAt(n);
-    }
-    return new File([u8arr], filename, { type: mime });
+  const arr = dataurl.split(",");
+  const mimeMatch = arr[0].match(/:(.*?);/);
+  if (!mimeMatch) throw new Error("Invalid data URL");
+  const mime = mimeMatch[1];
+  const bstr = atob(arr[1]);
+  let n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  while (n--) {
+    u8arr[n] = bstr.charCodeAt(n);
+  }
+  return new File([u8arr], filename, { type: mime });
 };
 
 export function DocumentUploadDialog({
   isOpen,
   onOpenChange,
-  jobOrder,
-  requisition,
-  assetSale,
+  folder,
+  jobOrder: propJobOrder,
+  requisition: propRequisition,
+  assetSale: propAssetSale,
+  context,
   subfolder,
   onUploadComplete,
+  onUnlinkComplete,
 }: DocumentUploadDialogProps) {
+  const jobOrder = propJobOrder || context?.jobOrder;
+  const requisition = propRequisition || context?.requisition;
+  const assetSale = propAssetSale || context?.assetSale;
+
   const { loggedInUser } = useSettings();
   const { toast } = useToast();
 
+  const [activeTab, setActiveTab] = useState<"upload" | "file-manager" | "file-existing">("upload");
+
+  // Upload state
   const [files, setFiles] = useState<File[]>([]);
-  const [targetFolder, setTargetFolder] = useState('');
-  const [newFolderName, setNewFolderName] = useState('');
-  const [uploadMode, setUploadMode] = useState<'existing' | 'new'>('existing');
-  
+  const [targetFolder, setTargetFolder] = useState("");
+  const [newFolderName, setNewFolderName] = useState("");
+  const [uploadMode, setUploadMode] = useState<"existing" | "new">("existing");
+
   const [existingFolders, setExistingFolders] = useState<FileItem[]>([]);
   const [isLoadingFolders, setIsLoadingFolders] = useState(false);
 
@@ -68,154 +114,157 @@ export function DocumentUploadDialog({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [currentFileIndex, setCurrentFileIndex] = useState(0);
 
-  // Camera states
+  // Camera state
   const [isCameraOpen, setIsCameraOpen] = useState(false);
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
-  const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
-  const [frameOrientation, setFrameOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
+  // File Manager Linking state
+  const [fmCurrentPath, setFmCurrentPath] = useState<string>("");
+  const [fmItems, setFmItems] = useState<FileItem[]>([]);
+  const [fmLoading, setFmLoading] = useState(false);
+  const [fmSearchQuery, setFmSearchQuery] = useState("");
+  const [selectedFmFiles, setSelectedFmFiles] = useState<{ name: string; path: string; size?: number; contentType?: string }[]>([]);
+  const [isLinking, setIsLinking] = useState(false);
 
+  // File Existing Documents & Unlink state
+  const [isFilingExisting, setIsFilingExisting] = useState(false);
+  const [isUnlinking, setIsUnlinking] = useState(false);
+
+  // In-app Document Preview state
+  const [previewDoc, setPreviewDoc] = useState<{ url: string; name: string; type: string } | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+
+  // Calculate standard dedicated folder path for this record in File Manager
   const basePath = useMemo(() => {
-      let path = '';
-      if (jobOrder) {
-          path = `${jobOrder.customerName}/${jobOrder.jobOrderNumber}`;
-      } else if (requisition) {
-          const vendorName = requisition.vendorName || 'Unknown_Vendor';
-          const poNumber = requisition.purchaseOrderNumber || `REQ-${requisition.id.substring(0,5)}`;
-          path = `${vendorName}/${poNumber}`;
-      } else if (assetSale) {
-          path = `asset_sales/${assetSale.assetId}_${assetSale.buyerName.replace(/\s+/g, '_')}`;
-      }
-      
-      if (subfolder) {
-          return `${path}/${subfolder}`;
-      }
-      return path;
-  }, [jobOrder, requisition, assetSale, subfolder]);
-  
-  
+    let path = "";
+    if (folder) {
+      path = folder;
+    } else if (jobOrder) {
+      const customer = (jobOrder.customerName || "Customer").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const joNum = jobOrder.jobOrderNumber || (jobOrder.id ? `JO-${jobOrder.id.substring(0, 5)}` : "JO-NEW");
+      path = `${customer}/${joNum}`;
+    } else if (requisition) {
+      const vendorName = (requisition.vendorName || "Vendor").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const poNumber = requisition.purchaseOrderNumber || (requisition.id ? `REQ-${requisition.id.substring(0, 5)}` : "REQ-NEW");
+      path = `${vendorName}/${poNumber}`;
+    } else if (assetSale) {
+      const assetId = assetSale.assetId || "asset";
+      const buyer = (assetSale.buyerName || "buyer").replace(/\s+/g, "_");
+      path = `asset_sales/${assetId}_${buyer}`;
+    } else {
+      path = "General_Documents";
+    }
+
+    if (subfolder) {
+      return `${path}/${subfolder}`;
+    }
+    return path;
+  }, [folder, jobOrder, requisition, assetSale, subfolder]);
+
+  // Existing documents currently on the record
+  const initialDocs = useMemo<DocumentReference[]>(() => {
+    if (jobOrder?.requestDocuments) return jobOrder.requestDocuments;
+    if (requisition?.requestDocuments) return requisition.requestDocuments;
+    return [];
+  }, [jobOrder, requisition]);
+
+  const [activeRecordDocs, setActiveRecordDocs] = useState<DocumentReference[]>([]);
+
+  useEffect(() => {
+    setActiveRecordDocs(initialDocs);
+  }, [initialDocs]);
+
+  // Fetch subfolders inside basePath for upload tab
   const fetchFolders = useCallback(async () => {
     if (!basePath || !loggedInUser?.businessId) return;
 
     setIsLoadingFolders(true);
     try {
-      const folders = await listItems(loggedInUser.businessId, basePath, 'folders');
+      const folders = await listItems(loggedInUser.businessId, basePath, "folders");
       setExistingFolders(folders);
       if (folders.length > 0) {
-        if (!targetFolder || !folders.some(f => f.name === targetFolder)) {
+        if (!targetFolder || !folders.some((f) => f.name === targetFolder)) {
           setTargetFolder(folders[0].name);
         }
-        setUploadMode('existing');
+        setUploadMode("existing");
       } else {
-        setUploadMode('new');
+        setUploadMode("new");
+        if (!newFolderName) setNewFolderName("Documents");
       }
     } catch (error) {
       console.error("Failed to fetch folders:", error);
       setExistingFolders([]);
-      setUploadMode('new');
+      setUploadMode("new");
+      if (!newFolderName) setNewFolderName("Documents");
     } finally {
       setIsLoadingFolders(false);
     }
-  }, [basePath, loggedInUser?.businessId, targetFolder]);
+  }, [basePath, loggedInUser?.businessId, targetFolder, newFolderName]);
 
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
+  // Fetch items from File Manager when on linking tab
+  const fetchFmItems = useCallback(async (path: string) => {
+    if (!loggedInUser?.businessId) return;
+    setFmLoading(true);
+    try {
+      const items = await listItems(loggedInUser.businessId, path, "all");
+      setFmItems(items);
+    } catch (err) {
+      console.error("Failed to load File Manager items:", err);
+      setFmItems([]);
+    } finally {
+      setFmLoading(false);
     }
-    if (videoRef.current) {
-        videoRef.current.srcObject = null;
+  }, [loggedInUser?.businessId]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === "file-manager") {
+      fetchFmItems(fmCurrentPath);
     }
-  }, []);
+  }, [isOpen, activeTab, fmCurrentPath, fetchFmItems]);
 
   useEffect(() => {
     if (isOpen) {
       fetchFolders();
+      if (initialDocs.length > 0 && !(jobOrder?.isFiled || requisition?.isFiled)) {
+        setActiveTab("file-existing");
+      } else {
+        setActiveTab("upload");
+      }
     } else {
-        stopCamera();
-        setIsCameraOpen(false);
+      setIsCameraOpen(false);
+      resetState();
     }
-  }, [isOpen, fetchFolders, stopCamera]);
-
-  useEffect(() => {
-    const startCamera = async () => {
-        if (isCameraOpen) {
-            try {
-                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                    throw new Error('Camera not supported');
-                }
-                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
-                streamRef.current = stream;
-                setHasCameraPermission(true);
-                if (videoRef.current) {
-                    videoRef.current.srcObject = stream;
-                }
-            } catch (error) {
-                console.error("Camera access error:", error);
-                setHasCameraPermission(false);
-                toast({ title: "Camera Error", description: "Could not access camera. Please check permissions.", variant: 'destructive'});
-            }
-        } else {
-            stopCamera();
-        }
-    };
-    startCamera();
-  }, [isCameraOpen, stopCamera, toast, facingMode]);
-  
+  }, [isOpen, fetchFolders, initialDocs.length, jobOrder?.isFiled, requisition?.isFiled]);
 
   const resetState = () => {
-      setFiles([]);
-      setNewFolderName('');
-      setIsUploading(false);
-      setUploadProgress(0);
-      setCurrentFileIndex(0);
-      setCapturedImage(null);
-      setIsCameraOpen(false);
+    setFiles([]);
+    setNewFolderName("");
+    setIsUploading(false);
+    setUploadProgress(0);
+    setCurrentFileIndex(0);
+    setIsCameraOpen(false);
+    setSelectedFmFiles([]);
+    setFmSearchQuery("");
   };
-  
+
   const handleOpenCapture = () => {
-      setIsCameraOpen(true);
-      setCapturedImage(null);
+    setIsCameraOpen(true);
   };
 
-  const handleSnap = () => {
-    if (videoRef.current && canvasRef.current) {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        const context = canvas.getContext('2d');
-        if (context) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-            setCapturedImage(canvas.toDataURL('image/jpeg'));
-            stopCamera();
-        }
-    }
-  };
+  const finalFolderName = uploadMode === "new" ? newFolderName.trim() || "Documents" : targetFolder;
 
-  const handleUseImage = () => {
-    if (capturedImage) {
-        const file = dataURLtoFile(capturedImage, `capture-${Date.now()}.jpg`);
-        setFiles(prev => [...prev, file]);
-        setIsCameraOpen(false);
-        setCapturedImage(null);
-    }
-  };
-
-  const finalFolderName = uploadMode === 'new' ? newFolderName : targetFolder;
-
+  // 1. Upload files and file them under dedicated folder
   const handleUpload = async () => {
     if (files.length === 0 || !loggedInUser?.businessId || !basePath) {
-      toast({ variant: 'destructive', title: 'Upload Error', description: 'Please select files.' });
+      toast({ variant: "destructive", title: "Upload Error", description: "Please select files." });
       return;
     }
-    
+
     if (!finalFolderName) {
-      toast({ variant: 'destructive', title: 'Folder Not Specified', description: 'Please select or create a folder for the upload.'});
+      toast({
+        variant: "destructive",
+        title: "Folder Not Specified",
+        description: "Please select or create a folder for the upload.",
+      });
       return;
     }
 
@@ -232,166 +281,980 @@ export function DocumentUploadDialog({
       try {
         const filePath = `${fullFolderPath}/${file.name}`;
         await uploadFile(loggedInUser.businessId, fullFolderPath, file, setUploadProgress);
-        uploadedPaths.push({ path: filePath, isPrivate: false });
+        const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath).catch(() => "");
+        uploadedPaths.push({
+          path: filePath,
+          name: file.name,
+          url: publicUrl,
+          isPrivate: false,
+          source: "upload",
+        });
       } catch (error: any) {
-        toast({ variant: 'destructive', title: `Error uploading ${file.name}`, description: error.message });
+        toast({ variant: "destructive", title: `Error uploading ${file.name}`, description: error.message });
       }
     }
 
+    // Call completion callback
     onUploadComplete(uploadedPaths);
-    toast({ title: 'Upload Complete', description: `${files.length} file(s) uploaded to "${finalFolderName}".`});
-    
+
+    // Automatically mark record as Filed in Firestore if id is present
+    if (jobOrder?.id) {
+      const existing = jobOrder.requestDocuments || [];
+      const updatedDocs = [...existing, ...uploadedPaths];
+      setActiveRecordDocs(updatedDocs);
+      await updateDoc(doc(db, "job_orders", jobOrder.id), {
+        isFiled: true,
+        filedFolderPath: fullFolderPath,
+        filedAt: new Date().toISOString(),
+        requestDocuments: updatedDocs,
+      }).catch((e) => console.error("Error marking job order filed:", e));
+    } else if (requisition?.id) {
+      const existing = requisition.requestDocuments || [];
+      const updatedDocs = [...existing, ...uploadedPaths];
+      setActiveRecordDocs(updatedDocs);
+      await updateDoc(doc(db, "requests", requisition.id), {
+        isFiled: true,
+        filedFolderPath: fullFolderPath,
+        filedAt: new Date().toISOString(),
+        requestDocuments: updatedDocs,
+      }).catch((e) => console.error("Error marking requisition filed:", e));
+    } else {
+      setActiveRecordDocs((prev) => [...prev, ...uploadedPaths]);
+    }
+
+    toast({
+      title: "Uploaded & Filed Successfully!",
+      description: `${files.length} file(s) filed to "${fullFolderPath}" in File Manager.`,
+    });
+
     resetState();
-    await fetchFolders(); 
+    await fetchFolders();
+    onOpenChange(false);
   };
 
+  // 2. Link selected files from File Manager
+  const toggleSelectFmFile = (file: FileItem) => {
+    const fullFilePath = fmCurrentPath ? `${fmCurrentPath}/${file.name}` : file.name;
+    setSelectedFmFiles((prev) => {
+      const exists = prev.some((f) => f.path === fullFilePath);
+      if (exists) {
+        return prev.filter((f) => f.path !== fullFilePath);
+      } else {
+        return [
+          ...prev,
+          {
+            name: file.name,
+            path: fullFilePath,
+            size: file.metadata?.size,
+            contentType: file.metadata?.contentType,
+          },
+        ];
+      }
+    });
+  };
+
+  const handleLinkFromFM = async () => {
+    if (selectedFmFiles.length === 0 || !loggedInUser?.businessId) return;
+
+    setIsLinking(true);
+    try {
+      const linkedRefs: DocumentReference[] = await Promise.all(
+        selectedFmFiles.map(async (f) => {
+          let publicUrl = "";
+          try {
+            publicUrl = await getPublicUrl(loggedInUser.businessId, f.path);
+          } catch (e) {}
+          return {
+            path: f.path,
+            name: f.name,
+            url: publicUrl,
+            isPrivate: false,
+            source: "file-manager",
+          };
+        })
+      );
+
+      onUploadComplete(linkedRefs);
+
+      const targetPath = fmCurrentPath || "File Manager Root";
+
+      // Mark record as Fulfilled and Filed
+      if (jobOrder?.id) {
+        const existing = jobOrder.requestDocuments || [];
+        const updatedDocs = [...existing, ...linkedRefs];
+        setActiveRecordDocs(updatedDocs);
+        await updateDoc(doc(db, "job_orders", jobOrder.id), {
+          isFiled: true,
+          filedFolderPath: targetPath,
+          filedAt: new Date().toISOString(),
+          requestDocuments: updatedDocs,
+        }).catch((e) => console.error("Error updating job order filed status:", e));
+      } else if (requisition?.id) {
+        const existing = requisition.requestDocuments || [];
+        const updatedDocs = [...existing, ...linkedRefs];
+        setActiveRecordDocs(updatedDocs);
+        await updateDoc(doc(db, "requests", requisition.id), {
+          isFiled: true,
+          filedFolderPath: targetPath,
+          filedAt: new Date().toISOString(),
+          requestDocuments: updatedDocs,
+        }).catch((e) => console.error("Error updating requisition filed status:", e));
+      } else {
+        setActiveRecordDocs((prev) => [...prev, ...linkedRefs]);
+      }
+
+      toast({
+        title: "Fulfilled & Filed from File Manager!",
+        description: `Linked ${selectedFmFiles.length} file(s) from "${targetPath}". Record is now fulfilled and filed.`,
+      });
+
+      setSelectedFmFiles([]);
+      onOpenChange(false);
+    } catch (err: any) {
+      console.error("Error linking files:", err);
+      toast({
+        title: "Error Linking Files",
+        description: err.message || "Failed to link files from File Manager.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLinking(false);
+    }
+  };
+
+  // 3. Unlink / Unattach a document from this record
+  const handleUnlinkDocument = async (docToUnlink: DocumentReference | string) => {
+    const targetPath = typeof docToUnlink === "string" ? docToUnlink : docToUnlink.path;
+    const targetName =
+      typeof docToUnlink === "string"
+        ? docToUnlink.split("/").pop() || "Document"
+        : docToUnlink.name || docToUnlink.path.split("/").pop() || "Document";
+
+    setIsUnlinking(true);
+    try {
+      const updatedDocs = activeRecordDocs.filter((d) => {
+        const p = typeof d === "string" ? d : d.path;
+        return p !== targetPath;
+      });
+
+      setActiveRecordDocs(updatedDocs);
+
+      // Persist unlinking to Firestore
+      if (jobOrder?.id) {
+        const updatePayload: any = {
+          requestDocuments: updatedDocs,
+        };
+        if (updatedDocs.length === 0) {
+          updatePayload.isFiled = false;
+          updatePayload.filedFolderPath = null;
+        }
+        await updateDoc(doc(db, "job_orders", jobOrder.id), updatePayload);
+      } else if (requisition?.id) {
+        const updatePayload: any = {
+          requestDocuments: updatedDocs,
+        };
+        if (updatedDocs.length === 0) {
+          updatePayload.isFiled = false;
+          updatePayload.filedFolderPath = null;
+        }
+        await updateDoc(doc(db, "requests", requisition.id), updatePayload);
+      }
+
+      if (onUnlinkComplete) {
+        onUnlinkComplete(updatedDocs);
+      }
+
+      toast({
+        title: "Document Unlinked / Unattached",
+        description: `"${targetName}" was unlinked from this record. The original file remains in File Manager.`,
+      });
+
+      if (updatedDocs.length === 0 && activeTab === "file-existing") {
+        setActiveTab("upload");
+      }
+    } catch (err: any) {
+      console.error("Error unlinking document:", err);
+      toast({
+        variant: "destructive",
+        title: "Unlink Failed",
+        description: err.message || "Failed to unlink document.",
+      });
+    } finally {
+      setIsUnlinking(false);
+    }
+  };
+
+  // 4. Unlink ALL documents from this record
+  const handleUnlinkAllDocuments = async () => {
+    if (activeRecordDocs.length === 0) return;
+
+    setIsUnlinking(true);
+    try {
+      const updatedDocs: DocumentReference[] = [];
+      setActiveRecordDocs(updatedDocs);
+
+      if (jobOrder?.id) {
+        await updateDoc(doc(db, "job_orders", jobOrder.id), {
+          requestDocuments: [],
+          isFiled: false,
+          filedFolderPath: null,
+        });
+      } else if (requisition?.id) {
+        await updateDoc(doc(db, "requests", requisition.id), {
+          requestDocuments: [],
+          isFiled: false,
+          filedFolderPath: null,
+        });
+      }
+
+      if (onUnlinkComplete) {
+        onUnlinkComplete(updatedDocs);
+      }
+
+      toast({
+        title: "All Documents Unlinked",
+        description: "All documents were unlinked from this record. Original files remain safely in File Manager.",
+      });
+
+      setActiveTab("upload");
+    } catch (err: any) {
+      console.error("Error unlinking all documents:", err);
+      toast({
+        variant: "destructive",
+        title: "Unlink All Failed",
+        description: err.message || "Failed to unlink documents.",
+      });
+    } finally {
+      setIsUnlinking(false);
+    }
+  };
+
+  // 5. File All Existing Documents into dedicated folder
+  const handleFileExistingDocuments = async () => {
+    if (!loggedInUser?.businessId || !basePath || activeRecordDocs.length === 0) return;
+
+    setIsFilingExisting(true);
+    try {
+      const dedicatedFolder = `${basePath}/Documents`;
+      await createFolder(loggedInUser.businessId, dedicatedFolder);
+
+      if (jobOrder?.id) {
+        await updateDoc(doc(db, "job_orders", jobOrder.id), {
+          isFiled: true,
+          filedFolderPath: dedicatedFolder,
+          filedAt: new Date().toISOString(),
+        });
+      } else if (requisition?.id) {
+        await updateDoc(doc(db, "requests", requisition.id), {
+          isFiled: true,
+          filedFolderPath: dedicatedFolder,
+          filedAt: new Date().toISOString(),
+        });
+      }
+
+      toast({
+        title: "Filed Successfully!",
+        description: `All ${activeRecordDocs.length} document(s) filed into "${dedicatedFolder}" in File Manager.`,
+      });
+
+      onOpenChange(false);
+    } catch (err: any) {
+      console.error("Error filing existing documents:", err);
+      toast({
+        title: "Filing Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsFilingExisting(false);
+    }
+  };
+
+  // 6. In-App Document Preview handlers
+  const handlePreviewDoc = async (docRef: DocumentReference | string) => {
+    if (!loggedInUser?.businessId) return;
+    setIsPreviewLoading(true);
+    try {
+      const pathStr = typeof docRef === "string" ? docRef : docRef.path;
+      const nameStr =
+        (typeof docRef === "object" && docRef.name) ||
+        pathStr.split("/").pop() ||
+        "Document";
+
+      let url =
+        typeof docRef === "object" && docRef.url && docRef.url.startsWith("http")
+          ? docRef.url
+          : "";
+
+      if (!url) {
+        url = await getPublicUrl(loggedInUser.businessId, pathStr);
+      }
+
+      const ext = pathStr.split(".").pop()?.toLowerCase();
+      let fileType = "application/octet-stream";
+      if (ext === "pdf") {
+        fileType = "application/pdf";
+      } else if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"].includes(ext || "")) {
+        fileType = `image/${ext === "jpg" ? "jpeg" : ext}`;
+      } else if (["doc", "docx"].includes(ext || "")) {
+        fileType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      } else if (["xls", "xlsx"].includes(ext || "")) {
+        fileType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      }
+
+      setPreviewDoc({ url, name: nameStr, type: fileType });
+    } catch (err: any) {
+      console.error("Error previewing document:", err);
+      toast({
+        variant: "destructive",
+        title: "Error Loading Preview",
+        description: err.message || "Failed to load document preview.",
+      });
+    } finally {
+      setIsPreviewLoading(false);
+    }
+  };
+
+  const handlePreviewFmFile = async (file: FileItem) => {
+    if (!loggedInUser?.businessId) return;
+    const fullPath = fmCurrentPath ? `${fmCurrentPath}/${file.name}` : file.name;
+    await handlePreviewDoc({ path: fullPath, name: file.name });
+  };
+
+  // Filter File Manager items by search
+  const filteredFmItems = useMemo(() => {
+    if (!fmSearchQuery.trim()) return fmItems;
+    const q = fmSearchQuery.toLowerCase();
+    return fmItems.filter((i) => i.name.toLowerCase().includes(q));
+  }, [fmItems, fmSearchQuery]);
+
+  const fmFolders = useMemo(() => filteredFmItems.filter((i) => i.type === "folder"), [filteredFmItems]);
+  const fmFiles = useMemo(() => filteredFmItems.filter((i) => i.type === "file"), [filteredFmItems]);
+
+  // Breadcrumbs for File Manager navigation
+  const breadcrumbSegments = useMemo(() => {
+    if (!fmCurrentPath) return [];
+    return fmCurrentPath.split("/").filter(Boolean);
+  }, [fmCurrentPath]);
+
+  const handleNavigateBreadcrumb = (index: number) => {
+    if (index === -1) {
+      setFmCurrentPath("");
+    } else {
+      const nextPath = breadcrumbSegments.slice(0, index + 1).join("/");
+      setFmCurrentPath(nextPath);
+    }
+  };
+
+  const recordName = jobOrder
+    ? `Job Order #${jobOrder.jobOrderNumber}`
+    : requisition
+    ? `Requisition ${requisition.purchaseOrderNumber || ""}`
+    : "Record";
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => {
+    <>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
         onOpenChange(open);
         if (!open) resetState();
-    }}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{isCameraOpen ? "Capture Document" : "Upload Documents"}</DialogTitle>
-          {!isCameraOpen && <DialogDescription>
-            {`Select an existing folder or create a new one for your files.`}
-          </DialogDescription>}
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col p-0">
+        <DialogHeader className="p-6 pb-2 border-b">
+          <div className="flex items-center justify-between">
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <FolderCheck className="h-5 w-5 text-primary" />
+              Document Filing & Cloud Linking
+            </DialogTitle>
+            <Badge variant="outline" className="text-xs font-normal">
+              {recordName}
+            </Badge>
+          </div>
+          <DialogDescription className="text-xs">
+            Upload new files, capture photos, or link existing documents from File Manager to fulfill and file this record.
+          </DialogDescription>
         </DialogHeader>
 
-        {isCameraOpen ? (
-            <div className="py-4 space-y-4">
-                <div className="relative aspect-video bg-muted rounded-md overflow-hidden flex items-center justify-center">
-                    {hasCameraPermission === false && (
-                        <Alert variant="destructive">
-                            <AlertTitle>Camera Access Required</AlertTitle>
-                            <AlertDescription>Please allow camera access in your browser settings.</AlertDescription>
-                        </Alert>
-                    )}
-                    <video ref={videoRef} className={`w-full h-full object-cover ${capturedImage || hasCameraPermission === false ? 'hidden' : 'block'}`} autoPlay playsInline muted />
-                    <div className={cn("absolute border-2 border-dashed border-white/50 pointer-events-none", frameOrientation === 'landscape' ? 'w-[90%] h-[60%]' : 'h-[90%] w-[60%]' )} />
-                    <canvas ref={canvasRef} className="hidden" />
-                    {capturedImage && <img src={capturedImage} alt="Captured" className="w-full h-full object-contain" />}
-                    <div className="absolute top-2 right-2 flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => setFrameOrientation(p => p === 'landscape' ? 'portrait' : 'landscape')}>
-                            {frameOrientation === 'landscape' ? 'Portrait' : 'Landscape'}
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-9 w-9"
-                            onClick={() => setFacingMode(prev => prev === 'user' ? 'environment' : 'user')}
-                        >
-                            <RefreshCcw className="h-4 w-4" />
-                        </Button>
-                    </div>
+        <CameraCaptureDialog
+          open={isCameraOpen}
+          onOpenChange={setIsCameraOpen}
+          title="Document Scanner"
+          description="Position your document within the A4 frame to scan."
+          defaultOrientation="portrait"
+          onCapture={(file) => setFiles((prev) => [...prev, file])}
+        />
+
+        <div className="flex-1 overflow-y-auto p-6 pt-4 space-y-4">
+            <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as any)} className="w-full">
+              <TabsList className="grid grid-cols-2 md:grid-cols-3 w-full mb-4">
+                <TabsTrigger value="upload" className="text-xs gap-1.5">
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Upload & File
+                </TabsTrigger>
+                <TabsTrigger value="file-manager" className="text-xs gap-1.5">
+                  <Folder className="h-3.5 w-3.5" />
+                  Link from File Manager
+                </TabsTrigger>
+                {activeRecordDocs.length > 0 && (
+                  <TabsTrigger value="file-existing" className="text-xs gap-1.5">
+                    <Paperclip className="h-3.5 w-3.5" />
+                    Attached Documents ({activeRecordDocs.length})
+                  </TabsTrigger>
+                )}
+              </TabsList>
+
+              {/* ========================================================= */}
+              {/* TAB 1: UPLOAD & FILE DIRECTLY INTO DEDICATED CLOUD FOLDER */}
+              {/* ========================================================= */}
+              <TabsContent value="upload" className="space-y-4 focus-visible:outline-none">
+                <div className="p-3 bg-muted/40 rounded-lg border text-xs space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5 text-foreground">
+                    <FolderOpen className="h-4 w-4 text-primary" />
+                    Filing Destination in File Manager:
+                  </p>
+                  <p className="font-mono text-muted-foreground text-[11px] truncate">
+                    {basePath}/{finalFolderName || "Documents"}
+                  </p>
                 </div>
-                 <div className="flex justify-center gap-4">
-                    {!capturedImage ? (
-                        <Button onClick={handleSnap} size="lg" className="rounded-full h-16 w-16 p-0" disabled={hasCameraPermission === false}><Camera className="h-8 w-8" /></Button>
-                    ) : (
-                        <>
-                            <Button onClick={() => setCapturedImage(null)} variant="secondary"><RefreshCcw className="mr-2 h-4 w-4" /> Retake</Button>
-                            <Button onClick={handleUseImage}>Use Image</Button>
-                        </>
-                    )}
-                </div>
-            </div>
-        ) : (
-            <div className="grid gap-6 py-4">
-                <RadioGroup value={uploadMode} onValueChange={(value) => setUploadMode(value as 'existing' | 'new')}>
+
+                <RadioGroup
+                  value={uploadMode}
+                  onValueChange={(value) => setUploadMode(value as "existing" | "new")}
+                  className="space-y-3"
+                >
                   {existingFolders.length > 0 && (
-                    <div className="space-y-3">
+                    <div className="space-y-2">
                       <div className="flex items-center space-x-2">
                         <RadioGroupItem value="existing" id="existing" />
-                        <Label htmlFor="existing">Upload to Existing Folder</Label>
+                        <Label htmlFor="existing" className="text-xs font-semibold">
+                          Upload to Existing Subfolder
+                        </Label>
                       </div>
-                      {uploadMode === 'existing' && (
+                      {uploadMode === "existing" && (
                         <div className="pl-6">
                           <ScrollArea className="h-24 rounded-md border p-2">
-                            {isLoadingFolders ? <p className="text-sm text-muted-foreground">Loading folders...</p> :
-                              existingFolders.map(folder => (
-                              <div key={folder.name} className="flex items-center p-1">
-                                <input
-                                  type="radio"
-                                  id={`folder-${folder.name}`}
-                                  name="folder-selection"
-                                  value={folder.name}
-                                  checked={targetFolder === folder.name}
-                                  onChange={(e) => setTargetFolder(e.target.value)}
-                                  className="mr-2"
-                                />
-                                <Label htmlFor={`folder-${folder.name}`} className="font-normal">{folder.name}</Label>
-                              </div>
-                            ))}
+                            {isLoadingFolders ? (
+                              <p className="text-xs text-muted-foreground">Loading folders...</p>
+                            ) : (
+                              existingFolders.map((folder) => (
+                                <div key={folder.name} className="flex items-center p-1">
+                                  <input
+                                    type="radio"
+                                    id={`folder-${folder.name}`}
+                                    name="folder-selection"
+                                    value={folder.name}
+                                    checked={targetFolder === folder.name}
+                                    onChange={(e) => setTargetFolder(e.target.value)}
+                                    className="mr-2"
+                                  />
+                                  <Label htmlFor={`folder-${folder.name}`} className="font-normal text-xs">
+                                    {folder.name}
+                                  </Label>
+                                </div>
+                              ))
+                            )}
                           </ScrollArea>
                         </div>
                       )}
                     </div>
                   )}
 
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     <div className="flex items-center space-x-2">
                       <RadioGroupItem value="new" id="new" />
-                      <Label htmlFor="new">Create New Folder</Label>
+                      <Label htmlFor="new" className="text-xs font-semibold">
+                        Create New Subfolder
+                      </Label>
                     </div>
-                    {uploadMode === 'new' && (
+                    {uploadMode === "new" && (
                       <div className="pl-6">
                         <Input
-                            id="folder-name"
-                            value={newFolderName}
-                            onChange={(e) => setNewFolderName(e.target.value)}
-                            placeholder="e.g., Invoices, Drawings"
+                          id="folder-name"
+                          value={newFolderName}
+                          onChange={(e) => setNewFolderName(e.target.value)}
+                          placeholder="e.g., Invoices, Waybills, Drawings"
+                          className="h-8 text-xs"
                         />
                       </div>
                     )}
                   </div>
                 </RadioGroup>
-              
-              <div className="space-y-2">
-                <Label htmlFor="file-upload">Files</Label>
-                <Input
-                  id="file-upload"
-                  type="file"
-                  multiple
-                  onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                />
-              </div>
-              {files.length > 0 && (
-                <div className="space-y-2 text-sm text-muted-foreground">
-                    <p>Selected files:</p>
-                    <ul className="list-disc pl-5">
-                        {files.map(file => <li key={file.name} className="truncate">{file.name}</li>)}
-                    </ul>
+
+                <div className="space-y-2 pt-2 border-t">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="file-upload" className="text-xs font-semibold">
+                      Select Files from Device
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs gap-1"
+                      onClick={handleOpenCapture}
+                      disabled={isUploading}
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Snap Photo
+                    </Button>
+                  </div>
+                  <Input
+                    id="file-upload"
+                    type="file"
+                    multiple
+                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                    className="text-xs"
+                  />
                 </div>
-              )}
-              {isUploading && files.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-sm text-muted-foreground">
-                    Uploading file {currentFileIndex + 1} of {files.length}: "{files[currentFileIndex].name}"
+
+                {files.length > 0 && (
+                  <div className="space-y-1.5 text-xs text-muted-foreground bg-muted/20 p-2.5 rounded border">
+                    <p className="font-semibold text-foreground">Selected ({files.length}):</p>
+                    <ul className="list-disc pl-5 space-y-0.5">
+                      {files.map((file) => (
+                        <li key={file.name} className="truncate">
+                          {file.name} ({(file.size / 1024).toFixed(1)} KB)
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {isUploading && files.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Uploading & Filing file {currentFileIndex + 1} of {files.length}: &quot;{files[currentFileIndex].name}&quot;
+                    </p>
+                    <Progress value={uploadProgress} />
+                  </div>
+                )}
+
+                <div className="pt-2 flex justify-end gap-2 border-t">
+                  <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                    Close
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={handleUpload}
+                    disabled={files.length === 0 || !finalFolderName || isUploading}
+                    className="gap-1.5"
+                  >
+                    {isUploading ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Uploading & Filing...
+                      </>
+                    ) : (
+                      <>
+                        <UploadCloud className="h-3.5 w-3.5" />
+                        Upload & File ({files.length})
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </TabsContent>
+
+              {/* ========================================================= */}
+              {/* TAB 2: LINK ALREADY UPLOADED FILES FROM FILE MANAGER      */}
+              {/* ========================================================= */}
+              <TabsContent value="file-manager" className="space-y-4 focus-visible:outline-none">
+                <div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-lg text-xs space-y-1">
+                  <p className="font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+                    <FolderCheck className="h-4 w-4" />
+                    Link Cloud Files to Fulfill & File Record
                   </p>
-                  <Progress value={uploadProgress} />
+                  <p className="text-muted-foreground text-[11px]">
+                    Browse folders in File Manager. Select any previously uploaded waybill, receipt, or drawing to attach and fulfill this record.
+                  </p>
+                </div>
+
+                {/* Breadcrumbs & Search */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    {/* Breadcrumbs */}
+                    <div className="flex items-center gap-1 text-xs overflow-x-auto py-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs gap-1"
+                        onClick={() => handleNavigateBreadcrumb(-1)}
+                      >
+                        <Home className="h-3.5 w-3.5" />
+                        <span>Root</span>
+                      </Button>
+                      {breadcrumbSegments.map((segment, idx) => (
+                        <div key={idx} className="flex items-center gap-1">
+                          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs truncate max-w-[120px]"
+                            onClick={() => handleNavigateBreadcrumb(idx)}
+                          >
+                            {segment}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Quick Search */}
+                    <div className="relative w-48 shrink-0">
+                      <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                      <Input
+                        placeholder="Search folder..."
+                        value={fmSearchQuery}
+                        onChange={(e) => setFmSearchQuery(e.target.value)}
+                        className="h-8 pl-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items Browser */}
+                <ScrollArea className="h-64 rounded-md border p-2">
+                  {fmLoading ? (
+                    <div className="flex flex-col items-center justify-center h-48 text-muted-foreground gap-2">
+                      <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                      <p className="text-xs">Browsing File Manager...</p>
+                    </div>
+                  ) : filteredFmItems.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center h-48 text-muted-foreground gap-1">
+                      <FolderOpen className="h-8 w-8 opacity-40 mb-1" />
+                      <p className="text-xs font-semibold">Folder is empty</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {fmSearchQuery ? "No files match your search." : "No files or subfolders found here."}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {/* Subfolders */}
+                      {fmFolders.map((folder) => (
+                        <button
+                          key={folder.name}
+                          type="button"
+                          onClick={() => {
+                            const next = fmCurrentPath ? `${fmCurrentPath}/${folder.name}` : folder.name;
+                            setFmCurrentPath(next);
+                          }}
+                          className="w-full flex items-center justify-between p-2 rounded hover:bg-muted/60 text-xs transition-colors group text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Folder className="h-4 w-4 text-amber-500 fill-amber-500/20" />
+                            <span className="font-semibold text-foreground group-hover:text-primary">{folder.name}</span>
+                          </div>
+                          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                        </button>
+                      ))}
+
+                      {/* Files with Checkbox & Unlink if already linked */}
+                      {fmFiles.map((file) => {
+                        const fullPath = fmCurrentPath ? `${fmCurrentPath}/${file.name}` : file.name;
+                        const isSelected = selectedFmFiles.some((f) => f.path === fullPath);
+                        const isAlreadyLinked = activeRecordDocs.some(
+                          (d) => (typeof d === "string" ? d : d.path) === fullPath
+                        );
+
+                        return (
+                          <div
+                            key={file.name}
+                            onClick={() => {
+                              if (!isAlreadyLinked) {
+                                toggleSelectFmFile(file);
+                              }
+                            }}
+                            className={cn(
+                              "flex items-center justify-between p-2 rounded text-xs transition-colors cursor-pointer border",
+                              isAlreadyLinked
+                                ? "bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800"
+                                : isSelected
+                                ? "bg-primary/10 border-primary/30"
+                                : "hover:bg-muted/50 border-transparent"
+                            )}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              {!isAlreadyLinked ? (
+                                <Checkbox
+                                  checked={isSelected}
+                                  onCheckedChange={() => toggleSelectFmFile(file)}
+                                  onClick={(e) => e.stopPropagation()}
+                                />
+                              ) : (
+                                <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+                              )}
+                              <FileIcon item={file} className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              <span className="truncate font-medium">{file.name}</span>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 pl-2">
+                              <span className="text-[10px] text-muted-foreground">
+                                {file.metadata?.size ? formatBytes(file.metadata.size) : "—"}
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground gap-1"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlePreviewFmFile(file);
+                                }}
+                                title="Preview file within application"
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span className="hidden sm:inline">Preview</span>
+                              </Button>
+                              {isAlreadyLinked ? (
+                                <div className="flex items-center gap-1.5">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-emerald-100/60 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                  >
+                                    Linked
+                                  </Badge>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/10 gap-1"
+                                    disabled={isUnlinking}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleUnlinkDocument(fullPath);
+                                    }}
+                                    title="Unlink / unattach this file from this record"
+                                  >
+                                    <Unlink className="h-3 w-3" />
+                                    <span className="hidden sm:inline">Unlink</span>
+                                  </Button>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </ScrollArea>
+
+                <div className="flex items-center justify-between pt-2 border-t text-xs">
+                  <span className="text-muted-foreground">
+                    {selectedFmFiles.length} file{selectedFmFiles.length === 1 ? "" : "s"} selected
+                  </span>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={handleLinkFromFM}
+                      disabled={selectedFmFiles.length === 0 || isLinking}
+                      className="gap-1.5"
+                    >
+                      {isLinking ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Linking...
+                        </>
+                      ) : (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          Link & Fulfill Record ({selectedFmFiles.length})
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </TabsContent>
+
+              {/* ========================================================= */}
+              {/* TAB 3: ATTACHED DOCUMENTS & FILE TO CLOUD FOLDER          */}
+              {/* ========================================================= */}
+              {activeRecordDocs.length > 0 && (
+                <TabsContent value="file-existing" className="space-y-4 focus-visible:outline-none">
+                  <div className="p-3 bg-muted/40 rounded-lg border text-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-foreground flex items-center gap-1.5">
+                        <Paperclip className="h-4 w-4 text-primary" />
+                        Attached Documents ({activeRecordDocs.length}):
+                      </p>
+                      {activeRecordDocs.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 text-xs text-destructive hover:bg-destructive/10 gap-1 px-1.5"
+                          onClick={handleUnlinkAllDocuments}
+                          disabled={isUnlinking}
+                          title="Unlink all documents from this record (files remain in File Manager)"
+                        >
+                          <Unlink className="h-3 w-3" />
+                          Unlink All
+                        </Button>
+                      )}
+                    </div>
+                    <p className="text-muted-foreground text-[11px]">
+                      These documents are currently attached to this record. You can unlink/unattach individual files or file them all into a dedicated folder in File Manager.
+                    </p>
+                  </div>
+
+                  <ScrollArea className="h-48 rounded-md border p-2">
+                    <div className="space-y-1.5">
+                      {activeRecordDocs.map((doc, idx) => {
+                        const pathStr = typeof doc === "string" ? doc : doc.path;
+                        const nameStr =
+                          (typeof doc === "object" && doc.name) || pathStr.split("/").pop() || "Document";
+                        const docUrl = typeof doc === "object" ? doc.url : "";
+
+                        return (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between gap-2 p-2 bg-muted/20 hover:bg-muted/40 rounded text-xs transition-colors border border-transparent hover:border-muted"
+                          >
+                            <div
+                              className="flex items-center gap-2 truncate flex-1 min-w-0 cursor-pointer group"
+                              onClick={() => handlePreviewDoc(doc)}
+                              title="Click to preview document in application"
+                            >
+                              <Paperclip className="h-3.5 w-3.5 text-primary shrink-0 group-hover:scale-110 transition-transform" />
+                              <span className="truncate font-medium text-foreground group-hover:text-primary group-hover:underline">
+                                {nameStr}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Badge variant="outline" className="text-[10px] bg-background">
+                                Attached
+                              </Badge>
+
+                              {/* IN-APP PREVIEW BUTTON */}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-1.5 text-xs text-primary hover:bg-primary/10 gap-1"
+                                onClick={() => handlePreviewDoc(doc)}
+                                disabled={isPreviewLoading}
+                                title="Preview document within web application"
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span>Preview</span>
+                              </Button>
+
+                              {/* UNLINK / UNATTACH BUTTON */}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-xs text-destructive border-destructive/25 hover:bg-destructive/10 hover:text-destructive gap-1"
+                                onClick={() => handleUnlinkDocument(doc)}
+                                disabled={isUnlinking}
+                                title="Unlink / unattach this file from this record (the file will remain safely in File Manager)"
+                              >
+                                <Unlink className="h-3 w-3" />
+                                <span>Unlink</span>
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </ScrollArea>
+
+                  <div className="p-3 bg-background rounded-md border text-xs space-y-2">
+                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      Filing Target Folder in File Manager
+                    </Label>
+                    <div className="p-2 bg-muted/30 rounded border font-mono text-[11px] truncate">
+                      {basePath}/Documents
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t">
+                    <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                      Close
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={handleFileExistingDocuments}
+                      disabled={isFilingExisting}
+                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                    >
+                      {isFilingExisting ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Filing...
+                        </>
+                      ) : (
+                        <>
+                          <FolderCheck className="h-3.5 w-3.5" />
+                          File All Documents to Cloud Folder
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </TabsContent>
+              )}
+            </Tabs>
+          </div>
+      </DialogContent>
+    </Dialog>
+
+    {/* In-App Document Preview Modal */}
+    <Dialog open={!!previewDoc} onOpenChange={(open) => !open && setPreviewDoc(null)}>
+      <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[70]">
+        {previewDoc && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="truncate">{previewDoc.name}</DialogTitle>
+              <DialogDescription>Document Preview</DialogDescription>
+            </DialogHeader>
+            <div className="mt-4 flex-1 overflow-auto flex items-center justify-center p-2 bg-muted/20 rounded-md">
+              {previewDoc.type.startsWith("image/") ? (
+                <img
+                  src={previewDoc.url}
+                  alt={previewDoc.name}
+                  className="max-w-full max-h-[75vh] object-contain rounded shadow-xs"
+                />
+              ) : previewDoc.type === "application/pdf" ? (
+                <iframe
+                  src={previewDoc.url}
+                  className="w-full h-full min-h-[70vh] border-0 rounded"
+                  title={previewDoc.name}
+                />
+              ) : previewDoc.type.includes("officedocument") || previewDoc.type.includes("msword") || previewDoc.type.includes("msexcel") ? (
+                <iframe
+                  src={`https://docs.google.com/gview?url=${encodeURIComponent(previewDoc.url)}&embedded=true`}
+                  className="w-full h-full min-h-[70vh] border-0 rounded"
+                  title={previewDoc.name}
+                />
+              ) : (
+                <div className="text-center p-6 space-y-3">
+                  <p className="text-sm font-semibold">Preview not directly available for this format.</p>
+                  <Button asChild size="sm">
+                    <a href={previewDoc.url} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="mr-2 h-4 w-4" /> Open in New Tab
+                    </a>
+                  </Button>
                 </div>
               )}
             </div>
+            <DialogFooter className="mt-4 flex justify-between items-center">
+              <Button variant="outline" size="sm" asChild>
+                <a href={previewDoc.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open in New Tab
+                </a>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setPreviewDoc(null)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </>
         )}
-        
-        <DialogFooter>
-            {isCameraOpen ? (
-                <Button variant="outline" onClick={() => setIsCameraOpen(false)}>Back to Upload</Button>
-            ) : (
-                <>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-                    <Button variant="secondary" onClick={handleOpenCapture} disabled={isUploading}>
-                        <Camera className="mr-2 h-4 w-4" /> Quick Capture
-                    </Button>
-                    <Button onClick={handleUpload} disabled={files.length === 0 || !finalFolderName || isUploading}>
-                        {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                        Upload
-                    </Button>
-                </>
-            )}
-        </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

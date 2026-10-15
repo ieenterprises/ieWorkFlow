@@ -68,7 +68,8 @@ export default function WorkPerformancePage() {
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
 
   const performanceData = useMemo(() => {
-    if (!tasks.length || !users.length) return { kpis: {}, chartData: [], completedTasks: [], pieData: [], treemapData: [] };
+    const defaultKpis = { totalCompleted: 0, avgCompletionTime: 0, onTimeRate: 0, totalOverdue: 0 };
+    if (!tasks.length || !users.length) return { kpis: defaultKpis, chartData: [], completedTasks: [], pieData: [], treemapData: [] };
 
     const filteredTasks = selectedUserId === 'all'
       ? tasks
