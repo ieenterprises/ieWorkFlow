@@ -317,8 +317,18 @@ export default function AccountingPage() {
             const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
             if (category?.type === 'Cost of Sales (for Income Statement)') return true;
             if (category?.type === 'Operating Expense (for Income Statement)') return false;
-            const isJobOrderDirect = req.requestAssociation === 'JOB_ORDER' || (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL' && req.jobOrderId !== 'FROM_STOCK');
-            return Boolean(isJobOrderDirect);
+
+            // Must be linked to an actual existing customer Job Order in the system
+            const hasValidJobOrder = Boolean(
+                req.jobOrderId && 
+                req.jobOrderId !== 'GENERAL_EXPENSE' && 
+                req.jobOrderId !== 'GENERAL' && 
+                req.jobOrderId !== 'FOR_STOCK' && 
+                req.jobOrderId !== 'FROM_STOCK' &&
+                jobOrders.some(jo => jo.id === req.jobOrderId)
+            );
+
+            return hasValidJobOrder;
         };
 
         const isOperatingExpenseRequest = (req: any) => {
