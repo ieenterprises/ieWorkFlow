@@ -73,6 +73,7 @@ export default function AccountingPage() {
         jobOrders, 
         requests, 
         inventory, 
+        inventoryCategories,
         currency, 
         expenseCategories, 
         addRequest, 
@@ -537,15 +538,53 @@ export default function AccountingPage() {
                 date: req.date,
             }));
             
-        const capexData = allRequests
-            .filter(req => isCapexRequest(req) && !(req as any).saleDetails)
-            .map(req => {
-                const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
+        const nonCurrentCategoryIds = new Set(
+            (inventoryCategories || [])
+                .filter(c => {
+                    const n = (c.name || '').trim().toLowerCase();
+                    return n.includes('non-current') || n.includes('fixed asset') || n.includes('company asset');
+                })
+                .map(c => c.id)
+        );
+
+        const capexRequests = allRequests.filter(req => isCapexRequest(req) && !(req as any).saleDetails);
+        const capexAssetNames = new Set(
+            capexRequests
+                .flatMap(req => [
+                    req.description?.trim().toLowerCase(),
+                    ...(req.items || []).map((it: any) => it.name?.trim().toLowerCase())
+                ])
+                .filter(Boolean) as string[]
+        );
+
+        const capexFromRequests = capexRequests.map(req => {
+            const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
+            return {
+                cost: req.totalCost, netBookValue: req.totalCost - accumulatedDepreciation,
+                category: req.expenseCategoryName || 'Non-Current Assets', description: req.description, date: req.date,
+            };
+        });
+
+        const standaloneFixedAssetsFromInventory = inventory
+            .filter(item => {
+                const isExplicitAsset = Boolean(item.isNonCurrentAsset) || (item.inventoryCategoryId && nonCurrentCategoryIds.has(item.inventoryCategoryId));
+                if (!isExplicitAsset) return false;
+                const lowerName = (item.name || '').trim().toLowerCase();
+                if (lowerName && capexAssetNames.has(lowerName)) return false;
+                return (item.price || 0) * (item.quantity || 1) > 0;
+            })
+            .map(item => {
+                const totalVal = (item.price || 0) * (item.quantity || 1);
                 return {
-                    cost: req.totalCost, netBookValue: req.totalCost - accumulatedDepreciation,
-                    category: req.expenseCategoryName || 'Uncategorized Assets', description: req.description, date: req.date,
+                    cost: totalVal,
+                    netBookValue: totalVal,
+                    category: 'Non-Current Assets',
+                    description: item.name,
+                    date: item.createdAt || new Date().toISOString(),
                 };
             });
+
+        const capexData = [...capexFromRequests, ...standaloneFixedAssetsFromInventory];
             
         const nonCurrentAssetsByCategory: Record<string, {total: number, items: any[]}> = capexData.reduce((acc, asset) => {
             const key = `${asset.category}`;
@@ -574,7 +613,15 @@ export default function AccountingPage() {
         }).filter(item => item.balanceDue > 0);
         const accountsReceivable = accountsReceivableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
 
-        const inventoryDetails = inventory.map(item => ({ ...item, totalValue: item.price * item.quantity }));
+        const storeInventoryOnly = inventory.filter(item => {
+            if (item.isNonCurrentAsset === true) return false;
+            if (item.inventoryCategoryId && nonCurrentCategoryIds.has(item.inventoryCategoryId)) return false;
+            if (item.isNonCurrentAsset === false) return true;
+            if (item.name && capexAssetNames.has(item.name.trim().toLowerCase())) return false;
+            return true;
+        });
+
+        const inventoryDetails = storeInventoryOnly.map(item => ({ ...item, totalValue: item.price * item.quantity }));
         const inventoryValue = inventoryDetails.reduce((acc, item) => acc + item.totalValue, 0);
         
         const currentAssets = cashAndBank + accountsReceivable + inventoryValue;
@@ -772,7 +819,7 @@ export default function AccountingPage() {
             cashFlowData, manualAssetItems, fixedAssetsData
         };
 
-    }, [jobOrders, requests, inventory, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualInterestExpense, manualDividends]);
+    }, [jobOrders, requests, inventory, inventoryCategories, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualInterestExpense, manualDividends]);
     
     const currencyFormatter = (amount: number) => {
         try {

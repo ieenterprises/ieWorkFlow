@@ -337,6 +337,8 @@ export type InventoryItem = {
     type?: 'Raw Material' | 'Finished Good';
     invoicePath?: string | null;
     createdAt?: string;
+    isNonCurrentAsset?: boolean;
+    assetRequestId?: string | null;
 }
 
 export type RequestItem = {

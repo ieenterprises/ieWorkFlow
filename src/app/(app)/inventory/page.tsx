@@ -110,6 +110,8 @@ const InventoryTable = ({
     onPreviewImage,
     onPreview,
     onGenerateRestock,
+    onToggleAssetType,
+    isFixedAssetView,
     isOutOfStock 
 }: { 
     items: InventoryItem[], 
@@ -124,6 +126,8 @@ const InventoryTable = ({
     onPreviewImage: (item: InventoryItem) => void,
     onPreview: (item: InventoryItem) => void,
     onGenerateRestock?: (item: InventoryItem) => void,
+    onToggleAssetType?: (item: InventoryItem) => void,
+    isFixedAssetView?: boolean,
     isOutOfStock?: boolean;
 }) => {
     
@@ -171,7 +175,16 @@ const InventoryTable = ({
                             <AvatarFallback>{item.name.charAt(0)}</AvatarFallback>
                         </Avatar>
                     </TableCell>
-                    <TableCell className="font-medium">{item.name}</TableCell>
+                    <TableCell className="font-medium">
+                        <div className="flex items-center gap-2">
+                            <span>{item.name}</span>
+                            {isFixedAssetView && (
+                                <Badge variant="secondary" className="text-[10px] bg-indigo-100 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200">
+                                    Fixed Asset
+                                </Badge>
+                            )}
+                        </div>
+                    </TableCell>
                     <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
                     <TableCell className="text-right">
                         {item.quantity < 0 ? (
@@ -209,14 +222,22 @@ const InventoryTable = ({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                        <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> Add Stock</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}><PackagePlus className="mr-2 h-4 w-4" /> {isFixedAssetView ? 'Add Units' : 'Add Stock'}</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onEdit(item, 'edit')}><Edit className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
-                        {onGenerateRestock && (
+                        {onToggleAssetType && (
+                            <DropdownMenuItem onClick={() => onToggleAssetType(item)}>
+                                <Warehouse className="mr-2 h-4 w-4 text-indigo-600" />
+                                {isFixedAssetView ? "Move to Store Stock (Current Asset)" : "Move to Fixed Assets (Non-Current)"}
+                            </DropdownMenuItem>
+                        )}
+                        {onGenerateRestock && !isFixedAssetView && (
                             <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
                                 <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
                             </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
+                        {!isFixedAssetView && (
+                            <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
+                        )}
                         <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onPreview(item)}>
                             <Eye className="mr-2 h-4 w-4" /> Preview Item
@@ -229,7 +250,7 @@ const InventoryTable = ({
                 </TableRow>
                 ))
             ) : (
-                <TableRow><TableCell colSpan={8} className="h-24 text-center">No items in this category.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="h-24 text-center">{isFixedAssetView ? 'No company fixed assets found.' : 'No items in this category.'}</TableCell></TableRow>
             )}
             </TableBody>
         </Table>
@@ -250,6 +271,8 @@ const InventoryGrid = ({
     onPreviewImage,
     onPreview,
     onGenerateRestock,
+    onToggleAssetType,
+    isFixedAssetView,
     isOutOfStock 
 }: { 
     items: InventoryItem[], 
@@ -265,6 +288,8 @@ const InventoryGrid = ({
     onPreviewImage: (item: InventoryItem) => void,
     onPreview: (item: InventoryItem) => void,
     onGenerateRestock?: (item: InventoryItem) => void,
+    onToggleAssetType?: (item: InventoryItem) => void,
+    isFixedAssetView?: boolean,
     isOutOfStock?: boolean;
 }) => {
     const isAllSelected = items.length > 0 && items.every(item => selectedItems.has(item.id));
@@ -480,19 +505,27 @@ const InventoryGrid = ({
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuLabel>Actions</DropdownMenuLabel>
                                         <DropdownMenuItem onClick={() => onEdit(item, 'add-stock')}>
-                                            <PackagePlus className="mr-2 h-4 w-4" /> Add Stock
+                                            <PackagePlus className="mr-2 h-4 w-4" /> {isFixedAssetView ? 'Add Units' : 'Add Stock'}
                                         </DropdownMenuItem>
                                         <DropdownMenuItem onClick={() => onEdit(item, 'edit')}>
                                             <Edit className="mr-2 h-4 w-4" /> Edit
                                         </DropdownMenuItem>
-                                        {onGenerateRestock && (
+                                        {onToggleAssetType && (
+                                            <DropdownMenuItem onClick={() => onToggleAssetType(item)}>
+                                                <Warehouse className="mr-2 h-4 w-4 text-indigo-600" />
+                                                {isFixedAssetView ? "Move to Store Stock (Current Asset)" : "Move to Fixed Assets (Non-Current)"}
+                                            </DropdownMenuItem>
+                                        )}
+                                        {onGenerateRestock && !isFixedAssetView && (
                                             <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
                                                 <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
                                             </DropdownMenuItem>
                                         )}
-                                        <DropdownMenuItem onClick={() => onMove(item)}>
-                                            <Package className="mr-2 h-4 w-4" /> Move Category
-                                        </DropdownMenuItem>
+                                        {!isFixedAssetView && (
+                                            <DropdownMenuItem onClick={() => onMove(item)}>
+                                                <Package className="mr-2 h-4 w-4" /> Move Category
+                                            </DropdownMenuItem>
+                                        )}
                                         <DropdownMenuItem onClick={() => onMoveToRequisition(item)}>
                                             <Send className="mr-2 h-4 w-4"/> Move to Requisition
                                         </DropdownMenuItem>
@@ -723,11 +756,85 @@ export default function InventoryPage() {
   };
 
 
+  const [inventorySection, setInventorySection] = useState<'store-stock' | 'fixed-assets'>('store-stock');
+
+  const nonCurrentCategoryIds = useMemo(() => {
+    return new Set(
+      inventoryCategories
+        .filter(c => {
+          const n = (c.name || '').trim().toLowerCase();
+          return n.includes('non-current') || n.includes('fixed asset') || n.includes('company asset');
+        })
+        .map(c => c.id)
+    );
+  }, [inventoryCategories]);
+
+  const storeCategories = useMemo(() => {
+    const filtered = inventoryCategories.filter(c => !nonCurrentCategoryIds.has(c.id));
+    return filtered.length > 0 ? filtered : inventoryCategories;
+  }, [inventoryCategories, nonCurrentCategoryIds]);
+
+  const capexRequests = useMemo(() => {
+    return requests.filter(req => {
+      if (req.status === 'Rejected') return false;
+      if (req.expenditureType === 'CAPEX' || req.expenseCategoryId === 'MANUAL_ASSET') return true;
+      const cat = expenseCategories.find(c => c.id === req.expenseCategoryId);
+      return cat?.type === 'Non-Current Asset (for Balance Sheet)';
+    });
+  }, [requests, expenseCategories]);
+
+  const capexAssetNames = useMemo(() => {
+    return new Set(
+      capexRequests
+        .flatMap(req => [
+          req.description?.trim().toLowerCase(),
+          ...(req.items || []).map(it => it.name?.trim().toLowerCase())
+        ])
+        .filter(Boolean) as string[]
+    );
+  }, [capexRequests]);
+
+  const isFixedAssetInventoryItem = useCallback((item: InventoryItem) => {
+    if (item.isNonCurrentAsset === true) return true;
+    if (item.inventoryCategoryId && nonCurrentCategoryIds.has(item.inventoryCategoryId)) return true;
+    if (item.isNonCurrentAsset === false) return false;
+    if (item.name && capexAssetNames.has(item.name.trim().toLowerCase())) return true;
+    return false;
+  }, [nonCurrentCategoryIds, capexAssetNames]);
+
+  const storeInventory = useMemo(() => inventory.filter(item => !isFixedAssetInventoryItem(item)), [inventory, isFixedAssetInventoryItem]);
+  const fixedAssetsInventory = useMemo(() => inventory.filter(item => isFixedAssetInventoryItem(item)), [inventory, isFixedAssetInventoryItem]);
+
+  const filteredFixedAssetsItems = useMemo(() => {
+    return fixedAssetsInventory.filter(item =>
+      !searchTerm || item.name.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  }, [fixedAssetsInventory, searchTerm]);
+
+  // Identify any CAPEX requests in Asset Register that are not yet in fixedAssetsInventory
+  const unsyncedCapexRequests = useMemo(() => {
+    const existingNames = new Set(fixedAssetsInventory.map(i => (i.name || '').trim().toLowerCase()));
+    return capexRequests.filter(req => {
+      const itemName = (req.items?.[0]?.name || req.description || '').trim().toLowerCase();
+      return itemName && !existingNames.has(itemName);
+    });
+  }, [capexRequests, fixedAssetsInventory]);
+
+  // Identify 0-price duplicate items where another item with the same name has price > 0
+  const zeroPriceDuplicateIds = useMemo(() => {
+    const pricedNames = new Set(
+      inventory.filter(i => (i.price || 0) > 0).map(i => (i.name || '').trim().toLowerCase())
+    );
+    return inventory
+      .filter(i => (i.price || 0) === 0 && pricedNames.has((i.name || '').trim().toLowerCase()))
+      .map(i => i.id);
+  }, [inventory]);
+
   useEffect(() => {
-    if (inventoryCategories.length > 0 && !activeTab) {
-      setActiveTab(inventoryCategories[0].id);
+    if (storeCategories.length > 0 && (!activeTab || nonCurrentCategoryIds.has(activeTab))) {
+      setActiveTab(storeCategories[0].id);
     }
-  }, [inventoryCategories, activeTab]);
+  }, [storeCategories, activeTab, nonCurrentCategoryIds]);
 
   useEffect(() => {
       if (editingItem) {
@@ -754,9 +861,109 @@ export default function InventoryPage() {
       });
   }, [requests]);
 
-  const inStockItems = useMemo(() => inventory.filter(item => item.quantity > 0), [inventory]);
-  const outOfStockItems = useMemo(() => inventory.filter(item => item.quantity <= 0), [inventory]);
-  const deficitItems = useMemo(() => inventory.filter(item => item.quantity < 0), [inventory]);
+  const inStockItems = useMemo(() => storeInventory.filter(item => item.quantity > 0), [storeInventory]);
+  const outOfStockItems = useMemo(() => storeInventory.filter(item => item.quantity <= 0), [storeInventory]);
+  const deficitItems = useMemo(() => storeInventory.filter(item => item.quantity < 0), [storeInventory]);
+
+  const ensureNonCurrentCategoryId = async (): Promise<string> => {
+    const existing = inventoryCategories.find(c => {
+      const n = (c.name || '').trim().toLowerCase();
+      return n === 'non-current assets' || n === 'fixed assets';
+    });
+    if (existing) return existing.id;
+    const newRef = await addDoc(collection(db, 'inventory_categories'), {
+      name: 'Non-Current Assets',
+      businessId: loggedInUser!.businessId,
+    });
+    return newRef.id;
+  };
+
+  const handleToggleFixedAsset = async (item: InventoryItem) => {
+    if (!canManageInventory || !loggedInUser?.businessId) {
+      toast({ title: "Permission Denied", description: "You do not have permission to reclassify items.", variant: "destructive" });
+      return;
+    }
+    const currentlyFixed = isFixedAssetInventoryItem(item);
+    try {
+      if (currentlyFixed) {
+        const targetStoreCatId = storeCategories[0]?.id || item.inventoryCategoryId;
+        await updateDoc(doc(db, 'inventory', item.id), {
+          isNonCurrentAsset: false,
+          inventoryCategoryId: targetStoreCatId,
+        });
+        toast({
+          title: "Moved to Store Stock & Consumables",
+          description: `"${item.name}" is now classified as Current Asset (Store Stock) on the Balance Sheet.`,
+        });
+      } else {
+        const nonCurrentCatId = await ensureNonCurrentCategoryId();
+        await updateDoc(doc(db, 'inventory', item.id), {
+          isNonCurrentAsset: true,
+          inventoryCategoryId: nonCurrentCatId,
+        });
+        toast({
+          title: "Moved to Fixed Assets & Equipment",
+          description: `"${item.name}" is now classified as a Non-Current Asset on the Balance Sheet.`,
+        });
+      }
+    } catch (error: any) {
+      toast({ title: "Error Reclassifying Item", description: error.message, variant: "destructive" });
+    }
+  };
+
+  const handleSyncAssetRegisterToInventory = async () => {
+    if (!loggedInUser?.businessId || unsyncedCapexRequests.length === 0) return;
+    setIsSaving(true);
+    try {
+      const nonCurrentCatId = await ensureNonCurrentCategoryId();
+      let syncedCount = 0;
+      for (const req of unsyncedCapexRequests) {
+        const itemsToSync = req.items && req.items.length > 0
+          ? req.items
+          : [{ id: `item_${Date.now()}`, name: req.description || 'Fixed Asset', quantity: 1, price: req.totalCost || 0, inventoryItemId: null }];
+        for (const it of itemsToSync) {
+          await addDoc(collection(db, 'inventory'), {
+            name: it.name,
+            quantity: Math.max(1, it.quantity || 1),
+            price: it.price || req.totalCost || 0,
+            inventoryCategoryId: nonCurrentCatId,
+            businessId: loggedInUser.businessId,
+            createdAt: req.date || new Date().toISOString(),
+            isNonCurrentAsset: true,
+            assetRequestId: req.id,
+            imageUrl: null,
+            invoicePath: null,
+          });
+          syncedCount++;
+        }
+      }
+      toast({
+        title: "Asset Register Synced",
+        description: `Synced ${syncedCount} fixed asset(s) from the Asset Register into Fixed Assets & Equipment.`,
+      });
+    } catch (error: any) {
+      toast({ title: "Error Syncing Assets", description: error.message, variant: "destructive" });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCleanZeroDuplicates = async () => {
+    if (zeroPriceDuplicateIds.length === 0) return;
+    const batch = writeBatch(db);
+    zeroPriceDuplicateIds.forEach(id => {
+      batch.delete(doc(db, 'inventory', id));
+    });
+    try {
+      await batch.commit();
+      toast({
+        title: "Duplicates Cleaned Up",
+        description: `Removed ${zeroPriceDuplicateIds.length} duplicate ₦0.00 entry(ies).`,
+      });
+    } catch (error: any) {
+      toast({ title: "Error Cleaning Duplicates", description: error.message, variant: "destructive" });
+    }
+  };
 
   const handleGenerateRestockForItem = async (item: InventoryItem) => {
     if (!loggedInUser) return;
@@ -798,7 +1005,7 @@ export default function InventoryPage() {
   };
 
   const handleGenerateBulkRestockForDeficits = async () => {
-    const deficits = inventory.filter(i => i.quantity < 0);
+    const deficits = storeInventory.filter(i => i.quantity < 0);
     if (deficits.length === 0) {
       toast({ title: "No Deficits Found", description: "There are currently no items in negative stock." });
       return;
@@ -858,7 +1065,7 @@ export default function InventoryPage() {
     setRequisitionToMove(req);
     const itemsToMove: MovingItem[] = req.items.map(item => ({
         ...item,
-        inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || inventoryCategories[0]?.id || '',
+        inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || storeCategories[0]?.id || '',
         imageFile: null,
         waybillPath: null,
     }));
@@ -943,7 +1150,7 @@ export default function InventoryPage() {
       }
   };
 
-  const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new') => {
+  const handleOpenItemDialog = (item: Partial<InventoryItem> | null, mode: 'new' | 'edit' | 'add-stock' = 'new', forceFixedAsset?: boolean) => {
     if (!canManageInventory) {
       toast({
         title: "Permission Denied",
@@ -955,13 +1162,18 @@ export default function InventoryPage() {
     setDialogMode(mode);
 
     if (mode === 'new') {
-        const defaultCategoryId = activeTab || inventoryCategories[0]?.id;
-        setEditingItem({ ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId });
+        const isFixed = forceFixedAsset !== undefined ? forceFixedAsset : inventorySection === 'fixed-assets';
+        const nonCurrentCat = inventoryCategories.find(c => nonCurrentCategoryIds.has(c.id));
+        const defaultCategoryId = isFixed
+          ? (nonCurrentCat?.id || storeCategories[0]?.id || '')
+          : (activeTab || storeCategories[0]?.id || '');
+        setEditingItem({ ...EMPTY_INVENTORY_ITEM, inventoryCategoryId: defaultCategoryId, isNonCurrentAsset: isFixed });
         setOriginalItem(null);
     } else if (item) {
         setOriginalItem(item as InventoryItem);
+        const isFixed = isFixedAssetInventoryItem(item as InventoryItem);
         // For 'add-stock', we open the dialog with the item's info but clear the quantity to be added.
-        setEditingItem({ ...item, quantity: mode === 'add-stock' ? 0 : item.quantity });
+        setEditingItem({ ...item, isNonCurrentAsset: isFixed, quantity: mode === 'add-stock' ? 0 : item.quantity });
     }
     
     setUploadFileState(null);
@@ -1011,6 +1223,14 @@ export default function InventoryPage() {
         
         setUploadProgress(100);
 
+        const isFixed = Boolean(editingItem.isNonCurrentAsset);
+        let categoryIdToSave = editingItem.inventoryCategoryId || "";
+        if (isFixed) {
+            categoryIdToSave = await ensureNonCurrentCategoryId();
+        } else if (!categoryIdToSave || nonCurrentCategoryIds.has(categoryIdToSave)) {
+            categoryIdToSave = storeCategories[0]?.id || categoryIdToSave;
+        }
+
         const quantityToAdd = editingItem.quantity || 0;
         let finalItemData;
 
@@ -1019,9 +1239,10 @@ export default function InventoryPage() {
             finalItemData = {
                 ...originalItem,
                 price: editingItem.price || originalItem.price,
-                imageUrl, // Use the potentially updated URL
-                invoicePath, // Use the potentially updated path
+                imageUrl,
+                invoicePath,
                 quantity: finalQuantity,
+                isNonCurrentAsset: isFixed,
             };
         } else if (dialogMode === 'edit' && originalItem) {
             finalItemData = {
@@ -1029,9 +1250,10 @@ export default function InventoryPage() {
                 name: editingItem.name || "",
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
-                inventoryCategoryId: editingItem.inventoryCategoryId || "",
-                imageUrl, // Use the potentially updated URL
-                invoicePath, // Use the potentially updated path
+                inventoryCategoryId: categoryIdToSave,
+                imageUrl,
+                invoicePath,
+                isNonCurrentAsset: isFixed,
             };
         } else { // 'new' mode
             finalItemData = {
@@ -1039,10 +1261,12 @@ export default function InventoryPage() {
                 name: editingItem.name || "",
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
-                inventoryCategoryId: editingItem.inventoryCategoryId || "",
+                inventoryCategoryId: categoryIdToSave,
                 imageUrl,
                 invoicePath,
                 businessId: loggedInUser.businessId,
+                createdAt: new Date().toISOString(),
+                isNonCurrentAsset: isFixed,
             };
         }
         
@@ -1050,7 +1274,38 @@ export default function InventoryPage() {
 
         if (dialogMode === 'new') {
             await setDoc(doc(db, 'inventory', itemId), dataToSave);
-            toast({ title: "Item Created" });
+            // If created as a Fixed Asset directly from Inventory and not yet in Asset Register, also register it as a Non-Current Asset
+            if (isFixed && editingItem.name && !capexAssetNames.has(editingItem.name.trim().toLowerCase())) {
+                const assetExpCat = expenseCategories.find(c => c.type === 'Non-Current Asset (for Balance Sheet)');
+                const nextPo = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
+                await addDoc(collection(db, 'requests'), {
+                    purchaseOrderNumber: nextPo,
+                    requestAssociation: 'GENERAL_EXPENSE',
+                    expenseCategoryId: assetExpCat?.id || 'MANUAL_ASSET',
+                    expenseCategoryName: assetExpCat?.name || 'Non-Current Assets',
+                    expenditureType: 'CAPEX',
+                    description: editingItem.name.trim(),
+                    totalCost: (editingItem.price || 0) * Math.max(1, editingItem.quantity || 1),
+                    items: [{
+                        id: `item_${Date.now()}`,
+                        name: editingItem.name.trim(),
+                        quantity: Math.max(1, editingItem.quantity || 1),
+                        price: editingItem.price || 0,
+                        inventoryItemId: itemId,
+                    }],
+                    date: new Date().toISOString(),
+                    requestedById: loggedInUser.id,
+                    createdBy: loggedInUser.id,
+                    status: 'Approved',
+                    paymentStatus: 'Unpaid',
+                    payments: [],
+                    excludeFromRequisitions: true,
+                    isMovedToInventory: true,
+                    businessId: loggedInUser.businessId,
+                    createdAt: new Date().toISOString(),
+                });
+            }
+            toast({ title: isFixed ? "Fixed Asset Created" : "Store Item Created" });
         } else {
             await updateDoc(doc(db, 'inventory', itemId), dataToSave);
             toast({ title: `Item ${dialogMode === 'edit' ? 'Updated' : 'Stock Added'}` });
@@ -1706,369 +1961,617 @@ export default function InventoryPage() {
     };
 
 
+  const totalStoreStockValue = useMemo(
+    () => storeInventory.reduce((sum, item) => sum + (item.price || 0) * Math.max(0, item.quantity || 0), 0),
+    [storeInventory]
+  );
+
+  const totalFixedAssetsValue = useMemo(
+    () => fixedAssetsInventory.reduce((sum, item) => sum + (item.price || 0) * Math.max(0, item.quantity || 0), 0),
+    [fixedAssetsInventory]
+  );
+
   return (
-    <div className="space-y-8">
-      <PageHeader title="Inventory" description="Manage your stock of items and materials.">
-        {outOfStockItems.length > 0 && (
-          <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Depleted inventory items needing restock">
-            <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
-            <span>{outOfStockItems.length} Out of Stock</span>
-          </Badge>
-        )}
-      </PageHeader>
-      
-
-
-      {/* Warehouse Deficit Alert Banner if any items have negative stock */}
-      {deficitItems.length > 0 && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border border-rose-300 bg-rose-50/80 dark:bg-rose-950/30 dark:border-rose-900 text-rose-900 dark:text-rose-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-rose-200/70 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 shrink-0">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div>
-              <h4 className="font-bold text-sm">
-                Warehouse Stock Deficit Detected ({deficitItems.length} item{deficitItems.length === 1 ? "" : "s"})
-              </h4>
-              <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
-                Items were issued to staff beyond current stock levels, resulting in negative inventory. Generate an automated restock requisition below to replenish.
-              </p>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9 gap-0 lg:gap-1.5 shrink-0"
-            onClick={handleGenerateBulkRestockForDeficits}
-            title={`Generate Bulk Restock (${deficitItems.length} items)`}
-          >
-            <PackagePlus className="w-4 h-4" />
-            <span className="hidden lg:inline">Generate Bulk Restock ({deficitItems.length} items)</span>
-          </Button>
+    <div className="space-y-6">
+      <PageHeader title="Inventory & Assets" description="Manage your warehouse store stock (Current Assets) and company fixed assets & equipment (Non-Current Assets).">
+        <div className="flex flex-wrap items-center gap-2">
+          {zeroPriceDuplicateIds.length > 0 && canManageInventory && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCleanZeroDuplicates}
+              className="h-8 text-xs border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800 gap-1.5"
+              title="Remove duplicate 0-price items where a priced item with the same name already exists"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-amber-600" />
+              <span>Clean {zeroPriceDuplicateIds.length} Duplicate (₦0) {zeroPriceDuplicateIds.length === 1 ? 'Entry' : 'Entries'}</span>
+            </Button>
+          )}
+          {outOfStockItems.length > 0 && (
+            <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Depleted inventory items needing restock">
+              <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+              <span>{outOfStockItems.length} Out of Stock</span>
+            </Badge>
+          )}
         </div>
-      )}
+      </PageHeader>
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <CardTitle>In Stock Items</CardTitle>
-              <CardDescription>All items available in your company with a quantity greater than zero.</CardDescription>
+      {/* Top-Level 2-Tab Switcher: Store Stock (Current Assets) vs Fixed Assets (Non-Current Assets) */}
+      <Tabs value={inventorySection} onValueChange={(v) => { setInventorySection(v as 'store-stock' | 'fixed-assets'); setSelectedItems(new Set()); }} className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-1.5 rounded-xl border bg-muted/40">
+          <TabsList className="grid grid-cols-1 sm:grid-cols-2 w-full sm:w-auto h-auto gap-1.5 bg-transparent p-0">
+            <TabsTrigger
+              value="store-stock"
+              className="data-[state=active]:bg-background data-[state=active]:shadow-sm py-2.5 px-4 rounded-lg flex items-center justify-between sm:justify-start gap-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <Package className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-xs sm:text-sm leading-tight">Store Stock & Consumables</div>
+                  <div className="text-[10px] text-muted-foreground font-normal">Current Assets (Balance Sheet Inventory)</div>
+                </div>
+              </div>
+              <Badge variant="secondary" className="ml-1 text-xs font-mono">
+                {storeInventory.length} ({currency}{totalStoreStockValue.toLocaleString()})
+              </Badge>
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="fixed-assets"
+              className="data-[state=active]:bg-background data-[state=active]:shadow-sm py-2.5 px-4 rounded-lg flex items-center justify-between sm:justify-start gap-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                  <Warehouse className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-xs sm:text-sm leading-tight">Fixed Assets & Equipment</div>
+                  <div className="text-[10px] text-muted-foreground font-normal">Non-Current Assets (Company Use / CAPEX)</div>
+                </div>
+              </div>
+              <Badge variant="secondary" className="ml-1 text-xs font-mono bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                {fixedAssetsInventory.length} ({currency}{totalFixedAssetsValue.toLocaleString()})
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        {/* ==================== TAB 1: STORE STOCK & CONSUMABLES ==================== */}
+        <TabsContent value="store-stock" className="space-y-8 mt-0">
+          {/* Warehouse Deficit Alert Banner if any items have negative stock */}
+          {deficitItems.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border border-rose-300 bg-rose-50/80 dark:bg-rose-950/30 dark:border-rose-900 text-rose-900 dark:text-rose-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-rose-200/70 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 shrink-0">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm">
+                    Warehouse Stock Deficit Detected ({deficitItems.length} item{deficitItems.length === 1 ? "" : "s"})
+                  </h4>
+                  <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+                    Items were issued to staff beyond current stock levels, resulting in negative inventory. Generate an automated restock requisition below to replenish.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9 gap-0 lg:gap-1.5 shrink-0"
+                onClick={handleGenerateBulkRestockForDeficits}
+                title={`Generate Bulk Restock (${deficitItems.length} items)`}
+              >
+                <PackagePlus className="w-4 h-4" />
+                <span className="hidden lg:inline">Generate Bulk Restock ({deficitItems.length} items)</span>
+              </Button>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <Button
-                    onClick={() => setIsAuditModalOpen(true)}
-                    variant="outline"
-                    size="sm"
-                    className="text-xs h-9 gap-0 lg:gap-1.5"
-                    title="Stock Audit Record"
-                >
-                    <UserCheck className="h-4 w-4 text-primary" />
-                    <span className="hidden lg:inline">Stock Audit Record</span>
-                </Button>
+          )}
 
-                {/* Export Stock Dropdown */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <CardTitle>In Stock Items (Store & Consumables)</CardTitle>
+                  <CardDescription>Trade materials, consumables, and stock items valued under Current Assets on your Balance Sheet.</CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                     <Button
+                        onClick={() => setIsAuditModalOpen(true)}
+                        variant="outline"
+                        size="sm"
+                        className="text-xs h-9 gap-0 lg:gap-1.5"
+                        title="Stock Audit Record"
+                    >
+                        <UserCheck className="h-4 w-4 text-primary" />
+                        <span className="hidden lg:inline">Stock Audit Record</span>
+                    </Button>
+
+                    {/* Export Stock Dropdown */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-xs h-9 gap-0 lg:gap-1.5"
+                          title="Export Stock Data (CSV)"
+                        >
+                          <Download className="h-4 w-4 text-emerald-600" />
+                          <span className="hidden lg:inline">Export</span>
+                          <ChevronsUpDown className="h-3 w-3 opacity-60 ml-0.5 hidden lg:inline" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="text-xs">
+                        <DropdownMenuItem
+                          onClick={handleExportAllInventory}
+                          className="gap-2 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                          <span>Export All ({inventory.length} items)</span>
+                        </DropdownMenuItem>
+                        {selectedItems.size > 0 && (
+                          <DropdownMenuItem
+                            onClick={handleExportSelectedInventory}
+                            className="gap-2 cursor-pointer"
+                          >
+                            <Download className="h-4 w-4 text-primary" />
+                            <span>Export Selected ({selectedItems.size} items)</span>
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={downloadInventoryTemplate}
+                          className="gap-2 cursor-pointer"
+                        >
+                          <FileText className="h-4 w-4 text-blue-600" />
+                          <span>Download Import Template (CSV)</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+
+                    {/* Import Stock Button */}
+                    <Button
+                      onClick={() => setIsImportModalOpen(true)}
                       variant="outline"
                       size="sm"
                       className="text-xs h-9 gap-0 lg:gap-1.5"
-                      title="Export Stock Data (CSV)"
+                      title="Import & Update Stock (CSV)"
                     >
-                      <Download className="h-4 w-4 text-emerald-600" />
-                      <span className="hidden lg:inline">Export</span>
-                      <ChevronsUpDown className="h-3 w-3 opacity-60 ml-0.5 hidden lg:inline" />
+                      <Upload className="h-4 w-4 text-blue-600" />
+                      <span className="hidden lg:inline">Import Stock</span>
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="text-xs">
-                    <DropdownMenuItem
-                      onClick={handleExportAllInventory}
-                      className="gap-2 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                      <span>Export All Stock ({inventory.length} items)</span>
-                    </DropdownMenuItem>
                     {selectedItems.size > 0 && (
-                      <DropdownMenuItem
-                        onClick={handleExportSelectedInventory}
-                        className="gap-2 cursor-pointer"
-                      >
-                        <Download className="h-4 w-4 text-primary" />
-                        <span>Export Selected ({selectedItems.size} items)</span>
-                      </DropdownMenuItem>
+                        <Button onClick={() => handleOpenCreateRequisition()} variant="default" size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold" title={`Create a Requisition (${selectedItems.size})`}>
+                            <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
+                            <span className="hidden lg:inline">Create a Requisition ({selectedItems.size})</span>
+                        </Button>
                     )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={downloadInventoryTemplate}
-                      className="gap-2 cursor-pointer"
-                    >
-                      <FileText className="h-4 w-4 text-blue-600" />
-                      <span>Download Import Template (CSV)</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                {/* Import Stock Button */}
-                <Button
-                  onClick={() => setIsImportModalOpen(true)}
-                  variant="outline"
-                  size="sm"
-                  className="text-xs h-9 gap-0 lg:gap-1.5"
-                  title="Import & Update Stock (CSV)"
-                >
-                  <Upload className="h-4 w-4 text-blue-600" />
-                  <span className="hidden lg:inline">Import Stock</span>
-                </Button>
-                {selectedItems.size > 0 && (
-                    <Button onClick={() => handleOpenCreateRequisition()} variant="default" size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold" title={`Create a Requisition (${selectedItems.size})`}>
-                        <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
-                        <span className="hidden lg:inline">Create a Requisition ({selectedItems.size})</span>
+                    {canBulkDelete && selectedItems.size > 0 && (
+                         <Button onClick={handleBulkDelete} variant="destructive" size="sm" title={`Delete (${selectedItems.size})`}>
+                            <Trash2 className="mr-0 lg:mr-2 h-4 w-4" />
+                            <span className="hidden lg:inline">Delete ({selectedItems.size})</span>
+                        </Button>
+                    )}
+                    <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm" disabled={!canManageInventory} title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Manage Categories"}>
+                        <Settings className="mr-0 lg:mr-2 h-4 w-4" />
+                        <span className="hidden lg:inline">Manage Categories</span>
                     </Button>
-                )}
-                {canBulkDelete && selectedItems.size > 0 && (
-                     <Button onClick={handleBulkDelete} variant="destructive" size="sm" title={`Delete (${selectedItems.size})`}>
-                        <Trash2 className="mr-0 lg:mr-2 h-4 w-4" />
-                        <span className="hidden lg:inline">Delete ({selectedItems.size})</span>
-                    </Button>
-                )}
-                <Button onClick={() => handleOpenCategoryDialog(null)} variant="outline" size="sm" disabled={!canManageInventory} title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Manage Categories"}>
-                    <Settings className="mr-0 lg:mr-2 h-4 w-4" />
-                    <span className="hidden lg:inline">Manage Categories</span>
-                </Button>
-                <div className="flex items-center">
-                  <Button
-                    onClick={() => setIsAddMultipleItemsOpen(true)}
-                    size="sm"
-                    disabled={inventoryCategories.length === 0 || !canManageInventory}
-                    title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item(s) to Stock"}
-                    className="rounded-r-none"
-                  >
-                    <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
-                    <span className="hidden lg:inline">Add Item(s)</span>
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                    <div className="flex items-center">
                       <Button
+                        onClick={() => setIsAddMultipleItemsOpen(true)}
                         size="sm"
-                        disabled={inventoryCategories.length === 0 || !canManageInventory}
-                        className="rounded-l-none border-l border-primary-foreground/20 px-2"
-                        title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item Options"}
+                        disabled={storeCategories.length === 0 || !canManageInventory}
+                        title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item(s) to Stock"}
+                        className="rounded-r-none"
                       >
-                        <ChevronsUpDown className="h-3.5 w-3.5" />
+                        <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                        <span className="hidden lg:inline">Add Item(s)</span>
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="text-xs">
-                      <DropdownMenuItem onClick={() => setIsAddMultipleItemsOpen(true)} className="gap-2 cursor-pointer">
-                        <Boxes className="h-4 w-4 text-emerald-600" />
-                        <span>Add Item(s) — Multi & Single Entry</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleOpenItemDialog(null, 'new')} className="gap-2 cursor-pointer">
-                        <Package className="h-4 w-4 text-primary" />
-                        <span>Add Single Item (Classic Form)</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            size="sm"
+                            disabled={storeCategories.length === 0 || !canManageInventory}
+                            className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                            title={!canManageInventory ? "Permission required: Manage Stock Inventory Catalog" : "Add Item Options"}
+                          >
+                            <ChevronsUpDown className="h-3.5 w-3.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="text-xs">
+                          <DropdownMenuItem onClick={() => setIsAddMultipleItemsOpen(true)} className="gap-2 cursor-pointer">
+                            <Boxes className="h-4 w-4 text-emerald-600" />
+                            <span>Add Item(s) — Multi & Single Entry</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleOpenItemDialog(null, 'new', false)} className="gap-2 cursor-pointer">
+                            <Package className="h-4 w-4 text-primary" />
+                            <span>Add Single Store Item</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                 </div>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-            {inventoryCategories.length > 0 ? (
-                <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
-                        <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
-                            {inventoryCategories.map(cat => (
-                                <TabsTrigger key={cat.id} value={cat.id}>{cat.name}</TabsTrigger>
-                            ))}
-                        </TabsList>
-                        <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
-                            {/* View Mode Switcher */}
-                            <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
-                                <Button
-                                    type="button"
-                                    variant={viewMode === "grid" ? "default" : "ghost"}
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                    onClick={() => handleSetViewMode("grid")}
-                                    title="Grid View (POS Cards)"
-                                >
-                                    <LayoutGrid className="h-3.5 w-3.5" />
-                                    <span className="hidden lg:inline">Grid</span>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant={viewMode === "list" ? "default" : "ghost"}
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                    onClick={() => handleSetViewMode("list")}
-                                    title="List View (Table)"
-                                >
-                                    <List className="h-3.5 w-3.5" />
-                                    <span className="hidden lg:inline">List</span>
-                                </Button>
-                            </div>
-                            <div className="relative w-full sm:w-64">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                <Input
-                                    placeholder="Search in stock items..."
-                                    className="pl-9 h-9"
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                />
+              </div>
+            </CardHeader>
+            <CardContent>
+                {storeCategories.length > 0 ? (
+                    <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                            <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
+                                {storeCategories.map(cat => (
+                                    <TabsTrigger key={cat.id} value={cat.id}>{cat.name}</TabsTrigger>
+                                ))}
+                            </TabsList>
+                            <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+                                {/* View Mode Switcher */}
+                                <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                                    <Button
+                                        type="button"
+                                        variant={viewMode === "grid" ? "default" : "ghost"}
+                                        size="sm"
+                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                        onClick={() => handleSetViewMode("grid")}
+                                        title="Grid View (POS Cards)"
+                                    >
+                                        <LayoutGrid className="h-3.5 w-3.5" />
+                                        <span className="hidden lg:inline">Grid</span>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant={viewMode === "list" ? "default" : "ghost"}
+                                        size="sm"
+                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                        onClick={() => handleSetViewMode("list")}
+                                        title="List View (Table)"
+                                    >
+                                        <List className="h-3.5 w-3.5" />
+                                        <span className="hidden lg:inline">List</span>
+                                    </Button>
+                                </div>
+                                <div className="relative w-full sm:w-64">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                    <Input
+                                        placeholder="Search in stock items..."
+                                        className="pl-9 h-9"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                    />
+                                </div>
                             </div>
                         </div>
+                         {storeCategories.map(cat => (
+                            <TabsContent key={cat.id} value={cat.id}>
+                                {viewMode === "grid" ? (
+                                    <InventoryGrid 
+                                        items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                        currency={currency}
+                                        categories={storeCategories}
+                                        selectedItems={selectedItems}
+                                        onSelectionChange={handleSelectionChange} 
+                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                        onDelete={handleDeleteItem}
+                                        onMove={handleOpenMoveDialog}
+                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                        onPreviewInvoice={handlePreviewInvoice}
+                                        onPreviewImage={handlePreviewImage}
+                                        onPreview={handleOpenItemPreview}
+                                        onGenerateRestock={handleGenerateRestockForItem}
+                                        onToggleAssetType={handleToggleFixedAsset}
+                                        isFixedAssetView={false}
+                                    />
+                                ) : (
+                                    <InventoryTable 
+                                        items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                        currency={currency}
+                                        selectedItems={selectedItems}
+                                        onSelectionChange={handleSelectionChange} 
+                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                        onDelete={handleDeleteItem}
+                                        onMove={handleOpenMoveDialog}
+                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                        onPreviewInvoice={handlePreviewInvoice}
+                                        onPreviewImage={handlePreviewImage}
+                                        onPreview={handleOpenItemPreview}
+                                        onGenerateRestock={handleGenerateRestockForItem}
+                                        onToggleAssetType={handleToggleFixedAsset}
+                                        isFixedAssetView={false}
+                                    />
+                                )}
+                            </TabsContent>
+                         ))}
+                    </Tabs>
+                ) : (
+                    <div className="flex flex-col items-center justify-center h-48 text-center bg-muted/50 rounded-lg">
+                        <p className="font-semibold text-lg">No inventory categories found.</p>
+                        <p className="text-muted-foreground mb-4">Please add a category to start managing your inventory.</p>
+                        <Button onClick={() => handleOpenCategoryDialog(null)} size="sm">
+                            <PlusCircle className="mr-2 h-4 w-4" /> Add Your First Category
+                        </Button>
                     </div>
-                     {inventoryCategories.map(cat => (
-                        <TabsContent key={cat.id} value={cat.id}>
-                            {viewMode === "grid" ? (
-                                <InventoryGrid 
-                                    items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                    currency={currency}
-                                    categories={inventoryCategories}
-                                    selectedItems={selectedItems}
-                                    onSelectionChange={handleSelectionChange} 
-                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                    onDelete={handleDeleteItem}
-                                    onMove={handleOpenMoveDialog}
-                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                    onPreviewInvoice={handlePreviewInvoice}
-                                    onPreviewImage={handlePreviewImage}
-                                    onPreview={handleOpenItemPreview}
-                                    onGenerateRestock={handleGenerateRestockForItem}
-                                />
-                            ) : (
-                                <InventoryTable 
-                                    items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                    currency={currency}
-                                    selectedItems={selectedItems}
-                                    onSelectionChange={handleSelectionChange} 
-                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                    onDelete={handleDeleteItem}
-                                    onMove={handleOpenMoveDialog}
-                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                    onPreviewInvoice={handlePreviewInvoice}
-                                    onPreviewImage={handlePreviewImage}
-                                    onPreview={handleOpenItemPreview}
-                                    onGenerateRestock={handleGenerateRestockForItem}
-                                />
-                            )}
-                        </TabsContent>
-                     ))}
-                </Tabs>
-            ) : (
-                <div className="flex flex-col items-center justify-center h-48 text-center bg-muted/50 rounded-lg">
-                    <p className="font-semibold text-lg">No inventory categories found.</p>
-                    <p className="text-muted-foreground mb-4">Please add a category to start managing your inventory.</p>
-                    <Button onClick={() => handleOpenCategoryDialog(null)} size="sm">
-                        <PlusCircle className="mr-2 h-4 w-4" /> Add Your First Category
-                    </Button>
-                </div>
-            )}
-        </CardContent>
-      </Card>
-      
-      <Separator />
+                )}
+            </CardContent>
+          </Card>
+          
+          <Separator />
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <CardTitle>Out of Stock Items</CardTitle>
-            {outOfStockItems.length > 0 && (
-              <Badge variant="destructive" className="text-xs px-2 py-0.5 font-bold">
-                {outOfStockItems.length} Depleted
-              </Badge>
-            )}
-          </div>
-          <CardDescription>Items with a quantity of zero. Add stock to move them back to your main inventory.</CardDescription>
-        </CardHeader>
-        <CardContent>
-           {inventoryCategories.length > 0 ? (
-                <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
-                        <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
-                            {inventoryCategories.map(cat => (
-                                <TabsTrigger key={`out-of-stock-${cat.id}`} value={cat.id}>{cat.name}</TabsTrigger>
-                            ))}
-                        </TabsList>
-                        <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
-                            {/* View Mode Switcher */}
-                            <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
-                                <Button
-                                    type="button"
-                                    variant={viewMode === "grid" ? "default" : "ghost"}
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                    onClick={() => handleSetViewMode("grid")}
-                                    title="Grid View (POS Cards)"
-                                >
-                                    <LayoutGrid className="h-3.5 w-3.5" />
-                                    <span className="hidden lg:inline">Grid</span>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant={viewMode === "list" ? "default" : "ghost"}
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
-                                    onClick={() => handleSetViewMode("list")}
-                                    title="List View (Table)"
-                                >
-                                    <List className="h-3.5 w-3.5" />
-                                    <span className="hidden lg:inline">List</span>
-                                </Button>
-                            </div>
-                            <div className="relative w-full sm:w-64">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                <Input
-                                    placeholder="Search out of stock..."
-                                    className="pl-9 h-9"
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                />
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <CardTitle>Out of Stock Items</CardTitle>
+                {outOfStockItems.length > 0 && (
+                  <Badge variant="destructive" className="text-xs px-2 py-0.5 font-bold">
+                    {outOfStockItems.length} Depleted
+                  </Badge>
+                )}
+              </div>
+              <CardDescription>Store stock items with a quantity of zero. Add stock to move them back to your main inventory.</CardDescription>
+            </CardHeader>
+            <CardContent>
+               {storeCategories.length > 0 ? (
+                    <Tabs value={activeTab || ""} onValueChange={setActiveTab}>
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+                            <TabsList className="overflow-x-auto whitespace-nowrap max-w-full">
+                                {storeCategories.map(cat => (
+                                    <TabsTrigger key={`out-of-stock-${cat.id}`} value={cat.id}>{cat.name}</TabsTrigger>
+                                ))}
+                            </TabsList>
+                            <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto justify-between sm:justify-end">
+                                <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                                    <Button
+                                        type="button"
+                                        variant={viewMode === "grid" ? "default" : "ghost"}
+                                        size="sm"
+                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                        onClick={() => handleSetViewMode("grid")}
+                                        title="Grid View (POS Cards)"
+                                    >
+                                        <LayoutGrid className="h-3.5 w-3.5" />
+                                        <span className="hidden lg:inline">Grid</span>
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant={viewMode === "list" ? "default" : "ghost"}
+                                        size="sm"
+                                        className="h-7 px-2.5 text-xs gap-0 lg:gap-1.5"
+                                        onClick={() => handleSetViewMode("list")}
+                                        title="List View (Table)"
+                                    >
+                                        <List className="h-3.5 w-3.5" />
+                                        <span className="hidden lg:inline">List</span>
+                                    </Button>
+                                </div>
+                                <div className="relative w-full sm:w-64">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                    <Input
+                                        placeholder="Search out of stock..."
+                                        className="pl-9 h-9"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                    />
+                                </div>
                             </div>
                         </div>
-                    </div>
-                     {inventoryCategories.map(cat => (
-                        <TabsContent key={`out-of-stock-${cat.id}`} value={cat.id}>
-                            {viewMode === "grid" ? (
-                                <InventoryGrid 
-                                    items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                    currency={currency}
-                                    categories={inventoryCategories}
-                                    selectedItems={selectedItems}
-                                    onSelectionChange={handleSelectionChange} 
-                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                    onDelete={handleDeleteItem}
-                                    onMove={handleOpenMoveDialog}
-                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                    onPreviewInvoice={handlePreviewInvoice}
-                                    onPreviewImage={handlePreviewImage}
-                                    onPreview={handleOpenItemPreview}
-                                    onGenerateRestock={handleGenerateRestockForItem}
-                                    isOutOfStock={true}
-                                />
-                            ) : (
-                                <InventoryTable 
-                                    items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
-                                    currency={currency}
-                                    selectedItems={selectedItems}
-                                    onSelectionChange={handleSelectionChange} 
-                                    onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
-                                    onDelete={handleDeleteItem}
-                                    onMove={handleOpenMoveDialog}
-                                    onMoveToRequisition={handleOpenMoveToRequisitionDialog}
-                                    onPreviewInvoice={handlePreviewInvoice}
-                                    onPreviewImage={handlePreviewImage}
-                                    onPreview={handleOpenItemPreview}
-                                    onGenerateRestock={handleGenerateRestockForItem}
-                                    isOutOfStock={true}
-                                />
-                            )}
-                        </TabsContent>
-                     ))}
-                </Tabs>
-            ) : null}
-        </CardContent>
-      </Card>
+                         {storeCategories.map(cat => (
+                            <TabsContent key={`out-of-stock-${cat.id}`} value={cat.id}>
+                                {viewMode === "grid" ? (
+                                    <InventoryGrid 
+                                        items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                        currency={currency}
+                                        categories={storeCategories}
+                                        selectedItems={selectedItems}
+                                        onSelectionChange={handleSelectionChange} 
+                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                        onDelete={handleDeleteItem}
+                                        onMove={handleOpenMoveDialog}
+                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                        onPreviewInvoice={handlePreviewInvoice}
+                                        onPreviewImage={handlePreviewImage}
+                                        onPreview={handleOpenItemPreview}
+                                        onGenerateRestock={handleGenerateRestockForItem}
+                                        onToggleAssetType={handleToggleFixedAsset}
+                                        isFixedAssetView={false}
+                                        isOutOfStock={true}
+                                    />
+                                ) : (
+                                    <InventoryTable 
+                                        items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
+                                        currency={currency}
+                                        selectedItems={selectedItems}
+                                        onSelectionChange={handleSelectionChange} 
+                                        onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
+                                        onDelete={handleDeleteItem}
+                                        onMove={handleOpenMoveDialog}
+                                        onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                                        onPreviewInvoice={handlePreviewInvoice}
+                                        onPreviewImage={handlePreviewImage}
+                                        onPreview={handleOpenItemPreview}
+                                        onGenerateRestock={handleGenerateRestockForItem}
+                                        onToggleAssetType={handleToggleFixedAsset}
+                                        isFixedAssetView={false}
+                                        isOutOfStock={true}
+                                    />
+                                )}
+                            </TabsContent>
+                         ))}
+                    </Tabs>
+                ) : null}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ==================== TAB 2: FIXED ASSETS & EQUIPMENT (NON-CURRENT ASSETS) ==================== */}
+        <TabsContent value="fixed-assets" className="space-y-6 mt-0">
+          {/* Accounting Classification Info Banner */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card className="bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900">
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Total Fixed Assets</CardDescription>
+                <CardTitle className="text-2xl font-bold">{fixedAssetsInventory.length} Asset{fixedAssetsInventory.length === 1 ? '' : 's'}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">
+                  {fixedAssetsInventory.reduce((s, i) => s + Math.max(0, i.quantity || 0), 0)} total unit(s) in company custody
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900">
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Total Asset Value (CAPEX)</CardDescription>
+                <CardTitle className="text-2xl font-bold">{currency}{totalFixedAssetsValue.toLocaleString()}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">
+                  Recorded under Non-Current Assets on the Balance Sheet
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900">
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Balance Sheet Protection</CardDescription>
+                <CardTitle className="text-base font-bold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
+                  <CheckCircle className="h-4 w-4 text-emerald-600" />
+                  Zero Double-Counting
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">
+                  Assets here are automatically excluded from Current Asset Store Inventory.
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {unsyncedCapexRequests.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border border-indigo-300 bg-indigo-50/80 dark:bg-indigo-950/30 dark:border-indigo-900">
+              <div className="flex items-center gap-3">
+                <RefreshCw className="h-5 w-5 text-indigo-600 shrink-0" />
+                <div>
+                  <h4 className="font-bold text-sm">
+                    {unsyncedCapexRequests.length} Asset Register Record(s) Available to Sync
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Found {unsyncedCapexRequests.length} Non-Current Asset(s) in your Asset Register that are not yet listed in this tab.
+                  </p>
+                </div>
+              </div>
+              <Button size="sm" onClick={handleSyncAssetRegisterToInventory} disabled={isSaving} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                <RefreshCw className={cn("h-4 w-4 mr-1.5", isSaving && "animate-spin")} />
+                Sync Asset Register Now
+              </Button>
+            </div>
+          )}
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <Warehouse className="h-5 w-5 text-indigo-600" />
+                    Company Fixed Assets & Equipment (Non-Current Assets)
+                  </CardTitle>
+                  <CardDescription>
+                    Assets added from the Asset Inspection / Register page or directly here. Tracked physically in Inventory while accounted for under Non-Current Assets on the Balance Sheet.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canBulkDelete && selectedItems.size > 0 && (
+                    <Button onClick={handleBulkDelete} variant="destructive" size="sm">
+                      <Trash2 className="mr-1.5 h-4 w-4" />
+                      Delete ({selectedItems.size})
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => handleOpenItemDialog(null, 'new', true)}
+                    size="sm"
+                    disabled={!canManageInventory}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    <PlusCircle className="mr-1.5 h-4 w-4" />
+                    Add Fixed Asset
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div className="text-xs text-muted-foreground">
+                  Showing {filteredFixedAssetsItems.length} fixed asset record(s)
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                  <div className="flex items-center rounded-lg border bg-background p-1 shadow-xs shrink-0">
+                    <Button
+                      type="button"
+                      variant={viewMode === "grid" ? "default" : "ghost"}
+                      size="sm"
+                      className="h-7 px-2.5 text-xs gap-1.5"
+                      onClick={() => handleSetViewMode("grid")}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <span className="hidden lg:inline">Grid</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={viewMode === "list" ? "default" : "ghost"}
+                      size="sm"
+                      className="h-7 px-2.5 text-xs gap-1.5"
+                      onClick={() => handleSetViewMode("list")}
+                    >
+                      <List className="h-3.5 w-3.5" />
+                      <span className="hidden lg:inline">List</span>
+                    </Button>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search fixed assets..."
+                      className="pl-9 h-9"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {viewMode === "grid" ? (
+                <InventoryGrid
+                  items={filteredFixedAssetsItems}
+                  currency={currency}
+                  categories={inventoryCategories}
+                  selectedItems={selectedItems}
+                  onSelectionChange={handleSelectionChange}
+                  onEdit={(item, mode) => handleOpenItemDialog(item, mode)}
+                  onDelete={handleDeleteItem}
+                  onMove={handleOpenMoveDialog}
+                  onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                  onPreviewInvoice={handlePreviewInvoice}
+                  onPreviewImage={handlePreviewImage}
+                  onPreview={handleOpenItemPreview}
+                  onToggleAssetType={handleToggleFixedAsset}
+                  isFixedAssetView={true}
+                />
+              ) : (
+                <InventoryTable
+                  items={filteredFixedAssetsItems}
+                  currency={currency}
+                  selectedItems={selectedItems}
+                  onSelectionChange={handleSelectionChange}
+                  onEdit={(item, mode) => handleOpenItemDialog(item, mode)}
+                  onDelete={handleDeleteItem}
+                  onMove={handleOpenMoveDialog}
+                  onMoveToRequisition={handleOpenMoveToRequisitionDialog}
+                  onPreviewInvoice={handlePreviewInvoice}
+                  onPreviewImage={handlePreviewImage}
+                  onPreview={handleOpenItemPreview}
+                  onToggleAssetType={handleToggleFixedAsset}
+                  isFixedAssetView={true}
+                />
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
       
       {/* Item Dialog */}
       <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
@@ -2078,6 +2581,42 @@ export default function InventoryPage() {
               <DialogTitle>{getDialogTitle()}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-4">
+              {dialogMode !== 'add-stock' && (
+                <div className="space-y-2">
+                  <Label>Accounting Classification</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={!editingItem?.isNonCurrentAsset ? "default" : "outline"}
+                      size="sm"
+                      className="h-9 text-xs justify-start gap-1.5"
+                      onClick={() => setEditingItem(prev => ({
+                        ...prev!,
+                        isNonCurrentAsset: false,
+                        inventoryCategoryId: (!prev?.inventoryCategoryId || nonCurrentCategoryIds.has(prev.inventoryCategoryId))
+                          ? (storeCategories[0]?.id || '')
+                          : prev.inventoryCategoryId
+                      }))}
+                    >
+                      <Package className="h-3.5 w-3.5" />
+                      <span>Store Stock (Current)</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={editingItem?.isNonCurrentAsset ? "default" : "outline"}
+                      size="sm"
+                      className={cn("h-9 text-xs justify-start gap-1.5", editingItem?.isNonCurrentAsset && "bg-indigo-600 hover:bg-indigo-700 text-white")}
+                      onClick={() => setEditingItem(prev => ({
+                        ...prev!,
+                        isNonCurrentAsset: true,
+                      }))}
+                    >
+                      <Warehouse className="h-3.5 w-3.5" />
+                      <span>Fixed Asset (CAPEX)</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="item-name">Name</Label>
                 <Input id="item-name" name="name" value={editingItem?.name || ''} onChange={e => setEditingItem(prev => ({...prev!, name: e.target.value}))} required disabled={dialogMode === 'add-stock'} />
@@ -2096,19 +2635,21 @@ export default function InventoryPage() {
                     <Label htmlFor="item-total-price">Total Price</Label>
                     <Input id="item-total-price" name="total-price" type="number" step="0.01" value={totalPrice} onChange={handleTotalPriceChange} />
                 </div>
-               <div className="space-y-2">
-                <Label htmlFor="item-category">Category</Label>
-                 <Select name="inventoryCategoryId" required value={editingItem?.inventoryCategoryId} onValueChange={value => setEditingItem(prev => ({...prev!, inventoryCategoryId: value}))} disabled={dialogMode === 'add-stock'}>
-                    <SelectTrigger>
-                        <SelectValue placeholder="Select a category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {inventoryCategories.map(cat => (
-                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-              </div>
+              {!editingItem?.isNonCurrentAsset && (
+                <div className="space-y-2">
+                  <Label htmlFor="item-category">Store Category</Label>
+                   <Select name="inventoryCategoryId" required value={editingItem?.inventoryCategoryId} onValueChange={value => setEditingItem(prev => ({...prev!, inventoryCategoryId: value}))} disabled={dialogMode === 'add-stock'}>
+                      <SelectTrigger>
+                          <SelectValue placeholder="Select a category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                          {storeCategories.map(cat => (
+                              <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                          ))}
+                      </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="item-image">Item Image</Label>
                 <div className="flex flex-wrap items-center gap-2">

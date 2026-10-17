@@ -505,9 +505,9 @@ export default function AssetInspectionPage() {
       generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
 
     try {
-      // 3. Behind the scenes: If user selected 'For Stock' and it is 'Approved', add directly to Inventory Catalog
+      // 3. Behind the scenes: Automatically sync new asset to the Fixed Assets (Non-Current Assets) section of Inventory
       let isMoved = false;
-      if (isForStock && isAlreadyApproved) {
+      if (!isFromStock) {
         let nonCurrentInvCat = inventoryCategories.find(
           (c) =>
             c.name.trim().toLowerCase() === "non-current assets" ||
@@ -534,19 +534,21 @@ export default function AssetInspectionPage() {
           }
         }
 
-        // Add or increment each item in the inventory collection
+        // Add or increment each item in the inventory collection as a Non-Current Asset
         for (const it of finalItems) {
           const qtyToAdd = Math.max(1, it.quantity || 1);
           const existingInv = inventory.find(
             (inv) =>
               inv.name.trim().toLowerCase() === it.name.trim().toLowerCase() &&
-              inv.inventoryCategoryId === inventoryCategoryIdToUse
+              (inv.inventoryCategoryId === inventoryCategoryIdToUse || Boolean(inv.isNonCurrentAsset))
           );
 
           if (existingInv) {
             await updateDoc(doc(db, "inventory", existingInv.id), {
               quantity: (existingInv.quantity || 0) + qtyToAdd,
               price: it.price || existingInv.price,
+              isNonCurrentAsset: true,
+              inventoryCategoryId: inventoryCategoryIdToUse,
             });
           } else {
             await addDoc(collection(db, "inventory"), {
