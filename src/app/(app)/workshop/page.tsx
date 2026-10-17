@@ -51,7 +51,7 @@ const EMPTY_TASK: Partial<Task> = {
 };
 
 export default function WorkFlowPage() {
-    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask, businessProfile, customers, addCustomer, addJobOrder, paymentTypes, inventory, inventoryCategories, departments, workflowNotificationCount } = useSettings();
+    const { jobOrders, loggedInUser, requests, users, currency, workshopStages, workshopSettings, setJobOrders, complaints, updateComplaint, tasks, addTask, updateTask, businessProfile, customers, addCustomer, addJobOrder, paymentTypes, inventory, inventoryCategories, departments, workflowNotificationCount, taxes } = useSettings();
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     const router = useRouter();
     const pathname = usePathname();
@@ -226,6 +226,8 @@ export default function WorkFlowPage() {
         setWorkshopFinalCost(0);
         setWorkshopDiscount(undefined);
         setWorkshopDiscountPercentage(undefined);
+        setWorkshopVat(undefined);
+        setWorkshopVatPercentage(undefined);
         setWorkshopPaymentStatus("Unpaid");
         setWorkshopPayments([]);
         setWorkshopDocuments([]);
@@ -236,10 +238,15 @@ export default function WorkFlowPage() {
     const [workshopFinalCost, setWorkshopFinalCost] = useState<number>(0);
     const [workshopDiscount, setWorkshopDiscount] = useState<number | undefined>(undefined);
     const [workshopDiscountPercentage, setWorkshopDiscountPercentage] = useState<number | undefined>(undefined);
+    const [workshopVat, setWorkshopVat] = useState<number | undefined>(undefined);
+    const [workshopVatPercentage, setWorkshopVatPercentage] = useState<number | undefined>(undefined);
 
-    const getWorkshopGrossSubtotal = () => {
+    const getWorkshopGrossSubtotal = (): number => {
         if (isWorkshopDirectAmount) {
-            return (workshopFinalCost || 0) + (workshopDiscount || 0);
+            if (workshopItems.length === 1 && workshopItems[0]?.price && workshopItems[0].price > 0) {
+                return workshopItems[0].price;
+            }
+            return (workshopFinalCost || 0) + (workshopDiscount || 0) - (workshopVat || 0);
         }
         const isRental = workshopJobType === 'Rental';
         const defaultDays = (workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : 1;
@@ -261,8 +268,14 @@ export default function WorkFlowPage() {
             : undefined;
         setWorkshopDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
         setWorkshopDiscount(amt);
-        if (isWorkshopDirectAmount && amt !== undefined) {
-            setWorkshopFinalCost(Math.max(0, subtotal - amt));
+        const netAfterDisc = Math.max(0, subtotal - (amt || 0));
+        let vatAmt = workshopVat || 0;
+        if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {
+            vatAmt = Math.round(((netAfterDisc * workshopVatPercentage) / 100) * 100) / 100;
+            setWorkshopVat(vatAmt);
+        }
+        if (isWorkshopDirectAmount) {
+            setWorkshopFinalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
         }
     };
 
@@ -274,8 +287,44 @@ export default function WorkFlowPage() {
             : undefined;
         setWorkshopDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
         setWorkshopDiscountPercentage(pct);
-        if (isWorkshopDirectAmount && amt !== undefined) {
-            setWorkshopFinalCost(Math.max(0, subtotal - amt));
+        const netAfterDisc = Math.max(0, subtotal - (amt || 0));
+        let vatAmt = workshopVat || 0;
+        if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {
+            vatAmt = Math.round(((netAfterDisc * workshopVatPercentage) / 100) * 100) / 100;
+            setWorkshopVat(vatAmt);
+        }
+        if (isWorkshopDirectAmount) {
+            setWorkshopFinalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
+        }
+    };
+
+    const handleWorkshopVatPercentageChange = (pctValue: string) => {
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = getWorkshopGrossSubtotal();
+        const discountAmt = workshopDiscount || (workshopDiscountPercentage ? (subtotal * workshopDiscountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+        const amt = (pct !== undefined && !isNaN(pct) && netAfterDisc > 0)
+            ? Math.round(((netAfterDisc * pct) / 100) * 100) / 100
+            : undefined;
+        setWorkshopVatPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setWorkshopVat(amt);
+        if (isWorkshopDirectAmount) {
+            setWorkshopFinalCost(Math.round((netAfterDisc + (amt || 0)) * 100) / 100);
+        }
+    };
+
+    const handleWorkshopVatAmountChange = (amtValue: string) => {
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = getWorkshopGrossSubtotal();
+        const discountAmt = workshopDiscount || (workshopDiscountPercentage ? (subtotal * workshopDiscountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+        const pct = (amt !== undefined && !isNaN(amt) && netAfterDisc > 0)
+            ? Math.round(((amt / netAfterDisc) * 100) * 100) / 100
+            : undefined;
+        setWorkshopVat(amt !== undefined && !isNaN(amt) ? amt : undefined);
+        setWorkshopVatPercentage(pct);
+        if (isWorkshopDirectAmount) {
+            setWorkshopFinalCost(Math.round((netAfterDisc + (amt || 0)) * 100) / 100);
         }
     };
 
@@ -450,9 +499,14 @@ export default function WorkFlowPage() {
 
             const calculatedTotal = calculatedEquipmentTotal + rentalChargesTotal;
             const discountAmt = workshopDiscount || (workshopDiscountPercentage ? (calculatedTotal * workshopDiscountPercentage) / 100 : 0);
-            const calculatedFinalCost = (canViewFinancials && isWorkshopDirectAmount) 
-                ? (workshopFinalCost || 0) 
-                : Math.max(0, calculatedTotal - discountAmt);
+            const netAfterDiscount = Math.max(0, calculatedTotal - discountAmt);
+            const vatAmt = workshopVat || (workshopVatPercentage ? (netAfterDiscount * workshopVatPercentage) / 100 : 0);
+            const calculatedFinalCost = Math.round((netAfterDiscount + vatAmt) * 100) / 100;
+
+            if (canViewFinancials && isWorkshopDirectAmount) {
+                const gross = finalItems[0]?.price || calculatedTotal || (calculatedFinalCost + discountAmt - vatAmt);
+                finalItems[0].price = gross;
+            }
 
             const sanitizedItems = finalItems.map(it => {
                 const clean: Record<string, any> = { ...it };
@@ -487,6 +541,8 @@ export default function WorkFlowPage() {
                 finalCost: calculatedFinalCost,
                 discount: workshopDiscount !== undefined ? workshopDiscount : null,
                 discountPercentage: workshopDiscountPercentage !== undefined ? workshopDiscountPercentage : null,
+                vat: workshopVat !== undefined ? workshopVat : null,
+                vatPercentage: workshopVatPercentage !== undefined ? workshopVatPercentage : null,
                 requestDocuments: workshopDocuments,
                 isDeskItem: true,
                 deskOrigin: "WORKSHOP",
@@ -2021,7 +2077,7 @@ export default function WorkFlowPage() {
                                             type="number"
                                             step="0.01"
                                             placeholder="Enter gross job cost"
-                                            value={((workshopFinalCost || 0) + (workshopDiscount || 0)) || ''}
+                                            value={getWorkshopGrossSubtotal() || ''}
                                             onChange={(e) => {
                                                 const gross = parseFloat(e.target.value) || 0;
                                                 let discountAmt = workshopDiscount || 0;
@@ -2029,7 +2085,21 @@ export default function WorkFlowPage() {
                                                     discountAmt = Math.round(((gross * workshopDiscountPercentage) / 100) * 100) / 100;
                                                     setWorkshopDiscount(discountAmt);
                                                 }
-                                                setWorkshopFinalCost(Math.max(0, gross - discountAmt));
+                                                const net = Math.max(0, gross - discountAmt);
+                                                let vatAmt = workshopVat || 0;
+                                                if (workshopVatPercentage !== undefined && workshopVatPercentage > 0) {
+                                                    vatAmt = Math.round(((net * workshopVatPercentage) / 100) * 100) / 100;
+                                                    setWorkshopVat(vatAmt);
+                                                }
+                                                setWorkshopFinalCost(Math.round((net + vatAmt) * 100) / 100);
+                                                setWorkshopItems([{
+                                                    id: workshopItems[0]?.id || uid(),
+                                                    serialNumber: '1',
+                                                    description: workshopDescription || 'Direct Amount Entry',
+                                                    quantity: 1,
+                                                    price: gross,
+                                                    remark: 'Direct Amount Entry',
+                                                }]);
                                             }}
                                         />
                                     </div>
@@ -2224,10 +2294,52 @@ export default function WorkFlowPage() {
                                                 />
                                             </div>
                                         </div>
+                                        <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                            <div className="space-y-1">
+                                                <div className="flex items-center justify-between">
+                                                    <Label className="text-xs flex items-center gap-1">
+                                                        <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                                    </Label>
+                                                    {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
+                                                        <button
+                                                            key={defTax.id}
+                                                            type="button"
+                                                            onClick={() => handleWorkshopVatPercentageChange(String(defTax.rate))}
+                                                            className="text-[10px] text-primary hover:underline"
+                                                            title={`Apply default ${defTax.name} (${defTax.rate}%)`}
+                                                        >
+                                                            {defTax.name} {defTax.rate}%
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="0.01"
+                                                    placeholder="0.00"
+                                                    value={workshopVatPercentage !== undefined && workshopVatPercentage !== null ? workshopVatPercentage : ''}
+                                                    onChange={(e) => handleWorkshopVatPercentageChange(e.target.value)}
+                                                    className="h-8 text-xs font-mono"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-xs">VAT Amount ({currency})</Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    placeholder="0.00"
+                                                    value={workshopVat !== undefined && workshopVat !== null ? workshopVat : ''}
+                                                    onChange={(e) => handleWorkshopVatAmountChange(e.target.value)}
+                                                    className="h-8 text-xs font-mono"
+                                                />
+                                            </div>
+                                        </div>
                                         <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                             <span>Net Job Total:</span>
                                             <span className="text-base text-primary font-mono">
-                                                {currency}{Math.max(0, getWorkshopGrossSubtotal() - (workshopDiscount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                {currency}{Math.max(0, getWorkshopGrossSubtotal() - (workshopDiscount || 0) + (workshopVat || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </span>
                                         </div>
                                     </div>

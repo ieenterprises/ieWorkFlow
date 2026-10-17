@@ -288,6 +288,8 @@ export type JobOrder = {
     finalCost?: number;
     discount?: number | null;
     discountPercentage?: number | null;
+    vat?: number | null;
+    vatPercentage?: number | null;
     isTreated?: boolean;
     treatedAt?: string;
     isFiled?: boolean;

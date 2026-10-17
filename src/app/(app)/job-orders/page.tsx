@@ -86,6 +86,10 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     items: [],
     requestDocuments: [],
     finalCost: 0,
+    discount: null,
+    discountPercentage: null,
+    vat: null,
+    vatPercentage: null,
     movements: [],
     poNumber: '',
     contactPerson: '',
@@ -182,6 +186,8 @@ export default function JobOrdersPage() {
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
     const [costingDiscount, setCostingDiscount] = useState<number | undefined>(undefined);
     const [costingDiscountPercentage, setCostingDiscountPercentage] = useState<number | undefined>(undefined);
+    const [costingVat, setCostingVat] = useState<number | undefined>(undefined);
+    const [costingVatPercentage, setCostingVatPercentage] = useState<number | undefined>(undefined);
     const [totalCost, setTotalCost] = useState(0);
     const [costingPaymentStatus, setCostingPaymentStatus] = useState<PaymentStatus>('Unpaid');
 
@@ -356,9 +362,34 @@ export default function JobOrdersPage() {
             return acc + (item.price || 0) * (item.quantity || 1) * (isRental ? itemDays : 1);
           }, 0);
           const chargesTotal = isRental ? (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0) : 0;
-          const total = itemsTotal + chargesTotal;
+          const grossSubtotal = itemsTotal + chargesTotal;
           if (!isDirectAmount) {
-              setEditingJobOrder(prev => (prev && prev.finalCost !== total) ? ({...prev, finalCost: total}) : prev);
+              const discPct = editingJobOrder.discountPercentage;
+              const discAmt = (discPct !== undefined && discPct !== null && discPct > 0)
+                  ? Math.round(((grossSubtotal * discPct) / 100) * 100) / 100
+                  : (editingJobOrder.discount || 0);
+              const netAfterDisc = Math.max(0, grossSubtotal - discAmt);
+              const vatPct = editingJobOrder.vatPercentage;
+              const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
+                  ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
+                  : (editingJobOrder.vat || 0);
+              const calculatedFinal = Math.round((netAfterDisc + vatAmt) * 100) / 100;
+
+              setEditingJobOrder(prev => {
+                  if (!prev) return null;
+                  const needsFinal = prev.finalCost !== calculatedFinal;
+                  const needsDisc = discPct !== undefined && discPct !== null && discPct > 0 && prev.discount !== discAmt;
+                  const needsVat = vatPct !== undefined && vatPct !== null && vatPct > 0 && prev.vat !== vatAmt;
+                  if (needsFinal || needsDisc || needsVat) {
+                      return {
+                          ...prev,
+                          discount: (discPct !== undefined && discPct !== null && discPct > 0) ? discAmt : prev.discount,
+                          vat: (vatPct !== undefined && vatPct !== null && vatPct > 0) ? vatAmt : prev.vat,
+                          finalCost: calculatedFinal
+                      };
+                  }
+                  return prev;
+              });
           }
         }
     }, [editingJobOrder?.items, editingJobOrder?.rentalCharges, editingJobOrder?.rentalDays, editingJobOrder?.type, isDirectAmount]);
@@ -414,16 +445,61 @@ export default function JobOrdersPage() {
         return (selectedJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0);
     }, [selectedJobOrder]);
     
-    const finalBilledCost = useMemo(() => {
+    const selectedJobGrossSubtotal = useMemo((): number => {
         if (!selectedJobOrder) return 0;
         if (selectedJobOrder.type === 'Rental') {
             return selectedJobEquipmentSubtotal + selectedJobChargesSubtotal;
         }
+        const items = selectedJobOrder.items || [];
+        const isDirect = items.length === 1 && items[0]?.remark === 'Direct Amount Entry';
+        if (isDirect && items[0]?.price && items[0].price > 0) {
+            return items[0].price;
+        }
+        const itemsSum = items.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+        if (itemsSum > 0) return itemsSum;
+        if (selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0) {
+            return (selectedJobOrder.finalCost || 0) + (selectedJobOrder.discount || 0) - (selectedJobOrder.vat || 0);
+        }
+        return 0;
+    }, [selectedJobOrder, selectedJobEquipmentSubtotal, selectedJobChargesSubtotal]);
+
+    const selectedJobDiscountAmount = useMemo((): number => {
+        if (!selectedJobOrder) return 0;
+        const gross = selectedJobGrossSubtotal || 0;
+        if (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0) {
+            return Math.round(((gross * selectedJobOrder.discountPercentage) / 100) * 100) / 100;
+        }
+        if (selectedJobOrder.discount && selectedJobOrder.discount > 0) {
+            return Math.min(gross, selectedJobOrder.discount);
+        }
+        return 0;
+    }, [selectedJobOrder, selectedJobGrossSubtotal]);
+
+    const selectedJobNetAfterDiscount = useMemo((): number => {
+        return Math.max(0, (selectedJobGrossSubtotal || 0) - selectedJobDiscountAmount);
+    }, [selectedJobGrossSubtotal, selectedJobDiscountAmount]);
+
+    const selectedJobVatAmount = useMemo((): number => {
+        if (!selectedJobOrder) return 0;
+        if (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0) {
+            return Math.round(((selectedJobNetAfterDiscount * selectedJobOrder.vatPercentage) / 100) * 100) / 100;
+        }
+        if (selectedJobOrder.vat && selectedJobOrder.vat > 0) {
+            return selectedJobOrder.vat;
+        }
+        return 0;
+    }, [selectedJobOrder, selectedJobNetAfterDiscount]);
+
+    const finalBilledCost = useMemo((): number => {
+        if (!selectedJobOrder) return 0;
+        if (selectedJobDiscountAmount > 0 || selectedJobVatAmount > 0 || selectedJobOrder.discountPercentage || selectedJobOrder.vatPercentage) {
+            return Math.round((selectedJobNetAfterDiscount + selectedJobVatAmount) * 100) / 100;
+        }
         if (selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0) {
             return selectedJobOrder.finalCost;
         }
-        return (selectedJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
-    }, [selectedJobOrder, selectedJobEquipmentSubtotal, selectedJobChargesSubtotal]);
+        return selectedJobGrossSubtotal || 0;
+    }, [selectedJobOrder, selectedJobGrossSubtotal, selectedJobDiscountAmount, selectedJobVatAmount, selectedJobNetAfterDiscount]);
     
     const totalPaid = useMemo(() => {
         if (!selectedJobOrder?.payments) return 0;
@@ -534,7 +610,10 @@ export default function JobOrdersPage() {
             });
             return;
         }
-        const jobIsDirect = job?.items?.length === 1 && job.finalCost && job.items[0].price === job.finalCost;
+        const jobIsDirect = job?.items?.length === 1 && (
+            job.items[0].remark === 'Direct Amount Entry' || 
+            (job.finalCost !== undefined && (job.items[0].price === job.finalCost || job.items[0].price === ((job.finalCost || 0) + (job.discount || 0) - (job.vat || 0))))
+        );
         setIsDirectAmount(jobIsDirect || false);
         const todayStr = new Date().toISOString().split('T')[0];
         setEditingJobOrder(job ? {
@@ -560,19 +639,24 @@ export default function JobOrdersPage() {
         setIsJobOrderDialogOpen(true);
     };
 
-    const calculateJobSubtotal = (order: Partial<JobOrder> | null) => {
+    const calculateJobSubtotal = (order: Partial<JobOrder> | null): number => {
         if (!order) return 0;
+        const items = order.items || [];
         if (isDirectAmount) {
-            return (order.finalCost || 0) + (order.discount || 0);
+            const firstItemPrice = items[0]?.price;
+            if (items.length === 1 && typeof firstItemPrice === 'number' && firstItemPrice > 0) {
+                return firstItemPrice;
+            }
+            return (order.finalCost || 0) + (order.discount || 0) - (order.vat || 0);
         }
         const isRental = order.type === 'Rental';
         const defaultDays = (order.rentalDays && order.rentalDays > 0) ? order.rentalDays : 1;
         const equipmentTotal = isRental
-            ? (order.items || []).reduce((acc, item) => {
+            ? items.reduce((acc, item) => {
                 const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
                 return acc + (item.price || 0) * (item.quantity || 1) * itemDays;
               }, 0)
-            : (order.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+            : items.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
         const rentalChargesTotal = isRental ? (order.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0) : 0;
         return equipmentTotal + rentalChargesTotal;
     };
@@ -582,15 +666,23 @@ export default function JobOrdersPage() {
         const pct = pctValue === '' ? undefined : parseFloat(pctValue);
         const subtotal = calculateJobSubtotal(editingJobOrder);
 
-        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0) 
+        const discountAmt = (pct !== undefined && !isNaN(pct) && subtotal > 0) 
             ? Math.round(((subtotal * pct) / 100) * 100) / 100 
             : undefined;
+
+        const netAfterDisc = Math.max(0, subtotal - (discountAmt || 0));
+        const vatPct = editingJobOrder.vatPercentage;
+        const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
+            ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
+            : (editingJobOrder.vat || 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt) * 100) / 100;
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
             discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
-            discount: amt !== undefined ? amt : undefined,
-            finalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+            discount: discountAmt !== undefined ? discountAmt : undefined,
+            vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
+            finalCost: finalCost,
         }) : null);
     };
 
@@ -603,11 +695,61 @@ export default function JobOrdersPage() {
             ? Math.round(((amt / subtotal) * 100) * 100) / 100
             : undefined;
 
+        const netAfterDisc = Math.max(0, subtotal - (amt || 0));
+        const vatPct = editingJobOrder.vatPercentage;
+        const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
+            ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
+            : (editingJobOrder.vat || 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt) * 100) / 100;
+
         setEditingJobOrder(prev => prev ? ({
             ...prev,
             discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
             discountPercentage: pct !== undefined ? pct : undefined,
-            finalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+            vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
+            finalCost: finalCost,
+        }) : null);
+    };
+
+    const handleJobVatPercentageChange = (pctValue: string) => {
+        if (!editingJobOrder) return;
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (subtotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+
+        const vatAmt = (pct !== undefined && !isNaN(pct) && netAfterDisc > 0)
+            ? Math.round(((netAfterDisc * pct) / 100) * 100) / 100
+            : undefined;
+
+        const finalCost = Math.round((netAfterDisc + (vatAmt || 0)) * 100) / 100;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            vatPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
+            vat: vatAmt !== undefined ? vatAmt : undefined,
+            finalCost: finalCost,
+        }) : null);
+    };
+
+    const handleJobVatAmountChange = (amtValue: string) => {
+        if (!editingJobOrder) return;
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (subtotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+
+        const pct = (amt !== undefined && !isNaN(amt) && netAfterDisc > 0)
+            ? Math.round(((amt / netAfterDisc) * 100) * 100) / 100
+            : undefined;
+
+        const finalCost = Math.round((netAfterDisc + (amt || 0)) * 100) / 100;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            vat: amt !== undefined && !isNaN(amt) ? amt : undefined,
+            vatPercentage: pct !== undefined ? pct : undefined,
+            finalCost: finalCost,
         }) : null);
     };
 
@@ -652,21 +794,22 @@ export default function JobOrdersPage() {
             ? (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
             : 0;
 
-        const calculatedTotal = calculatedEquipmentTotal + rentalChargesTotal;
+        const calculatedGrossTotal = calculatedEquipmentTotal + rentalChargesTotal;
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (calculatedGrossTotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDiscount = Math.max(0, calculatedGrossTotal - discountAmt);
+        const vatAmt = editingJobOrder.vat || (editingJobOrder.vatPercentage ? (netAfterDiscount * editingJobOrder.vatPercentage) / 100 : 0);
+        finalCost = Math.round((netAfterDiscount + vatAmt) * 100) / 100;
 
         if (canViewFinancials && isDirectAmount) {
-            finalCost = editingJobOrder.finalCost || 0;
+            const gross = finalItems[0]?.price || calculatedGrossTotal || (finalCost + discountAmt - vatAmt);
             finalItems = [{
                 id: finalItems[0]?.id || uid(), // reuse id if editing
                 serialNumber: '1',
                 description: editingJobOrder.description || 'Direct Amount Entry',
                 quantity: 1,
-                price: finalCost,
+                price: gross,
                 remark: 'Direct Amount Entry',
             }];
-        } else {
-            const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (calculatedTotal * editingJobOrder.discountPercentage) / 100 : 0);
-            finalCost = Math.max(0, calculatedTotal - discountAmt);
         }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -719,6 +862,8 @@ export default function JobOrdersPage() {
             finalCost: finalCost,
             discount: editingJobOrder.discount !== undefined ? editingJobOrder.discount : null,
             discountPercentage: editingJobOrder.discountPercentage !== undefined ? editingJobOrder.discountPercentage : null,
+            vat: editingJobOrder.vat !== undefined ? editingJobOrder.vat : null,
+            vatPercentage: editingJobOrder.vatPercentage !== undefined ? editingJobOrder.vatPercentage : null,
             movements: editingJobOrder.movements || [],
             poNumber: editingJobOrder.poNumber || '',
             contactPerson: editingJobOrder.contactPerson || '',
@@ -1515,6 +1660,8 @@ export default function JobOrdersPage() {
         setCostingItems(selectedJobOrder.items.map(item => ({ ...item })));
         setCostingDiscount(selectedJobOrder.discount ?? undefined);
         setCostingDiscountPercentage(selectedJobOrder.discountPercentage ?? undefined);
+        setCostingVat(selectedJobOrder.vat ?? undefined);
+        setCostingVatPercentage(selectedJobOrder.vatPercentage ?? undefined);
         setTotalCost(selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0));
         setCostingPaymentStatus(selectedJobOrder.paymentStatus);
         setIsCostingDialogOpen(true);
@@ -1531,7 +1678,13 @@ export default function JobOrdersPage() {
                 discountAmt = (subtotal * costingDiscountPercentage) / 100;
                 setCostingDiscount(discountAmt);
             }
-            setTotalCost(Math.max(0, subtotal - discountAmt));
+            const netAfterDisc = Math.max(0, subtotal - discountAmt);
+            let vatAmt = costingVat || 0;
+            if (costingVatPercentage !== undefined && costingVatPercentage > 0) {
+                vatAmt = (netAfterDisc * costingVatPercentage) / 100;
+                setCostingVat(vatAmt);
+            }
+            setTotalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
             return updated;
         });
     };
@@ -1542,9 +1695,17 @@ export default function JobOrdersPage() {
         const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
             ? Math.round(((subtotal * pct) / 100) * 100) / 100
             : undefined;
+        const netAfterDisc = Math.max(0, subtotal - (amt || 0));
+        const vatAmt = (costingVatPercentage !== undefined && costingVatPercentage > 0)
+            ? Math.round(((netAfterDisc * costingVatPercentage) / 100) * 100) / 100
+            : (costingVat || 0);
+
         setCostingDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
         setCostingDiscount(amt);
-        setTotalCost(amt !== undefined ? Math.max(0, subtotal - amt) : subtotal);
+        if (costingVatPercentage !== undefined && costingVatPercentage > 0) {
+            setCostingVat(vatAmt);
+        }
+        setTotalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
     };
 
     const handleCostingDiscountAmountChange = (amtValue: string) => {
@@ -1553,9 +1714,45 @@ export default function JobOrdersPage() {
         const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
             ? Math.round(((amt / subtotal) * 100) * 100) / 100
             : undefined;
+        const netAfterDisc = Math.max(0, subtotal - (amt || 0));
+        const vatAmt = (costingVatPercentage !== undefined && costingVatPercentage > 0)
+            ? Math.round(((netAfterDisc * costingVatPercentage) / 100) * 100) / 100
+            : (costingVat || 0);
+
         setCostingDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
         setCostingDiscountPercentage(pct);
-        setTotalCost(amt !== undefined ? Math.max(0, subtotal - amt) : subtotal);
+        if (costingVatPercentage !== undefined && costingVatPercentage > 0) {
+            setCostingVat(vatAmt);
+        }
+        setTotalCost(Math.round((netAfterDisc + vatAmt) * 100) / 100);
+    };
+
+    const handleCostingVatPercentageChange = (pctValue: string) => {
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const discountAmt = costingDiscount || 0;
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+        const amt = (pct !== undefined && !isNaN(pct) && netAfterDisc > 0)
+            ? Math.round(((netAfterDisc * pct) / 100) * 100) / 100
+            : undefined;
+
+        setCostingVatPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setCostingVat(amt);
+        setTotalCost(Math.round((netAfterDisc + (amt || 0)) * 100) / 100);
+    };
+
+    const handleCostingVatAmountChange = (amtValue: string) => {
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const discountAmt = costingDiscount || 0;
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+        const pct = (amt !== undefined && !isNaN(amt) && netAfterDisc > 0)
+            ? Math.round(((amt / netAfterDisc) * 100) * 100) / 100
+            : undefined;
+
+        setCostingVat(amt !== undefined && !isNaN(amt) ? amt : undefined);
+        setCostingVatPercentage(pct);
+        setTotalCost(Math.round((netAfterDisc + (amt || 0)) * 100) / 100);
     };
 
     const handleTotalCostChange = (newTotal: number) => {
@@ -1581,6 +1778,8 @@ export default function JobOrdersPage() {
             finalCost: totalCost,
             discount: costingDiscount !== undefined ? costingDiscount : null,
             discountPercentage: costingDiscountPercentage !== undefined ? costingDiscountPercentage : null,
+            vat: costingVat !== undefined ? costingVat : null,
+            vatPercentage: costingVatPercentage !== undefined ? costingVatPercentage : null,
             paymentStatus: paymentStatus,
         };
 
@@ -2376,10 +2575,10 @@ export default function JobOrdersPage() {
                                             <TableFooter>
                                                 <TableRow>
                                                     <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold">
-                                                        {selectedJobOrder.type === 'Rental' && (selectedJobOrder.rentalCharges || []).length > 0 ? 'Equipment Subtotal' : 'Grand Total'}
+                                                        {selectedJobOrder.type === 'Rental' ? 'Equipment Subtotal' : 'Subtotal'}
                                                     </TableCell>
                                                     <TableCell className="text-right font-bold font-mono">
-                                                        {currency}{(selectedJobOrder.type === 'Rental' && (selectedJobOrder.rentalCharges || []).length > 0 ? selectedJobEquipmentSubtotal : finalBilledCost).toFixed(2)}
+                                                        {currency}{(selectedJobOrder.type === 'Rental' ? selectedJobEquipmentSubtotal : selectedJobGrossSubtotal).toFixed(2)}
                                                     </TableCell>
                                                     {selectedJobOrder.type === 'Rental' && <TableCell />}
                                                 </TableRow>
@@ -2594,9 +2793,10 @@ export default function JobOrdersPage() {
                                                         <span>{currency}{associatedCost.toFixed(2)}</span>
                                                     </div>
 
-                                                    {selectedJobOrder.type === 'Rental' && (
+                                                    <Separator/>
+
+                                                    {selectedJobOrder.type === 'Rental' ? (
                                                         <>
-                                                            <Separator/>
                                                             <div className="flex justify-between items-center text-sm">
                                                                 <span>Equipment Rental {(selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? `(${selectedJobOrder.rentalDays} day(s))` : '(Daily Rate)'}</span>
                                                                 <span className="font-mono font-medium">{currency}{selectedJobEquipmentSubtotal.toFixed(2)}</span>
@@ -2607,7 +2807,37 @@ export default function JobOrdersPage() {
                                                                     <span className="font-mono">{currency}{(ch.amount || 0).toFixed(2)}</span>
                                                                 </div>
                                                             ))}
+                                                            <div className="flex justify-between items-center text-sm font-semibold pt-1 border-t">
+                                                                <span>Gross Rental Subtotal</span>
+                                                                <span className="font-mono">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
+                                                            </div>
                                                         </>
+                                                    ) : (
+                                                        <div className="flex justify-between items-center text-sm">
+                                                            <span>Subtotal</span>
+                                                            <span className="font-mono font-medium">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+
+                                                    {(selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (
+                                                        <div className="flex justify-between items-center text-sm text-emerald-600 dark:text-emerald-400">
+                                                            <span>Discount Given {selectedJobOrder.discountPercentage ? `(${selectedJobOrder.discountPercentage}%)` : ''}</span>
+                                                            <span className="font-mono font-medium">- {currency}{selectedJobDiscountAmount.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+
+                                                    {((selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0))) && (
+                                                        <div className="flex justify-between items-center text-xs text-muted-foreground pt-0.5">
+                                                            <span>Net Subtotal</span>
+                                                            <span className="font-mono">{currency}{selectedJobNetAfterDiscount.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+
+                                                    {(selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0)) && (
+                                                        <div className="flex justify-between items-center text-sm text-blue-600 dark:text-blue-400">
+                                                            <span>VAT {selectedJobOrder.vatPercentage ? `(${selectedJobOrder.vatPercentage}%)` : ''}</span>
+                                                            <span className="font-mono font-medium">+ {currency}{selectedJobVatAmount.toFixed(2)}</span>
+                                                        </div>
                                                     )}
 
                                                     {(selectedJobOrder.payments || []).length > 0 && (
@@ -2633,7 +2863,7 @@ export default function JobOrdersPage() {
                                                         <span>Final Billed Cost</span>
                                                         <span>{currency}{finalBilledCost.toFixed(2)}</span>
                                                     </div>
-                                                    <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : ''}`}>
+                                                    <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : 'text-emerald-600'}`}>
                                                         <span>Balance Due</span>
                                                         <span>{currency}{balanceDue.toFixed(2)}</span>
                                                     </div>
@@ -2855,7 +3085,7 @@ export default function JobOrdersPage() {
                                                 type="number"
                                                 step="0.01"
                                                 placeholder="Enter gross job cost"
-                                                value={editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null ? ((editingJobOrder.finalCost || 0) + (editingJobOrder.discount || 0)) || '' : ''}
+                                                value={calculateJobSubtotal(editingJobOrder) || ''}
                                                 onChange={(e) => {
                                                     const gross = parseFloat(e.target.value) || 0;
                                                     let discountAmt = editingJobOrder.discount || 0;
@@ -2863,10 +3093,25 @@ export default function JobOrdersPage() {
                                                     if (discPct && discPct > 0) {
                                                         discountAmt = Math.round(((gross * discPct) / 100) * 100) / 100;
                                                     }
+                                                    const net = Math.max(0, gross - discountAmt);
+                                                    let vatAmt = editingJobOrder.vat || 0;
+                                                    const vatPct = editingJobOrder.vatPercentage;
+                                                    if (vatPct && vatPct > 0) {
+                                                        vatAmt = Math.round(((net * vatPct) / 100) * 100) / 100;
+                                                    }
                                                     setEditingJobOrder(prev => prev ? ({
                                                         ...prev,
+                                                        items: [{
+                                                            id: prev.items?.[0]?.id || uid(),
+                                                            serialNumber: '1',
+                                                            description: prev.description || 'Direct Amount Entry',
+                                                            quantity: 1,
+                                                            price: gross,
+                                                            remark: 'Direct Amount Entry',
+                                                        }],
                                                         discount: discPct ? discountAmt : prev.discount,
-                                                        finalCost: Math.max(0, gross - discountAmt)
+                                                        vat: vatPct ? vatAmt : prev.vat,
+                                                        finalCost: Math.round((net + vatAmt) * 100) / 100
                                                     }) : null);
                                                 }}
                                             />
@@ -3051,12 +3296,54 @@ export default function JobOrdersPage() {
                                                     />
                                                 </div>
                                             </div>
+                                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                                <div className="space-y-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <Label className="text-xs flex items-center gap-1">
+                                                            <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                                        </Label>
+                                                        {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
+                                                            <button
+                                                                key={defTax.id}
+                                                                type="button"
+                                                                onClick={() => handleJobVatPercentageChange(String(defTax.rate))}
+                                                                className="text-[10px] text-primary hover:underline"
+                                                                title={`Apply default ${defTax.name} (${defTax.rate}%)`}
+                                                            >
+                                                                {defTax.name} {defTax.rate}%
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={editingJobOrder.vatPercentage !== undefined && editingJobOrder.vatPercentage !== null ? editingJobOrder.vatPercentage : ''}
+                                                        onChange={(e) => handleJobVatPercentageChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">VAT Amount ({currency})</Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={editingJobOrder.vat !== undefined && editingJobOrder.vat !== null ? editingJobOrder.vat : ''}
+                                                        onChange={(e) => handleJobVatAmountChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
+                                            </div>
                                             <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                                 <span>Net Job Total:</span>
                                                 <span className="text-base text-primary font-mono">
                                                     {currency}{(editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null 
                                                         ? editingJobOrder.finalCost 
-                                                        : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0))
+                                                        : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0) + (editingJobOrder.vat || 0))
                                                     ).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                 </span>
                                             </div>
@@ -3801,6 +4088,48 @@ export default function JobOrdersPage() {
                                         placeholder="0.00"
                                         value={costingDiscount !== undefined && costingDiscount !== null ? costingDiscount : ''}
                                         onChange={(e) => handleCostingDiscountAmountChange(e.target.value)}
+                                        className="h-8 text-xs font-mono"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-xs flex items-center gap-1">
+                                            <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                        </Label>
+                                        {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
+                                            <button
+                                                key={defTax.id}
+                                                type="button"
+                                                onClick={() => handleCostingVatPercentageChange(String(defTax.rate))}
+                                                className="text-[10px] text-primary hover:underline"
+                                                title={`Apply default ${defTax.name} (${defTax.rate}%)`}
+                                            >
+                                                {defTax.name} {defTax.rate}%
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={costingVatPercentage !== undefined && costingVatPercentage !== null ? costingVatPercentage : ''}
+                                        onChange={(e) => handleCostingVatPercentageChange(e.target.value)}
+                                        className="h-8 text-xs font-mono"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label className="text-xs">VAT Amount ({currency})</Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={costingVat !== undefined && costingVat !== null ? costingVat : ''}
+                                        onChange={(e) => handleCostingVatAmountChange(e.target.value)}
                                         className="h-8 text-xs font-mono"
                                     />
                                 </div>

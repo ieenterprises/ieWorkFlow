@@ -103,12 +103,38 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     }, [jobOrder]);
 
     const taxCalcs = useMemo(() => {
-        if (!selectedTaxes || selectedTaxes.length === 0) return [];
-        return selectedTaxes.map(tax => {
-            const amount = (totalCost * tax.rate) / 100;
-            return { ...tax, calculatedAmount: amount };
-        });
-    }, [selectedTaxes, totalCost]);
+        const calcs: { id: string; name: string; rate: number; type: 'Included' | 'Added'; calculatedAmount: number }[] = [];
+        
+        if (selectedTaxes && selectedTaxes.length > 0) {
+            selectedTaxes.forEach(tax => {
+                const amount = (totalCost * tax.rate) / 100;
+                calcs.push({ ...tax, calculatedAmount: amount });
+            });
+        }
+
+        const alreadyHasVat = calcs.some(t => t.name.toLowerCase().includes('vat'));
+        if (!alreadyHasVat) {
+            if (jobOrder.vatPercentage && jobOrder.vatPercentage > 0) {
+                calcs.push({
+                    id: 'saved-vat',
+                    name: `VAT (${jobOrder.vatPercentage}%)`,
+                    rate: jobOrder.vatPercentage,
+                    type: 'Added',
+                    calculatedAmount: Math.round(((totalCost * jobOrder.vatPercentage) / 100) * 100) / 100
+                });
+            } else if (jobOrder.vat && jobOrder.vat > 0) {
+                calcs.push({
+                    id: 'saved-vat',
+                    name: 'VAT',
+                    rate: totalCost > 0 ? Math.round(((jobOrder.vat / totalCost) * 100) * 100) / 100 : 0,
+                    type: 'Added',
+                    calculatedAmount: jobOrder.vat
+                });
+            }
+        }
+
+        return calcs;
+    }, [selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat]);
 
     const finalGrandTotal = useMemo(() => {
         let total = totalCost;
@@ -117,7 +143,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 total += calc.calculatedAmount;
             }
         });
-        return total;
+        return Math.round(total * 100) / 100;
     }, [totalCost, taxCalcs]);
     
     const balanceDue = finalGrandTotal - totalPaid;
@@ -561,10 +587,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                       </div>
                     )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
-                        <span className="font-bold">{type === 'Invoice' ? (discountAmount > 0 ? 'Net Subtotal:' : 'Subtotal:') : 'Grand Total:'}</span>
+                        <span className="font-bold">{(discountAmount > 0 || taxCalcs.length > 0) ? 'Net Subtotal:' : 'Grand Total:'}</span>
                         <span className="font-bold">{currency}{formatNumber(totalCost)}</span>
                     </div>
-                    {type === 'Invoice' && taxCalcs.length > 0 && (
+                    {taxCalcs.length > 0 && (
                         <div className="space-y-1">
                             {taxCalcs.map(tax => (
                                 <div key={tax.id} className="flex justify-between text-gray-600">
@@ -574,14 +600,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             ))}
                         </div>
                     )}
+                    {taxCalcs.some(t => t.type === 'Added') && (
+                        <div className="flex justify-between font-bold border-t pt-1">
+                            <span>Grand Total:</span>
+                            <span>{currency}{formatNumber(finalGrandTotal)}</span>
+                        </div>
+                    )}
                     {type === 'Invoice' && (
                         <>
-                            {taxCalcs.some(t => t.type === 'Added') && (
-                                <div className="flex justify-between font-bold border-t pt-1">
-                                    <span>Grand Total:</span>
-                                    <span>{currency}{formatNumber(finalGrandTotal)}</span>
-                                </div>
-                            )}
                             <Separator />
                             {(jobOrder.payments || []).map(p => (
                                 <div key={p.id} className="flex justify-between text-gray-600">
