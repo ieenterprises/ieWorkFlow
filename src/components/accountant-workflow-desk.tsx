@@ -1392,6 +1392,7 @@ export function AccountantWorkflowDesk() {
         isTreated: isFullySettled,
         treatedAt: isFullySettled ? new Date().toISOString() : undefined,
         isDeskItem: true,
+        operationsAccountStatus: (!isFromStock && verbalPostToOps) ? 'Added' : (expenseToApprove.operationsAccountStatus || undefined),
         description: isFromStock
           ? (expenseToApprove.description?.replace("[PENDING VERBAL APPROVAL]", "[STOCK REQUEST APPROVED]") || "") +
             ` (Approved by: ${approverName} via verbal consent)`
@@ -1412,16 +1413,6 @@ export function AccountantWorkflowDesk() {
           description: `Verbal Request (${isFullySettled ? "Full Settlement" : "Part Payment"}): ${expenseToApprove.description} (Approved by: ${approverName})`,
           expenseCategoryName: expenseToApprove.expenseCategoryName || "Operating Expense",
           manualEntryCategory: "operating",
-        });
-      }
-
-      if (!isFromStock && verbalPostToOps) {
-        await addOperationsTransaction({
-          date: new Date(verbalDisbursalDate).toISOString(),
-          description: `Disbursed (${isFullySettled ? "Full" : "Part"}): ${expenseToApprove.expenseCategoryName || "Expense"} - ${expenseToApprove.purchaseOrderNumber || ""} (${expenseToApprove.vendorName || "Vendor"})`,
-          amount: enteredAmount, // record exact installment amount disbursed
-          type: "Inflow",
-          userId: loggedInUser?.id || "accountant",
         });
       }
 
@@ -1817,6 +1808,7 @@ export function AccountantWorkflowDesk() {
         deskOrigin: "ACCOUNTANT_DESK",
         isStockRequisition: isFromStock,
         isPurchaseForStock: isForStock,
+        operationsAccountStatus: (!isFromStock && isAlreadyApproved && expensePostToOpsAccount) ? 'Added' : undefined,
       };
 
       if (isAlreadyApproved && finalApproverId) {
@@ -1875,16 +1867,6 @@ export function AccountantWorkflowDesk() {
             description: `Verbal Expense: ${expenseDescription || categoryName} (Approved by: ${approverName})`,
             expenseCategoryName: categoryName,
             manualEntryCategory: "operating",
-          });
-        }
-
-        if (!isFromStock && isAlreadyApproved && expensePostToOpsAccount) {
-          await addOperationsTransaction({
-            date: new Date(expenseDate).toISOString(),
-            description: `Disbursed for ${categoryName} - ${finalPoNumber} (${expenseVendorName || "Vendor"})`,
-            amount: totalAmount,
-            type: "Inflow",
-            userId: loggedInUser?.id || "accountant",
           });
         }
 

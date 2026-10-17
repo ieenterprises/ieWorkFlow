@@ -204,18 +204,47 @@ export default function OperationsAccountPage() {
             }
         });
 
-        // C. Credits (Inflows) - Manual Operations Inflows
-        const manualInflows = (operationsTransactions || []).map(t => ({
-            id: t.id,
-            date: t.date,
-            description: t.description,
-            debit: 0,
-            credit: t.amount,
-            type: 'Inflow' as const,
-            originalData: t
-        }));
+        // C. Operations Transactions (Manual floats or direct operations entries)
+        const manualOpsTransactions: {
+            id: string;
+            date: string;
+            description: string;
+            debit: number;
+            credit: number;
+            type: 'Inflow' | 'Outflow';
+            originalData: any;
+        }[] = [];
 
-        return [...expenditures, ...invoiceInflows, ...manualInflows].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        (operationsTransactions || []).forEach(t => {
+            // Check if this transaction is an auto-posted duplicate of a requisition already present in expenditures
+            const alreadyInExpenditures = expenditures.some(exp => {
+                const po = exp.originalData.purchaseOrderNumber;
+                return po && t.description && t.description.toLowerCase().includes(po.toLowerCase());
+            });
+
+            if (alreadyInExpenditures) {
+                // Skip duplicate auto-posted transaction so the requisition is not double-counted or conflicting
+                return;
+            }
+
+            const isOutflow = t.type === 'Outflow' || 
+                t.description?.toLowerCase().startsWith('disbursed') || 
+                t.description?.toLowerCase().includes('disbursed (part)') || 
+                t.description?.toLowerCase().includes('disbursed (full)') || 
+                t.description?.toLowerCase().startsWith('outflow');
+
+            manualOpsTransactions.push({
+                id: t.id,
+                date: t.date,
+                description: t.description,
+                debit: isOutflow ? t.amount : 0,
+                credit: isOutflow ? 0 : t.amount,
+                type: (isOutflow ? 'Outflow' : 'Inflow') as 'Inflow' | 'Outflow',
+                originalData: t
+            });
+        });
+
+        return [...expenditures, ...invoiceInflows, ...manualOpsTransactions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }, [requests, jobOrders, operationsTransactions]);
 
     // Function to calculate the actual balance brought forward from history
@@ -292,25 +321,13 @@ export default function OperationsAccountPage() {
         if (!outflowDesc || outflowAmount <= 0 || !loggedInUser) return;
         setIsSaving(true);
         try {
-            const reqData: Omit<Request, 'id' | 'businessId'> = {
-                description: outflowDesc,
-                totalCost: outflowAmount,
+            await addOperationsTransaction({
                 date: new Date(outflowDate).toISOString(),
-                status: 'Completed',
-                items: [{
-                    id: uid(),
-                    name: outflowDesc,
-                    quantity: 1,
-                    price: outflowAmount,
-                    inventoryItemId: null
-                }],
-                vendorName: outflowVendor,
-                requestedById: loggedInUser.id,
-                isStockRequisition: false,
-                paymentStatus: 'Fully Paid',
-                payments: [{ id: uid(), amount: outflowAmount, date: new Date(outflowDate).toISOString(), method: 'Cash' }]
-            };
-            await addRequest(reqData);
+                description: outflowVendor ? `${outflowDesc} (${outflowVendor})` : outflowDesc,
+                amount: outflowAmount,
+                type: 'Outflow',
+                userId: loggedInUser.id,
+            });
             toast({ title: "Outflow Recorded", description: "The expenditure has been posted." });
             setIsOutflowDialogOpen(false);
             setOutflowDesc(""); setOutflowAmount(0); setOutflowVendor("");
@@ -324,7 +341,7 @@ export default function OperationsAccountPage() {
 
     const handleDeleteRow = async (row: any) => {
         try {
-            if (row.type === 'Inflow') {
+            if (row.type === 'Inflow' || row.type === 'Outflow') {
                 await deleteOperationsTransaction(row.id);
                 toast({ title: "Transaction Deleted", variant: "destructive" });
             } else if (row.type === 'Invoice') {

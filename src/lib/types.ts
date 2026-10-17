@@ -542,7 +542,7 @@ export type OperationsTransaction = {
   date: string;
   description: string;
   amount: number;
-  type: 'Inflow';
+  type: 'Inflow' | 'Outflow';
   userId: string;
 };
 
