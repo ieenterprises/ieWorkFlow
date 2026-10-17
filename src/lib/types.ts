@@ -286,6 +286,8 @@ export type JobOrder = {
     requestDocuments?: DocumentReference[];
     deadline?: string;
     finalCost?: number;
+    discount?: number | null;
+    discountPercentage?: number | null;
     isTreated?: boolean;
     treatedAt?: string;
     isFiled?: boolean;
@@ -403,6 +405,8 @@ export type Request = {
     payments: Payment[];
     items: RequestItem[];
     totalCost: number;
+    discount?: number | null;
+    discountPercentage?: number | null;
     businessId: string;
     requestDocuments?: DocumentReference[];
     description?: string;

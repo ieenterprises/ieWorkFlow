@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { format } from "date-fns";
 import type { Request } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
@@ -74,6 +74,24 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
     const documentTitle = type === 'Request' ? "Request for Materials" : "Purchase Requisition";
     
+    const requestSubtotal = useMemo(() => {
+      if (data.items && data.items.length > 0) {
+        const sum = data.items.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        if (sum > 0) return sum;
+      }
+      return (data.totalCost || 0) + (data.discount || 0);
+    }, [data.items, data.totalCost, data.discount]);
+
+    const discountAmount = useMemo(() => {
+      if (data.discountPercentage && data.discountPercentage > 0) {
+        return (requestSubtotal * data.discountPercentage) / 100;
+      }
+      if (data.discount && data.discount > 0) {
+        return Math.min(requestSubtotal, data.discount);
+      }
+      return 0;
+    }, [data.discountPercentage, data.discount, requestSubtotal]);
+
     const totalPaid = (data.payments || []).reduce((acc, p) => acc + p.amount, 0);
     const balanceDue = data.totalCost - totalPaid;
     
@@ -297,8 +315,20 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <>
               <div className="flex justify-end mt-6">
                 <div className="w-1/2 space-y-3 text-sm">
+                    {discountAmount > 0 && !isFromStock && (
+                      <div className="space-y-1 pb-1 border-b text-xs">
+                        <div className="flex justify-between text-gray-700">
+                          <span>Subtotal:</span>
+                          <span className="font-semibold">{currency}{formatNumber(requestSubtotal)}</span>
+                        </div>
+                        <div className="flex justify-between text-emerald-700 font-medium">
+                          <span>Discount Received {data.discountPercentage ? `(${data.discountPercentage}%)` : ''}:</span>
+                          <span>-{currency}{formatNumber(discountAmount)}</span>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
-                        <span className="font-bold">Total Cost:</span>
+                        <span className="font-bold">{discountAmount > 0 ? 'Net Total Cost:' : 'Total Cost:'}</span>
                         <span className="font-bold">
                           {isFromStock ? 'From Stock (No Cost)' : `${currency}${formatNumber(data.totalCost)}`}
                         </span>

@@ -31,7 +31,7 @@ import { Request, RequestItem, DocumentReference, InventoryItem, Payment, Paymen
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, RotateCcw, FolderUp, Unlink } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, RotateCcw, FolderUp, Unlink, Percent } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -324,6 +324,46 @@ export default function RequestsPage() {
     setIsRequisitionDialogOpen(true);
   }, [loggedInUser?.id, generateNewPurchaseNumber, users]);
   
+  const calculateRequisitionGrossSubtotal = (req: Partial<Request> | null) => {
+    if (!req) return 0;
+    if (isDirectAmount) {
+      return (req.totalCost || 0) + (req.discount || 0);
+    }
+    return (req.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+  };
+
+  const handleRequisitionDiscountPercentageChange = (pctValue: string) => {
+    if (!editingRequisition) return;
+    const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+    const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
+    const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+      ? Math.round(((subtotal * pct) / 100) * 100) / 100
+      : undefined;
+
+    setEditingRequisition(prev => prev ? ({
+      ...prev,
+      discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
+      discount: amt !== undefined ? amt : undefined,
+      totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+    }) : null);
+  };
+
+  const handleRequisitionDiscountAmountChange = (amtValue: string) => {
+    if (!editingRequisition) return;
+    const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+    const subtotal = calculateRequisitionGrossSubtotal(editingRequisition);
+    const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
+      ? Math.round(((amt / subtotal) * 100) * 100) / 100
+      : undefined;
+
+    setEditingRequisition(prev => prev ? ({
+      ...prev,
+      discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
+      discountPercentage: pct !== undefined ? pct : undefined,
+      totalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+    }) : null);
+  };
+
   const handleSaveRequisition = async () => {
     if (!editingRequisition || !loggedInUser?.businessId) {
       toast({ title: "Error", description: "User or business not identified.", variant: "destructive" });
@@ -368,7 +408,9 @@ export default function RequestsPage() {
             toast({ title: "Items Required", description: "Please add at least one item to the requisition.", variant: "destructive" });
             return;
         }
-        finalTotalCost = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+        const calculatedItemsTotal = finalItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+        const discountAmt = editingRequisition.discount || (editingRequisition.discountPercentage ? (calculatedItemsTotal * editingRequisition.discountPercentage) / 100 : 0);
+        finalTotalCost = Math.max(0, calculatedItemsTotal - discountAmt);
     }
     
     const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -423,6 +465,8 @@ export default function RequestsPage() {
         payments: isFromStock ? [] : (editingRequisition.payments || []),
         items: finalItems,
         totalCost: isFromStock ? 0 : finalTotalCost,
+        discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
+        discountPercentage: editingRequisition.discountPercentage !== undefined ? editingRequisition.discountPercentage : null,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
@@ -1519,14 +1563,24 @@ export default function RequestsPage() {
                     
                     {isDirectAmount ? (
                         <div className="space-y-2 pt-2">
-                            <Label htmlFor="direct-amount">Amount</Label>
+                            <Label htmlFor="direct-amount">Gross Amount ({currency})</Label>
                             <Input
                                 id="direct-amount"
                                 type="number"
                                 step="0.01"
-                                placeholder="Enter total amount"
-                                value={editingRequisition.totalCost || ''}
-                                onChange={(e) => setEditingRequisition(prev => ({...prev, totalCost: parseFloat(e.target.value) || 0}))}
+                                placeholder="Enter gross amount"
+                                value={((editingRequisition.totalCost || 0) + (editingRequisition.discount || 0)) || ''}
+                                onChange={(e) => {
+                                    const gross = parseFloat(e.target.value) || 0;
+                                    let discountAmt = editingRequisition.discount || 0;
+                                    const discPct = editingRequisition.discountPercentage;
+                                    if (discPct && discPct > 0) {
+                                        discountAmt = Math.round(((gross * discPct) / 100) * 100) / 100;
+                                        setEditingRequisition(prev => prev ? ({ ...prev, discount: discountAmt, totalCost: Math.max(0, gross - discountAmt) }) : null);
+                                    } else {
+                                        setEditingRequisition(prev => prev ? ({ ...prev, totalCost: Math.max(0, gross - discountAmt) }) : null);
+                                    }
+                                }}
                             />
                         </div>
                     ) : (
@@ -1577,11 +1631,11 @@ export default function RequestsPage() {
                             ) : (
                                 <div className="text-right">
                                     {canViewFinancials ? (
-                                        <span>Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : isDirectAmount ? (
                                         <span>Total: {currency}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
                                     ) : !editingRequisition.items?.some(it => it.inventoryItemId) && (editingRequisition.items || []).length > 0 ? (
-                                        <span>Total: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : (
                                         <span className="text-base font-bold">
                                             Total Items: {editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
@@ -1597,8 +1651,51 @@ export default function RequestsPage() {
                         </div>
                         </>
                     )}
-                    {canViewFinancials && editingRequisition.requestAssociation !== 'FROM_STOCK' && editingRequisition.jobOrderId !== 'FROM_STOCK' && (
+                    {canViewFinancials && editingRequisition.requestAssociation !== 'FROM_STOCK' && editingRequisition.jobOrderId !== 'FROM_STOCK' && !editingRequisition.isStockRequisition && (
                         <>
+                            <div className="bg-muted/30 border rounded-lg p-3 space-y-3 mt-3">
+                                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                    <span>Gross Subtotal:</span>
+                                    <span className="font-semibold text-foreground text-sm font-mono">
+                                        {currency}{calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                    <div className="space-y-1">
+                                        <Label className="text-xs flex items-center gap-1">
+                                            <Percent className="h-3 w-3 text-muted-foreground" /> Discount Received (%)
+                                        </Label>
+                                        <Input
+                                            type="number"
+                                            min="0"
+                                            max="100"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={editingRequisition.discountPercentage !== undefined && editingRequisition.discountPercentage !== null ? editingRequisition.discountPercentage : ''}
+                                            onChange={(e) => handleRequisitionDiscountPercentageChange(e.target.value)}
+                                            className="h-8 text-xs font-mono"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs">Discount Amount ({currency})</Label>
+                                        <Input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={editingRequisition.discount !== undefined && editingRequisition.discount !== null ? editingRequisition.discount : ''}
+                                            onChange={(e) => handleRequisitionDiscountAmountChange(e.target.value)}
+                                            className="h-8 text-xs font-mono"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
+                                    <span>Net Requisition Total:</span>
+                                    <span className="text-base text-primary font-mono">
+                                        {currency}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                </div>
+                            </div>
                             <Separator className="my-4" />
                             <div className="space-y-4">
                                 <div className="space-y-2">

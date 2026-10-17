@@ -68,15 +68,35 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return (jobOrder.rentalCharges || []).reduce((acc, ch) => acc + (ch.amount || 0), 0);
     }, [isRental, jobOrder.rentalCharges]);
 
-    const totalCost = useMemo(() => {
+    const subtotalBeforeDiscount = useMemo(() => {
         if (isRental) {
             return equipmentRentalSubtotal + rentalChargesTotal;
+        }
+        if (items && items.length > 0) {
+            const calculated = items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+            if (calculated > 0 || (jobOrder.items && jobOrder.items.length === items.length)) {
+                return calculated;
+            }
         }
         if (jobOrder.finalCost && jobOrder.finalCost > 0) {
             return jobOrder.finalCost;
         }
         return (items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-    }, [jobOrder.finalCost, isRental, equipmentRentalSubtotal, rentalChargesTotal, items]);
+    }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.items]);
+
+    const discountAmount = useMemo(() => {
+        if (jobOrder.discountPercentage && jobOrder.discountPercentage > 0) {
+            return (subtotalBeforeDiscount * jobOrder.discountPercentage) / 100;
+        }
+        if (jobOrder.discount && jobOrder.discount > 0) {
+            return Math.min(subtotalBeforeDiscount, jobOrder.discount);
+        }
+        return 0;
+    }, [jobOrder.discountPercentage, jobOrder.discount, subtotalBeforeDiscount]);
+
+    const totalCost = useMemo(() => {
+        return Math.max(0, subtotalBeforeDiscount - discountAmount);
+    }, [subtotalBeforeDiscount, discountAmount]);
 
     const totalPaid = useMemo(() => {
         return (jobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -255,7 +275,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     ))}
                                 </div>
                             )}
-                            <div className="flex justify-between p-1 rounded" style={{ backgroundColor: invoiceTotalBg }}><span className="font-semibold">Subtotal:</span><span className="font-bold">{currency}{formatNumber(totalCost)}</span></div>
+                            {discountAmount > 0 && (
+                                <div className="space-y-1 pb-1 border-b text-xs">
+                                    <div className="flex justify-between text-gray-700"><span>Subtotal:</span><span className="font-semibold">{currency}{formatNumber(subtotalBeforeDiscount)}</span></div>
+                                    <div className="flex justify-between text-emerald-700 font-medium"><span>Discount Given {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span><span>-{currency}{formatNumber(discountAmount)}</span></div>
+                                </div>
+                            )}
+                            <div className="flex justify-between p-1 rounded" style={{ backgroundColor: invoiceTotalBg }}><span className="font-semibold">{discountAmount > 0 ? 'Net Subtotal:' : 'Subtotal:'}</span><span className="font-bold">{currency}{formatNumber(totalCost)}</span></div>
                             
                             {taxCalcs.length > 0 && (
                                 <div className="space-y-1">
@@ -522,8 +548,20 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         ))}
                       </div>
                     )}
+                    {discountAmount > 0 && (
+                      <div className="space-y-1 pb-1 border-b text-xs">
+                        <div className="flex justify-between text-gray-700">
+                          <span>Subtotal:</span>
+                          <span className="font-semibold">{currency}{formatNumber(subtotalBeforeDiscount)}</span>
+                        </div>
+                        <div className="flex justify-between text-emerald-700 font-medium">
+                          <span>Discount Given {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
+                          <span>-{currency}{formatNumber(discountAmount)}</span>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
-                        <span className="font-bold">{type === 'Invoice' ? 'Subtotal:' : 'Grand Total:'}</span>
+                        <span className="font-bold">{type === 'Invoice' ? (discountAmount > 0 ? 'Net Subtotal:' : 'Subtotal:') : 'Grand Total:'}</span>
                         <span className="font-bold">{currency}{formatNumber(totalCost)}</span>
                     </div>
                     {type === 'Invoice' && taxCalcs.length > 0 && (

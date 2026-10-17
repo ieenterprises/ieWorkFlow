@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
@@ -224,6 +224,8 @@ export default function WorkFlowPage() {
         setWorkshopItems([]);
         setIsWorkshopDirectAmount(false);
         setWorkshopFinalCost(0);
+        setWorkshopDiscount(undefined);
+        setWorkshopDiscountPercentage(undefined);
         setWorkshopPaymentStatus("Unpaid");
         setWorkshopPayments([]);
         setWorkshopDocuments([]);
@@ -232,6 +234,51 @@ export default function WorkFlowPage() {
 
     const [isWorkshopDirectAmount, setIsWorkshopDirectAmount] = useState(false);
     const [workshopFinalCost, setWorkshopFinalCost] = useState<number>(0);
+    const [workshopDiscount, setWorkshopDiscount] = useState<number | undefined>(undefined);
+    const [workshopDiscountPercentage, setWorkshopDiscountPercentage] = useState<number | undefined>(undefined);
+
+    const getWorkshopGrossSubtotal = () => {
+        if (isWorkshopDirectAmount) {
+            return (workshopFinalCost || 0) + (workshopDiscount || 0);
+        }
+        const isRental = workshopJobType === 'Rental';
+        const defaultDays = (workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : 1;
+        const equipmentTotal = isRental
+            ? (workshopItems || []).reduce((acc, it) => {
+                const itemDays = (it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays;
+                return acc + (it.price || 0) * (it.quantity || 1) * itemDays;
+              }, 0)
+            : (workshopItems || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+        const rentalChargesTotal = isRental ? (workshopRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0) : 0;
+        return equipmentTotal + rentalChargesTotal;
+    };
+
+    const handleWorkshopDiscountPercentageChange = (pctValue: string) => {
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = getWorkshopGrossSubtotal();
+        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+            ? Math.round(((subtotal * pct) / 100) * 100) / 100
+            : undefined;
+        setWorkshopDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setWorkshopDiscount(amt);
+        if (isWorkshopDirectAmount && amt !== undefined) {
+            setWorkshopFinalCost(Math.max(0, subtotal - amt));
+        }
+    };
+
+    const handleWorkshopDiscountAmountChange = (amtValue: string) => {
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = getWorkshopGrossSubtotal();
+        const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
+            ? Math.round(((amt / subtotal) * 100) * 100) / 100
+            : undefined;
+        setWorkshopDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
+        setWorkshopDiscountPercentage(pct);
+        if (isWorkshopDirectAmount && amt !== undefined) {
+            setWorkshopFinalCost(Math.max(0, subtotal - amt));
+        }
+    };
+
     const [isWorkshopItemDialogOpen, setIsWorkshopItemDialogOpen] = useState(false);
     const [editingWorkshopItem, setEditingWorkshopItem] = useState<JobOrderItem | null>(null);
     const [isWorkshopManualItem, setIsWorkshopManualItem] = useState(true);
@@ -402,7 +449,10 @@ export default function WorkFlowPage() {
                 : 0;
 
             const calculatedTotal = calculatedEquipmentTotal + rentalChargesTotal;
-            const calculatedFinalCost = (canViewFinancials && isWorkshopDirectAmount) ? (workshopFinalCost || 0) : calculatedTotal;
+            const discountAmt = workshopDiscount || (workshopDiscountPercentage ? (calculatedTotal * workshopDiscountPercentage) / 100 : 0);
+            const calculatedFinalCost = (canViewFinancials && isWorkshopDirectAmount) 
+                ? (workshopFinalCost || 0) 
+                : Math.max(0, calculatedTotal - discountAmt);
 
             const sanitizedItems = finalItems.map(it => {
                 const clean: Record<string, any> = { ...it };
@@ -435,6 +485,8 @@ export default function WorkFlowPage() {
                 payments: workshopPayments,
                 items: sanitizedItems,
                 finalCost: calculatedFinalCost,
+                discount: workshopDiscount !== undefined ? workshopDiscount : null,
+                discountPercentage: workshopDiscountPercentage !== undefined ? workshopDiscountPercentage : null,
                 requestDocuments: workshopDocuments,
                 isDeskItem: true,
                 deskOrigin: "WORKSHOP",
@@ -1612,6 +1664,55 @@ export default function WorkFlowPage() {
                         <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
                         <DialogDescription>Review the document before printing or downloading.</DialogDescription>
                     </DialogHeader>
+
+                    {(documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Invoice') && (documentToPrint?.jobOrder?.items || []).length > 0 && (
+                        <div className="space-y-2 border rounded-md p-3 bg-muted/20 my-2">
+                            <div className="flex items-center justify-between">
+                                <Label className="font-semibold text-xs flex items-center gap-1.5">
+                                    <CheckSquare className="h-3.5 w-3.5 text-primary" />
+                                    Select Items to include in {documentToPrint.type}:
+                                </Label>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                                {(documentToPrint.jobOrder.items || []).map((item) => {
+                                    const isSelected = (documentToPrint.items || []).some(it => it.id === item.id);
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
+                                            onClick={() => {
+                                                const currentItems = documentToPrint.items || [];
+                                                const nextItems = isSelected
+                                                    ? currentItems.filter(it => it.id !== item.id)
+                                                    : [...currentItems, item];
+                                                setDocumentToPrint({ ...documentToPrint, items: nextItems });
+                                            }}
+                                        >
+                                            <Checkbox
+                                                id={`print-item-ws-${item.id}`}
+                                                checked={isSelected}
+                                                onCheckedChange={() => {
+                                                    const currentItems = documentToPrint.items || [];
+                                                    const nextItems = isSelected
+                                                        ? currentItems.filter(it => it.id !== item.id)
+                                                        : [...currentItems, item];
+                                                    setDocumentToPrint({ ...documentToPrint, items: nextItems });
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
+                                            <label
+                                                htmlFor={`print-item-ws-${item.id}`}
+                                                className="flex-1 truncate cursor-pointer text-xs"
+                                            >
+                                                <span className="font-medium">{item.description}</span>
+                                                <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
+                                            </label>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
                     <div className="flex-1 min-h-0">
                         <ScrollArea className="h-full bg-secondary rounded-md p-4">
                             <div className="flex justify-center">
@@ -1914,14 +2015,22 @@ export default function WorkFlowPage() {
 
                                 {isWorkshopDirectAmount ? (
                                     <div className="space-y-2 pt-2">
-                                        <Label htmlFor="ws-direct-amount-job">Total Billed Cost</Label>
+                                        <Label htmlFor="ws-direct-amount-job">Gross Job Cost ({currency})</Label>
                                         <Input
                                             id="ws-direct-amount-job"
                                             type="number"
                                             step="0.01"
-                                            placeholder="Enter total job cost"
-                                            value={workshopFinalCost || ''}
-                                            onChange={(e) => setWorkshopFinalCost(parseFloat(e.target.value) || 0)}
+                                            placeholder="Enter gross job cost"
+                                            value={((workshopFinalCost || 0) + (workshopDiscount || 0)) || ''}
+                                            onChange={(e) => {
+                                                const gross = parseFloat(e.target.value) || 0;
+                                                let discountAmt = workshopDiscount || 0;
+                                                if (workshopDiscountPercentage !== undefined && workshopDiscountPercentage > 0) {
+                                                    discountAmt = Math.round(((gross * workshopDiscountPercentage) / 100) * 100) / 100;
+                                                    setWorkshopDiscount(discountAmt);
+                                                }
+                                                setWorkshopFinalCost(Math.max(0, gross - discountAmt));
+                                            }}
                                         />
                                     </div>
                                 ) : (
@@ -2079,6 +2188,50 @@ export default function WorkFlowPage() {
 
                             {canViewFinancials && (
                                 <>
+                                    <div className="bg-muted/30 border rounded-lg p-3 space-y-3">
+                                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                            <span>Gross Subtotal:</span>
+                                            <span className="font-semibold text-foreground text-sm font-mono">
+                                                {currency}{getWorkshopGrossSubtotal().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                            <div className="space-y-1">
+                                                <Label className="text-xs flex items-center gap-1">
+                                                    <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                                </Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    step="0.01"
+                                                    placeholder="0.00"
+                                                    value={workshopDiscountPercentage !== undefined && workshopDiscountPercentage !== null ? workshopDiscountPercentage : ''}
+                                                    onChange={(e) => handleWorkshopDiscountPercentageChange(e.target.value)}
+                                                    className="h-8 text-xs font-mono"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-xs">Discount Amount ({currency})</Label>
+                                                <Input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    placeholder="0.00"
+                                                    value={workshopDiscount !== undefined && workshopDiscount !== null ? workshopDiscount : ''}
+                                                    onChange={(e) => handleWorkshopDiscountAmountChange(e.target.value)}
+                                                    className="h-8 text-xs font-mono"
+                                                />
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
+                                            <span>Net Job Total:</span>
+                                            <span className="text-base text-primary font-mono">
+                                                {currency}{Math.max(0, getWorkshopGrossSubtotal() - (workshopDiscount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </span>
+                                        </div>
+                                    </div>
+
                                     <Separator />
 
                                     <div className="space-y-2">

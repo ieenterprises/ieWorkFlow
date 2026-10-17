@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -171,6 +171,7 @@ export default function JobOrdersPage() {
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
+    const [selectedPrintItemIds, setSelectedPrintItemIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
 
     const printRef = useRef<HTMLDivElement>(null);
@@ -179,6 +180,8 @@ export default function JobOrdersPage() {
 
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
+    const [costingDiscount, setCostingDiscount] = useState<number | undefined>(undefined);
+    const [costingDiscountPercentage, setCostingDiscountPercentage] = useState<number | undefined>(undefined);
     const [totalCost, setTotalCost] = useState(0);
     const [costingPaymentStatus, setCostingPaymentStatus] = useState<PaymentStatus>('Unpaid');
 
@@ -557,6 +560,56 @@ export default function JobOrdersPage() {
         setIsJobOrderDialogOpen(true);
     };
 
+    const calculateJobSubtotal = (order: Partial<JobOrder> | null) => {
+        if (!order) return 0;
+        if (isDirectAmount) {
+            return (order.finalCost || 0) + (order.discount || 0);
+        }
+        const isRental = order.type === 'Rental';
+        const defaultDays = (order.rentalDays && order.rentalDays > 0) ? order.rentalDays : 1;
+        const equipmentTotal = isRental
+            ? (order.items || []).reduce((acc, item) => {
+                const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
+                return acc + (item.price || 0) * (item.quantity || 1) * itemDays;
+              }, 0)
+            : (order.items || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+        const rentalChargesTotal = isRental ? (order.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0) : 0;
+        return equipmentTotal + rentalChargesTotal;
+    };
+
+    const handleJobDiscountPercentageChange = (pctValue: string) => {
+        if (!editingJobOrder) return;
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+
+        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0) 
+            ? Math.round(((subtotal * pct) / 100) * 100) / 100 
+            : undefined;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
+            discount: amt !== undefined ? amt : undefined,
+            finalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+        }) : null);
+    };
+
+    const handleJobDiscountAmountChange = (amtValue: string) => {
+        if (!editingJobOrder) return;
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+
+        const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
+            ? Math.round(((amt / subtotal) * 100) * 100) / 100
+            : undefined;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
+            discountPercentage: pct !== undefined ? pct : undefined,
+            finalCost: amt !== undefined ? Math.max(0, subtotal - amt) : subtotal,
+        }) : null);
+    };
 
     const handleSaveJobOrder = async () => {
         if (!editingJobOrder || !loggedInUser?.businessId) return;
@@ -612,7 +665,8 @@ export default function JobOrdersPage() {
                 remark: 'Direct Amount Entry',
             }];
         } else {
-            finalCost = calculatedTotal;
+            const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (calculatedTotal * editingJobOrder.discountPercentage) / 100 : 0);
+            finalCost = Math.max(0, calculatedTotal - discountAmt);
         }
         
         const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
@@ -663,6 +717,8 @@ export default function JobOrdersPage() {
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
             finalCost: finalCost,
+            discount: editingJobOrder.discount !== undefined ? editingJobOrder.discount : null,
+            discountPercentage: editingJobOrder.discountPercentage !== undefined ? editingJobOrder.discountPercentage : null,
             movements: editingJobOrder.movements || [],
             poNumber: editingJobOrder.poNumber || '',
             contactPerson: editingJobOrder.contactPerson || '',
@@ -1270,6 +1326,10 @@ export default function JobOrdersPage() {
       setSelectedTaxIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
 
+      // Initialize all items as selected by default for the document
+      const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
+      setSelectedPrintItemIds(allItemIds);
+
       // Calculate default invoice number if it's an invoice
       if (type === 'Invoice') {
           setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
@@ -1279,6 +1339,32 @@ export default function JobOrdersPage() {
 
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
       setIsPrintDialogOpen(true);
+    };
+
+    const handleTogglePrintItem = (itemId: string) => {
+        if (!documentToPrint) return;
+        const newSet = new Set(selectedPrintItemIds);
+        if (newSet.has(itemId)) {
+            newSet.delete(itemId);
+        } else {
+            newSet.add(itemId);
+        }
+        setSelectedPrintItemIds(newSet);
+        const filteredItems = (documentToPrint.jobOrder.items || []).filter(it => newSet.has(it.id));
+        setDocumentToPrint({ ...documentToPrint, items: filteredItems });
+    };
+
+    const handleSelectAllPrintItems = () => {
+        if (!documentToPrint) return;
+        const allIds = new Set((documentToPrint.jobOrder.items || []).map(it => it.id));
+        setSelectedPrintItemIds(allIds);
+        setDocumentToPrint({ ...documentToPrint, items: [...(documentToPrint.jobOrder.items || [])] });
+    };
+
+    const handleDeselectAllPrintItems = () => {
+        if (!documentToPrint) return;
+        setSelectedPrintItemIds(new Set());
+        setDocumentToPrint({ ...documentToPrint, items: [] });
     };
 
     const handleGeneratePdf = async () => {
@@ -1427,17 +1513,49 @@ export default function JobOrdersPage() {
     const handleOpenCostingDialog = () => {
         if (!selectedJobOrder) return;
         setCostingItems(selectedJobOrder.items.map(item => ({ ...item })));
+        setCostingDiscount(selectedJobOrder.discount ?? undefined);
+        setCostingDiscountPercentage(selectedJobOrder.discountPercentage ?? undefined);
         setTotalCost(selectedJobOrder.finalCost || selectedJobOrder.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0));
         setCostingPaymentStatus(selectedJobOrder.paymentStatus);
         setIsCostingDialogOpen(true);
     };
 
     const handleCostingItemChange = (itemId: string, newPrice: number) => {
-        setCostingItems(prevItems =>
-            prevItems.map(item =>
+        setCostingItems(prevItems => {
+            const updated = prevItems.map(item =>
                 item.id === itemId ? { ...item, price: newPrice } : item
-            )
-        );
+            );
+            const subtotal = updated.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+            let discountAmt = costingDiscount || 0;
+            if (costingDiscountPercentage !== undefined && costingDiscountPercentage > 0) {
+                discountAmt = (subtotal * costingDiscountPercentage) / 100;
+                setCostingDiscount(discountAmt);
+            }
+            setTotalCost(Math.max(0, subtotal - discountAmt));
+            return updated;
+        });
+    };
+
+    const handleCostingDiscountPercentageChange = (pctValue: string) => {
+        const pct = pctValue === '' ? undefined : parseFloat(pctValue);
+        const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const amt = (pct !== undefined && !isNaN(pct) && subtotal > 0)
+            ? Math.round(((subtotal * pct) / 100) * 100) / 100
+            : undefined;
+        setCostingDiscountPercentage(pct !== undefined && !isNaN(pct) ? pct : undefined);
+        setCostingDiscount(amt);
+        setTotalCost(amt !== undefined ? Math.max(0, subtotal - amt) : subtotal);
+    };
+
+    const handleCostingDiscountAmountChange = (amtValue: string) => {
+        const amt = amtValue === '' ? undefined : parseFloat(amtValue);
+        const subtotal = costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const pct = (amt !== undefined && !isNaN(amt) && subtotal > 0)
+            ? Math.round(((amt / subtotal) * 100) * 100) / 100
+            : undefined;
+        setCostingDiscount(amt !== undefined && !isNaN(amt) ? amt : undefined);
+        setCostingDiscountPercentage(pct);
+        setTotalCost(amt !== undefined ? Math.max(0, subtotal - amt) : subtotal);
     };
 
     const handleTotalCostChange = (newTotal: number) => {
@@ -1461,6 +1579,8 @@ export default function JobOrdersPage() {
         const updatedData = {
             items: costingItems,
             finalCost: totalCost,
+            discount: costingDiscount !== undefined ? costingDiscount : null,
+            discountPercentage: costingDiscountPercentage !== undefined ? costingDiscountPercentage : null,
             paymentStatus: paymentStatus,
         };
 
@@ -2729,14 +2849,26 @@ export default function JobOrdersPage() {
                                     </div>
                                     {isDirectAmount ? (
                                         <div className="space-y-2 pt-2">
-                                            <Label htmlFor="direct-amount-job">Total Billed Cost</Label>
+                                            <Label htmlFor="direct-amount-job">Gross Job Cost ({currency})</Label>
                                             <Input
                                                 id="direct-amount-job"
                                                 type="number"
                                                 step="0.01"
-                                                placeholder="Enter total job cost"
-                                                value={editingJobOrder.finalCost || ''}
-                                                onChange={(e) => setEditingJobOrder(prev => ({...prev, finalCost: parseFloat(e.target.value) || 0}))}
+                                                placeholder="Enter gross job cost"
+                                                value={editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null ? ((editingJobOrder.finalCost || 0) + (editingJobOrder.discount || 0)) || '' : ''}
+                                                onChange={(e) => {
+                                                    const gross = parseFloat(e.target.value) || 0;
+                                                    let discountAmt = editingJobOrder.discount || 0;
+                                                    const discPct = editingJobOrder.discountPercentage;
+                                                    if (discPct && discPct > 0) {
+                                                        discountAmt = Math.round(((gross * discPct) / 100) * 100) / 100;
+                                                    }
+                                                    setEditingJobOrder(prev => prev ? ({
+                                                        ...prev,
+                                                        discount: discPct ? discountAmt : prev.discount,
+                                                        finalCost: Math.max(0, gross - discountAmt)
+                                                    }) : null);
+                                                }}
                                             />
                                         </div>
                                     ) : (
@@ -2824,17 +2956,9 @@ export default function JobOrdersPage() {
                                             {canViewFinancials && (
                                                 <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
                                                     {editingJobOrder.type === 'Rental' ? (
-                                                        <>
-                                                            <div>Equipment Rental {(editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? `(${editingJobOrder.rentalDays} day(s))` : '(Daily Rate)'}: {currency}{((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)).toFixed(2)}</div>
-                                                            {(editingJobOrder.rentalCharges || []).map((ch, idx) => (
-                                                                <div key={ch.id || idx}>• {ch.name || 'Additional Charge'}: {currency}{(ch.amount || 0).toFixed(2)}</div>
-                                                            ))}
-                                                            <div className="font-bold text-base text-foreground">
-                                                                Total: {currency}{(((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)) + (editingJobOrder.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
-                                                            </div>
-                                                        </>
+                                                        <div>Equipment Rental {(editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? `(${editingJobOrder.rentalDays} day(s))` : '(Daily Rate)'}: {currency}{((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)).toFixed(2)}</div>
                                                     ) : (
-                                                        <div className="font-bold text-base text-foreground">Total: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
+                                                        <div>Items Subtotal: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
                                                     )}
                                                 </div>
                                             )}
@@ -2891,6 +3015,53 @@ export default function JobOrdersPage() {
 
                                 {canViewFinancials && (
                                     <>
+                                        <div className="bg-muted/30 border rounded-lg p-3 space-y-3">
+                                            <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                                <span>Gross Subtotal:</span>
+                                                <span className="font-semibold text-foreground text-sm font-mono">
+                                                    {currency}{calculateJobSubtotal(editingJobOrder).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </span>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs flex items-center gap-1">
+                                                        <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                                    </Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={editingJobOrder.discountPercentage !== undefined && editingJobOrder.discountPercentage !== null ? editingJobOrder.discountPercentage : ''}
+                                                        onChange={(e) => handleJobDiscountPercentageChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">Discount Amount ({currency})</Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={editingJobOrder.discount !== undefined && editingJobOrder.discount !== null ? editingJobOrder.discount : ''}
+                                                        onChange={(e) => handleJobDiscountAmountChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
+                                                <span>Net Job Total:</span>
+                                                <span className="text-base text-primary font-mono">
+                                                    {currency}{(editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null 
+                                                        ? editingJobOrder.finalCost 
+                                                        : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0))
+                                                    ).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </span>
+                                            </div>
+                                        </div>
+
                                         <Separator />
 
                                         <div className="space-y-2">
@@ -3389,6 +3560,61 @@ export default function JobOrdersPage() {
                                 </div>
                             </div>
                         )}
+
+                        {(documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Invoice') && (documentToPrint?.jobOrder?.items || []).length > 0 && (
+                            <div className="space-y-2 border rounded-md p-3 bg-muted/20">
+                                <div className="flex items-center justify-between">
+                                    <Label className="font-semibold text-xs flex items-center gap-1.5">
+                                        <CheckSquare className="h-3.5 w-3.5 text-primary" />
+                                        Select Items to include in {documentToPrint.type} ({selectedPrintItemIds.size}/{(documentToPrint.jobOrder.items || []).length} selected):
+                                    </Label>
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-6 px-2 text-[11px]"
+                                            onClick={handleSelectAllPrintItems}
+                                        >
+                                            Select All
+                                        </Button>
+                                        <span className="text-muted-foreground text-xs">•</span>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-6 px-2 text-[11px]"
+                                            onClick={handleDeselectAllPrintItems}
+                                        >
+                                            Deselect All
+                                        </Button>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                                    {(documentToPrint.jobOrder.items || []).map((item) => (
+                                        <div
+                                            key={item.id}
+                                            className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
+                                            onClick={() => handleTogglePrintItem(item.id)}
+                                        >
+                                            <Checkbox
+                                                id={`print-item-${item.id}`}
+                                                checked={selectedPrintItemIds.has(item.id)}
+                                                onCheckedChange={() => handleTogglePrintItem(item.id)}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
+                                            <label
+                                                htmlFor={`print-item-${item.id}`}
+                                                className="flex-1 truncate cursor-pointer text-xs"
+                                            >
+                                                <span className="font-medium">{item.description}</span>
+                                                <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
+                                            </label>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     <div className="flex-1 min-h-0">
@@ -3543,9 +3769,53 @@ export default function JobOrdersPage() {
                             </TableBody>
                         </Table>
                         <Separator />
+                        <div className="bg-muted/30 border rounded-lg p-3 space-y-3">
+                            <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                <span>Gross Items Subtotal:</span>
+                                <span className="font-semibold text-foreground text-sm font-mono">
+                                    {currency}{costingItems.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+                                <div className="space-y-1">
+                                    <Label className="text-xs flex items-center gap-1">
+                                        <Percent className="h-3 w-3 text-muted-foreground" /> Discount Given (%)
+                                    </Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        max="100"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={costingDiscountPercentage !== undefined && costingDiscountPercentage !== null ? costingDiscountPercentage : ''}
+                                        onChange={(e) => handleCostingDiscountPercentageChange(e.target.value)}
+                                        className="h-8 text-xs font-mono"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label className="text-xs">Discount Amount ({currency})</Label>
+                                    <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        placeholder="0.00"
+                                        value={costingDiscount !== undefined && costingDiscount !== null ? costingDiscount : ''}
+                                        onChange={(e) => handleCostingDiscountAmountChange(e.target.value)}
+                                        className="h-8 text-xs font-mono"
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
+                                <span>Net Billed Cost:</span>
+                                <span className="text-base text-primary font-mono">
+                                    {currency}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                        </div>
+
                         <div className="grid grid-cols-2 gap-4 px-1 pt-2">
                              <div className="space-y-2">
-                                <Label htmlFor="total-cost">Total Billed Cost</Label>
+                                <Label htmlFor="total-cost">Override Final Total Cost ({currency})</Label>
                                 <Input
                                     id="total-cost"
                                     type="number"
