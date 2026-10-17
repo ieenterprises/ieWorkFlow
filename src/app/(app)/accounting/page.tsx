@@ -306,33 +306,38 @@ export default function AccountingPage() {
             req.expenseCategoryId === 'MANUAL_ASSET' ||
             expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
 
-        const isInternalStoreIssuance = (req: any) =>
+        const isForStockPurchase = (req: any) =>
+            req.requestAssociation === 'FOR_STOCK' ||
+            Boolean(req.isPurchaseForStock) ||
+            req.jobOrderId === 'FOR_STOCK';
+
+        const isFromStockIssue = (req: any) =>
             Boolean(req.isStockRequisition) ||
             Boolean(req.isInitialStockIssue) ||
             req.requestAssociation === 'FROM_STOCK' ||
             req.jobOrderId === 'FROM_STOCK';
 
+        const isLinkedToJobOrder = (req: any) => Boolean(
+            req.jobOrderId && 
+            req.jobOrderId !== 'GENERAL_EXPENSE' && 
+            req.jobOrderId !== 'GENERAL' && 
+            req.jobOrderId !== 'FOR_STOCK' && 
+            req.jobOrderId !== 'FROM_STOCK' &&
+            jobOrders.some(jo => jo.id === req.jobOrderId)
+        );
+
         const isCostOfSalesRequest = (req: any) => {
-            if (isCapexRequest(req) || isInternalStoreIssuance(req)) return false;
+            if (isCapexRequest(req) || isForStockPurchase(req)) return false;
             const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
             if (category?.type === 'Cost of Sales (for Income Statement)') return true;
             if (category?.type === 'Operating Expense (for Income Statement)') return false;
 
-            // Must be linked to an actual existing customer Job Order in the system
-            const hasValidJobOrder = Boolean(
-                req.jobOrderId && 
-                req.jobOrderId !== 'GENERAL_EXPENSE' && 
-                req.jobOrderId !== 'GENERAL' && 
-                req.jobOrderId !== 'FOR_STOCK' && 
-                req.jobOrderId !== 'FROM_STOCK' &&
-                jobOrders.some(jo => jo.id === req.jobOrderId)
-            );
-
-            return hasValidJobOrder;
+            // Direct purchase linked to job OR From Stock items issued to job
+            return isLinkedToJobOrder(req);
         };
 
         const isOperatingExpenseRequest = (req: any) => {
-            if (isCapexRequest(req) || isInternalStoreIssuance(req) || isCostOfSalesRequest(req)) return false;
+            if (isCapexRequest(req) || isForStockPurchase(req) || isFromStockIssue(req) || isCostOfSalesRequest(req)) return false;
             return true;
         };
         
@@ -348,11 +353,19 @@ export default function AccountingPage() {
 
         const costOfSalesData = filteredRequests
             .filter(req => isCostOfSalesRequest(req))
-            .map(req => ({
-                date: req.date, description: req.description, vendorName: (req as any).vendorName || 'N/A',
-                amount: req.totalCost, category: req.expenseCategoryName || (req.jobOrderId ? 'Direct Job Costs' : 'Cost of Sales'),
-                originalData: req
-            }));
+            .map(req => {
+                const isFromStock = isFromStockIssue(req);
+                const itemsVal = (req.items || []).reduce((acc: number, it: any) => acc + (it.price || 0) * (it.quantity || 1), 0);
+                const costAmount = (req.totalCost && req.totalCost > 0) ? req.totalCost : itemsVal;
+                return {
+                    date: req.date, 
+                    description: isFromStock ? `Store Issue: ${req.description}` : req.description, 
+                    vendorName: isFromStock ? 'Internal Store' : ((req as any).vendorName || 'N/A'),
+                    amount: costAmount, 
+                    category: req.expenseCategoryName || (isFromStock ? 'Direct Materials (From Stock)' : 'Direct Job Costs'),
+                    originalData: req
+                };
+            });
 
         const costOfSalesByCategory: Record<string, { total: number; items: any[] }> = costOfSalesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
