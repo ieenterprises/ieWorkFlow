@@ -125,7 +125,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequestsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory } = useSettings();
   
   const currentUserRole = useMemo(() => {
     return (departments || []).find((d: any) => d.name === loggedInUser?.department);
@@ -199,12 +199,13 @@ export default function RequestsPage() {
     return requests
       .filter(req => !req.excludeFromRequisitions)
       .map(req => {
-        const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
-        const isForStock = req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock);
-        const reqAssoc = isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE';
+        const isNonCurrent = req.requestAssociation === 'NON_CURRENT_ASSET' || req.expenditureType === 'CAPEX' || req.expenseCategoryId === 'MANUAL_ASSET';
+        const isFromStock = !isNonCurrent && (req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition));
+        const isForStock = !isNonCurrent && !isFromStock && (req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock));
+        const reqAssoc = isNonCurrent ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE';
 
         let jobOrderNumber = '—';
-        if (req.jobOrderId && req.jobOrderId !== 'FROM_STOCK' && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE') {
+        if (req.jobOrderId && req.jobOrderId !== 'FROM_STOCK' && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL_EXPENSE' && req.jobOrderId !== 'NON_CURRENT_ASSET') {
             const jobOrder = jobOrders.find(jo => jo.id === req.jobOrderId);
             if (jobOrder) {
                 jobOrderNumber = `#${jobOrder.jobOrderNumber}`;
@@ -280,21 +281,30 @@ export default function RequestsPage() {
     const nextPoNumber = generateNewPurchaseNumber();
     let initialRequisition: Partial<Request>;
     if (requisition) {
+      const isNonCurrent =
+        requisition.requestAssociation === 'NON_CURRENT_ASSET' ||
+        requisition.expenditureType === 'CAPEX' ||
+        requisition.expenseCategoryId === 'MANUAL_ASSET';
       const isFromStock =
-        requisition.requestAssociation === 'FROM_STOCK' ||
-        requisition.jobOrderId === 'FROM_STOCK' ||
-        Boolean(requisition.isStockRequisition);
+        !isNonCurrent && (
+          requisition.requestAssociation === 'FROM_STOCK' ||
+          requisition.jobOrderId === 'FROM_STOCK' ||
+          Boolean(requisition.isStockRequisition)
+        );
       const isForStock =
-        requisition.requestAssociation === 'FOR_STOCK' ||
-        requisition.jobOrderId === 'FOR_STOCK' ||
-        Boolean(requisition.isPurchaseForStock);
+        !isNonCurrent && !isFromStock && (
+          requisition.requestAssociation === 'FOR_STOCK' ||
+          requisition.jobOrderId === 'FOR_STOCK' ||
+          Boolean(requisition.isPurchaseForStock)
+        );
       const reqAssoc =
-        requisition.requestAssociation || (isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE');
+        requisition.requestAssociation || (isNonCurrent ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE');
       const realJobId =
         requisition.jobOrderId &&
         requisition.jobOrderId !== 'FROM_STOCK' &&
         requisition.jobOrderId !== 'FOR_STOCK' &&
-        requisition.jobOrderId !== 'GENERAL_EXPENSE'
+        requisition.jobOrderId !== 'GENERAL_EXPENSE' &&
+        requisition.jobOrderId !== 'NON_CURRENT_ASSET'
           ? requisition.jobOrderId
           : '';
 
@@ -378,11 +388,14 @@ export default function RequestsPage() {
     let finalItems: RequestItem[] = editingRequisition.items || [];
     let finalTotalCost: number;
 
+    const isNonCurrentAsset = editingRequisition.requestAssociation === 'NON_CURRENT_ASSET';
     const isForStock =
-      editingRequisition.requestAssociation === 'FOR_STOCK' ||
-      (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)));
+      !isNonCurrentAsset && (
+        editingRequisition.requestAssociation === 'FOR_STOCK' ||
+        (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition.isPurchaseForStock)))
+      );
     const isFromStock =
-      !isForStock && (
+      !isNonCurrentAsset && !isForStock && (
         editingRequisition.requestAssociation === 'FROM_STOCK' ||
         (!editingRequisition.requestAssociation && (editingRequisition.jobOrderId === 'FROM_STOCK' || Boolean(editingRequisition.isStockRequisition)))
       );
@@ -443,9 +456,32 @@ export default function RequestsPage() {
     const approver = finalApprovedById ? users.find((u) => u.id === finalApprovedById) : null;
     const approverName = approver?.name || "Admin";
 
+    // If Non-Current Asset (CAPEX), resolve or auto-create the Non-Current Asset Expense Category
+    let assetExpCatId = editingRequisition.expenseCategoryId;
+    let assetExpCatName = editingRequisition.expenseCategoryName;
+    if (isNonCurrentAsset) {
+      let assetCat = expenseCategories.find(c => c.type === "Non-Current Asset (for Balance Sheet)");
+      if (!assetCat && addExpenseCategory) {
+        try {
+          const newCatRef = await addExpenseCategory({
+            name: "Non-Current Assets",
+            type: "Non-Current Asset (for Balance Sheet)",
+          });
+          assetCat = {
+            id: newCatRef.id,
+            name: "Non-Current Assets",
+            type: "Non-Current Asset (for Balance Sheet)",
+            businessId: loggedInUser.businessId,
+          };
+        } catch {}
+      }
+      assetExpCatId = assetCat?.id || "NON_CURRENT_ASSET_DEFAULT";
+      assetExpCatName = assetCat?.name || "Non-Current Assets";
+    }
+
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
-        requestAssociation: editingRequisition.requestAssociation || (isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
+        requestAssociation: editingRequisition.requestAssociation || (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
         jobOrderId: editingRequisition.jobOrderId || (editingRequisition.requestAssociation || "GENERAL_EXPENSE"),
         requestedById: (editingRequisition.requestedById && editingRequisition.requestedById !== "NONE") ? editingRequisition.requestedById : "",
         assignedToIds: finalAssignedToIds,
@@ -470,9 +506,14 @@ export default function RequestsPage() {
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
-        isMovedToInventory: editingRequisition.isMovedToInventory || false,
+        isMovedToInventory: isNonCurrentAsset ? true : (editingRequisition.isMovedToInventory || false),
         businessId: loggedInUser.businessId,
         isPurchaseForStock: isForStock,
+        ...(isNonCurrentAsset ? {
+          expenditureType: 'CAPEX' as const,
+          expenseCategoryId: assetExpCatId,
+          expenseCategoryName: assetExpCatName,
+        } : {}),
     };
 
     if (isAlreadyApproved && finalApprovedById) {
@@ -495,7 +536,47 @@ export default function RequestsPage() {
             toast({ title: "Requisition Updated" });
         } else {
             await addDoc(collection(db, 'requests'), cleanRequisitionData);
-            toast({ title: "Requisition Created" });
+            // If new Non-Current Asset requisition, also sync to Fixed Assets & Equipment tab in Inventory
+            if (isNonCurrentAsset) {
+                let nonCurrentInvCat = inventoryCategories.find(
+                  c => c.name.trim().toLowerCase() === "non-current assets" || c.name.trim().toLowerCase() === "fixed assets"
+                );
+                let invCatId = nonCurrentInvCat?.id;
+                if (!invCatId) {
+                  const newCatRef = await addDoc(collection(db, "inventory_categories"), {
+                    name: "Non-Current Assets",
+                    businessId: loggedInUser.businessId,
+                  });
+                  invCatId = newCatRef.id;
+                }
+                for (const it of finalItems) {
+                  const qtyToAdd = Math.max(1, it.quantity || 1);
+                  const existingInv = inventory.find(
+                    inv => inv.name.trim().toLowerCase() === it.name.trim().toLowerCase() && (inv.inventoryCategoryId === invCatId || Boolean(inv.isNonCurrentAsset))
+                  );
+                  if (existingInv) {
+                    await updateDoc(doc(db, "inventory", existingInv.id), {
+                      quantity: (existingInv.quantity || 0) + qtyToAdd,
+                      price: it.price || existingInv.price,
+                      isNonCurrentAsset: true,
+                      inventoryCategoryId: invCatId,
+                    });
+                  } else {
+                    await addDoc(collection(db, "inventory"), {
+                      name: it.name,
+                      quantity: qtyToAdd,
+                      price: it.price || 0,
+                      inventoryCategoryId: invCatId,
+                      businessId: loggedInUser.businessId,
+                      createdAt: new Date().toISOString(),
+                      isNonCurrentAsset: true,
+                      imageUrl: null,
+                      invoicePath: null,
+                    });
+                  }
+                }
+            }
+            toast({ title: isNonCurrentAsset ? "Non-Current Asset Requisition Created" : "Requisition Created" });
         }
         setIsRequisitionDialogOpen(false);
         setEditingRequisition(null);
@@ -1312,6 +1393,7 @@ export default function RequestsPage() {
                                 <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
                                 <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
                                 <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                                <SelectItem value="NON_CURRENT_ASSET">Non-Current Asset (Fixed Asset / CAPEX)</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>

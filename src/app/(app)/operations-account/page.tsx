@@ -116,6 +116,7 @@ export default function OperationsAccountPage() {
 
             // Check if it is an Asset request
             const isAsset =
+                r.requestAssociation === 'NON_CURRENT_ASSET' ||
                 r.expenseCategoryId === 'MANUAL_ASSET' ||
                 r.expenditureType === 'CAPEX' ||
                 r.expenseCategoryName?.toLowerCase().includes('non-current asset') ||
@@ -145,7 +146,11 @@ export default function OperationsAccountPage() {
 
                 const isFull = r.paymentStatus === 'Fully Paid' || (r.totalCost && totalPaid >= r.totalCost);
                 const statusBadge = isFull ? 'Fully Paid' : 'Part Payment';
-                const associationBadge = isForStockReq(r) ? 'For Stock Restock' : 'General Expense';
+                const associationBadge = isAsset
+                    ? 'Non-Current Asset (CAPEX)'
+                    : isForStockReq(r)
+                        ? 'For Stock Restock'
+                        : 'General Expense';
 
                 expenditures.push({
                     id: r.id,

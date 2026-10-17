@@ -50,7 +50,7 @@ const uid = () => `item_${Date.now()}_${Math.random().toString(36).substring(2, 
 
 const EMPTY_REQUISITION: Partial<Request> = {
   purchaseOrderNumber: "",
-  requestAssociation: "GENERAL_EXPENSE",
+  requestAssociation: "NON_CURRENT_ASSET",
   jobOrderId: "",
   requestedById: "",
   assignedToIds: [],
@@ -134,6 +134,7 @@ export default function AssetInspectionPage() {
   const assets = useMemo<AssetRow[]>(() => {
     return requests
       .filter((req) => {
+        if (req.requestAssociation === "NON_CURRENT_ASSET" || req.expenditureType === "CAPEX") return true;
         if (req.expenseCategoryId === "MANUAL_ASSET") return true;
         const category = expenseCategories.find((c) => c.id === req.expenseCategoryId);
         return category?.type === "Non-Current Asset (for Balance Sheet)";
@@ -178,7 +179,7 @@ export default function AssetInspectionPage() {
     setEditingRequisition({
       ...EMPTY_REQUISITION,
       purchaseOrderNumber: nextNum,
-      requestAssociation: "GENERAL_EXPENSE",
+      requestAssociation: "NON_CURRENT_ASSET",
       requestedById: loggedInUser?.id || "",
       date: new Date().toISOString(),
       items: [],
@@ -994,7 +995,7 @@ export default function AssetInspectionPage() {
                           ? "FROM_STOCK"
                           : editingRequisition.jobOrderId === "FOR_STOCK"
                           ? "FOR_STOCK"
-                          : "GENERAL_EXPENSE")
+                          : "NON_CURRENT_ASSET")
                       }
                       onValueChange={(value) => {
                         setEditingRequisition((prev) => ({
@@ -1012,6 +1013,7 @@ export default function AssetInspectionPage() {
                         <SelectValue placeholder="Select type..." />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="NON_CURRENT_ASSET">Non-Current Asset (Fixed Asset / CAPEX)</SelectItem>
                         <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
                         <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
                         <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>

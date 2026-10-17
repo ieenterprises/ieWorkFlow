@@ -230,15 +230,15 @@ const InventoryTable = ({
                                 {isFixedAssetView ? "Move to Store Stock (Current Asset)" : "Move to Fixed Assets (Non-Current)"}
                             </DropdownMenuItem>
                         )}
-                        {onGenerateRestock && !isFixedAssetView && (
+                        {onGenerateRestock && (
                             <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
-                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
+                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> {isFixedAssetView ? 'Generate Asset Purchase Requisition' : 'Generate Restock Requisition'}
                             </DropdownMenuItem>
                         )}
                         {!isFixedAssetView && (
                             <DropdownMenuItem onClick={() => onMove(item)}><Package className="mr-2 h-4 w-4" /> Move Category</DropdownMenuItem>
                         )}
-                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4"/> Move to Requisition</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onMoveToRequisition(item)}><Send className="mr-2 h-4 w-4 text-emerald-600"/> Generate Issuance Requisition</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => onPreview(item)}>
                             <Eye className="mr-2 h-4 w-4" /> Preview Item
                         </DropdownMenuItem>
@@ -516,9 +516,9 @@ const InventoryGrid = ({
                                                 {isFixedAssetView ? "Move to Store Stock (Current Asset)" : "Move to Fixed Assets (Non-Current)"}
                                             </DropdownMenuItem>
                                         )}
-                                        {onGenerateRestock && !isFixedAssetView && (
+                                        {onGenerateRestock && (
                                             <DropdownMenuItem onClick={() => onGenerateRestock(item)}>
-                                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> Generate Restock Requisition
+                                                <PackagePlus className="mr-2 h-4 w-4 text-blue-600" /> {isFixedAssetView ? 'Generate Asset Purchase Requisition' : 'Generate Restock Requisition'}
                                             </DropdownMenuItem>
                                         )}
                                         {!isFixedAssetView && (
@@ -527,7 +527,7 @@ const InventoryGrid = ({
                                             </DropdownMenuItem>
                                         )}
                                         <DropdownMenuItem onClick={() => onMoveToRequisition(item)}>
-                                            <Send className="mr-2 h-4 w-4"/> Move to Requisition
+                                            <Send className="mr-2 h-4 w-4 text-emerald-600"/> Generate Issuance Requisition
                                         </DropdownMenuItem>
                                         <DropdownMenuItem onClick={() => onPreview(item)}>
                                             <Eye className="mr-2 h-4 w-4" /> Preview Item
@@ -965,85 +965,18 @@ export default function InventoryPage() {
     }
   };
 
-  const handleGenerateRestockForItem = async (item: InventoryItem) => {
-    if (!loggedInUser) return;
-    const defQty = item.quantity < 0 ? Math.abs(item.quantity) : 1;
-    const nextPoNumber = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
-    
-    const newItem: RequestItem = {
-      id: `item_${Date.now()}`,
-      name: item.name,
-      quantity: defQty,
-      price: item.price || 0,
-      inventoryItemId: item.id,
-    };
-
-    const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-      requestedById: loggedInUser.id,
-      purchaseOrderNumber: nextPoNumber,
-      date: new Date().toISOString(),
-      status: 'Pending',
-      paymentStatus: 'Unpaid',
-      payments: [],
-      requestAssociation: 'FOR_STOCK',
-      isPurchaseForStock: true,
-      jobOrderId: '',
-      items: [newItem],
-      totalCost: defQty * (item.price || 0),
-      description: `Restock Requisition for ${item.name}${item.quantity < 0 ? ` (Warehouse Deficit: ${item.quantity})` : ''}`,
-    };
-
-    try {
-      await addRequest(requisitionData);
-      toast({
-        title: "Restock Requisition Created",
-        description: `Requisition for ${defQty} unit(s) of "${item.name}" has been generated as "For Stock".`,
-      });
-    } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    }
+  const handleGenerateRestockForItem = (item: InventoryItem) => {
+    const isFixedAsset = isItemNonCurrentAsset(item);
+    handleOpenCreateRequisition([item], isFixedAsset ? "NON_CURRENT_ASSET" : "FOR_STOCK");
   };
 
-  const handleGenerateBulkRestockForDeficits = async () => {
+  const handleGenerateBulkRestockForDeficits = () => {
     const deficits = storeInventory.filter(i => i.quantity < 0);
     if (deficits.length === 0) {
       toast({ title: "No Deficits Found", description: "There are currently no items in negative stock." });
       return;
     }
-    const nextPoNumber = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
-    const reqItems: RequestItem[] = deficits.map(item => ({
-      id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-      name: item.name,
-      quantity: Math.abs(item.quantity),
-      price: item.price || 0,
-      inventoryItemId: item.id,
-    }));
-
-    const totalCost = reqItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
-    const requisitionData: Omit<Request, 'id' | 'businessId'> = {
-      requestedById: loggedInUser!.id,
-      purchaseOrderNumber: nextPoNumber,
-      date: new Date().toISOString(),
-      status: 'Pending',
-      paymentStatus: 'Unpaid',
-      payments: [],
-      requestAssociation: 'FOR_STOCK',
-      isPurchaseForStock: true,
-      jobOrderId: '',
-      items: reqItems,
-      totalCost,
-      description: `Deficit Clearance Restock Requisition (${deficits.length} items in warehouse deficit)`,
-    };
-
-    try {
-      await addRequest(requisitionData);
-      toast({
-        title: "Bulk Restock Requisition Created",
-        description: `Generated restock order for all ${deficits.length} deficit items totaling ${currency}${totalCost.toFixed(2)}.`,
-      });
-    } catch (error: any) {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    }
+    handleOpenCreateRequisition(deficits, "FOR_STOCK");
   };
 
   const filteredInStockItems = useMemo(() => {
@@ -1598,33 +1531,49 @@ export default function InventoryPage() {
     }
   };
 
-  const handleOpenCreateRequisition = (itemsToUse?: InventoryItem[]) => {
+  const handleOpenCreateRequisition = (
+    itemsToUse?: InventoryItem[],
+    associationType: "FOR_STOCK" | "FROM_STOCK" | "NON_CURRENT_ASSET" = "FROM_STOCK"
+  ) => {
     const selected = itemsToUse && itemsToUse.length > 0
       ? itemsToUse
       : inventory.filter(item => selectedItems.has(item.id));
 
+    const isFromStock = associationType === "FROM_STOCK";
+
     const reqItems: RequestItem[] = selected.map(item => ({
       id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       name: item.name,
-      quantity: 1,
-      price: item.price || 0,
+      quantity: (associationType === "FOR_STOCK" && item.quantity < 0) ? Math.abs(item.quantity) : 1,
+      price: isFromStock ? 0 : (item.price || 0),
       inventoryItemId: item.id,
     }));
 
-    const totalCost = reqItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
+    const totalCost = isFromStock
+      ? 0
+      : reqItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
+
+    const itemSummary = selected.map(i => i.name).slice(0, 3).join(', ') + (selected.length > 3 ? '...' : '');
+    const defaultDescription = selected.length > 0
+      ? isFromStock
+        ? `Stock issuance requisition for ${selected.length} item(s): ${itemSummary}`
+        : associationType === "NON_CURRENT_ASSET"
+          ? `Non-current asset purchase requisition for ${itemSummary}`
+          : `Restock requisition for ${selected.length} stock item(s): ${itemSummary}`
+      : "";
 
     setRequisitionFormData({
       purchaseOrderNumber: generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests }),
       date: new Date().toISOString(),
       requestedById: loggedInUser?.id || "",
       assignedToIds: [],
-      requestAssociation: "FOR_STOCK",
+      requestAssociation: associationType,
       jobOrderId: "",
       vendorName: "",
       vendorId: "",
       vendorAddress: "",
       expenseCategoryId: "",
-      description: selected.length > 0 ? `Restock requisition for ${selected.length} stock item(s): ${selected.map(i => i.name).slice(0, 3).join(', ')}${selected.length > 3 ? '...' : ''}` : "",
+      description: defaultDescription,
       items: reqItems,
       totalCost,
       paymentStatus: "Unpaid",
@@ -1640,11 +1589,11 @@ export default function InventoryPage() {
   };
 
   const handleOpenMoveToRequisitionDialog = (item: InventoryItem) => {
-    handleOpenCreateRequisition([item]);
+    handleOpenCreateRequisition([item], "FROM_STOCK");
   };
 
   const handleOpenMultiMoveToReqDialog = () => {
-    handleOpenCreateRequisition();
+    handleOpenCreateRequisition(undefined, "FROM_STOCK");
   };
 
   const handleConfirmReqPosPicks = (picks: SelectedInventoryPick[]) => {
@@ -1774,6 +1723,7 @@ export default function InventoryPage() {
 
     const isForStock = requisitionFormData.requestAssociation === "FOR_STOCK";
     const isFromStock = requisitionFormData.requestAssociation === "FROM_STOCK";
+    const isNonCurrentAsset = requisitionFormData.requestAssociation === "NON_CURRENT_ASSET";
 
     if (isFromStock) {
       if (finalItems.length === 0) {
@@ -1787,7 +1737,7 @@ export default function InventoryPage() {
       finalItems = [
         {
           id: `item_${Date.now()}`,
-          name: requisitionFormData.description || "General Expenditure",
+          name: requisitionFormData.description || (isNonCurrentAsset ? "Non-Current Asset Purchase" : "General Expenditure"),
           quantity: 1,
           price: finalTotalCost,
           inventoryItemId: null,
@@ -1828,12 +1778,20 @@ export default function InventoryPage() {
         requestedById: (requisitionFormData.requestedById && requisitionFormData.requestedById !== "NONE") ? requisitionFormData.requestedById : "",
         jobOrderId: requisitionFormData.jobOrderId || "",
         requestAssociation: requisitionFormData.requestAssociation || "FOR_STOCK",
+        expenditureType: isNonCurrentAsset ? "CAPEX" : "OPEX",
+        expenseCategoryName: isNonCurrentAsset ? "Non-Current Asset (for Balance Sheet)" : undefined,
         vendorName: isFromStock ? "—" : (requisitionFormData.vendorName || ""),
         vendorId: isFromStock ? "" : (requisitionFormData.vendorId || ""),
         vendorAddress: isFromStock ? "" : (requisitionFormData.vendorAddress || ""),
         assignedToIds: finalAssignedToIds,
         expenseCategoryId: requisitionFormData.expenseCategoryId || "",
-        description: requisitionFormData.description || `Purchase requisition for ${finalItems.length} item(s)`,
+        description: requisitionFormData.description || (
+          isFromStock
+            ? `Stock issuance requisition for ${finalItems.length} item(s)`
+            : isNonCurrentAsset
+              ? `Non-current asset purchase requisition for ${finalItems.length} item(s)`
+              : `Purchase requisition for ${finalItems.length} item(s)`
+        ),
         items: finalItems,
         totalCost: isFromStock ? 0 : finalTotalCost,
         status: isAlreadyApproved ? "Approved" : "Pending",
@@ -1868,7 +1826,11 @@ export default function InventoryPage() {
 
       toast({
         title: "Requisition Created",
-        description: `Purchase Requisition #${poNumber} created successfully.`,
+        description: isFromStock
+          ? `Issuance Requisition #${poNumber} (From Stock) created successfully.`
+          : isNonCurrentAsset
+            ? `Non-Current Asset Requisition #${poNumber} (CAPEX) created successfully.`
+            : `Restock Requisition #${poNumber} (For Stock) created successfully.`,
       });
 
       setIsCreateRequisitionDialogOpen(false);
@@ -2548,6 +2510,7 @@ export default function InventoryPage() {
                   onPreviewInvoice={handlePreviewInvoice}
                   onPreviewImage={handlePreviewImage}
                   onPreview={handleOpenItemPreview}
+                  onGenerateRestock={handleGenerateRestockForItem}
                   onToggleAssetType={handleToggleFixedAsset}
                   isFixedAssetView={true}
                 />
@@ -2564,6 +2527,7 @@ export default function InventoryPage() {
                   onPreviewInvoice={handlePreviewInvoice}
                   onPreviewImage={handlePreviewImage}
                   onPreview={handleOpenItemPreview}
+                  onGenerateRestock={handleGenerateRestockForItem}
                   onToggleAssetType={handleToggleFixedAsset}
                   isFixedAssetView={true}
                 />
@@ -2835,7 +2799,31 @@ export default function InventoryPage() {
                         <Select
                             value={requisitionFormData.requestAssociation || "FOR_STOCK"}
                             onValueChange={(val) => {
-                                setRequisitionFormData(prev => ({...prev!, requestAssociation: val}));
+                                setRequisitionFormData(prev => {
+                                    if (!prev) return prev;
+                                    const nextIsFromStock = val === 'FROM_STOCK';
+                                    const updatedItems = (prev.items || []).map(it => {
+                                        if (nextIsFromStock) {
+                                            return { ...it, price: 0 };
+                                        }
+                                        if ((it.price === 0 || !it.price) && it.inventoryItemId) {
+                                            const invItem = inventory.find(inv => inv.id === it.inventoryItemId);
+                                            if (invItem) {
+                                                return { ...it, price: invItem.price || 0 };
+                                            }
+                                        }
+                                        return it;
+                                    });
+                                    const updatedTotal = nextIsFromStock
+                                        ? 0
+                                        : updatedItems.reduce((s, it) => s + (it.price || 0) * (it.quantity || 1), 0);
+                                    return {
+                                        ...prev,
+                                        requestAssociation: val,
+                                        items: updatedItems,
+                                        totalCost: updatedTotal,
+                                    };
+                                });
                                 if (val === 'FROM_STOCK') {
                                     setReqIsDirectAmount(false);
                                 }
@@ -2848,6 +2836,7 @@ export default function InventoryPage() {
                                 <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
                                 <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
                                 <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                                <SelectItem value="NON_CURRENT_ASSET">Non-Current Asset (Fixed Asset / CAPEX)</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>

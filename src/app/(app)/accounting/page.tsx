@@ -303,6 +303,7 @@ export default function AccountingPage() {
         const filteredRequests = allRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
         const isCapexRequest = (req: any) => 
+            req.requestAssociation === 'NON_CURRENT_ASSET' ||
             req.expenditureType === 'CAPEX' ||
             req.expenseCategoryId === 'MANUAL_ASSET' ||
             expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';

@@ -126,8 +126,16 @@ export const getColumns = ({
             header: "Request Type",
             cell: ({ row }) => {
                 const req = row.original;
-                const isForStock = req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
-                const isFromStock = !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+                const isNonCurrentAsset =
+                    req.requestAssociation === 'NON_CURRENT_ASSET' ||
+                    req.expenditureType === 'CAPEX' ||
+                    req.expenseCategoryId === 'MANUAL_ASSET' ||
+                    req.expenseCategoryName?.toLowerCase().includes('non-current asset');
+                const isForStock = !isNonCurrentAsset && (req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock))));
+                const isFromStock = !isNonCurrentAsset && !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+                if (isNonCurrentAsset) {
+                    return <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300"><Warehouse className="mr-1 h-3 w-3"/>Non-Current Asset</Badge>;
+                }
                 if (isForStock) {
                     return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200"><PackagePlus className="mr-1 h-3 w-3"/>For Stock</Badge>;
                 }
@@ -142,8 +150,12 @@ export const getColumns = ({
             header: "Stock In / Out Items",
             cell: ({ row }) => {
                 const req = row.original;
-                const isForStock = req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock)));
-                const isFromStock = !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
+                const isNonCurrentAsset =
+                    req.requestAssociation === 'NON_CURRENT_ASSET' ||
+                    req.expenditureType === 'CAPEX' ||
+                    req.expenseCategoryId === 'MANUAL_ASSET';
+                const isForStock = !isNonCurrentAsset && (req.requestAssociation === 'FOR_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock))));
+                const isFromStock = !isNonCurrentAsset && !isForStock && (req.requestAssociation === 'FROM_STOCK' || (!req.requestAssociation && (req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition))));
                 const items = req.items || [];
 
                 if (items.length === 0) {
@@ -160,7 +172,9 @@ export const getColumns = ({
                                 key={item.id || idx}
                                 className={cn(
                                     "text-xs flex items-center justify-between gap-1.5 rounded px-2 py-0.5 border text-left",
-                                    isForStock
+                                    isNonCurrentAsset
+                                        ? "bg-indigo-50/80 border-indigo-200 text-indigo-900 dark:bg-indigo-950/40 dark:border-indigo-900/60 dark:text-indigo-300"
+                                        : isForStock
                                         ? "bg-blue-50/80 border-blue-200 text-blue-900 dark:bg-blue-950/40 dark:border-blue-900/60 dark:text-blue-300"
                                         : isFromStock
                                         ? "bg-amber-50/80 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-900/60 dark:text-amber-300"
