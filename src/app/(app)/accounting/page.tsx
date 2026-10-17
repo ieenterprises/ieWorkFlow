@@ -301,7 +301,30 @@ export default function AccountingPage() {
         const filteredJobOrders = jobOrders.filter(jo => isWithinInterval(new Date(jo.date), periodInterval));
         const filteredRequests = allRequests.filter(req => isWithinInterval(new Date(req.date), periodInterval));
         
-        const isCapexRequest = (req: any) => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
+        const isCapexRequest = (req: any) => 
+            req.expenditureType === 'CAPEX' ||
+            req.expenseCategoryId === 'MANUAL_ASSET' ||
+            expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Non-Current Asset (for Balance Sheet)';
+
+        const isInternalStoreIssuance = (req: any) =>
+            Boolean(req.isStockRequisition) ||
+            Boolean(req.isInitialStockIssue) ||
+            req.requestAssociation === 'FROM_STOCK' ||
+            req.jobOrderId === 'FROM_STOCK';
+
+        const isCostOfSalesRequest = (req: any) => {
+            if (isCapexRequest(req) || isInternalStoreIssuance(req)) return false;
+            const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
+            if (category?.type === 'Cost of Sales (for Income Statement)') return true;
+            if (category?.type === 'Operating Expense (for Income Statement)') return false;
+            const isJobOrderDirect = req.requestAssociation === 'JOB_ORDER' || (req.jobOrderId && req.jobOrderId !== 'FOR_STOCK' && req.jobOrderId !== 'GENERAL' && req.jobOrderId !== 'FROM_STOCK');
+            return Boolean(isJobOrderDirect);
+        };
+
+        const isOperatingExpenseRequest = (req: any) => {
+            if (isCapexRequest(req) || isInternalStoreIssuance(req) || isCostOfSalesRequest(req)) return false;
+            return true;
+        };
         
         const fixedAssetsData = allRequests.filter(req => isCapexRequest(req) && !req.saleDetails);
 
@@ -314,10 +337,11 @@ export default function AccountingPage() {
         }));
 
         const costOfSalesData = filteredRequests
-            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)')
+            .filter(req => isCostOfSalesRequest(req))
             .map(req => ({
                 date: req.date, description: req.description, vendorName: (req as any).vendorName || 'N/A',
-                amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Direct Costs'
+                amount: req.totalCost, category: req.expenseCategoryName || (req.jobOrderId ? 'Direct Job Costs' : 'Cost of Sales'),
+                originalData: req
             }));
 
         const costOfSalesByCategory: Record<string, { total: number; items: any[] }> = costOfSalesData.reduce((acc, expense) => {
@@ -329,6 +353,11 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number; items: any[] }>);
         
         manualCostOfSales.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
+            const alreadyInReqs = costOfSalesData.some(r => 
+                r.originalData?.purchaseOrderNumber && expense.description?.includes(r.originalData.purchaseOrderNumber)
+            );
+            if (alreadyInReqs) return;
+
             const categoryKey = `Manual: ${expense.description}`;
             if (!costOfSalesByCategory[categoryKey]) { costOfSalesByCategory[categoryKey] = { total: 0, items: [] }; }
             costOfSalesByCategory[categoryKey].total += expense.amount;
@@ -336,10 +365,11 @@ export default function AccountingPage() {
         });
 
         const cashOperatingExpensesData = filteredRequests
-            .filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)')
+            .filter(req => isOperatingExpenseRequest(req))
             .map(req => ({
                 date: req.date, description: req.description, vendorName: (req as any).vendorName || 'N/A',
-                amount: req.totalCost, category: req.expenseCategoryName || 'Uncategorized Operating'
+                amount: req.totalCost, category: req.expenseCategoryName || (req.requestAssociation === 'FOR_STOCK' ? 'Inventory Restock Supplies' : 'General Operating Expenses'),
+                originalData: req
             }));
         
         const cashOperatingExpensesByCategory: Record<string, { total: number; items: any[] }> = cashOperatingExpensesData.reduce((acc, expense) => {
@@ -351,6 +381,11 @@ export default function AccountingPage() {
         }, {} as Record<string, { total: number; items: any[] }>);
         
         manualOperatingExpenses.filter(exp => isWithinInterval(new Date(exp.date), periodInterval)).forEach(expense => {
+            const alreadyInReqs = cashOperatingExpensesData.some(r => 
+                r.originalData?.purchaseOrderNumber && expense.description?.includes(r.originalData.purchaseOrderNumber)
+            );
+            if (alreadyInReqs) return;
+
             const categoryKey = `Manual: ${expense.description}`;
             if (!cashOperatingExpensesByCategory[categoryKey]) { cashOperatingExpensesByCategory[categoryKey] = { total: 0, items: [] }; }
             cashOperatingExpensesByCategory[categoryKey].total += expense.amount;
@@ -562,8 +597,8 @@ export default function AccountingPage() {
         
         // --- All-time Retained Earnings Calculation ---
         const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
-        const allTimeCosTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualCostOfSales;
-        const allTimeOpExTotal = allRequests.filter(req => expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)').reduce((acc, req) => acc + req.totalCost, 0) + totalManualOperatingExpenses;
+        const allTimeCosTotal = allRequests.filter(req => isCostOfSalesRequest(req)).reduce((acc, req) => acc + req.totalCost, 0) + totalManualCostOfSales;
+        const allTimeOpExTotal = allRequests.filter(req => isOperatingExpenseRequest(req)).reduce((acc, req) => acc + req.totalCost, 0) + totalManualOperatingExpenses;
         const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
         const allTimeGainLossOnDisposal = allRequests.filter(req => (req as any).saleDetails).reduce((sum, req) => {
             const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
@@ -605,7 +640,7 @@ export default function AccountingPage() {
 
         const totalCashOutFromOps = 
             filteredRequests
-                .filter(req => (expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Operating Expense (for Income Statement)' || expenseCategories.find(c => c.id === req.expenseCategoryId)?.type === 'Cost of Sales (for Income Statement)'))
+                .filter(req => isOperatingExpenseRequest(req) || isCostOfSalesRequest(req))
                 .reduce((acc, item) => acc + item.totalCost, 0) +
             periodManualCostOfSales + 
             periodManualOpEx;
