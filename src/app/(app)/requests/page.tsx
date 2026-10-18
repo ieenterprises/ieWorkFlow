@@ -504,7 +504,7 @@ export default function RequestsPage() {
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
         payments: isFromStock ? [] : (editingRequisition.payments || []),
         items: finalItems,
-        totalCost: isFromStock ? 0 : finalTotalCost,
+        totalCost: finalTotalCost,
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
         discountPercentage: editingRequisition.discountPercentage !== undefined ? editingRequisition.discountPercentage : null,
         requestDocuments: editingRequisition.requestDocuments || [],
@@ -671,11 +671,7 @@ export default function RequestsPage() {
         updatedItems.push(editingItem);
     }
 
-    const isFromStock =
-      editingRequisition?.requestAssociation === 'FROM_STOCK' ||
-      editingRequisition?.jobOrderId === 'FROM_STOCK' ||
-      Boolean(editingRequisition?.isStockRequisition);
-    const newTotal = isFromStock ? 0 : updatedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    const newTotal = updatedItems.reduce((sum, it) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
 
     setEditingRequisition(prev => ({ ...prev, items: updatedItems, totalCost: newTotal }));
     setIsItemDialogOpen(false);
@@ -700,11 +696,7 @@ export default function RequestsPage() {
   const handleDeleteItem = (itemId: string) => {
     if (!editingRequisition) return;
     const updated = editingRequisition?.items?.filter(i => i.id !== itemId) || [];
-    const isFromStock =
-      editingRequisition.requestAssociation === 'FROM_STOCK' ||
-      editingRequisition.jobOrderId === 'FROM_STOCK' ||
-      Boolean(editingRequisition.isStockRequisition);
-    const newTotal = isFromStock ? 0 : updated.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    const newTotal = updated.reduce((sum, it) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
     setEditingRequisition(prev => ({
         ...prev,
         items: updated,
@@ -740,7 +732,7 @@ export default function RequestsPage() {
       id: uid(),
       name: p.name,
       quantity: p.quantity,
-      price: isFromStock ? 0 : (p.price || 0),
+      price: p.price || 0,
       inventoryItemId: p.inventoryItemId,
     }));
 
@@ -748,7 +740,7 @@ export default function RequestsPage() {
       // If editing dialog was open, replace or append
       const filtered = existing.filter(i => i.id !== editingItem.id);
       const combined = [...filtered, ...newItems];
-      const newTotal = isFromStock ? 0 : combined.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+      const newTotal = combined.reduce((sum, it) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
       setEditingRequisition(prev => ({
         ...prev,
         items: combined,
@@ -764,13 +756,13 @@ export default function RequestsPage() {
           merged[idx] = { 
             ...merged[idx], 
             quantity: merged[idx].quantity + newItem.quantity,
-            price: isFromStock ? 0 : (newItem.price || merged[idx].price || 0)
+            price: newItem.price || merged[idx].price || 0
           };
         } else {
           merged.push(newItem);
         }
       });
-      const newTotal = isFromStock ? 0 : merged.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+      const newTotal = merged.reduce((sum, it) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
       setEditingRequisition(prev => ({
         ...prev,
         items: merged,
@@ -2211,9 +2203,19 @@ export default function RequestsPage() {
                         </div>
                       )}
                       <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : (requestToPreview.vendorName || "—")}</div>
+                      <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "Internal Store" : (requestToPreview.vendorName || "—")}</div>
                       {canViewFinancials && (
-                        <div><span className="font-semibold">Total Cost:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}</div>
+                        <div>
+                          <span className="font-semibold">Total Cost:</span>{" "}
+                          {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition))
+                            ? `${currency}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
+                                const up = (item.price && item.price > 0)
+                                  ? item.price
+                                  : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
+                                return sum + (item.quantity || 1) * up;
+                              }, 0)).toFixed(2)} (Stock Valuation)`
+                            : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}
+                        </div>
                       )}
                   </div>
                   <Separator />
@@ -2319,9 +2321,20 @@ export default function RequestsPage() {
                                                                       )}
                                                                   </div>
                                                               </TableCell>
-                                                               <TableCell className="text-right text-xs font-mono text-muted-foreground">
-                                                                   — (No Cost)
-                                                               </TableCell>
+                                                               <TableCell className="text-right font-mono text-xs">
+                                                                    {(() => {
+                                                                        const up = (item.price && item.price > 0)
+                                                                            ? item.price
+                                                                            : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
+                                                                        const lineTotal = (item.quantity || 1) * up;
+                                                                        return (
+                                                                            <>
+                                                                                <span>{currency}{lineTotal.toFixed(2)}</span>
+                                                                                <span className="block text-[10px] text-muted-foreground font-sans">(From Stock)</span>
+                                                                            </>
+                                                                        );
+                                                                    })()}
+                                                                </TableCell>
                                                            </>
                                                        ) : (
                                                            <>

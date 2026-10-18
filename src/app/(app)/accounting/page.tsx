@@ -330,6 +330,32 @@ export default function AccountingPage() {
             jobOrders.some(jo => jo.id === req.jobOrderId)
         );
 
+        const inventoryPriceMap = new Map<string, number>();
+        const inventoryNamePriceMap = new Map<string, number>();
+        inventory.forEach(item => {
+            if (item.id) inventoryPriceMap.set(item.id, Number(item.price) || 0);
+            if (item.name) inventoryNamePriceMap.set(item.name.trim().toLowerCase(), Number(item.price) || 0);
+        });
+
+        const getRequestItemUnitCost = (it: any) => {
+            if (Number(it.price) > 0) return Number(it.price);
+            if (it.inventoryItemId && inventoryPriceMap.has(it.inventoryItemId)) {
+                return inventoryPriceMap.get(it.inventoryItemId) || 0;
+            }
+            if (it.name && inventoryNamePriceMap.has(it.name.trim().toLowerCase())) {
+                return inventoryNamePriceMap.get(it.name.trim().toLowerCase()) || 0;
+            }
+            return 0;
+        };
+
+        const getRequestTotalCostOrValuation = (req: any) => {
+            const isFromStock = isFromStockIssue(req);
+            if (!isFromStock && Number(req.totalCost) > 0) return Number(req.totalCost);
+            const itemsVal = (req.items || []).reduce((acc: number, it: any) => acc + getRequestItemUnitCost(it) * (Number(it.quantity) || 1), 0);
+            if (itemsVal > 0) return itemsVal;
+            return Number(req.totalCost) || 0;
+        };
+
         const isCostOfSalesRequest = (req: any) => {
             if (isCapexRequest(req) || isForStockPurchase(req)) return false;
             const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
@@ -337,11 +363,19 @@ export default function AccountingPage() {
             if (category?.type === 'Operating Expense (for Income Statement)') return false;
 
             // Direct purchase linked to job OR From Stock items issued to job
+            if (isFromStockIssue(req)) {
+                return isLinkedToJobOrder(req);
+            }
             return isLinkedToJobOrder(req);
         };
 
         const isOperatingExpenseRequest = (req: any) => {
-            if (isCapexRequest(req) || isForStockPurchase(req) || isFromStockIssue(req) || isCostOfSalesRequest(req)) return false;
+            if (isCapexRequest(req) || isForStockPurchase(req)) return false;
+            if (isFromStockIssue(req)) {
+                // If it's a store issue NOT linked to a job order, it is an Internal Operating Expense (Store Consumables / Maintenance)!
+                return !isLinkedToJobOrder(req);
+            }
+            if (isCostOfSalesRequest(req)) return false;
             return true;
         };
         
@@ -359,8 +393,7 @@ export default function AccountingPage() {
             .filter(req => isCostOfSalesRequest(req))
             .map(req => {
                 const isFromStock = isFromStockIssue(req);
-                const itemsVal = (req.items || []).reduce((acc: number, it: any) => acc + (it.price || 0) * (it.quantity || 1), 0);
-                const costAmount = (req.totalCost && req.totalCost > 0) ? req.totalCost : itemsVal;
+                const costAmount = getRequestTotalCostOrValuation(req);
                 return {
                     date: req.date, 
                     description: isFromStock ? `Store Issue: ${req.description}` : req.description, 
@@ -393,11 +426,18 @@ export default function AccountingPage() {
 
         const cashOperatingExpensesData = filteredRequests
             .filter(req => isOperatingExpenseRequest(req))
-            .map(req => ({
-                date: req.date, description: req.description, vendorName: (req as any).vendorName || 'N/A',
-                amount: req.totalCost, category: req.expenseCategoryName || (req.requestAssociation === 'FOR_STOCK' ? 'Inventory Restock Supplies' : 'General Operating Expenses'),
-                originalData: req
-            }));
+            .map(req => {
+                const isFromStock = isFromStockIssue(req);
+                const costAmount = getRequestTotalCostOrValuation(req);
+                return {
+                    date: req.date, 
+                    description: isFromStock ? `Store Consumables: ${req.description}` : req.description, 
+                    vendorName: isFromStock ? 'Internal Store' : ((req as any).vendorName || 'N/A'),
+                    amount: costAmount, 
+                    category: req.expenseCategoryName || (isFromStock ? 'Store Supplies & Consumables (From Stock)' : (req.requestAssociation === 'FOR_STOCK' ? 'Inventory Restock Supplies' : 'General Operating Expenses')),
+                    originalData: req
+                };
+            });
         
         const cashOperatingExpensesByCategory: Record<string, { total: number; items: any[] }> = cashOperatingExpensesData.reduce((acc, expense) => {
             const categoryKey = `${expense.category} (${expense.description})`;
@@ -775,7 +815,7 @@ export default function AccountingPage() {
 
         const totalCashOutFromOps = 
             filteredRequests
-                .filter(req => isOperatingExpenseRequest(req) || isCostOfSalesRequest(req))
+                .filter(req => !isFromStockIssue(req) && (isOperatingExpenseRequest(req) || isCostOfSalesRequest(req)))
                 .reduce((acc, item) => acc + item.totalCost, 0) +
             periodForStockCashOut +
             periodManualCostOfSales + 
@@ -826,10 +866,28 @@ export default function AccountingPage() {
         const netCashFromFinancing = totalFinancingInflows - totalFinancingOutflows;
         
         const netIncreaseInCash = netCashFromOperations + netCashFromInvesting + netCashFromFinancing;
+
+        const cashCostOfSalesByCategory: Record<string, { total: number; items: any[] }> = {};
+        Object.entries(costOfSalesByCategory).forEach(([k, v]) => {
+            const cashItems = v.items.filter((it: any) => !isFromStockIssue(it.originalData || it));
+            if (cashItems.length > 0) {
+                const total = cashItems.reduce((s, it) => s + (it.amount || 0), 0);
+                cashCostOfSalesByCategory[k] = { total, items: cashItems };
+            }
+        });
+
+        const cashOnlyOperatingExpensesByCategory: Record<string, { total: number; items: any[] }> = {};
+        Object.entries(cashOperatingExpensesByCategory).forEach(([k, v]) => {
+            const cashItems = v.items.filter((it: any) => !isFromStockIssue(it.originalData || it));
+            if (cashItems.length > 0) {
+                const total = cashItems.reduce((s, it) => s + (it.amount || 0), 0);
+                cashOnlyOperatingExpensesByCategory[k] = { total, items: cashItems };
+            }
+        });
         
         const allOperatingOutflows = { 
-            ...costOfSalesByCategory, 
-            ...cashOperatingExpensesByCategory, 
+            ...cashCostOfSalesByCategory, 
+            ...cashOnlyOperatingExpensesByCategory, 
             ...(periodForStockCashOut > 0 ? {
                 'Inventory & Stock Purchases': {
                     total: periodForStockCashOut,

@@ -1835,8 +1835,13 @@ export default function InventoryPage() {
         toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
         return;
       }
-      finalTotalCost = 0;
-      finalItems = finalItems.map((it) => ({ ...it, price: 0 }));
+      finalItems = finalItems.map((it) => {
+        const unitPrice = (it.price && it.price > 0)
+          ? it.price
+          : inventory.find(inv => inv.id === it.inventoryItemId || inv.name.toLowerCase() === it.name.toLowerCase())?.price || 0;
+        return { ...it, price: unitPrice };
+      });
+      finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
     } else if (reqIsDirectAmount) {
       finalTotalCost = requisitionFormData.totalCost || 0;
       finalItems = [
@@ -1898,7 +1903,7 @@ export default function InventoryPage() {
               : `Purchase requisition for ${finalItems.length} item(s)`
         ),
         items: finalItems,
-        totalCost: isFromStock ? 0 : finalTotalCost,
+        totalCost: finalTotalCost,
         status: isAlreadyApproved ? "Approved" : "Pending",
         approvals: isAlreadyApproved && finalApprovedById
           ? [
