@@ -1776,7 +1776,7 @@ export default function InventoryPage() {
         purchaseOrderNumber: poNumber,
         date: requisitionFormData.date || new Date().toISOString(),
         requestedById: (requisitionFormData.requestedById && requisitionFormData.requestedById !== "NONE") ? requisitionFormData.requestedById : "",
-        jobOrderId: requisitionFormData.jobOrderId || "",
+        jobOrderId: (isNonCurrentAsset || isForStock) ? "" : (requisitionFormData.jobOrderId || ""),
         requestAssociation: requisitionFormData.requestAssociation || "FOR_STOCK",
         expenditureType: isNonCurrentAsset ? "CAPEX" : "OPEX",
         expenseCategoryName: isNonCurrentAsset ? "Non-Current Asset (for Balance Sheet)" : undefined,
@@ -2802,6 +2802,7 @@ export default function InventoryPage() {
                                 setRequisitionFormData(prev => {
                                     if (!prev) return prev;
                                     const nextIsFromStock = val === 'FROM_STOCK';
+                                    const nextIsBalanceSheetAsset = val === 'NON_CURRENT_ASSET' || val === 'FOR_STOCK';
                                     const updatedItems = (prev.items || []).map(it => {
                                         if (nextIsFromStock) {
                                             return { ...it, price: 0 };
@@ -2820,6 +2821,7 @@ export default function InventoryPage() {
                                     return {
                                         ...prev,
                                         requestAssociation: val,
+                                        jobOrderId: nextIsBalanceSheetAsset ? "" : (prev.jobOrderId || ""),
                                         items: updatedItems,
                                         totalCost: updatedTotal,
                                     };
@@ -2841,63 +2843,66 @@ export default function InventoryPage() {
                         </Select>
                     </div>
 
-                    <div className="space-y-2">
-                        <Label htmlFor="inv-req-job-order">Job Association (Optional)</Label>
-                        <Popover open={reqJobOrderPopoverOpen} onOpenChange={setReqJobOrderPopoverOpen}>
-                            <PopoverTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    role="combobox"
-                                    aria-expanded={reqJobOrderPopoverOpen}
-                                    className="w-full justify-between"
-                                >
-                                    <span className="truncate">
-                                        {requisitionFormData.jobOrderId
-                                            ? (() => {
-                                                const jo = jobOrders.find(j => j.id === requisitionFormData.jobOrderId);
-                                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
-                                            })()
-                                            : "None (No Job Linked)"
-                                        }
-                                    </span>
-                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                                <Command>
-                                    <CommandInput placeholder="Search job orders..." />
-                                    <CommandList>
-                                        <CommandEmpty>No job orders found.</CommandEmpty>
-                                        <CommandGroup>
-                                            <CommandItem
-                                                onSelect={() => {
-                                                    setRequisitionFormData(prev => ({ ...prev!, jobOrderId: "" }));
-                                                    setReqJobOrderPopoverOpen(false);
-                                                }}
-                                            >
-                                                <Check className={cn("mr-2 h-4 w-4", !requisitionFormData.jobOrderId ? "opacity-100" : "opacity-0")} />
-                                                None (No Job Linked)
-                                            </CommandItem>
-                                            <Separator className="my-1" />
-                                            {jobOrders.map((jo) => (
+                    {requisitionFormData.requestAssociation !== 'NON_CURRENT_ASSET' &&
+                      requisitionFormData.requestAssociation !== 'FOR_STOCK' && (
+                        <div className="space-y-2">
+                            <Label htmlFor="inv-req-job-order">Job Association (Optional)</Label>
+                            <Popover open={reqJobOrderPopoverOpen} onOpenChange={setReqJobOrderPopoverOpen}>
+                                <PopoverTrigger asChild>
+                                    <Button
+                                        variant="outline"
+                                        role="combobox"
+                                        aria-expanded={reqJobOrderPopoverOpen}
+                                        className="w-full justify-between"
+                                    >
+                                        <span className="truncate">
+                                            {requisitionFormData.jobOrderId
+                                                ? (() => {
+                                                    const jo = jobOrders.find(j => j.id === requisitionFormData.jobOrderId);
+                                                    return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                                                })()
+                                                : "None (No Job Linked)"
+                                            }
+                                        </span>
+                                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                                    <Command>
+                                        <CommandInput placeholder="Search job orders..." />
+                                        <CommandList>
+                                            <CommandEmpty>No job orders found.</CommandEmpty>
+                                            <CommandGroup>
                                                 <CommandItem
-                                                    key={jo.id}
-                                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
                                                     onSelect={() => {
-                                                        setRequisitionFormData(prev => ({ ...prev!, jobOrderId: jo.id }));
+                                                        setRequisitionFormData(prev => ({ ...prev!, jobOrderId: "" }));
                                                         setReqJobOrderPopoverOpen(false);
                                                     }}
                                                 >
-                                                    <Check className={cn("mr-2 h-4 w-4", requisitionFormData.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
-                                                    #{jo.jobOrderNumber} - {jo.customerName}
+                                                    <Check className={cn("mr-2 h-4 w-4", !requisitionFormData.jobOrderId ? "opacity-100" : "opacity-0")} />
+                                                    None (No Job Linked)
                                                 </CommandItem>
-                                            ))}
-                                        </CommandGroup>
-                                    </CommandList>
-                                </Command>
-                            </PopoverContent>
-                        </Popover>
-                    </div>
+                                                <Separator className="my-1" />
+                                                {jobOrders.map((jo) => (
+                                                    <CommandItem
+                                                        key={jo.id}
+                                                        value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                                        onSelect={() => {
+                                                            setRequisitionFormData(prev => ({ ...prev!, jobOrderId: jo.id }));
+                                                            setReqJobOrderPopoverOpen(false);
+                                                        }}
+                                                    >
+                                                        <Check className={cn("mr-2 h-4 w-4", requisitionFormData.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
+                                                        #{jo.jobOrderNumber} - {jo.customerName}
+                                                    </CommandItem>
+                                                ))}
+                                            </CommandGroup>
+                                        </CommandList>
+                                    </Command>
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                    )}
 
                     {requisitionFormData.requestAssociation !== 'FROM_STOCK' && (
                         <>

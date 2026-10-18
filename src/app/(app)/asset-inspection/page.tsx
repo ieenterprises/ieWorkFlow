@@ -572,10 +572,11 @@ export default function AssetInspectionPage() {
         isMoved = true;
       }
 
-      // 4. Save Requisition to `requests` collection with behind-the-scenes Non-Current Asset classification
+      const effectiveAssoc = editingRequisition.requestAssociation || "NON_CURRENT_ASSET";
+      const isBalanceSheetAsset = effectiveAssoc === "NON_CURRENT_ASSET" || effectiveAssoc === "FOR_STOCK";
       const requisitionData: Record<string, any> = {
         purchaseOrderNumber: poNumber,
-        requestAssociation: editingRequisition.requestAssociation || "GENERAL_EXPENSE",
+        requestAssociation: effectiveAssoc,
         expenseCategoryId: assetExpenseCategory.id,
         expenseCategoryName: assetExpenseCategory.name,
         expenditureType: "CAPEX",
@@ -589,7 +590,7 @@ export default function AssetInspectionPage() {
         vendorName: isFromStock ? "—" : (editingRequisition.vendorName || ""),
         vendorId: isFromStock ? "" : (editingRequisition.vendorId || ""),
         vendorAddress: isFromStock ? "" : (editingRequisition.vendorAddress || ""),
-        jobOrderId: editingRequisition.jobOrderId || (editingRequisition.requestAssociation || "GENERAL_EXPENSE"),
+        jobOrderId: isBalanceSheetAsset ? "" : (editingRequisition.jobOrderId || ""),
         paymentStatus: isFromStock ? ("—" as any) : (editingRequisition.paymentStatus || "Unpaid"),
         payments: isFromStock ? [] : (editingRequisition.payments || []),
         requestDocuments: editingRequisition.requestDocuments || [],
@@ -998,9 +999,11 @@ export default function AssetInspectionPage() {
                           : "NON_CURRENT_ASSET")
                       }
                       onValueChange={(value) => {
+                        const isBalanceSheetAsset = value === "NON_CURRENT_ASSET" || value === "FOR_STOCK";
                         setEditingRequisition((prev) => ({
                           ...prev,
                           requestAssociation: value,
+                          jobOrderId: isBalanceSheetAsset ? "" : (prev.jobOrderId || ""),
                           isStockRequisition: value === "FROM_STOCK",
                           isPurchaseForStock: value === "FOR_STOCK",
                         }));
@@ -1021,61 +1024,64 @@ export default function AssetInspectionPage() {
                     </Select>
                   </div>
 
-                  {/* Job Association (Optional) */}
-                  <div className="space-y-2">
-                    <Label htmlFor="job-order">Job Association (Optional)</Label>
-                    <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
-                      <PopoverTrigger asChild>
-                        <Button variant="outline" role="combobox" aria-expanded={jobOrderPopover} className="w-full justify-between">
-                          <span className="truncate">
-                            {editingRequisition.jobOrderId &&
-                            editingRequisition.jobOrderId !== "FROM_STOCK" &&
-                            editingRequisition.jobOrderId !== "FOR_STOCK" &&
-                            editingRequisition.jobOrderId !== "GENERAL_EXPENSE"
-                              ? (() => {
-                                  const jo = jobOrders.find((j) => j.id === editingRequisition.jobOrderId);
-                                  return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
-                                })()
-                              : "None (No Job Linked)"}
-                          </span>
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                        <Command>
-                          <CommandInput placeholder="Search job orders..." />
-                          <CommandList>
-                            <CommandEmpty>No job orders found.</CommandEmpty>
-                            <CommandGroup>
-                              <CommandItem
-                                onSelect={() => {
-                                  setEditingRequisition((prev) => ({ ...prev, jobOrderId: "" }));
-                                  setJobOrderPopover(false);
-                                }}
-                              >
-                                <Check className={cn("mr-2 h-4 w-4", !editingRequisition.jobOrderId ? "opacity-100" : "opacity-0")} />
-                                None (No Job Linked)
-                              </CommandItem>
-                              <Separator className="my-1" />
-                              {jobOrders.map((jo) => (
+                  {/* Job Association (Optional) — Only visible for General Expenses & From Stock (IAS 1 / IAS 2 / IAS 16) */}
+                  {(editingRequisition.requestAssociation === "GENERAL_EXPENSE" ||
+                    editingRequisition.requestAssociation === "FROM_STOCK") && (
+                    <div className="space-y-2">
+                      <Label htmlFor="job-order">Job Association (Optional)</Label>
+                      <Popover open={jobOrderPopover} onOpenChange={setJobOrderPopover}>
+                        <PopoverTrigger asChild>
+                          <Button variant="outline" role="combobox" aria-expanded={jobOrderPopover} className="w-full justify-between">
+                            <span className="truncate">
+                              {editingRequisition.jobOrderId &&
+                              editingRequisition.jobOrderId !== "FROM_STOCK" &&
+                              editingRequisition.jobOrderId !== "FOR_STOCK" &&
+                              editingRequisition.jobOrderId !== "GENERAL_EXPENSE"
+                                ? (() => {
+                                    const jo = jobOrders.find((j) => j.id === editingRequisition.jobOrderId);
+                                    return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                                  })()
+                                : "None (No Job Linked)"}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command>
+                            <CommandInput placeholder="Search job orders..." />
+                            <CommandList>
+                              <CommandEmpty>No job orders found.</CommandEmpty>
+                              <CommandGroup>
                                 <CommandItem
-                                  key={jo.id}
-                                  value={`${jo.jobOrderNumber} ${jo.customerName}`}
                                   onSelect={() => {
-                                    setEditingRequisition((prev) => ({ ...prev, jobOrderId: jo.id }));
+                                    setEditingRequisition((prev) => ({ ...prev, jobOrderId: "" }));
                                     setJobOrderPopover(false);
                                   }}
                                 >
-                                  <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
-                                  #{jo.jobOrderNumber} - {jo.customerName}
+                                  <Check className={cn("mr-2 h-4 w-4", !editingRequisition.jobOrderId ? "opacity-100" : "opacity-0")} />
+                                  None (No Job Linked)
                                 </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
+                                <Separator className="my-1" />
+                                {jobOrders.map((jo) => (
+                                  <CommandItem
+                                    key={jo.id}
+                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                    onSelect={() => {
+                                      setEditingRequisition((prev) => ({ ...prev, jobOrderId: jo.id }));
+                                      setJobOrderPopover(false);
+                                    }}
+                                  >
+                                    <Check className={cn("mr-2 h-4 w-4", editingRequisition.jobOrderId === jo.id ? "opacity-100" : "opacity-0")} />
+                                    #{jo.jobOrderNumber} - {jo.customerName}
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )}
 
                   {/* Vendor Name & Address */}
                   {canViewFinancials &&
