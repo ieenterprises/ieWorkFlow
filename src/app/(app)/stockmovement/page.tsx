@@ -688,11 +688,38 @@ export default function StockInAndStockOutPage() {
 
         const inventoryRefs: Record<string, any> = {};
         for (const item of (selectedRequest.items || [])) {
-          if (item.inventoryItemId && (issueQuantities[item.id] || 0) > 0) {
-            const invRef = doc(db, "inventory", item.inventoryItemId);
-            const invDoc = await transaction.get(invRef);
-            if (!invDoc.exists()) throw new Error(`Inventory item "${item.name}" not found.`);
-            inventoryRefs[item.inventoryItemId] = { ref: invRef, doc: invDoc };
+          const issueQty = issueQuantities[item.id] || 0;
+          if (issueQty > 0) {
+            let invRef = null;
+            let invDoc = null;
+            let resolvedInvId = item.inventoryItemId;
+
+            if (resolvedInvId) {
+              const testRef = doc(db, "inventory", resolvedInvId);
+              const testDoc = await transaction.get(testRef);
+              if (testDoc.exists()) {
+                invRef = testRef;
+                invDoc = testDoc;
+              }
+            }
+
+            if (!invDoc) {
+              const normName = item.name?.trim().toLowerCase();
+              const matchedFromCatalog = inventory.find(i => i.name?.trim().toLowerCase() === normName);
+              if (matchedFromCatalog?.id) {
+                resolvedInvId = matchedFromCatalog.id;
+                const testRef = doc(db, "inventory", resolvedInvId);
+                const testDoc = await transaction.get(testRef);
+                if (testDoc.exists()) {
+                  invRef = testRef;
+                  invDoc = testDoc;
+                }
+              }
+            }
+
+            if (invRef && invDoc && invDoc.exists()) {
+              inventoryRefs[item.id] = { ref: invRef, doc: invDoc, invId: resolvedInvId };
+            }
           }
         }
 
@@ -705,6 +732,7 @@ export default function StockInAndStockOutPage() {
         const updatedItems = (currentRequest.items || []).map((item) => ({
           ...item,
           utilizedQuantity: issueQuantities[item.id] || 0,
+          inventoryItemId: inventoryRefs[item.id]?.invId || item.inventoryItemId || null,
         }));
 
         const newApproval = {
@@ -729,9 +757,9 @@ export default function StockInAndStockOutPage() {
 
         // Update Inventory (Allow negative deficit stock if physical store had stock that was unrecorded)
         for (const item of updatedItems) {
-          if (item.inventoryItemId && item.utilizedQuantity! > 0) {
-            const invRef = inventoryRefs[item.inventoryItemId].ref;
-            const invData = inventoryRefs[item.inventoryItemId].doc.data();
+          if (inventoryRefs[item.id] && item.utilizedQuantity! > 0) {
+            const invRef = inventoryRefs[item.id].ref;
+            const invData = inventoryRefs[item.id].doc.data();
             const newQty = (invData.quantity || 0) - item.utilizedQuantity!;
             transaction.update(invRef, { quantity: newQty });
           }

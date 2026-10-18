@@ -434,8 +434,13 @@ export default function RequisitionsPage() {
             toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
             return;
         }
-        finalTotalCost = 0;
-        finalItems = finalItems.map(it => ({ ...it, price: 0 }));
+        finalItems = finalItems.map((it) => {
+          const unitPrice = (it.price && it.price > 0)
+            ? it.price
+            : inventory.find(inv => inv.id === it.inventoryItemId || inv.name?.trim().toLowerCase() === it.name?.trim().toLowerCase())?.price || 0;
+          return { ...it, price: unitPrice };
+        });
+        finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
     } else if (isDirectAmount) {
         finalTotalCost = editingRequisition.totalCost || 0;
         finalItems = [{
@@ -558,6 +563,29 @@ export default function RequisitionsPage() {
     const cleanRequisitionData: Record<string, any> = {};
     for (const [k, v] of Object.entries(requisitionData)) {
       if (v !== undefined) cleanRequisitionData[k] = v;
+    }
+
+    if (isFromStock && isAlreadyApproved) {
+      cleanRequisitionData.status = "Completed";
+      cleanRequisitionData.isMovedFromStock = true;
+      cleanRequisitionData.issuedById = loggedInUser.id;
+      cleanRequisitionData.issuedByName = loggedInUser.name;
+      cleanRequisitionData.receivedDate = new Date().toISOString();
+
+      // Deduct inventory quantities immediately
+      for (const item of finalItems) {
+        const issueQty = Number(item.quantity) || 1;
+        const matchedInv = inventory.find(i => i.id === item.inventoryItemId) ||
+                           inventory.find(i => i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase());
+        if (matchedInv) {
+          const currentStock = Number(matchedInv.quantity) || 0;
+          const updatedStock = currentStock - issueQty;
+          await updateDoc(doc(db, "inventory", matchedInv.id), { quantity: updatedStock });
+          item.inventoryItemId = matchedInv.id;
+        }
+        item.utilizedQuantity = issueQty;
+      }
+      cleanRequisitionData.items = finalItems;
     }
 
     try {
@@ -2188,9 +2216,19 @@ export default function RequisitionsPage() {
                         </div>
                       )}
                       <div><span className="font-semibold">Status:</span> <Badge variant={requestToPreview.status === 'Approved' ? 'default' : 'secondary'}>{requestToPreview.status}</Badge></div>
-                      <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : (requestToPreview.vendorName || "—")}</div>
+                      <div><span className="font-semibold">Vendor:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "Internal Store" : (requestToPreview.vendorName || "—")}</div>
                       {canViewFinancials && (
-                        <div><span className="font-semibold">Total Cost:</span> {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition)) ? "—" : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}</div>
+                        <div>
+                          <span className="font-semibold">Total Cost:</span>{" "}
+                          {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition))
+                            ? `${currency}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
+                                const up = (item.price && item.price > 0)
+                                  ? item.price
+                                  : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
+                                return sum + (item.quantity || 1) * up;
+                              }, 0)).toFixed(2)} (Stock Valuation)`
+                            : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}
+                        </div>
                       )}
                   </div>
                   <Separator />
@@ -2296,9 +2334,20 @@ export default function RequisitionsPage() {
                                                                       )}
                                                                   </div>
                                                               </TableCell>
-                                                               <TableCell className="text-right text-xs font-mono text-muted-foreground">
-                                                                   — (No Cost)
-                                                               </TableCell>
+                                                               <TableCell className="text-right font-mono text-xs">
+                                                                    {(() => {
+                                                                        const up = (item.price && item.price > 0)
+                                                                            ? item.price
+                                                                            : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
+                                                                        const lineTotal = (item.quantity || 1) * up;
+                                                                        return (
+                                                                            <>
+                                                                                <span>{currency}{lineTotal.toFixed(2)}</span>
+                                                                                <span className="block text-[10px] text-muted-foreground font-sans">(From Stock)</span>
+                                                                            </>
+                                                                        );
+                                                                    })()}
+                                                                </TableCell>
                                                            </>
                                                        ) : (
                                                            <>

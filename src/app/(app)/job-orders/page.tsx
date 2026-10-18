@@ -2312,10 +2312,16 @@ export default function JobOrdersPage() {
                 const jobRef = doc(db, 'job_orders', selectedJobOrder.id);
                 const jobDocPromise = transaction.get(jobRef);
                 
+                let targetInvId = itemToReturn.inventoryItemId;
+                if (!targetInvId && itemToReturn.description) {
+                    const norm = itemToReturn.description.trim().toLowerCase();
+                    targetInvId = inventory.find(i => i.name?.trim().toLowerCase() === norm)?.id;
+                }
+
                 let invRef;
                 let invDocPromise;
-                if (itemToReturn.inventoryItemId) {
-                    invRef = doc(db, 'inventory', itemToReturn.inventoryItemId);
+                if (targetInvId) {
+                    invRef = doc(db, 'inventory', targetInvId);
                     invDocPromise = transaction.get(invRef);
                 }
     
@@ -2328,12 +2334,12 @@ export default function JobOrdersPage() {
                 const jobData = jobDoc.data() as JobOrder;
                 const updatedItems = jobData.items.map(item => 
                     item.id === itemToReturn.id 
-                    ? { ...item, returned: true, returnDocumentPath: filePath } 
+                    ? { ...item, returned: true, returnDocumentPath: filePath, inventoryItemId: targetInvId || item.inventoryItemId } 
                     : item
                 );
                 transaction.update(jobRef, { items: updatedItems });
     
-                if (itemToReturn.inventoryItemId && invRef && invDoc?.exists()) {
+                if (invRef && invDoc?.exists()) {
                     const newQuantity = (invDoc.data().quantity || 0) + itemToReturn.quantity;
                     transaction.update(invRef, { quantity: newQuantity });
                 }

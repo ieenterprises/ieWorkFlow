@@ -754,24 +754,30 @@ export default function WorkFlowPage() {
                 transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
     
                 if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
-                    const q = query(
-                        collection(db, "inventory"),
-                        where("businessId", "==", loggedInUser.businessId),
-                        where("name", "==", editingRequestItem.name),
-                        where("price", "==", editingRequestItem.price),
-                        limit(1)
-                    );
-                    const inventorySnapshot = await getDocs(q);
+                    let inventoryDoc = null;
+                    if (editingRequestItem.inventoryItemId) {
+                        const invDoc = await transaction.get(doc(db, "inventory", editingRequestItem.inventoryItemId));
+                        if (invDoc.exists()) {
+                            inventoryDoc = invDoc;
+                        }
+                    }
+
+                    if (!inventoryDoc) {
+                        const q = query(
+                            collection(db, "inventory"),
+                            where("businessId", "==", loggedInUser.businessId),
+                            where("name", "==", editingRequestItem.name),
+                            limit(1)
+                        );
+                        const inventorySnapshot = await getDocs(q);
+                        if (!inventorySnapshot.empty) {
+                            inventoryDoc = inventorySnapshot.docs[0];
+                        }
+                    }
                     
-                    if (!inventorySnapshot.empty) {
-                        const inventoryDoc = inventorySnapshot.docs[0];
+                    if (inventoryDoc) {
                         const inventoryItem = inventoryDoc.data() as InventoryItem;
                         const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
-
-                        if (newQuantity < 0) {
-                            throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
-                        }
-                        
                         transaction.update(inventoryDoc.ref, { quantity: newQuantity });
                     }
                 }

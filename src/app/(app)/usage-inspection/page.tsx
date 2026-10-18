@@ -24,7 +24,7 @@ import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { useSettings } from "@/hooks/use-settings";
 import { useToast } from "@/hooks/use-toast";
-import { runTransaction, doc } from "firebase/firestore";
+import { runTransaction, doc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Request } from "@/lib/types";
 import { getUsageColumns, type UsageRow } from "./columns";
@@ -264,23 +264,52 @@ export default function UsageInspectionPage() {
         let matchedInvDoc = null;
 
         if (returnQuantityToStock > 0) {
-          const invId =
-            editingRow.inventoryItemId ||
-            inventory.find(
-              (inv) => inv.name.trim().toLowerCase() === editingRow.itemName.trim().toLowerCase()
-            )?.id;
+          // 1. First attempt: check direct inventoryItemId if present
+          if (editingRow.inventoryItemId) {
+            const directRef = doc(db, "inventory", editingRow.inventoryItemId);
+            const directDoc = await transaction.get(directRef);
+            if (directDoc.exists()) {
+              matchedInvRef = directRef;
+              matchedInvDoc = directDoc;
+            }
+          }
 
-          if (invId) {
-            matchedInvRef = doc(db, "inventory", invId);
-            matchedInvDoc = await transaction.get(matchedInvRef);
+          // 2. Second attempt: if direct ID not found, look up from loaded inventory list by normalized name
+          if (!matchedInvDoc) {
+            const normName = editingRow.itemName?.trim().toLowerCase();
+            const foundInList = inventory.find(
+              (inv) => inv.name?.trim().toLowerCase() === normName
+            );
+            if (foundInList?.id) {
+              const nameRef = doc(db, "inventory", foundInList.id);
+              const nameDoc = await transaction.get(nameRef);
+              if (nameDoc.exists()) {
+                matchedInvRef = nameRef;
+                matchedInvDoc = nameDoc;
+              }
+            }
           }
         }
 
         // 2. ALL WRITES AFTER READS
         // Increase Inventory Stock if returning items to warehouse
-        if (matchedInvRef && matchedInvDoc && matchedInvDoc.exists() && returnQuantityToStock > 0) {
-          const currentQty = Number(matchedInvDoc.data().quantity) || 0;
-          transaction.update(matchedInvRef, { quantity: currentQty + returnQuantityToStock });
+        if (returnQuantityToStock > 0) {
+          if (matchedInvRef && matchedInvDoc && matchedInvDoc.exists()) {
+            const currentQty = Number(matchedInvDoc.data().quantity) || 0;
+            transaction.update(matchedInvRef, { quantity: currentQty + returnQuantityToStock });
+          } else if (loggedInUser?.businessId) {
+            // Auto-create in inventory so the returned stock is safely deposited in warehouse!
+            const newInvRef = doc(collection(db, "inventory"));
+            transaction.set(newInvRef, {
+              id: newInvRef.id,
+              name: editingRow.itemName,
+              quantity: returnQuantityToStock,
+              price: editingRow.itemObj?.price || 0,
+              inventoryCategoryId: inventory[0]?.inventoryCategoryId || "uncategorized",
+              businessId: loggedInUser.businessId,
+              createdAt: new Date().toISOString(),
+            });
+          }
         }
 
         // Update Request Item
@@ -394,16 +423,29 @@ export default function UsageInspectionPage() {
 
         // If items were previously returned to inventory stock, read inventory doc to decrement
         if (prevReturnedQty > 0) {
-          const invId =
-            rowToReset.inventoryItemId ||
-            matchingItem?.inventoryItemId ||
-            inventory.find(
-              (inv) => inv.name.trim().toLowerCase() === rowToReset.itemName.trim().toLowerCase()
-            )?.id;
+          const directId = rowToReset.inventoryItemId || matchingItem?.inventoryItemId;
+          if (directId) {
+            const directRef = doc(db, "inventory", directId);
+            const directDoc = await transaction.get(directRef);
+            if (directDoc.exists()) {
+              matchedInvRef = directRef;
+              matchedInvDoc = directDoc;
+            }
+          }
 
-          if (invId) {
-            matchedInvRef = doc(db, "inventory", invId);
-            matchedInvDoc = await transaction.get(matchedInvRef);
+          if (!matchedInvDoc) {
+            const normName = rowToReset.itemName?.trim().toLowerCase();
+            const foundInList = inventory.find(
+              (inv) => inv.name?.trim().toLowerCase() === normName
+            );
+            if (foundInList?.id) {
+              const nameRef = doc(db, "inventory", foundInList.id);
+              const nameDoc = await transaction.get(nameRef);
+              if (nameDoc.exists()) {
+                matchedInvRef = nameRef;
+                matchedInvDoc = nameDoc;
+              }
+            }
           }
         }
 

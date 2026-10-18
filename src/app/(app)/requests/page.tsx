@@ -407,8 +407,13 @@ export default function RequestsPage() {
             toast({ title: "Items Required", description: "Please pick items from stock using the POS catalog.", variant: "destructive" });
             return;
         }
-        finalTotalCost = 0;
-        finalItems = finalItems.map(it => ({ ...it, price: 0 }));
+        finalItems = finalItems.map((it) => {
+          const unitPrice = (it.price && it.price > 0)
+            ? it.price
+            : inventory.find(inv => inv.id === it.inventoryItemId || inv.name?.trim().toLowerCase() === it.name?.trim().toLowerCase())?.price || 0;
+          return { ...it, price: unitPrice };
+        });
+        finalTotalCost = finalItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
     } else if (isDirectAmount) {
         finalTotalCost = editingRequisition.totalCost || 0;
         finalItems = [{
@@ -532,6 +537,29 @@ export default function RequestsPage() {
     const cleanRequisitionData: Record<string, any> = {};
     for (const [k, v] of Object.entries(requisitionData)) {
       if (v !== undefined) cleanRequisitionData[k] = v;
+    }
+
+    if (isFromStock && isAlreadyApproved) {
+      cleanRequisitionData.status = "Completed";
+      cleanRequisitionData.isMovedFromStock = true;
+      cleanRequisitionData.issuedById = loggedInUser.id;
+      cleanRequisitionData.issuedByName = loggedInUser.name;
+      cleanRequisitionData.receivedDate = new Date().toISOString();
+
+      // Deduct inventory quantities immediately
+      for (const item of finalItems) {
+        const issueQty = Number(item.quantity) || 1;
+        const matchedInv = inventory.find(i => i.id === item.inventoryItemId) ||
+                           inventory.find(i => i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase());
+        if (matchedInv) {
+          const currentStock = Number(matchedInv.quantity) || 0;
+          const updatedStock = currentStock - issueQty;
+          await updateDoc(doc(db, "inventory", matchedInv.id), { quantity: updatedStock });
+          item.inventoryItemId = matchedInv.id;
+        }
+        item.utilizedQuantity = issueQty;
+      }
+      cleanRequisitionData.items = finalItems;
     }
 
     try {
