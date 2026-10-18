@@ -165,11 +165,7 @@ export default function JobOrdersPage() {
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
-    const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
-    
-    const [itemUsageOpen, setItemUsageOpen] = useState(false);
-    const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
-    const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+    const [selectedRequest, setSelectedRequest] = useState<(Request & { requesterName?: string; usedCost?: number }) | null>(null);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
@@ -240,12 +236,6 @@ export default function JobOrdersPage() {
     const router = useRouter();
     const pathname = usePathname();
     const [isExporting, setIsExporting] = useState(false);
-    
-    const canUpdateUsageUnlimitedly = useMemo(() => {
-        if (!loggedInUser) return false;
-        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-        return privilegedRoles.includes(loggedInUser.department);
-    }, [loggedInUser]);
     
     const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
     const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
@@ -325,19 +315,48 @@ export default function JobOrdersPage() {
 
     const jobOrderRequests = useMemo(() => {
         if (!selectedJobOrder) return [];
-        return requests.filter(r => r.jobOrderId === selectedJobOrder.id).map(req => {
-            const usedCost = req.items.reduce((acc, item) => {
-                const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : 0;
-                return acc + (item.price * quantityToUse);
+        const normJobId = selectedJobOrder.id?.trim().toLowerCase();
+        const normJobNumber = selectedJobOrder.jobOrderNumber?.trim().toLowerCase();
+        const normJobNumberWithoutHash = normJobNumber?.replace(/^#/, '');
+
+        return requests.filter(r => {
+            if (!r.jobOrderId) return false;
+            const reqJobId = r.jobOrderId.trim().toLowerCase();
+            const reqJobIdWithoutHash = reqJobId.replace(/^#/, '');
+
+            return (
+                reqJobId === normJobId ||
+                (normJobNumber && reqJobId === normJobNumber) ||
+                (normJobNumberWithoutHash && reqJobIdWithoutHash === normJobNumberWithoutHash)
+            );
+        }).map(req => {
+            const itemsCost = (req.items || []).reduce((acc, item) => {
+                let unitPrice = (typeof item.price === 'number' && item.price > 0) ? item.price : 0;
+                if (unitPrice <= 0 && inventory && inventory.length > 0) {
+                    const matchedInv = inventory.find(i =>
+                        (item.inventoryItemId && i.id === item.inventoryItemId) ||
+                        (item.name && i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())
+                    );
+                    if (matchedInv && typeof matchedInv.price === 'number') {
+                        unitPrice = matchedInv.price;
+                    }
+                }
+                const qtyToUse = (typeof item.utilizedQuantity === 'number' && item.utilizedQuantity >= 0)
+                    ? item.utilizedQuantity
+                    : (typeof item.quantity === 'number' && item.quantity >= 0 ? item.quantity : 1);
+
+                return acc + (unitPrice * qtyToUse);
             }, 0);
+
+            const finalUsedCost = itemsCost > 0 ? itemsCost : (Number(req.totalCost) || 0);
 
             return {
                 ...req,
                 requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
-                usedCost: usedCost,
+                usedCost: finalUsedCost,
             };
         });
-    }, [selectedJobOrder, requests, users]);
+    }, [selectedJobOrder, requests, users, inventory]);
     
     const allPublicDocuments = useMemo(() => {
         if (!selectedJobOrder) return [];
@@ -1406,76 +1425,9 @@ export default function JobOrdersPage() {
         router.push(`/file-manager?path=${encodeURIComponent(path)}`);
     };
     
-    const handleOpenRequestDetails = (request: Request) => {
+    const handleOpenRequestDetails = (request: (Request & { requesterName?: string; usedCost?: number })) => {
         setSelectedRequest(request);
         setRequestDetailsOpen(true);
-    };
-
-    const handleOpenItemUsageDialog = (item: RequestItem) => {
-        setEditingRequestItem(item);
-        setUtilizedQuantity(item.utilizedQuantity || 0);
-        setItemUsageOpen(true);
-    };
-    
-    const handleSaveItemUsage = async () => {
-        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
-    
-        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
-        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
-    
-        try {
-            await runTransaction(db, async (transaction) => {
-                const requestRef = doc(db, 'requests', selectedRequest!.id);
-                const requestDoc = await transaction.get(requestRef);
-                if (!requestDoc.exists()) {
-                    throw new Error("Request document not found!");
-                }
-    
-                const currentRequestData = requestDoc.data() as Request;
-    
-                const updatedItems = currentRequestData.items.map(item =>
-                    item.id === editingRequestItem!.id
-                        ? { ...item, utilizedQuantity }
-                        : item
-                );
-    
-                transaction.update(requestRef, { items: updatedItems });
-    
-                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
-                    const q = query(
-                        collection(db, "inventory"),
-                        where("businessId", "==", loggedInUser.businessId),
-                        where("name", "==", editingRequestItem.name),
-                        where("price", "==", editingRequestItem.price),
-                        limit(1)
-                    );
-                    const inventorySnapshot = await getDocs(q);
-                    
-                    if (!inventorySnapshot.empty) {
-                        const inventoryDoc = inventorySnapshot.docs[0];
-                        const inventoryItem = inventoryDoc.data() as InventoryItem;
-                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
-                        
-                        if (newQuantity < 0) {
-                             throw new Error(`Not enough "${inventoryItem.name}" in stock to fulfill usage update.`);
-                        }
-
-                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
-                    }
-                }
-                 // Optimistically update local state for immediate feedback
-                const updatedRequest = { ...currentRequestData, items: updatedItems };
-                setSelectedRequest(updatedRequest);
-            });
-    
-            setItemUsageOpen(false);
-            setEditingRequestItem(null);
-            toast({ title: "Item usage updated" });
-    
-        } catch (error: any) {
-              console.error("Application error:", error);
-            toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
-        }
     };
     
     const getEffectiveJobVatRate = useCallback((job: JobOrder | null | undefined): number => {
@@ -1507,7 +1459,7 @@ export default function JobOrdersPage() {
                     name: 'VAT',
                     rate: effectiveRate,
                     type: 'Added',
-                    description: 'VAT from Job Order Form',
+                    is_default: false,
                 });
             }
         }
@@ -1628,9 +1580,14 @@ export default function JobOrdersPage() {
             generatedByName: loggedInUser?.name || 'Staff',
             documentNumber: docNum,
             items: sanitizedSnapshotItems,
-            totalItemsInJob: (latestJob.items || []).length,
-            selectedTaxes: currentSelectedTaxes.map(t => ({ id: t.id, name: t.name, rate: t.rate, type: t.type })),
-            selectedBankAccounts: currentSelectedBanks.map(b => ({ id: b.id, accountName: b.accountName, accountNumber: b.accountNumber, bankName: b.bankName })),
+            selectedTaxes: currentSelectedTaxes.map(t => ({
+                id: t.id,
+                name: t.name,
+                rate: t.rate,
+                type: t.type,
+                is_default: Boolean(t.is_default),
+                businessId: t.businessId || latestJob.businessId || '',
+            })),
             hidePrices: Boolean(hidePricesInQuote),
             recipientType: documentToPrint.type === 'Waybill' ? (documentToPrint.recipientType || waybillRecipientType || 'Customer') : null,
             recipientName: documentToPrint.recipientName || latestJob.customerName || null,
@@ -3134,16 +3091,51 @@ export default function JobOrdersPage() {
                                             </div>
                                         </div>
                                         <div>
-                                            <h3 className="text-lg font-semibold mb-4">Associated Requests</h3>
+                                            <div className="flex items-center justify-between mb-4">
+                                                <h3 className="text-lg font-semibold flex items-center gap-2">
+                                                    Associated Requests
+                                                    <Badge variant="secondary" className="font-mono text-xs">
+                                                        {jobOrderRequests.length}
+                                                    </Badge>
+                                                </h3>
+                                                {jobOrderRequests.length > 0 && canViewFinancials && (
+                                                    <span className="text-xs text-muted-foreground">
+                                                        Total Cost: <span className="text-foreground font-mono font-bold">{currency}{associatedCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div className="space-y-2">
                                                 {jobOrderRequests.length > 0 ? (
                                                     jobOrderRequests.map(req => (
-                                                        <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-2 border rounded-md text-sm hover:bg-accent/50 transition-colors">
-                                                            <div className="flex items-center gap-2">
-                                                                <FileText className="h-4 w-4 text-muted-foreground" />
-                                                                <span>Request from {req.requesterName}</span>
+                                                        <button key={req.id} onClick={() => handleOpenRequestDetails(req)} className="w-full text-left p-3 border rounded-lg text-sm hover:bg-accent/50 transition-colors bg-card shadow-sm space-y-1.5">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <div className="flex items-center gap-2 font-medium">
+                                                                    <FileText className="h-4 w-4 text-primary shrink-0" />
+                                                                    <span className="font-mono text-xs text-primary font-semibold">
+                                                                        {req.purchaseOrderNumber ? `#${req.purchaseOrderNumber}` : `#${req.id.substring(0, 7)}`}
+                                                                    </span>
+                                                                    <span className="text-muted-foreground text-xs">•</span>
+                                                                    <span className="text-xs truncate max-w-[130px]">{req.requesterName}</span>
+                                                                </div>
+                                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                                    {canViewFinancials && (
+                                                                        <span className="font-mono font-bold text-xs text-foreground mr-1">
+                                                                            {currency}{(req.usedCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                        </span>
+                                                                    )}
+                                                                    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 capitalize", 
+                                                                        req.status === 'Approved' ? 'border-green-500 text-green-700 bg-green-50 dark:bg-green-950/40' :
+                                                                        req.status === 'Completed' ? 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/40' :
+                                                                        'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40'
+                                                                    )}>
+                                                                        {req.status}
+                                                                    </Badge>
+                                                                </div>
                                                             </div>
-                                                            <p className="text-xs text-muted-foreground mt-1 pl-6">{format(new Date(req.date), 'MMM d, yyyy')} - {req.description || "No description."}</p>
+                                                            <div className="flex items-center justify-between text-xs text-muted-foreground pl-6">
+                                                                <span className="truncate max-w-[240px]">{req.description || (req.items?.length ? `${req.items.length} item(s)` : "Requisition")}</span>
+                                                                <span className="text-[11px] whitespace-nowrap">{format(new Date(req.date), 'MMM d, yyyy')}</span>
+                                                            </div>
                                                         </button>
                                                     ))
                                                 ) : (
@@ -4216,68 +4208,100 @@ export default function JobOrdersPage() {
              <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogTitle className="flex items-center justify-between pr-4">
+                            <span>Request Details</span>
+                            {selectedRequest && (
+                                <Badge variant="outline" className={cn("text-xs font-medium",
+                                    selectedRequest.status === 'Approved' ? 'border-green-500 text-green-700 bg-green-50 dark:bg-green-950/40' :
+                                    selectedRequest.status === 'Completed' ? 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/40' :
+                                    'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40'
+                                )}>
+                                    {selectedRequest.status}
+                                </Badge>
+                            )}
+                        </DialogTitle>
                         <DialogDescription>
-                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                            PO: {selectedRequest?.purchaseOrderNumber ? `#${selectedRequest.purchaseOrderNumber}` : (selectedRequest?.id ? `#${selectedRequest.id.substring(0, 7)}` : 'N/A')} • Requested by {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4">
-                        <p className="text-sm text-muted-foreground mb-4">{selectedRequest?.description || "No description provided."}</p>
+                    <div className="py-2 space-y-4">
+                        {selectedRequest?.description && (
+                            <p className="text-sm text-muted-foreground p-2.5 bg-muted/40 rounded-md border">{selectedRequest.description}</p>
+                        )}
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Item</TableHead>
-                                    <TableHead className="text-right">Requested Qty</TableHead>
-                                    <TableHead className="text-center">Usage</TableHead>
-                                    <TableHead className="text-right">Actions</TableHead>
+                                    <TableHead>Item / Description</TableHead>
+                                    <TableHead className="text-right">Qty</TableHead>
+                                    <TableHead className="text-center">Utilized / Returned</TableHead>
+                                    {canViewFinancials && <TableHead className="text-right">Unit Price</TableHead>}
+                                    {canViewFinancials && <TableHead className="text-right">Total Cost</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {selectedRequest?.items.map(item => {
-                                     const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
-                                     return (
+                                    let unitPrice = (typeof item.price === 'number' && item.price > 0) ? item.price : 0;
+                                    if (unitPrice <= 0 && inventory && inventory.length > 0) {
+                                        const matchedInv = inventory.find(i =>
+                                            (item.inventoryItemId && i.id === item.inventoryItemId) ||
+                                            (item.name && i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())
+                                        );
+                                        if (matchedInv && typeof matchedInv.price === 'number') {
+                                            unitPrice = matchedInv.price;
+                                        }
+                                    }
+                                    const qty = (typeof item.utilizedQuantity === 'number' && item.utilizedQuantity >= 0)
+                                        ? item.utilizedQuantity
+                                        : (item.quantity || 1);
+                                    const lineTotal = unitPrice * qty;
+
+                                    return (
                                         <TableRow key={item.id}>
                                             <TableCell className="font-medium">{item.name}</TableCell>
-                                            <TableCell className="text-right">{item.quantity}</TableCell>
+                                            <TableCell className="text-right font-mono">{item.quantity}</TableCell>
                                             <TableCell className="text-center">
-                                                {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
+                                                {item.utilizedQuantity !== undefined ? (
+                                                    <span className="font-mono text-xs font-medium text-blue-600 dark:text-blue-400">
+                                                        {item.utilizedQuantity} used {item.quantity > item.utilizedQuantity ? `(${item.quantity - item.utilizedQuantity} returned)` : ''}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground italic">
+                                                        Full ({item.quantity})
+                                                    </span>
+                                                )}
                                             </TableCell>
-                                            <TableCell className="text-right">
-                                                <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)} disabled={!canUpdate}>
-                                                    <Edit2 className="mr-2 h-3 w-3"/> Update Usage
-                                                </Button>
-                                            </TableCell>
+                                            {canViewFinancials && (
+                                                <TableCell className="text-right font-mono text-xs">
+                                                    {currency}{unitPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </TableCell>
+                                            )}
+                                            {canViewFinancials && (
+                                                <TableCell className="text-right font-mono font-medium text-xs">
+                                                    {currency}{lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </TableCell>
+                                            )}
                                         </TableRow>
                                     );
                                 })}
                             </TableBody>
                         </Table>
+
+                        {canViewFinancials && selectedRequest && (
+                            <div className="flex justify-between items-center pt-2 border-t text-sm font-semibold">
+                                <span>Request Cost / Valuation:</span>
+                                <span className="font-mono text-base text-primary">
+                                    {currency}{(selectedRequest.usedCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                            </div>
+                        )}
+
+                        <div className="flex items-center justify-between p-2.5 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-md text-xs text-blue-800 dark:text-blue-300">
+                            <span>Usage auditing and unused stock returns are tracked in the Usage Inspection module.</span>
+                            <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-700 hover:text-blue-900 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40" onClick={() => { setRequestDetailsOpen(false); router.push('/usage-inspection'); }}>
+                                Open Usage Inspection
+                            </Button>
+                        </div>
                     </div>
-                </DialogContent>
-            </Dialog>
-            
-            <Dialog open={itemUsageOpen} onOpenChange={setItemUsageOpen}>
-                <DialogContent className="sm:max-w-xs">
-                    <DialogHeader>
-                        <DialogTitle>Update Item Usage</DialogTitle>
-                        <DialogDescription>How many units of "{editingRequestItem?.name}" were used?</DialogDescription>
-                    </DialogHeader>
-                    <div className="py-4">
-                        <Label htmlFor="utilized-quantity">Utilized Quantity</Label>
-                        <Input
-                            id="utilized-quantity"
-                            type="number"
-                            value={utilizedQuantity}
-                            onChange={(e) => setUtilizedQuantity(Number(e.target.value))}
-                            max={editingRequestItem?.quantity}
-                            min={0}
-                        />
-                         <p className="text-xs text-muted-foreground mt-2">Requested: {editingRequestItem?.quantity}</p>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveItemUsage}>Save</Button>
-                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 

@@ -594,11 +594,7 @@ export default function WorkFlowPage() {
     };
 
     const [requestDetailsOpen, setRequestDetailsOpen] = useState(false);
-    const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
-    
-    const [itemUsageOpen, setItemUsageOpen] = useState(false);
-    const [editingRequestItem, setEditingRequestItem] = useState<RequestItem | null>(null);
-    const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
+    const [selectedRequest, setSelectedRequest] = useState<(Request & { requesterName?: string; usedCost?: number }) | null>(null);
 
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [selectedJobForUpload, setSelectedJobForUpload] = useState<JobOrder | null>(null);
@@ -628,11 +624,6 @@ export default function WorkFlowPage() {
     const printRef = useRef<HTMLDivElement>(null);
 
 
-    const canUpdateUsageUnlimitedly = useMemo(() => {
-        if (!loggedInUser) return false;
-        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
-        return privilegedRoles.includes(loggedInUser.department);
-    }, [loggedInUser]);
 
     const inProgressJobs = useMemo(() => {
         return jobOrders
@@ -647,10 +638,47 @@ export default function WorkFlowPage() {
 
     const jobOrderDetails = useMemo(() => {
         return inProgressJobs.map(job => {
-            const jobRequests = requests.filter(r => r.jobOrderId === job.id).map(req => ({
-                ...req,
-                requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A'
-            }));
+            const normJobId = job.id?.trim().toLowerCase();
+            const normJobNumber = job.jobOrderNumber?.trim().toLowerCase();
+            const normJobNumberWithoutHash = normJobNumber?.replace(/^#/, '');
+
+            const jobRequests = requests.filter(r => {
+                if (!r.jobOrderId) return false;
+                const reqJobId = r.jobOrderId.trim().toLowerCase();
+                const reqJobIdWithoutHash = reqJobId.replace(/^#/, '');
+
+                return (
+                    reqJobId === normJobId ||
+                    (normJobNumber && reqJobId === normJobNumber) ||
+                    (normJobNumberWithoutHash && reqJobIdWithoutHash === normJobNumberWithoutHash)
+                );
+            }).map(req => {
+                const itemsCost = (req.items || []).reduce((acc, item) => {
+                    let unitPrice = (typeof item.price === 'number' && item.price > 0) ? item.price : 0;
+                    if (unitPrice <= 0 && inventory && inventory.length > 0) {
+                        const matchedInv = inventory.find(i =>
+                            (item.inventoryItemId && i.id === item.inventoryItemId) ||
+                            (item.name && i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())
+                        );
+                        if (matchedInv && typeof matchedInv.price === 'number') {
+                            unitPrice = matchedInv.price;
+                        }
+                    }
+                    const qtyToUse = (typeof item.utilizedQuantity === 'number' && item.utilizedQuantity >= 0)
+                        ? item.utilizedQuantity
+                        : (typeof item.quantity === 'number' && item.quantity >= 0 ? item.quantity : 1);
+
+                    return acc + (unitPrice * qtyToUse);
+                }, 0);
+
+                const finalUsedCost = itemsCost > 0 ? itemsCost : (Number(req.totalCost) || 0);
+
+                return {
+                    ...req,
+                    requesterName: users.find(u => u.id === req.requestedById)?.name || 'N/A',
+                    usedCost: finalUsedCost,
+                };
+            });
             
             const normalizeDoc = (doc: string | DocumentReference): DocumentReference => 
                 typeof doc === 'string' ? { path: doc, isPrivate: false } : doc;
@@ -713,86 +741,9 @@ export default function WorkFlowPage() {
         fetchDocumentUrls(allPublicDocuments);
     }, [allPublicDocuments, fetchDocumentUrls]);
     
-    const handleOpenRequestDetails = (request: Request) => {
+    const handleOpenRequestDetails = (request: (Request & { requesterName?: string; usedCost?: number })) => {
         setSelectedRequest(request);
         setRequestDetailsOpen(true);
-    };
-
-    const handleOpenItemUsageDialog = (item: RequestItem) => {
-        setEditingRequestItem(item);
-        setUtilizedQuantity(item.utilizedQuantity || 0);
-        setItemUsageOpen(true);
-    };
-    
-    const handleSaveItemUsage = async () => {
-        if (!selectedRequest || !editingRequestItem || !loggedInUser?.businessId) return;
-    
-        const previousUtilizedQuantity = editingRequestItem.utilizedQuantity || 0;
-        const quantityChange = utilizedQuantity - previousUtilizedQuantity;
-    
-        try {
-            await runTransaction(db, async (transaction) => {
-                const requestRef = doc(db, 'requests', selectedRequest!.id);
-                const requestDoc = await transaction.get(requestRef);
-                if (!requestDoc.exists()) {
-                    throw new Error("Request document not found!");
-                }
-    
-                const currentRequestData = requestDoc.data() as Request;
-    
-                const updatedItems = currentRequestData.items.map(item =>
-                    item.id === editingRequestItem!.id
-                        ? { ...item, utilizedQuantity }
-                        : item
-                );
-    
-                const newTotalCost = updatedItems.reduce((acc, item) => {
-                    const quantityToUse = item.utilizedQuantity !== undefined ? item.utilizedQuantity : item.quantity;
-                    return acc + (item.price * quantityToUse);
-                }, 0);
-    
-                transaction.update(requestRef, { items: updatedItems, totalCost: newTotalCost });
-    
-                if (currentRequestData.status === 'Completed' && quantityChange !== 0) {
-                    let inventoryDoc = null;
-                    if (editingRequestItem.inventoryItemId) {
-                        const invDoc = await transaction.get(doc(db, "inventory", editingRequestItem.inventoryItemId));
-                        if (invDoc.exists()) {
-                            inventoryDoc = invDoc;
-                        }
-                    }
-
-                    if (!inventoryDoc) {
-                        const q = query(
-                            collection(db, "inventory"),
-                            where("businessId", "==", loggedInUser.businessId),
-                            where("name", "==", editingRequestItem.name),
-                            limit(1)
-                        );
-                        const inventorySnapshot = await getDocs(q);
-                        if (!inventorySnapshot.empty) {
-                            inventoryDoc = inventorySnapshot.docs[0];
-                        }
-                    }
-                    
-                    if (inventoryDoc) {
-                        const inventoryItem = inventoryDoc.data() as InventoryItem;
-                        const newQuantity = (inventoryItem.quantity || 0) - quantityChange;
-                        transaction.update(inventoryDoc.ref, { quantity: newQuantity });
-                    }
-                }
-                const updatedRequest = { ...currentRequestData, items: updatedItems, totalCost: newTotalCost };
-                setSelectedRequest(updatedRequest);
-            });
-    
-            setItemUsageOpen(false);
-            setEditingRequestItem(null);
-            toast({ title: "Item usage and cost updated" });
-    
-        } catch (error: any) {
-              console.error("Application error:", error);
-            toast({ title: "Error updating usage", description: error.message, variant: "destructive" });
-        }
     };
 
     const handleStageToggle = async (jobId: string, itemId: string, stageId: string, isChecked: boolean) => {
@@ -1644,67 +1595,62 @@ export default function WorkFlowPage() {
             <Dialog open={requestDetailsOpen} onOpenChange={setRequestDetailsOpen}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>Request Details</DialogTitle>
+                        <DialogTitle className="flex items-center justify-between pr-4">
+                            <span>Request Details</span>
+                            {selectedRequest && (
+                                <Badge variant="outline" className={cn("text-xs font-medium",
+                                    selectedRequest.status === 'Approved' ? 'border-green-500 text-green-700 bg-green-50 dark:bg-green-950/40' :
+                                    selectedRequest.status === 'Completed' ? 'border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/40' :
+                                    'border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40'
+                                )}>
+                                    {selectedRequest.status}
+                                </Badge>
+                            )}
+                        </DialogTitle>
                         <DialogDescription>
-                            From {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
+                            PO: {selectedRequest?.purchaseOrderNumber ? `#${selectedRequest.purchaseOrderNumber}` : (selectedRequest?.id ? `#${selectedRequest.id.substring(0, 7)}` : 'N/A')} • Requested by {selectedRequest?.requesterName} on {selectedRequest ? format(new Date(selectedRequest.date), 'MMM d, yyyy') : ''}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="py-4">
-                        <p className="text-sm text-muted-foreground mb-4">{selectedRequest?.description || "No description provided."}</p>
+                    <div className="py-2 space-y-4">
+                        {selectedRequest?.description && (
+                            <p className="text-sm text-muted-foreground p-2.5 bg-muted/40 rounded-md border">{selectedRequest.description}</p>
+                        )}
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Item</TableHead>
-                                    <TableHead className="text-center">Usage</TableHead>
-                                    <TableHead className="text-right">Actions</TableHead>
+                                    <TableHead>Item / Description</TableHead>
+                                    <TableHead className="text-right">Qty</TableHead>
+                                    <TableHead className="text-center">Utilized / Returned</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {selectedRequest?.items.map(item => {
-                                     const canUpdate = canUpdateUsageUnlimitedly || item.utilizedQuantity === undefined;
-                                     return (
-                                        <TableRow key={item.id}>
-                                            <TableCell className="font-medium">{item.name}</TableCell>
-                                            <TableCell className="text-center">
-                                                {item.utilizedQuantity !== undefined ? `${item.utilizedQuantity} of ${item.quantity}` : `_ of ${item.quantity}`}
-                                            </TableCell>
-                                            <TableCell className="text-right">
-                                                <Button variant="outline" size="sm" onClick={() => handleOpenItemUsageDialog(item)} disabled={!canUpdate}>
-                                                    <Edit2 className="mr-2 h-3 w-3"/> Update Usage
-                                                </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    );
-                                })}
+                                {selectedRequest?.items.map(item => (
+                                    <TableRow key={item.id}>
+                                        <TableCell className="font-medium">{item.name}</TableCell>
+                                        <TableCell className="text-right font-mono">{item.quantity}</TableCell>
+                                        <TableCell className="text-center">
+                                            {item.utilizedQuantity !== undefined ? (
+                                                <span className="font-mono text-xs font-medium text-blue-600 dark:text-blue-400">
+                                                    {item.utilizedQuantity} used {item.quantity > item.utilizedQuantity ? `(${item.quantity - item.utilizedQuantity} returned)` : ''}
+                                                </span>
+                                            ) : (
+                                                <span className="text-xs text-muted-foreground italic">
+                                                    Full ({item.quantity})
+                                                </span>
+                                            )}
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
                             </TableBody>
                         </Table>
+
+                        <div className="flex items-center justify-between p-2.5 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900 rounded-md text-xs text-blue-800 dark:text-blue-300">
+                            <span>Usage auditing and stock return verification are managed on the Usage Inspection page.</span>
+                            <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-700 hover:text-blue-900 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40" onClick={() => { setRequestDetailsOpen(false); router.push('/usage-inspection'); }}>
+                                Open Usage Inspection
+                            </Button>
+                        </div>
                     </div>
-                </DialogContent>
-            </Dialog>
-            
-            {/* Item Usage Dialog */}
-            <Dialog open={itemUsageOpen} onOpenChange={setItemUsageOpen}>
-                <DialogContent className="sm:max-w-xs">
-                    <DialogHeader>
-                        <DialogTitle>Update Item Usage</DialogTitle>
-                        <DialogDescription>How many units of "{editingRequestItem?.name}" were used?</DialogDescription>
-                    </DialogHeader>
-                    <div className="py-4">
-                        <Label htmlFor="utilized-quantity">Utilized Quantity</Label>
-                        <Input
-                            id="utilized-quantity"
-                            type="number"
-                            value={utilizedQuantity}
-                            onChange={(e) => setUtilizedQuantity(Number(e.target.value))}
-                            max={editingRequestItem?.quantity}
-                            min={0}
-                        />
-                         <p className="text-xs text-muted-foreground mt-2">Requested: {editingRequestItem?.quantity}</p>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setItemUsageOpen(false)}>Cancel</Button>
-                        <Button onClick={handleSaveItemUsage}>Save</Button>
-                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 
@@ -1974,7 +1920,7 @@ export default function WorkFlowPage() {
                                         data={documentToPrint.jobOrder} 
                                         type={documentToPrint.type} 
                                         items={documentToPrint.items} 
-                                        customInvoiceNumber={activeHistoryRecord?.documentNumber}
+                                        customInvoiceNumber={activeHistoryRecord?.documentNumber || undefined}
                                         selectedBankAccounts={activeHistoryRecord?.selectedBankAccounts as any}
                                         selectedTaxes={
                                             documentToPrint.type === 'Quote' || documentToPrint.type === 'Waybill'
