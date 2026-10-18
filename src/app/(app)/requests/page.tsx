@@ -509,12 +509,13 @@ export default function RequestsPage() {
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
         payments: isFromStock ? [] : (editingRequisition.payments || []),
         items: finalItems,
-        totalCost: finalTotalCost,
+        totalCost: isFromStock ? 0 : finalTotalCost,
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
         discountPercentage: editingRequisition.discountPercentage !== undefined ? editingRequisition.discountPercentage : null,
         requestDocuments: editingRequisition.requestDocuments || [],
         description: editingRequisition.description || "",
         isStockRequisition: isFromStock,
+        isMovedFromStock: editingRequisition.isMovedFromStock || false,
         isMovedToInventory: isNonCurrentAsset ? true : (editingRequisition.isMovedToInventory || false),
         businessId: loggedInUser.businessId,
         isPurchaseForStock: isForStock,
@@ -537,29 +538,6 @@ export default function RequestsPage() {
     const cleanRequisitionData: Record<string, any> = {};
     for (const [k, v] of Object.entries(requisitionData)) {
       if (v !== undefined) cleanRequisitionData[k] = v;
-    }
-
-    if (isFromStock && isAlreadyApproved) {
-      cleanRequisitionData.status = "Completed";
-      cleanRequisitionData.isMovedFromStock = true;
-      cleanRequisitionData.issuedById = loggedInUser.id;
-      cleanRequisitionData.issuedByName = loggedInUser.name;
-      cleanRequisitionData.receivedDate = new Date().toISOString();
-
-      // Deduct inventory quantities immediately
-      for (const item of finalItems) {
-        const issueQty = Number(item.quantity) || 1;
-        const matchedInv = inventory.find(i => i.id === item.inventoryItemId) ||
-                           inventory.find(i => i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase());
-        if (matchedInv) {
-          const currentStock = Number(matchedInv.quantity) || 0;
-          const updatedStock = currentStock - issueQty;
-          await updateDoc(doc(db, "inventory", matchedInv.id), { quantity: updatedStock });
-          item.inventoryItemId = matchedInv.id;
-        }
-        item.utilizedQuantity = issueQty;
-      }
-      cleanRequisitionData.items = finalItems;
     }
 
     try {

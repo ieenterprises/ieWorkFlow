@@ -784,6 +784,78 @@ export default function StockInAndStockOutPage() {
     }
   };
 
+  const handleResetIssuanceToAwaiting = async (req: Request) => {
+    if (!canProcessStockMovement) {
+      toast({
+        title: "Permission Denied",
+        description: "Your role does not have permission to modify stock movements.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      await runTransaction(db, async (transaction) => {
+        const reqRef = doc(db, "requests", req.id);
+        const reqSnap = await transaction.get(reqRef);
+        if (!reqSnap.exists()) throw new Error("Request no longer exists.");
+
+        const currentData = reqSnap.data() as Request;
+
+        // 1. Restore inventory quantities if they were deducted
+        for (const item of (currentData.items || [])) {
+          const qtyToRestore = Number(item.utilizedQuantity ?? item.quantity) || 0;
+          if (qtyToRestore > 0) {
+            let invId = item.inventoryItemId;
+            if (!invId) {
+              const matched = inventory.find(i => i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase());
+              if (matched?.id) invId = matched.id;
+            }
+            if (invId) {
+              const invRef = doc(db, "inventory", invId);
+              const invSnap = await transaction.get(invRef);
+              if (invSnap.exists()) {
+                const currentQty = invSnap.data().quantity || 0;
+                transaction.update(invRef, { quantity: currentQty + qtyToRestore });
+              }
+            }
+          }
+        }
+
+        // 2. Reset request status to Approved and isMovedFromStock to false
+        const cleanedItems = (currentData.items || []).map((it) => ({
+          ...it,
+          utilizedQuantity: undefined,
+        }));
+
+        transaction.update(reqRef, {
+          status: "Approved",
+          isMovedFromStock: false,
+          receivedById: null,
+          receivedByName: null,
+          receivedDate: null,
+          issuedById: null,
+          issuedByName: null,
+          items: cleanedItems,
+        });
+      });
+
+      toast({
+        title: "Issuance Reverted",
+        description: `PO #${req.purchaseOrderNumber || req.id.substring(0, 7)} moved back to Approved Awaiting Release. Inventory restored.`,
+      });
+
+      setStockOutFilter("awaiting");
+    } catch (err: any) {
+      console.error("Error resetting issuance:", err);
+      toast({
+        title: "Revert Failed",
+        description: err.message || "Could not revert issuance.",
+        variant: "destructive",
+      });
+    }
+  };
+
   // -------------------------------------------------------------
   // Quick Direct Issuance Actions
   // -------------------------------------------------------------
@@ -1464,6 +1536,19 @@ export default function StockInAndStockOutPage() {
                                   title={!canProcessStockMovement ? "Permission required: Process Stock In & Stock Out" : "Issue Items"}
                                 >
                                   <HandHelping className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Issue Items</span>
+                                </Button>
+                              )}
+                              {isCompleted && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 text-xs px-2 text-blue-700 hover:text-blue-900 border-blue-200 hover:bg-blue-50"
+                                  onClick={() => handleResetIssuanceToAwaiting(req)}
+                                  disabled={!canProcessStockMovement}
+                                  title="Reset this issuance back to 'Approved Awaiting Release' and restore warehouse stock"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span className="hidden xl:inline ml-1">Reset to Awaiting</span>
                                 </Button>
                               )}
                               <Button

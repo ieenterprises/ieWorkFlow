@@ -1919,7 +1919,7 @@ export default function InventoryPage() {
         requestDocuments: requisitionFormData.requestDocuments || [],
         isPurchaseForStock: isForStock,
         isStockRequisition: isFromStock,
-        isMovedFromStock: true,
+        isMovedFromStock: false,
       };
 
       if (isAlreadyApproved && finalApprovedById) {
@@ -1930,29 +1930,6 @@ export default function InventoryPage() {
       const cleanReqData: Record<string, any> = {};
       for (const [k, v] of Object.entries(reqData)) {
         if (v !== undefined) cleanReqData[k] = v;
-      }
-
-      if (isFromStock && isAlreadyApproved) {
-        cleanReqData.status = "Completed";
-        cleanReqData.isMovedFromStock = true;
-        cleanReqData.issuedById = loggedInUser.id;
-        cleanReqData.issuedByName = loggedInUser.name;
-        cleanReqData.receivedDate = new Date().toISOString();
-
-        // Deduct inventory quantities immediately
-        for (const item of finalItems) {
-          const issueQty = Number(item.quantity) || 1;
-          const matchedInv = inventory.find(i => i.id === item.inventoryItemId) ||
-                             inventory.find(i => i.name?.trim().toLowerCase() === item.name?.trim().toLowerCase());
-          if (matchedInv) {
-            const currentStock = Number(matchedInv.quantity) || 0;
-            const updatedStock = currentStock - issueQty;
-            await updateInventoryItem(matchedInv.id, { quantity: updatedStock });
-            item.inventoryItemId = matchedInv.id;
-          }
-          item.utilizedQuantity = issueQty;
-        }
-        cleanReqData.items = finalItems;
       }
 
       await addRequest(cleanReqData as any);
