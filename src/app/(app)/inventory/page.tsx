@@ -20,7 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder, Landmark } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder, Landmark, X } from "lucide-react";
 import { format } from "date-fns";
 import { Switch } from "@/components/ui/switch";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -605,6 +605,9 @@ export default function InventoryPage() {
     'OPENING_STOCK' | 'DIRECT_PURCHASE_PAID' | 'DIRECT_PURCHASE_UNPAID'
   >('OPENING_STOCK');
   const [singleVendorName, setSingleVendorName] = useState<string>('');
+  const [singleVendorId, setSingleVendorId] = useState<string>('');
+  const [singleVendorPopoverOpen, setSingleVendorPopoverOpen] = useState(false);
+  const [singleVendorSearch, setSingleVendorSearch] = useState('');
   const [singlePaymentMethod, setSinglePaymentMethod] = useState<string>('Bank Transfer');
 
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
@@ -1119,6 +1122,9 @@ export default function InventoryPage() {
     setUploadProgress(0);
     setSingleAcquisitionSource('OPENING_STOCK');
     setSingleVendorName('');
+    setSingleVendorId('');
+    setSingleVendorSearch('');
+    setSingleVendorPopoverOpen(false);
     setSinglePaymentMethod('Bank Transfer');
     setIsItemDialogOpen(true);
   };
@@ -1232,6 +1238,7 @@ export default function InventoryPage() {
                     description: `Direct Store Purchase: ${(editingItem.name || originalItem?.name || 'Store Item').trim()}`,
                     totalCost: costToRecord,
                     vendorName: effectiveVendor,
+                    vendorId: singleVendorId || undefined,
                     items: [{
                         id: `item_${Date.now()}`,
                         name: (editingItem.name || originalItem?.name || 'Store Item').trim(),
@@ -2731,12 +2738,102 @@ export default function InventoryPage() {
                     <div className="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="space-y-1">
                         <Label className="text-[11px]">Supplier / Vendor</Label>
-                        <Input
-                          placeholder="e.g. Local Market / Vendor"
-                          value={singleVendorName}
-                          onChange={e => setSingleVendorName(e.target.value)}
-                          className="h-7 text-xs bg-background"
-                        />
+                        <Popover open={singleVendorPopoverOpen} onOpenChange={setSingleVendorPopoverOpen}>
+                          <div className="flex items-center gap-1">
+                            <PopoverTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                role="combobox"
+                                className="w-full justify-between h-7 text-xs bg-background font-normal"
+                              >
+                                <span className="truncate">
+                                  {singleVendorName || "Select or create a supplier..."}
+                                </span>
+                                <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" />
+                              </Button>
+                            </PopoverTrigger>
+                            {singleVendorName && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+                                onClick={() => {
+                                  setSingleVendorName("");
+                                  setSingleVendorId("");
+                                }}
+                                title="Clear vendor"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                          <PopoverContent className="w-[280px] sm:w-[320px] p-0" align="start">
+                            <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                              <CommandInput
+                                placeholder="Search or type new supplier..."
+                                value={singleVendorSearch}
+                                onValueChange={setSingleVendorSearch}
+                                className="h-8 text-xs"
+                              />
+                              <CommandList>
+                                <CommandEmpty>
+                                  {singleVendorSearch.trim() ? (
+                                    <div className="p-2">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="w-full text-xs justify-start text-primary font-medium hover:bg-primary/10"
+                                        onClick={async () => {
+                                          const name = singleVendorSearch.trim();
+                                          setSingleVendorName(name);
+                                          setSingleVendorId("");
+                                          setSingleVendorPopoverOpen(false);
+                                          try {
+                                            await addSupplier({ name });
+                                            toast({ title: "Supplier Created", description: `"${name}" added to client base.` });
+                                          } catch (e: any) {
+                                            console.warn("Could not save supplier:", e);
+                                          }
+                                        }}
+                                      >
+                                        <PlusCircle className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                                        Create & Select "{singleVendorSearch.trim()}"
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground p-3 block text-center">No suppliers found</span>
+                                  )}
+                                </CommandEmpty>
+                                <CommandGroup>
+                                  {suppliers.map((s) => {
+                                    const isSelected = singleVendorId === s.id || singleVendorName === s.name;
+                                    return (
+                                      <CommandItem
+                                        key={s.id}
+                                        value={s.name}
+                                        onSelect={() => {
+                                          setSingleVendorName(s.name);
+                                          setSingleVendorId(s.id);
+                                          setSingleVendorPopoverOpen(false);
+                                        }}
+                                        className="text-xs flex items-center justify-between cursor-pointer"
+                                      >
+                                        <div className="flex items-center gap-2 truncate">
+                                          <Check className={cn("h-3.5 w-3.5 text-primary", isSelected ? "opacity-100" : "opacity-0")} />
+                                          <span className="font-medium truncate">{s.name}</span>
+                                          {s.phone && <span className="text-[10px] text-muted-foreground shrink-0">({s.phone})</span>}
+                                        </div>
+                                      </CommandItem>
+                                    );
+                                  })}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </PopoverContent>
+                        </Popover>
                       </div>
                       {singleAcquisitionSource === 'DIRECT_PURCHASE_PAID' && (
                         <div className="space-y-1">

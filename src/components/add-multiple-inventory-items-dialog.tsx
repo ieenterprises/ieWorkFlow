@@ -18,6 +18,8 @@ import { collection, doc, setDoc, getDocs, query, where } from "firebase/firesto
 import { InventoryItem, Request } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { cn } from "@/lib/utils";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Plus,
   PlusCircle,
@@ -38,6 +40,7 @@ import {
   Landmark,
   Wallet,
   CreditCard,
+  ChevronsUpDown,
 } from "lucide-react";
 
 export interface NewStockItemRow {
@@ -71,7 +74,7 @@ export function AddMultipleInventoryItemsDialog({
   onItemsAdded,
   existingRequests,
 }: AddMultipleInventoryItemsDialogProps) {
-  const { loggedInUser, inventoryCategories, currency } = useSettings();
+  const { loggedInUser, inventoryCategories, currency, suppliers = [], addSupplier } = useSettings();
   const { toast } = useToast();
 
   const createInitialRow = (): NewStockItemRow => ({
@@ -92,6 +95,9 @@ export function AddMultipleInventoryItemsDialog({
   // Accounting / Acquisition Source
   const [acquisitionSource, setAcquisitionSource] = useState<StockAcquisitionSource>("OPENING_STOCK");
   const [vendorName, setVendorName] = useState<string>("");
+  const [selectedVendorId, setSelectedVendorId] = useState<string>("");
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("Bank Transfer");
 
   // Camera capture state
@@ -116,6 +122,9 @@ export function AddMultipleInventoryItemsDialog({
     setInvoiceMode("single");
     setAcquisitionSource("OPENING_STOCK");
     setVendorName("");
+    setSelectedVendorId("");
+    setVendorSearch("");
+    setVendorPopoverOpen(false);
     setPaymentMethod("Bank Transfer");
     setUploadProgress(0);
     setProgressStatus("");
@@ -386,6 +395,7 @@ export function AddMultipleInventoryItemsDialog({
           businessId,
           totalCost: totalEstimatedCost,
           vendorName: effectiveVendor,
+          vendorId: selectedVendorId || undefined,
           description: `Direct Stock Purchase (${createdItems.length} items): ${createdItems.map((i) => i.name).slice(0, 3).join(", ")}${createdItems.length > 3 ? "..." : ""}`,
           paymentStatus: isPaid ? "Fully Paid" : "Unpaid",
           payments: isPaid
@@ -771,12 +781,102 @@ export function AddMultipleInventoryItemsDialog({
                   <div className="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold">Vendor / Supplier Name</Label>
-                      <Input
-                        placeholder="e.g. Abuja Central Supplies Ltd, Local Hardware Market"
-                        value={vendorName}
-                        onChange={(e) => setVendorName(e.target.value)}
-                        className="h-8 text-xs bg-background"
-                      />
+                      <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                        <div className="flex items-center gap-1">
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              role="combobox"
+                              className="w-full justify-between h-8 text-xs bg-background font-normal"
+                            >
+                              <span className="truncate">
+                                {vendorName || "Select or create a supplier..."}
+                              </span>
+                              <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+                            </Button>
+                          </PopoverTrigger>
+                          {vendorName && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+                              onClick={() => {
+                                setVendorName("");
+                                setSelectedVendorId("");
+                              }}
+                              title="Clear vendor"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                        <PopoverContent className="w-[300px] sm:w-[350px] p-0" align="start">
+                          <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                            <CommandInput
+                              placeholder="Search or type new supplier..."
+                              value={vendorSearch}
+                              onValueChange={setVendorSearch}
+                              className="h-8 text-xs"
+                            />
+                            <CommandList>
+                              <CommandEmpty>
+                                {vendorSearch.trim() ? (
+                                  <div className="p-2">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      className="w-full text-xs justify-start text-primary font-medium hover:bg-primary/10"
+                                      onClick={async () => {
+                                        const name = vendorSearch.trim();
+                                        setVendorName(name);
+                                        setSelectedVendorId("");
+                                        setVendorPopoverOpen(false);
+                                        try {
+                                          await addSupplier({ name });
+                                          toast({ title: "Supplier Created", description: `"${name}" added to client base.` });
+                                        } catch (e: any) {
+                                          console.warn("Could not save supplier:", e);
+                                        }
+                                      }}
+                                    >
+                                      <Plus className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                                      Create & Select "{vendorSearch.trim()}"
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground p-3 block text-center">No suppliers found</span>
+                                )}
+                              </CommandEmpty>
+                              <CommandGroup>
+                                {suppliers.map((s) => {
+                                  const isSelected = selectedVendorId === s.id || vendorName === s.name;
+                                  return (
+                                    <CommandItem
+                                      key={s.id}
+                                      value={s.name}
+                                      onSelect={() => {
+                                        setVendorName(s.name);
+                                        setSelectedVendorId(s.id);
+                                        setVendorPopoverOpen(false);
+                                      }}
+                                      className="text-xs flex items-center justify-between cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2 truncate">
+                                        <Check className={cn("h-3.5 w-3.5 text-primary", isSelected ? "opacity-100" : "opacity-0")} />
+                                        <span className="font-medium truncate">{s.name}</span>
+                                        {s.phone && <span className="text-[10px] text-muted-foreground shrink-0">({s.phone})</span>}
+                                      </div>
+                                    </CommandItem>
+                                  );
+                                })}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
                     </div>
                     {acquisitionSource === "DIRECT_PURCHASE_PAID" && (
                       <div className="space-y-1">

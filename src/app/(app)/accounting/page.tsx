@@ -744,10 +744,40 @@ export default function AccountingPage() {
 
         const totalCashInFromOps = Object.values(cashInflowsByCategory).reduce((sum, amount) => sum + amount, 0);
 
+        // Period Cash Outflows for Stock Purchases (Paid FOR_STOCK Requisitions)
+        const forStockPurchaseRequests = filteredRequests.filter(req => isForStockPurchase(req));
+        const periodForStockItems: any[] = [];
+        let periodForStockCashOut = 0;
+
+        forStockPurchaseRequests.forEach(req => {
+            const payments = (req as any).payments || [];
+            if (payments.length > 0) {
+                const paidInPeriod = payments.filter((p: any) => isWithinInterval(new Date(p.date), periodInterval));
+                paidInPeriod.forEach((p: any) => {
+                    periodForStockCashOut += p.amount;
+                    periodForStockItems.push({
+                        date: p.date,
+                        description: `Stock Purchase: ${req.description || req.purchaseOrderNumber || 'Inventory Restock'}`,
+                        amount: p.amount,
+                        vendorName: (req as any).vendorName || 'Supplier'
+                    });
+                });
+            } else if (req.paymentStatus === 'Fully Paid' && isWithinInterval(new Date(req.date), periodInterval)) {
+                periodForStockCashOut += req.totalCost;
+                periodForStockItems.push({
+                    date: req.date,
+                    description: `Stock Purchase: ${req.description || req.purchaseOrderNumber || 'Inventory Restock'}`,
+                    amount: req.totalCost,
+                    vendorName: (req as any).vendorName || 'Supplier'
+                });
+            }
+        });
+
         const totalCashOutFromOps = 
             filteredRequests
                 .filter(req => isOperatingExpenseRequest(req) || isCostOfSalesRequest(req))
                 .reduce((acc, item) => acc + item.totalCost, 0) +
+            periodForStockCashOut +
             periodManualCostOfSales + 
             periodManualOpEx;
             
@@ -797,7 +827,17 @@ export default function AccountingPage() {
         
         const netIncreaseInCash = netCashFromOperations + netCashFromInvesting + netCashFromFinancing;
         
-        const allOperatingOutflows = { ...costOfSalesByCategory, ...cashOperatingExpensesByCategory, 'Taxes Paid': { total: periodManualTaxPayable, items: [] } };
+        const allOperatingOutflows = { 
+            ...costOfSalesByCategory, 
+            ...cashOperatingExpensesByCategory, 
+            ...(periodForStockCashOut > 0 ? {
+                'Inventory & Stock Purchases': {
+                    total: periodForStockCashOut,
+                    items: periodForStockItems
+                }
+            } : {}),
+            'Taxes Paid': { total: periodManualTaxPayable, items: [] } 
+        };
 
         const cashFlowData = {
             operatingInflows: cashInflowsByCategory,
