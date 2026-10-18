@@ -361,6 +361,10 @@ export type InventoryItem = {
     createdAt?: string;
     isNonCurrentAsset?: boolean;
     assetRequestId?: string | null;
+    stockAcquisitionType?: 'OPENING_STOCK' | 'DIRECT_PURCHASE_PAID' | 'DIRECT_PURCHASE_UNPAID' | string;
+    purchaseRequestId?: string | null;
+    purchaseOrderNumber?: string | null;
+    vendorName?: string | null;
 }
 
 export type RequestItem = {

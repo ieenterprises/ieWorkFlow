@@ -147,7 +147,7 @@ export default function AccountingPage() {
         manualEntries.forEach(entry => {
             const adjustment: ManualAdjustment = {
                 id: entry.id,
-                description: entry.description,
+                description: entry.description || '',
                 amount: entry.totalCost,
                 date: new Date(entry.date).toISOString().split('T')[0],
             };
@@ -218,6 +218,8 @@ export default function AccountingPage() {
                 totalCost: adjustment.amount,
                 items: [{ id: 'manual_item', name: adjustment.description, quantity: 1, price: adjustment.amount, inventoryItemId: null }],
                 status: 'Completed' as const,
+                paymentStatus: 'Fully Paid' as const,
+                payments: [],
                 requestedById: loggedInUser.id,
                 manualEntryCategory: editingCategory,
                 isDismissedFromAccounting: false,
@@ -689,11 +691,44 @@ export default function AccountingPage() {
             - totalManualDividends 
             - allTimeTaxExpense;
         
-        const totalEquity = retainedEarnings + allTimeManualCapital - allTimeManualDrawings;
+        // --- Opening Stock / Direct Inventory Equity Reconciliation ---
+        // Identify store inventory items not funded by an approved FOR_STOCK purchase order (e.g. Opening Stock / Direct Stock additions)
+        const forStockItemIds = new Set<string>();
+        const forStockItemNames = new Set<string>();
+        allRequests.filter(req => isForStockPurchase(req)).forEach(req => {
+            (req.items || []).forEach((it: any) => {
+                if (it.inventoryItemId) forStockItemIds.add(it.inventoryItemId);
+                if (it.name) forStockItemNames.add(it.name.trim().toLowerCase());
+            });
+        });
+
+        const openingStockEquityItems = storeInventoryOnly.filter(item => {
+            if (item.stockAcquisitionType === 'OPENING_STOCK') return true;
+            if (item.stockAcquisitionType === 'DIRECT_PURCHASE_PAID' || item.stockAcquisitionType === 'DIRECT_PURCHASE_UNPAID') return false;
+            // Legacy / historical items added directly without an approved FOR_STOCK PO:
+            const isBackedByPO = forStockItemIds.has(item.id) || (item.name && forStockItemNames.has(item.name.trim().toLowerCase()));
+            return !isBackedByPO;
+        });
+
+        const openingStockEquityValue = openingStockEquityItems.reduce(
+            (acc, item) => acc + (item.price || 0) * (item.quantity || 0),
+            0
+        );
+
+        const totalOwnersCapital = allTimeManualCapital + openingStockEquityValue;
+        const totalEquity = retainedEarnings + totalOwnersCapital - allTimeManualDrawings;
         const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
 
+        const openingStockEquityDetails = openingStockEquityItems.map(item => ({
+            id: `opening_stock_${item.id}`,
+            description: `Opening Stock: ${item.name} (${item.quantity} units @ ${item.price})`,
+            amount: (item.price || 0) * (item.quantity || 0),
+            date: item.createdAt ? new Date(item.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        }));
+
         const equityDetails = {
-            "Owner's Capital": manualCapital,
+            "Owner's Capital (Cash Injections)": manualCapital,
+            ...(openingStockEquityValue > 0 ? { "Owner's Capital (Opening Stock Equity)": openingStockEquityDetails } : {}),
             "Owner's Drawings": manualDrawings,
             "Dividends Paid": manualDividends,
         };
@@ -804,7 +839,12 @@ export default function AccountingPage() {
             totalCurrentLiabilities: currentLiabilities,
             totalNonCurrentLiabilities: nonCurrentLiabilities,
             totalLiabilities, 
-            ownersCapital: allTimeManualCapital, drawings: allTimeManualDrawings, retainedEarnings, totalEquity,
+            ownersCapital: totalOwnersCapital,
+            ownersCapitalCash: allTimeManualCapital,
+            openingStockEquity: openingStockEquityValue,
+            drawings: allTimeManualDrawings,
+            retainedEarnings,
+            totalEquity,
             totalLiabilitiesAndEquity, 
             taxExpense,
             profitBeforeTax,
@@ -913,7 +953,7 @@ export default function AccountingPage() {
                 }
             } else { // CSV or Word
                 let data: (string | number)[][] = [];
-                const headerRows = [
+                const headerRows: (string | number)[][] = [
                     [businessProfile?.name || 'Your Company'],
                     [reportTitle],
                     [`For the period ${displayDate}`],
@@ -955,7 +995,7 @@ export default function AccountingPage() {
                     data.push(["DETAILS"]);
                     data.push(["Revenue Details"]);
                     data.push(["Date", "Customer", "Description", "Amount"]);
-                    revenueData.forEach(item => data.push([format(new Date(item.date), "PPP"), item.customerName, item.description, item.amount.toFixed(2)]));
+                    revenueData.forEach(item => data.push([format(new Date(item.date), "PPP"), item.customerName, item.description || '', item.amount.toFixed(2)]));
                     data.push([]);
 
                     data.push(["Cost of Sales Details"]);
@@ -1010,7 +1050,9 @@ export default function AccountingPage() {
                         ["TOTAL LIABILITIES", financialSummary.totalLiabilities.toFixed(2)],
                         [],
                         ["Equity"],
-                        ["Owner's Capital", financialSummary.ownersCapital.toFixed(2)],
+                        ["Owner's Capital (Cash Injections)", financialSummary.ownersCapitalCash.toFixed(2)],
+                        ...(financialSummary.openingStockEquity > 0 ? [["Owner's Capital (Opening Stock Equity)", financialSummary.openingStockEquity.toFixed(2)]] : []),
+                        ["Owner's Capital (Total)", financialSummary.ownersCapital.toFixed(2)],
                         ["Owner's Drawings", `(${financialSummary.drawings.toFixed(2)})`],
                         ["Retained Earnings", financialSummary.retainedEarnings.toFixed(2)],
                         ["TOTAL EQUITY", financialSummary.totalEquity.toFixed(2)],
@@ -1092,14 +1134,14 @@ export default function AccountingPage() {
                     
                     data.push(["Investing Activities Details"]);
                     data.push(["Date", "Description", "Amount"]);
-                    cashFlowData.investingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
-                    cashFlowData.investingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, `(${item.amount.toFixed(2)})`]));
+                    cashFlowData.investingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description || '', item.amount.toFixed(2)]));
+                    cashFlowData.investingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description || '', `(${item.amount.toFixed(2)})`]));
                     data.push([]);
 
                     data.push(["Financing Activities Details"]);
                     data.push(["Date", "Description", "Amount"]);
-                    cashFlowData.financingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, item.amount.toFixed(2)]));
-                    cashFlowData.financingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description, `(${item.amount.toFixed(2)})`]));
+                    cashFlowData.financingInflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description || '', item.amount.toFixed(2)]));
+                    cashFlowData.financingOutflowItems.forEach(item => data.push([format(new Date(item.date), "PPP"), item.description || '', `(${item.amount.toFixed(2)})`]));
                 }
 
                 if (type === 'csv') {
@@ -1545,6 +1587,9 @@ export default function AccountingPage() {
 
                                             <TableRow><TableCell className="font-semibold pl-8 pt-4">Equity</TableCell><TableCell></TableCell><TableCell></TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Owner's Capital</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.ownersCapital)}</TableCell></TableRow>
+                                            {financialSummary.openingStockEquity > 0 && (
+                                                <TableRow><TableCell className="pl-16 italic text-muted-foreground text-xs">↳ Opening Stock Equity</TableCell><TableCell></TableCell><TableCell className="text-right italic text-muted-foreground text-xs">{currencyFormatter(financialSummary.openingStockEquity)}</TableCell></TableRow>
+                                            )}
                                             <TableRow><TableCell className="pl-12">Retained Earnings</TableCell><TableCell></TableCell><TableCell className="text-right">{currencyFormatter(financialSummary.retainedEarnings)}</TableCell></TableRow>
                                             <TableRow><TableCell className="pl-12">Drawings</TableCell><TableCell></TableCell><TableCell className="text-right">({currencyFormatter(financialSummary.drawings)})</TableCell></TableRow>
                                             <TableRow className="font-bold border-t"><TableCell className="pl-8">Total Equity</TableCell><TableCell></TableCell><TableCell className="text-right border-b-2 border-black">{currencyFormatter(financialSummary.totalEquity)}</TableCell></TableRow>

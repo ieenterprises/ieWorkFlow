@@ -20,7 +20,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder, Landmark } from "lucide-react";
 import { format } from "date-fns";
 import { Switch } from "@/components/ui/switch";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -601,6 +601,11 @@ export default function InventoryPage() {
   const [editingItem, setEditingItem] = useState<Partial<InventoryItem>>(EMPTY_INVENTORY_ITEM);
   const [originalItem, setOriginalItem] = useState<InventoryItem | null>(null);
   const [totalPrice, setTotalPrice] = useState(0);
+  const [singleAcquisitionSource, setSingleAcquisitionSource] = useState<
+    'OPENING_STOCK' | 'DIRECT_PURCHASE_PAID' | 'DIRECT_PURCHASE_UNPAID'
+  >('OPENING_STOCK');
+  const [singleVendorName, setSingleVendorName] = useState<string>('');
+  const [singlePaymentMethod, setSinglePaymentMethod] = useState<string>('Bank Transfer');
 
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Partial<InventoryCategory> | null>(null);
@@ -966,7 +971,7 @@ export default function InventoryPage() {
   };
 
   const handleGenerateRestockForItem = (item: InventoryItem) => {
-    const isFixedAsset = isItemNonCurrentAsset(item);
+    const isFixedAsset = isFixedAssetInventoryItem(item);
     handleOpenCreateRequisition([item], isFixedAsset ? "NON_CURRENT_ASSET" : "FOR_STOCK");
   };
 
@@ -1112,6 +1117,9 @@ export default function InventoryPage() {
     setUploadFileState(null);
     setInvoiceFileState(null);
     setUploadProgress(0);
+    setSingleAcquisitionSource('OPENING_STOCK');
+    setSingleVendorName('');
+    setSinglePaymentMethod('Bank Transfer');
     setIsItemDialogOpen(true);
   };
   
@@ -1205,6 +1213,70 @@ export default function InventoryPage() {
         
         const { id, ...dataToSave } = finalItemData;
 
+        let createdPoNumber = '';
+        const costToRecord = (editingItem.price || 0) * (dialogMode === 'add-stock' ? quantityToAdd : (editingItem.quantity || 0));
+
+        if (!isFixed && (dialogMode === 'new' || dialogMode === 'add-stock')) {
+            (dataToSave as any).stockAcquisitionType = singleAcquisitionSource;
+            if (costToRecord > 0 && (singleAcquisitionSource === 'DIRECT_PURCHASE_PAID' || singleAcquisitionSource === 'DIRECT_PURCHASE_UNPAID')) {
+                const nextPo = generatePurchaseOrderNumber({ date: new Date(), existingRequests: requests });
+                createdPoNumber = nextPo;
+                const isPaid = singleAcquisitionSource === 'DIRECT_PURCHASE_PAID';
+                const effectiveVendor = singleVendorName.trim() || (isPaid ? 'Direct Store Purchase' : 'Store Supplier');
+                (dataToSave as any).purchaseOrderNumber = nextPo;
+                (dataToSave as any).vendorName = effectiveVendor;
+
+                await addDoc(collection(db, 'requests'), {
+                    purchaseOrderNumber: nextPo,
+                    requestAssociation: 'FOR_STOCK',
+                    description: `Direct Store Purchase: ${(editingItem.name || originalItem?.name || 'Store Item').trim()}`,
+                    totalCost: costToRecord,
+                    vendorName: effectiveVendor,
+                    items: [{
+                        id: `item_${Date.now()}`,
+                        name: (editingItem.name || originalItem?.name || 'Store Item').trim(),
+                        quantity: dialogMode === 'add-stock' ? quantityToAdd : (editingItem.quantity || 1),
+                        price: editingItem.price || 0,
+                        inventoryItemId: itemId,
+                    }],
+                    date: new Date().toISOString(),
+                    requestedById: loggedInUser.id,
+                    createdBy: loggedInUser.id,
+                    status: 'Approved',
+                    paymentStatus: isPaid ? 'Fully Paid' : 'Unpaid',
+                    payments: isPaid
+                        ? [{ id: `pmt_${Date.now()}`, amount: costToRecord, date: new Date().toISOString(), method: singlePaymentMethod || 'Bank Transfer' }]
+                        : [],
+                    isMovedToInventory: true,
+                    businessId: loggedInUser.businessId,
+                    createdAt: new Date().toISOString(),
+                });
+            } else if (costToRecord > 0 && singleAcquisitionSource === 'OPENING_STOCK') {
+                try {
+                    await addDoc(collection(db, 'generalJournalLedgerEntries'), {
+                        date: new Date().toISOString(),
+                        description: `Opening Stock Equity: ${(editingItem.name || originalItem?.name || 'Store Item').trim()} (${dialogMode === 'add-stock' ? quantityToAdd : editingItem.quantity} units @ ${editingItem.price})`,
+                        totalCost: costToRecord,
+                        items: [{
+                            id: itemId,
+                            name: (editingItem.name || originalItem?.name || 'Store Item').trim(),
+                            quantity: dialogMode === 'add-stock' ? quantityToAdd : (editingItem.quantity || 1),
+                            price: editingItem.price || 0,
+                            inventoryItemId: itemId,
+                        }],
+                        status: 'Completed',
+                        requestedById: loggedInUser.id,
+                        manualEntryCategory: 'capital',
+                        isOpeningStockEquity: true,
+                        businessId: loggedInUser.businessId,
+                        createdAt: new Date().toISOString(),
+                    });
+                } catch (err) {
+                    console.warn('Could not record opening stock equity in journal:', err);
+                }
+            }
+        }
+
         if (dialogMode === 'new') {
             await setDoc(doc(db, 'inventory', itemId), dataToSave);
             // If created as a Fixed Asset directly from Inventory and not yet in Asset Register, also register it as a Non-Current Asset
@@ -1238,10 +1310,36 @@ export default function InventoryPage() {
                     createdAt: new Date().toISOString(),
                 });
             }
-            toast({ title: isFixed ? "Fixed Asset Created" : "Store Item Created" });
+            let successDesc = undefined;
+            if (!isFixed) {
+                if (singleAcquisitionSource === 'DIRECT_PURCHASE_PAID') {
+                    successDesc = `Added to inventory. Generated Paid Purchase Order #${createdPoNumber}.`;
+                } else if (singleAcquisitionSource === 'DIRECT_PURCHASE_UNPAID') {
+                    successDesc = `Added to inventory. Generated Accounts Payable PO #${createdPoNumber}.`;
+                } else {
+                    successDesc = "Recorded under Owner's Capital (Opening Stock Equity).";
+                }
+            }
+            toast({
+                title: isFixed ? "Fixed Asset Created" : "Store Item Created",
+                description: successDesc,
+            });
         } else {
             await updateDoc(doc(db, 'inventory', itemId), dataToSave);
-            toast({ title: `Item ${dialogMode === 'edit' ? 'Updated' : 'Stock Added'}` });
+            let successDesc = undefined;
+            if (dialogMode === 'add-stock' && !isFixed) {
+                if (singleAcquisitionSource === 'DIRECT_PURCHASE_PAID') {
+                    successDesc = `Stock added. Generated Paid Purchase Order #${createdPoNumber}.`;
+                } else if (singleAcquisitionSource === 'DIRECT_PURCHASE_UNPAID') {
+                    successDesc = `Stock added. Generated Accounts Payable PO #${createdPoNumber}.`;
+                } else {
+                    successDesc = "Stock recorded under Owner's Capital (Opening Stock Equity).";
+                }
+            }
+            toast({
+                title: dialogMode === 'edit' ? 'Item Updated' : 'Stock Added',
+                description: successDesc,
+            });
         }
 
         setIsItemDialogOpen(false);
@@ -1778,7 +1876,7 @@ export default function InventoryPage() {
         requestedById: (requisitionFormData.requestedById && requisitionFormData.requestedById !== "NONE") ? requisitionFormData.requestedById : "",
         jobOrderId: (isNonCurrentAsset || isForStock) ? "" : (requisitionFormData.jobOrderId || ""),
         requestAssociation: requisitionFormData.requestAssociation || "FOR_STOCK",
-        expenditureType: isNonCurrentAsset ? "CAPEX" : "OPEX",
+        expenditureType: isNonCurrentAsset ? "CAPEX" : "Expense",
         expenseCategoryName: isNonCurrentAsset ? "Non-Current Asset (for Balance Sheet)" : undefined,
         vendorName: isFromStock ? "—" : (requisitionFormData.vendorName || ""),
         vendorId: isFromStock ? "" : (requisitionFormData.vendorId || ""),
@@ -2579,6 +2677,85 @@ export default function InventoryPage() {
                       <span>Fixed Asset (CAPEX)</span>
                     </Button>
                   </div>
+                </div>
+              )}
+              {!editingItem?.isNonCurrentAsset && dialogMode !== 'edit' && (
+                <div className="p-3 bg-muted/40 rounded-lg border space-y-2.5">
+                  <Label className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
+                    <Landmark className="w-3.5 h-3.5 text-emerald-600" />
+                    Acquisition Source / Accounting Entry
+                  </Label>
+                  <div className="grid grid-cols-3 gap-1.5 text-xs">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={singleAcquisitionSource === 'OPENING_STOCK' ? 'default' : 'outline'}
+                      className={cn(
+                        "h-auto py-1.5 px-2 flex flex-col text-[11px] items-start text-left gap-0.5",
+                        singleAcquisitionSource === 'OPENING_STOCK' && "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      )}
+                      onClick={() => setSingleAcquisitionSource('OPENING_STOCK')}
+                    >
+                      <span className="font-semibold">Opening Stock</span>
+                      <span className="text-[9px] opacity-80 leading-tight">Owner Equity / No PO</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={singleAcquisitionSource === 'DIRECT_PURCHASE_PAID' ? 'default' : 'outline'}
+                      className={cn(
+                        "h-auto py-1.5 px-2 flex flex-col text-[11px] items-start text-left gap-0.5",
+                        singleAcquisitionSource === 'DIRECT_PURCHASE_PAID' && "bg-blue-600 hover:bg-blue-700 text-white"
+                      )}
+                      onClick={() => setSingleAcquisitionSource('DIRECT_PURCHASE_PAID')}
+                    >
+                      <span className="font-semibold">Paid Purchase</span>
+                      <span className="text-[9px] opacity-80 leading-tight">Company cash paid</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={singleAcquisitionSource === 'DIRECT_PURCHASE_UNPAID' ? 'default' : 'outline'}
+                      className={cn(
+                        "h-auto py-1.5 px-2 flex flex-col text-[11px] items-start text-left gap-0.5",
+                        singleAcquisitionSource === 'DIRECT_PURCHASE_UNPAID' && "bg-amber-600 hover:bg-amber-700 text-white"
+                      )}
+                      onClick={() => setSingleAcquisitionSource('DIRECT_PURCHASE_UNPAID')}
+                    >
+                      <span className="font-semibold">Credit Purchase</span>
+                      <span className="text-[9px] opacity-80 leading-tight">Supplier owed (AP)</span>
+                    </Button>
+                  </div>
+
+                  {singleAcquisitionSource !== 'OPENING_STOCK' && (
+                    <div className="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[11px]">Supplier / Vendor</Label>
+                        <Input
+                          placeholder="e.g. Local Market / Vendor"
+                          value={singleVendorName}
+                          onChange={e => setSingleVendorName(e.target.value)}
+                          className="h-7 text-xs bg-background"
+                        />
+                      </div>
+                      {singleAcquisitionSource === 'DIRECT_PURCHASE_PAID' && (
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">Payment Method</Label>
+                          <Select value={singlePaymentMethod} onValueChange={setSinglePaymentMethod}>
+                            <SelectTrigger className="h-7 text-xs bg-background">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                              <SelectItem value="Cash">Cash</SelectItem>
+                              <SelectItem value="POS">POS / Card</SelectItem>
+                              <SelectItem value="Cheque">Cheque</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
               <div className="space-y-2">
@@ -3862,6 +4039,7 @@ export default function InventoryPage() {
             isOpen={isAddMultipleItemsOpen}
             onClose={() => setIsAddMultipleItemsOpen(false)}
             defaultCategoryId={activeTab || undefined}
+            existingRequests={requests}
         />
 
         <InventoryImportModal

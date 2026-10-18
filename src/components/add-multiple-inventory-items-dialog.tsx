@@ -14,8 +14,9 @@ import { useSettings } from "@/hooks/use-settings";
 import { useToast } from "@/hooks/use-toast";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { db } from "@/lib/firebase";
-import { collection, doc, setDoc } from "firebase/firestore";
-import { InventoryItem } from "@/lib/types";
+import { collection, doc, setDoc, getDocs, query, where } from "firebase/firestore";
+import { InventoryItem, Request } from "@/lib/types";
+import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { cn } from "@/lib/utils";
 import {
   Plus,
@@ -33,7 +34,10 @@ import {
   Paperclip,
   Check,
   ReceiptText,
-  X
+  X,
+  Landmark,
+  Wallet,
+  CreditCard,
 } from "lucide-react";
 
 export interface NewStockItemRow {
@@ -47,11 +51,17 @@ export interface NewStockItemRow {
   invoiceFile: File | null; // used when invoiceMode === 'individual'
 }
 
+export type StockAcquisitionSource =
+  | "OPENING_STOCK"
+  | "DIRECT_PURCHASE_PAID"
+  | "DIRECT_PURCHASE_UNPAID";
+
 interface AddMultipleInventoryItemsDialogProps {
   isOpen: boolean;
   onClose: () => void;
   defaultCategoryId?: string;
   onItemsAdded?: (newItems: InventoryItem[]) => void;
+  existingRequests?: Request[];
 }
 
 export function AddMultipleInventoryItemsDialog({
@@ -59,6 +69,7 @@ export function AddMultipleInventoryItemsDialog({
   onClose,
   defaultCategoryId,
   onItemsAdded,
+  existingRequests,
 }: AddMultipleInventoryItemsDialogProps) {
   const { loggedInUser, inventoryCategories, currency } = useSettings();
   const { toast } = useToast();
@@ -77,6 +88,11 @@ export function AddMultipleInventoryItemsDialog({
   const [items, setItems] = useState<NewStockItemRow[]>([createInitialRow()]);
   const [invoiceMode, setInvoiceMode] = useState<"single" | "individual" | "none">("single");
   const [singleInvoiceFile, setSingleInvoiceFile] = useState<File | null>(null);
+
+  // Accounting / Acquisition Source
+  const [acquisitionSource, setAcquisitionSource] = useState<StockAcquisitionSource>("OPENING_STOCK");
+  const [vendorName, setVendorName] = useState<string>("");
+  const [paymentMethod, setPaymentMethod] = useState<string>("Bank Transfer");
 
   // Camera capture state
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -98,6 +114,9 @@ export function AddMultipleInventoryItemsDialog({
     setItems([createInitialRow()]);
     setSingleInvoiceFile(null);
     setInvoiceMode("single");
+    setAcquisitionSource("OPENING_STOCK");
+    setVendorName("");
+    setPaymentMethod("Bank Transfer");
     setUploadProgress(0);
     setProgressStatus("");
     onClose();
@@ -283,10 +302,30 @@ export function AddMultipleInventoryItemsDialog({
         sharedInvoicePath = `${batchFolder}/${singleInvoiceFile.name}`;
       }
 
-      setUploadProgress(40);
-      const createdItems: InventoryItem[] = [];
+      setUploadProgress(35);
 
-      // 2. Loop through each item, upload images/individual invoices, and save doc
+      // 2. Determine PO numbering if this is a direct company purchase
+      let nextPoNumber = "";
+      let poId = "";
+      if (acquisitionSource === "DIRECT_PURCHASE_PAID" || acquisitionSource === "DIRECT_PURCHASE_UNPAID") {
+        let reqsForNumbering = existingRequests || [];
+        if (!reqsForNumbering.length) {
+          try {
+            const reqSnap = await getDocs(query(collection(db, "requests"), where("businessId", "==", businessId)));
+            reqsForNumbering = reqSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Request));
+          } catch (err) {
+            console.warn("Could not query existing requests for PO numbering:", err);
+          }
+        }
+        nextPoNumber = generatePurchaseOrderNumber({ date: new Date(), existingRequests: reqsForNumbering });
+        poId = doc(collection(db, "requests")).id;
+      }
+
+      const createdItems: InventoryItem[] = [];
+      const isPaid = acquisitionSource === "DIRECT_PURCHASE_PAID";
+      const effectiveVendor = vendorName.trim() || (isPaid ? "Direct Store Purchase" : "Store Supplier");
+
+      // 3. Loop through each item, upload images/individual invoices, and save doc
       for (let idx = 0; idx < items.length; idx++) {
         const row = items[idx];
         const itemId = doc(collection(db, "inventory")).id;
@@ -318,6 +357,8 @@ export function AddMultipleInventoryItemsDialog({
           invoicePath: itemInvoicePath,
           businessId,
           createdAt: new Date().toISOString(),
+          stockAcquisitionType: acquisitionSource,
+          ...(poId ? { purchaseRequestId: poId, purchaseOrderNumber: nextPoNumber, vendorName: effectiveVendor } : {}),
         };
 
         await setDoc(doc(db, "inventory", itemId), newItemData);
@@ -327,16 +368,98 @@ export function AddMultipleInventoryItemsDialog({
           ...newItemData,
         });
 
-        const loopPct = 40 + ((idx + 1) / items.length) * 55;
-        setUploadProgress(Math.min(95, loopPct));
+        const loopPct = 35 + ((idx + 1) / items.length) * 45;
+        setUploadProgress(Math.min(85, loopPct));
+      }
+
+      // 4. If direct purchase (paid or credit), create corresponding Approved FOR_STOCK Purchase Order
+      if (poId && nextPoNumber) {
+        setProgressStatus("Recording purchase order in accounting system...");
+        const poData: Omit<Request, "id"> = {
+          purchaseOrderNumber: nextPoNumber,
+          requestAssociation: "FOR_STOCK",
+          status: "Approved",
+          isMovedToInventory: true,
+          requestedById: loggedInUser.id,
+          createdBy: loggedInUser.id,
+          date: new Date().toISOString(),
+          businessId,
+          totalCost: totalEstimatedCost,
+          vendorName: effectiveVendor,
+          description: `Direct Stock Purchase (${createdItems.length} items): ${createdItems.map((i) => i.name).slice(0, 3).join(", ")}${createdItems.length > 3 ? "..." : ""}`,
+          paymentStatus: isPaid ? "Fully Paid" : "Unpaid",
+          payments: isPaid
+            ? [
+                {
+                  id: `pmt_${Date.now()}`,
+                  amount: totalEstimatedCost,
+                  date: new Date().toISOString(),
+                  method: paymentMethod || "Bank Transfer",
+                },
+              ]
+            : [],
+          items: createdItems.map((ci) => ({
+            id: `item_${Date.now()}_${ci.id}`,
+            name: ci.name,
+            quantity: ci.quantity,
+            price: ci.price,
+            inventoryItemId: ci.id,
+          })),
+          requestDocuments: sharedInvoicePath
+            ? [
+                {
+                  path: sharedInvoicePath,
+                  name: singleInvoiceFile?.name || "Supplier Invoice",
+                  url: await getPublicUrl(businessId, sharedInvoicePath),
+                  source: "upload",
+                },
+              ]
+            : [],
+        };
+
+        await setDoc(doc(db, "requests", poId), poData);
+      } else if (acquisitionSource === "OPENING_STOCK") {
+        // Record opening stock equity in General Journal
+        try {
+          const journalId = doc(collection(db, "generalJournalLedgerEntries")).id;
+          await setDoc(doc(db, "generalJournalLedgerEntries", journalId), {
+            date: new Date().toISOString(),
+            description: `Opening Stock Equity: ${createdItems.length} item(s) (${totalUnits} units) added to inventory`,
+            totalCost: totalEstimatedCost,
+            items: createdItems.map((ci) => ({
+              id: ci.id,
+              name: ci.name,
+              quantity: ci.quantity,
+              price: ci.price,
+              inventoryItemId: ci.id,
+            })),
+            status: "Completed",
+            requestedById: loggedInUser.id,
+            manualEntryCategory: "capital",
+            isOpeningStockEquity: true,
+            businessId,
+            createdAt: new Date().toISOString(),
+          });
+        } catch (journalErr) {
+          console.warn("Could not create general journal entry for opening stock:", journalErr);
+        }
       }
 
       setUploadProgress(100);
       setProgressStatus("Done!");
 
+      let successDesc = `Added ${createdItems.length} item${createdItems.length > 1 ? "s" : ""} (${totalUnits} total units) to your inventory.`;
+      if (acquisitionSource === "DIRECT_PURCHASE_PAID") {
+        successDesc += ` Auto-generated Paid Purchase Order #${nextPoNumber}.`;
+      } else if (acquisitionSource === "DIRECT_PURCHASE_UNPAID") {
+        successDesc += ` Auto-generated Accounts Payable Purchase Order #${nextPoNumber}.`;
+      } else {
+        successDesc += ` Recorded under Owner's Capital (Opening Stock Equity).`;
+      }
+
       toast({
         title: "Stock Items Added Successfully!",
-        description: `Added ${createdItems.length} item${createdItems.length > 1 ? "s" : ""} (${totalUnits} total units) to your inventory.`,
+        description: successDesc,
       });
 
       // Call callback with the created items
@@ -417,7 +540,12 @@ export function AddMultipleInventoryItemsDialog({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setInvoiceMode("single")}
+                  onClick={() => {
+                    setInvoiceMode("single");
+                    if (acquisitionSource === "OPENING_STOCK") {
+                      setAcquisitionSource("DIRECT_PURCHASE_PAID");
+                    }
+                  }}
                   className={cn(
                     "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
                     invoiceMode === "single"
@@ -439,7 +567,12 @@ export function AddMultipleInventoryItemsDialog({
 
                 <button
                   type="button"
-                  onClick={() => setInvoiceMode("individual")}
+                  onClick={() => {
+                    setInvoiceMode("individual");
+                    if (acquisitionSource === "OPENING_STOCK") {
+                      setAcquisitionSource("DIRECT_PURCHASE_PAID");
+                    }
+                  }}
                   className={cn(
                     "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
                     invoiceMode === "individual"
@@ -461,7 +594,10 @@ export function AddMultipleInventoryItemsDialog({
 
                 <button
                   type="button"
-                  onClick={() => setInvoiceMode("none")}
+                  onClick={() => {
+                    setInvoiceMode("none");
+                    setAcquisitionSource("OPENING_STOCK");
+                  }}
                   className={cn(
                     "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
                     invoiceMode === "none"
@@ -546,6 +682,121 @@ export function AddMultipleInventoryItemsDialog({
                   </div>
                 </div>
               )}
+
+              {/* Accounting & Funding Source Selector */}
+              <div className="p-3.5 bg-background rounded-lg border space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b pb-2">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Landmark className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Accounting Source & Funding Treatment
+                  </Label>
+                  <span className="text-[11px] text-muted-foreground">
+                    Determines how this stock is recorded on your Balance Sheet
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {/* Option 1: Opening Stock */}
+                  <button
+                    type="button"
+                    onClick={() => setAcquisitionSource("OPENING_STOCK")}
+                    className={cn(
+                      "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                      acquisitionSource === "OPENING_STOCK"
+                        ? "border-emerald-500 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200 ring-1 ring-emerald-500/30"
+                        : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <div className="flex items-center justify-between w-full mb-1">
+                      <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                        <Boxes className="w-3.5 h-3.5 text-emerald-600" />
+                        Opening / Existing Stock
+                      </span>
+                      {acquisitionSource === "OPENING_STOCK" && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      Already in store / owner equity. No company cash deducted and no supplier debt created.
+                    </span>
+                  </button>
+
+                  {/* Option 2: Paid Purchase */}
+                  <button
+                    type="button"
+                    onClick={() => setAcquisitionSource("DIRECT_PURCHASE_PAID")}
+                    className={cn(
+                      "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                      acquisitionSource === "DIRECT_PURCHASE_PAID"
+                        ? "border-blue-500 bg-blue-500/10 text-blue-900 dark:text-blue-200 ring-1 ring-blue-500/30"
+                        : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <div className="flex items-center justify-between w-full mb-1">
+                      <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                        <Wallet className="w-3.5 h-3.5 text-blue-600" />
+                        New Purchase (Paid Now)
+                      </span>
+                      {acquisitionSource === "DIRECT_PURCHASE_PAID" && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      Bought with company funds today. Auto-generates an Approved & Paid Purchase Order.
+                    </span>
+                  </button>
+
+                  {/* Option 3: Credit Purchase */}
+                  <button
+                    type="button"
+                    onClick={() => setAcquisitionSource("DIRECT_PURCHASE_UNPAID")}
+                    className={cn(
+                      "p-3 rounded-lg border text-left transition-all flex flex-col justify-between",
+                      acquisitionSource === "DIRECT_PURCHASE_UNPAID"
+                        ? "border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-200 ring-1 ring-amber-500/30"
+                        : "border-border hover:bg-muted/50 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <div className="flex items-center justify-between w-full mb-1">
+                      <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-amber-600" />
+                        Credit Purchase (Pay Later)
+                      </span>
+                      {acquisitionSource === "DIRECT_PURCHASE_UNPAID" && <Check className="w-3.5 h-3.5 text-amber-600" />}
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      Delivered with supplier invoice on credit. Auto-generates an Accounts Payable PO.
+                    </span>
+                  </button>
+                </div>
+
+                {/* Extra vendor & payment inputs if Paid or Credit is selected */}
+                {acquisitionSource !== "OPENING_STOCK" && (
+                  <div className="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold">Vendor / Supplier Name</Label>
+                      <Input
+                        placeholder="e.g. Abuja Central Supplies Ltd, Local Hardware Market"
+                        value={vendorName}
+                        onChange={(e) => setVendorName(e.target.value)}
+                        className="h-8 text-xs bg-background"
+                      />
+                    </div>
+                    {acquisitionSource === "DIRECT_PURCHASE_PAID" && (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Payment Method Used</Label>
+                        <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                          <SelectTrigger className="h-8 text-xs bg-background">
+                            <SelectValue placeholder="Payment method" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                            <SelectItem value="Cash">Cash</SelectItem>
+                            <SelectItem value="POS">POS / Card</SelectItem>
+                            <SelectItem value="Cheque">Cheque</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Quick Bulk Category Applicator */}
               {items.length > 1 && (
