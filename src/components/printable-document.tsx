@@ -74,17 +74,18 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         if (isRental) {
             return equipmentRentalSubtotal + rentalChargesTotal;
         }
-        if (items && items.length > 0) {
+        if (items !== undefined) {
+            if (items.length === 0) return 0;
             const calculated = items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-            if (calculated > 0 || (jobOrder.items && jobOrder.items.length === items.length)) {
+            if (calculated > 0 || (jobOrder.items && jobOrder.items.length === items.length && calculated === 0 && !jobOrder.finalCost)) {
                 return calculated;
             }
         }
         if (jobOrder.finalCost && jobOrder.finalCost > 0) {
-            return jobOrder.finalCost;
+            return Math.max(0, jobOrder.finalCost - (jobOrder.vat || 0) + (jobOrder.discount || 0));
         }
         return (items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-    }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.items]);
+    }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.vat, jobOrder.discount, jobOrder.items]);
 
     const discountAmount = useMemo(() => {
         if (jobOrder.discountPercentage && jobOrder.discountPercentage > 0) {
@@ -104,39 +105,53 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return (jobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
     }, [jobOrder]);
 
+    const formatTaxDisplayName = (tax: { name: string; rate: number; type: 'Included' | 'Added' }) => {
+        const cleanName = (tax.name || 'VAT').trim();
+        const rateStr = `${tax.rate}%`;
+        const alreadyContainsRate = cleanName.includes(rateStr) || cleanName.includes(`(${tax.rate})`);
+        const baseLabel = alreadyContainsRate ? cleanName : (tax.rate > 0 ? `${cleanName} (${tax.rate}%)` : cleanName);
+        return tax.type === 'Included' ? `${baseLabel} (Incl.)` : baseLabel;
+    };
+
     const taxCalcs = useMemo(() => {
+        // Quotations and Waybills must NEVER carry VAT or taxes
+        if (type === 'Quote' || type === 'Waybill') {
+            return [];
+        }
+
         const calcs: { id: string; name: string; rate: number; type: 'Included' | 'Added'; calculatedAmount: number }[] = [];
-        
-        if (selectedTaxes && selectedTaxes.length > 0) {
+
+        // When selectedTaxes is controlled by Print Preview, use it as the single source of truth
+        // (Print Preview pre-selects the matching Settings tax if the Job Order form has VAT set)
+        if (selectedTaxes !== undefined) {
             selectedTaxes.forEach(tax => {
-                const amount = (totalCost * tax.rate) / 100;
+                const amount = Math.round(((totalCost * tax.rate) / 100) * 100) / 100;
                 calcs.push({ ...tax, calculatedAmount: amount });
+            });
+            return calcs;
+        }
+
+        // Fallback only when PrintableDocument is rendered without a selectedTaxes prop
+        if (jobOrder.vatPercentage && jobOrder.vatPercentage > 0) {
+            calcs.push({
+                id: 'saved-vat',
+                name: 'VAT',
+                rate: jobOrder.vatPercentage,
+                type: 'Added',
+                calculatedAmount: Math.round(((totalCost * jobOrder.vatPercentage) / 100) * 100) / 100
+            });
+        } else if (jobOrder.vat && jobOrder.vat > 0) {
+            calcs.push({
+                id: 'saved-vat',
+                name: 'VAT',
+                rate: totalCost > 0 ? Math.round(((jobOrder.vat / totalCost) * 100) * 100) / 100 : 0,
+                type: 'Added',
+                calculatedAmount: jobOrder.vat
             });
         }
 
-        const alreadyHasVat = calcs.some(t => t.name.toLowerCase().includes('vat'));
-        if (!alreadyHasVat) {
-            if (jobOrder.vatPercentage && jobOrder.vatPercentage > 0) {
-                calcs.push({
-                    id: 'saved-vat',
-                    name: `VAT (${jobOrder.vatPercentage}%)`,
-                    rate: jobOrder.vatPercentage,
-                    type: 'Added',
-                    calculatedAmount: Math.round(((totalCost * jobOrder.vatPercentage) / 100) * 100) / 100
-                });
-            } else if (jobOrder.vat && jobOrder.vat > 0) {
-                calcs.push({
-                    id: 'saved-vat',
-                    name: 'VAT',
-                    rate: totalCost > 0 ? Math.round(((jobOrder.vat / totalCost) * 100) * 100) / 100 : 0,
-                    type: 'Added',
-                    calculatedAmount: jobOrder.vat
-                });
-            }
-        }
-
         return calcs;
-    }, [selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat]);
+    }, [type, selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat]);
 
     const finalGrandTotal = useMemo(() => {
         let total = totalCost;
@@ -315,7 +330,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 <div className="space-y-1">
                                     {taxCalcs.map(tax => (
                                         <div key={tax.id} className="flex justify-between text-gray-600">
-                                            <span>{tax.name} ({tax.rate}%) {tax.type === 'Included' ? '(Incl.)' : ''}</span>
+                                            <span>{formatTaxDisplayName(tax)}</span>
                                             <span>{currency}{formatNumber(tax.calculatedAmount)}</span>
                                         </div>
                                     ))}
@@ -606,7 +621,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <div className="space-y-1">
                             {taxCalcs.map(tax => (
                                 <div key={tax.id} className="flex justify-between text-gray-600">
-                                    <span>{tax.name} ({tax.rate}%) {tax.type === 'Included' ? '(Incl.)' : ''}</span>
+                                    <span>{formatTaxDisplayName(tax)}</span>
                                     <span>{currency}{formatNumber(tax.calculatedAmount)}</span>
                                 </div>
                             ))}

@@ -1968,6 +1968,14 @@ export default function WorkFlowPage() {
                                         data={documentToPrint.jobOrder} 
                                         type={documentToPrint.type} 
                                         items={documentToPrint.items} 
+                                        customInvoiceNumber={activeHistoryRecord?.documentNumber}
+                                        selectedBankAccounts={activeHistoryRecord?.selectedBankAccounts as any}
+                                        selectedTaxes={
+                                            documentToPrint.type === 'Quote' || documentToPrint.type === 'Waybill'
+                                                ? []
+                                                : (activeHistoryRecord?.selectedTaxes as any)
+                                        }
+                                        hidePrices={activeHistoryRecord?.hidePrices || undefined}
                                         recipientName={documentToPrint.recipientName}
                                         recipientAddress={documentToPrint.recipientAddress}
                                         waybillRemark={documentToPrint.remark}
@@ -2494,46 +2502,76 @@ export default function WorkFlowPage() {
                                                 />
                                             </div>
                                         </div>
-                                        <div className="grid grid-cols-2 gap-3 pt-1 border-t">
-                                            <div className="space-y-1">
-                                                <div className="flex items-center justify-between">
-                                                    <Label className="text-xs flex items-center gap-1">
-                                                        <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
-                                                    </Label>
-                                                    {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
-                                                        <button
-                                                            key={defTax.id}
-                                                            type="button"
-                                                            onClick={() => handleWorkshopVatPercentageChange(String(defTax.rate))}
-                                                            className="text-[10px] text-primary hover:underline"
-                                                            title={`Apply default ${defTax.name} (${defTax.rate}%)`}
-                                                        >
-                                                            {defTax.name} {defTax.rate}%
-                                                        </button>
-                                                    ))}
+                                        <div className="space-y-2 pt-1 border-t">
+                                            {taxes.length > 0 && (
+                                                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                                                    <span className="text-[11px] font-medium text-muted-foreground">Apply Tax from Settings (Invoice Only):</span>
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        {taxes.map(defTax => {
+                                                            const isApplied = workshopVatPercentage !== undefined &&
+                                                                workshopVatPercentage !== null &&
+                                                                Math.abs(workshopVatPercentage - defTax.rate) < 0.01;
+                                                            const taxLabel = defTax.name.includes(`${defTax.rate}%`) ? defTax.name : `${defTax.name} (${defTax.rate}%)`;
+                                                            return (
+                                                                <div key={defTax.id} className="flex items-center space-x-1.5">
+                                                                    <Checkbox
+                                                                        id={`ws-job-tax-${defTax.id}`}
+                                                                        checked={isApplied}
+                                                                        onCheckedChange={(checked) => {
+                                                                            handleWorkshopVatPercentageChange(checked ? String(defTax.rate) : '');
+                                                                        }}
+                                                                    />
+                                                                    <Label
+                                                                        htmlFor={`ws-job-tax-${defTax.id}`}
+                                                                        className="text-xs font-medium text-primary cursor-pointer"
+                                                                    >
+                                                                        {taxLabel}
+                                                                    </Label>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
                                                 </div>
-                                                <Input
-                                                    type="number"
-                                                    min="0"
-                                                    max="100"
-                                                    step="0.01"
-                                                    placeholder="0.00"
-                                                    value={workshopVatPercentage !== undefined && workshopVatPercentage !== null ? workshopVatPercentage : ''}
-                                                    onChange={(e) => handleWorkshopVatPercentageChange(e.target.value)}
-                                                    className="h-8 text-xs font-mono"
-                                                />
-                                            </div>
-                                            <div className="space-y-1">
-                                                <Label className="text-xs">VAT Amount ({currency})</Label>
-                                                <Input
-                                                    type="number"
-                                                    min="0"
-                                                    step="0.01"
-                                                    placeholder="0.00"
-                                                    value={workshopVat !== undefined && workshopVat !== null ? workshopVat : ''}
-                                                    onChange={(e) => handleWorkshopVatAmountChange(e.target.value)}
-                                                    className="h-8 text-xs font-mono"
-                                                />
+                                            )}
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <div className="space-y-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <Label className="text-xs flex items-center gap-1">
+                                                            <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                                        </Label>
+                                                        {(workshopVatPercentage || workshopVat) ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleWorkshopVatPercentageChange('')}
+                                                                className="text-[10px] text-destructive hover:underline"
+                                                            >
+                                                                Clear VAT
+                                                            </button>
+                                                        ) : null}
+                                                    </div>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={workshopVatPercentage !== undefined && workshopVatPercentage !== null ? workshopVatPercentage : ''}
+                                                        onChange={(e) => handleWorkshopVatPercentageChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">VAT Amount ({currency})</Label>
+                                                    <Input
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={workshopVat !== undefined && workshopVat !== null ? workshopVat : ''}
+                                                        onChange={(e) => handleWorkshopVatAmountChange(e.target.value)}
+                                                        className="h-8 text-xs font-mono"
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
                                         <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">

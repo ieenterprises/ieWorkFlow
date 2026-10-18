@@ -1478,14 +1478,65 @@ export default function JobOrdersPage() {
         }
     };
     
+    const getEffectiveJobVatRate = useCallback((job: JobOrder | null | undefined): number => {
+        if (!job) return 0;
+        if (job.vatPercentage && job.vatPercentage > 0) return job.vatPercentage;
+        if (job.vat && job.vat > 0) {
+            const gross = calculateJobSubtotal(job);
+            const disc = job.discount || (job.discountPercentage ? (gross * job.discountPercentage) / 100 : 0);
+            const net = Math.max(0, gross - disc);
+            if (net > 0) {
+                return Math.round(((job.vat / net) * 100) * 100) / 100;
+            }
+        }
+        return 0;
+    }, [calculateJobSubtotal]);
+
+    const availablePrintTaxes = useMemo(() => {
+        const baseTaxes = [...(taxes || [])];
+        const job = documentToPrint?.jobOrder || selectedJobOrder;
+        const effectiveRate = getEffectiveJobVatRate(job);
+        if (effectiveRate > 0) {
+            const hasMatchingTax = baseTaxes.some(
+                t => Math.abs(t.rate - effectiveRate) < 0.01 || t.name.toLowerCase().includes('vat')
+            );
+            if (!hasMatchingTax && job) {
+                baseTaxes.push({
+                    id: 'job-form-vat',
+                    businessId: job.businessId,
+                    name: 'VAT',
+                    rate: effectiveRate,
+                    type: 'Added',
+                    description: 'VAT from Job Order Form',
+                });
+            }
+        }
+        return baseTaxes;
+    }, [taxes, documentToPrint?.jobOrder, selectedJobOrder, getEffectiveJobVatRate]);
+
     const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report') => {
       if (!selectedJobOrder) return;
       
       setActiveHistoryRecord(null);
       setSessionHistoryId(null);
       setSelectedBankIds(new Set()); // Reset selections when opening
-      setSelectedTaxIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
+
+      // Quotations and Waybills NEVER carry VAT.
+      // For Invoice and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
+      if (type === 'Invoice' || type === 'Full Report') {
+          const effectiveRate = getEffectiveJobVatRate(selectedJobOrder);
+          if (effectiveRate > 0) {
+              const matchedByRate = (taxes || []).find(t => Math.abs(t.rate - effectiveRate) < 0.01);
+              const matchedByVatName = (taxes || []).find(t => t.name.toLowerCase().includes('vat') || t.is_default);
+              const matchedId = matchedByRate?.id || matchedByVatName?.id || 'job-form-vat';
+              setSelectedTaxIds(new Set([matchedId]));
+          } else {
+              setSelectedTaxIds(new Set());
+          }
+      } else {
+          setSelectedTaxIds(new Set());
+      }
 
       // Initialize all items as selected by default for the document
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
@@ -1508,7 +1559,7 @@ export default function JobOrdersPage() {
         setSessionHistoryId(record.id);
         setCustomInvoiceNumber(record.documentNumber || selectedJobOrder.jobOrderNumber);
         setHidePricesInQuote(Boolean(record.hidePrices));
-        setSelectedTaxIds(new Set((record.selectedTaxes || []).map(t => t.id)));
+        setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
         setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
         if (record.recipientType) {
@@ -1553,7 +1604,9 @@ export default function JobOrdersPage() {
         const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
         const currentSelectedBanks = (businessProfile?.bankAccounts || []).filter(acc => selectedBankIds.has(acc.id));
-        const currentSelectedTaxes = (taxes || []).filter(tax => selectedTaxIds.has(tax.id));
+        const currentSelectedTaxes = (documentToPrint.type === 'Quote' || documentToPrint.type === 'Waybill')
+            ? []
+            : availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
 
         const docNum = documentToPrint.type === 'Invoice'
             ? (customInvoiceNumber || latestJob.jobOrderNumber)
@@ -1597,6 +1650,28 @@ export default function JobOrdersPage() {
             generatedHistory: updatedHistory,
         };
 
+        // Sync VAT on the Job Order with the taxes selected in Print Preview for Invoice / Full Report
+        if ((documentToPrint.type === 'Invoice' || documentToPrint.type === 'Full Report') && (!activeHistoryRecord || extra?.forceNew)) {
+            const addedTaxRate = currentSelectedTaxes
+                .filter(t => t.type === 'Added')
+                .reduce((acc, t) => acc + (t.rate || 0), 0);
+            const gross = calculateJobSubtotal(latestJob);
+            const disc = latestJob.discountPercentage && latestJob.discountPercentage > 0
+                ? Math.round(((gross * latestJob.discountPercentage) / 100) * 100) / 100
+                : (latestJob.discount || 0);
+            const netAfterDisc = Math.max(0, gross - disc);
+            if (addedTaxRate > 0) {
+                const syncedVat = Math.round(((netAfterDisc * addedTaxRate) / 100) * 100) / 100;
+                updateData.vatPercentage = addedTaxRate;
+                updateData.vat = syncedVat;
+                updateData.finalCost = Math.round((netAfterDisc + syncedVat) * 100) / 100;
+            } else {
+                updateData.vatPercentage = null;
+                updateData.vat = null;
+                updateData.finalCost = Math.round(netAfterDisc * 100) / 100;
+            }
+        }
+
         // If this is a brand-new Waybill generation (not re-opening an old history entry), also record the physical movement
         if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
             const updatedItems = (latestJob.items || []).map(jobItem => {
@@ -1632,6 +1707,7 @@ export default function JobOrdersPage() {
         };
         setSelectedJobOrder(updatedJob);
         setJobOrders(prev => prev.map(j => j.id === latestJob.id ? updatedJob : j));
+        setDocumentToPrint(prev => prev ? { ...prev, jobOrder: updatedJob } : null);
         setSessionHistoryId(recordId);
         return newRecord;
     };
@@ -2396,8 +2472,57 @@ export default function JobOrdersPage() {
     }, [businessProfile?.bankAccounts, selectedBankIds]);
 
     const selectedTaxesList = useMemo(() => {
-        return taxes.filter(tax => selectedTaxIds.has(tax.id));
-    }, [taxes, selectedTaxIds]);
+        if (documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Waybill') {
+            return [];
+        }
+        return availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
+    }, [availablePrintTaxes, selectedTaxIds, documentToPrint?.type]);
+
+    const handleTogglePrintTax = async (taxId: string, checked: boolean) => {
+        const newSet = new Set(selectedTaxIds);
+        if (checked) newSet.add(taxId);
+        else newSet.delete(taxId);
+        setSelectedTaxIds(newSet);
+
+        // If editing live Invoice / Full Report (not viewing an old historical snapshot),
+        // keep the Job Order's VAT in sync with the Settings tax selection in Print Preview.
+        if (
+            documentToPrint &&
+            (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Full Report') &&
+            !activeHistoryRecord
+        ) {
+            const latestJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+            const activeTaxes = availablePrintTaxes.filter(t => newSet.has(t.id));
+            const addedTaxRate = activeTaxes
+                .filter(t => t.type === 'Added')
+                .reduce((acc, t) => acc + (t.rate || 0), 0);
+            const gross = calculateJobSubtotal(latestJob);
+            const disc = latestJob.discountPercentage && latestJob.discountPercentage > 0
+                ? Math.round(((gross * latestJob.discountPercentage) / 100) * 100) / 100
+                : (latestJob.discount || 0);
+            const netAfterDisc = Math.max(0, gross - disc);
+            const vatUpdate: Record<string, any> = {};
+            if (addedTaxRate > 0) {
+                const syncedVat = Math.round(((netAfterDisc * addedTaxRate) / 100) * 100) / 100;
+                vatUpdate.vatPercentage = addedTaxRate;
+                vatUpdate.vat = syncedVat;
+                vatUpdate.finalCost = Math.round((netAfterDisc + syncedVat) * 100) / 100;
+            } else {
+                vatUpdate.vatPercentage = null;
+                vatUpdate.vat = null;
+                vatUpdate.finalCost = Math.round(netAfterDisc * 100) / 100;
+            }
+            const updatedJob: JobOrder = { ...latestJob, ...vatUpdate };
+            setSelectedJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === latestJob.id ? updatedJob : j));
+            setDocumentToPrint(prev => prev ? { ...prev, jobOrder: updatedJob } : null);
+            try {
+                await updateDoc(doc(db, 'job_orders', latestJob.id), vatUpdate);
+            } catch (err) {
+                console.error('Error syncing VAT from Print Preview:', err);
+            }
+        }
+    };
 
 
     return (
@@ -3649,46 +3774,76 @@ export default function JobOrdersPage() {
                                                     />
                                                 </div>
                                             </div>
-                                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
-                                                <div className="space-y-1">
-                                                    <div className="flex items-center justify-between">
-                                                        <Label className="text-xs flex items-center gap-1">
-                                                            <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
-                                                        </Label>
-                                                        {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
-                                                            <button
-                                                                key={defTax.id}
-                                                                type="button"
-                                                                onClick={() => handleJobVatPercentageChange(String(defTax.rate))}
-                                                                className="text-[10px] text-primary hover:underline"
-                                                                title={`Apply default ${defTax.name} (${defTax.rate}%)`}
-                                                            >
-                                                                {defTax.name} {defTax.rate}%
-                                                            </button>
-                                                        ))}
+                                            <div className="space-y-2 pt-1 border-t">
+                                                {taxes.length > 0 && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                                                        <span className="text-[11px] font-medium text-muted-foreground">Apply Tax from Settings (Invoice Only):</span>
+                                                        <div className="flex flex-wrap items-center gap-3">
+                                                            {taxes.map(defTax => {
+                                                                const isApplied = editingJobOrder.vatPercentage !== undefined &&
+                                                                    editingJobOrder.vatPercentage !== null &&
+                                                                    Math.abs(editingJobOrder.vatPercentage - defTax.rate) < 0.01;
+                                                                const taxLabel = defTax.name.includes(`${defTax.rate}%`) ? defTax.name : `${defTax.name} (${defTax.rate}%)`;
+                                                                return (
+                                                                    <div key={defTax.id} className="flex items-center space-x-1.5">
+                                                                        <Checkbox
+                                                                            id={`job-form-tax-${defTax.id}`}
+                                                                            checked={isApplied}
+                                                                            onCheckedChange={(checked) => {
+                                                                                handleJobVatPercentageChange(checked ? String(defTax.rate) : '');
+                                                                            }}
+                                                                        />
+                                                                        <Label
+                                                                            htmlFor={`job-form-tax-${defTax.id}`}
+                                                                            className="text-xs font-medium text-primary cursor-pointer"
+                                                                        >
+                                                                            {taxLabel}
+                                                                        </Label>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
                                                     </div>
-                                                    <Input
-                                                        type="number"
-                                                        min="0"
-                                                        max="100"
-                                                        step="0.01"
-                                                        placeholder="0.00"
-                                                        value={editingJobOrder.vatPercentage !== undefined && editingJobOrder.vatPercentage !== null ? editingJobOrder.vatPercentage : ''}
-                                                        onChange={(e) => handleJobVatPercentageChange(e.target.value)}
-                                                        className="h-8 text-xs font-mono"
-                                                    />
-                                                </div>
-                                                <div className="space-y-1">
-                                                    <Label className="text-xs">VAT Amount ({currency})</Label>
-                                                    <Input
-                                                        type="number"
-                                                        min="0"
-                                                        step="0.01"
-                                                        placeholder="0.00"
-                                                        value={editingJobOrder.vat !== undefined && editingJobOrder.vat !== null ? editingJobOrder.vat : ''}
-                                                        onChange={(e) => handleJobVatAmountChange(e.target.value)}
-                                                        className="h-8 text-xs font-mono"
-                                                    />
+                                                )}
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="space-y-1">
+                                                        <div className="flex items-center justify-between">
+                                                            <Label className="text-xs flex items-center gap-1">
+                                                                <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                                            </Label>
+                                                            {(editingJobOrder.vatPercentage || editingJobOrder.vat) ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleJobVatPercentageChange('')}
+                                                                    className="text-[10px] text-destructive hover:underline"
+                                                                >
+                                                                    Clear VAT
+                                                                </button>
+                                                            ) : null}
+                                                        </div>
+                                                        <Input
+                                                            type="number"
+                                                            min="0"
+                                                            max="100"
+                                                            step="0.01"
+                                                            placeholder="0.00"
+                                                            value={editingJobOrder.vatPercentage !== undefined && editingJobOrder.vatPercentage !== null ? editingJobOrder.vatPercentage : ''}
+                                                            onChange={(e) => handleJobVatPercentageChange(e.target.value)}
+                                                            className="h-8 text-xs font-mono"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <Label className="text-xs">VAT Amount ({currency})</Label>
+                                                        <Input
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            placeholder="0.00"
+                                                            value={editingJobOrder.vat !== undefined && editingJobOrder.vat !== null ? editingJobOrder.vat : ''}
+                                                            onChange={(e) => handleJobVatAmountChange(e.target.value)}
+                                                            className="h-8 text-xs font-mono"
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
                                             <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
@@ -4162,27 +4317,25 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
-                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Full Report') && taxes.length > 0 && (
+                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
                             <div className="space-y-2">
                                 <Label className="font-semibold">Select Tax(es) to apply:</Label>
                                 <div className="flex flex-wrap gap-4">
-                                    {taxes.map(tax => (
-                                        <div key={tax.id} className="flex items-center space-x-2">
-                                            <Checkbox 
-                                                id={`tax-${tax.id}`}
-                                                checked={selectedTaxIds.has(tax.id)}
-                                                onCheckedChange={(checked) => {
-                                                    const newSet = new Set(selectedTaxIds);
-                                                    if (checked) newSet.add(tax.id);
-                                                    else newSet.delete(tax.id);
-                                                    setSelectedTaxIds(newSet);
-                                                }}
-                                            />
-                                            <Label htmlFor={`tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
-                                                {tax.name} ({tax.rate}%)
-                                            </Label>
-                                        </div>
-                                    ))}
+                                    {availablePrintTaxes.map(tax => {
+                                        const taxLabel = tax.name.includes(`${tax.rate}%`) ? tax.name : `${tax.name} (${tax.rate}%)`;
+                                        return (
+                                            <div key={tax.id} className="flex items-center space-x-2">
+                                                <Checkbox 
+                                                    id={`tax-${tax.id}`}
+                                                    checked={selectedTaxIds.has(tax.id)}
+                                                    onCheckedChange={(checked) => handleTogglePrintTax(tax.id, Boolean(checked))}
+                                                />
+                                                <Label htmlFor={`tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
+                                                    {taxLabel}
+                                                </Label>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
                         )}
@@ -4467,46 +4620,76 @@ export default function JobOrdersPage() {
                                     />
                                 </div>
                             </div>
-                            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
-                                <div className="space-y-1">
-                                    <div className="flex items-center justify-between">
-                                        <Label className="text-xs flex items-center gap-1">
-                                            <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
-                                        </Label>
-                                        {taxes.filter(t => t.name.toLowerCase().includes('vat') || t.is_default).slice(0, 1).map(defTax => (
-                                            <button
-                                                key={defTax.id}
-                                                type="button"
-                                                onClick={() => handleCostingVatPercentageChange(String(defTax.rate))}
-                                                className="text-[10px] text-primary hover:underline"
-                                                title={`Apply default ${defTax.name} (${defTax.rate}%)`}
-                                            >
-                                                {defTax.name} {defTax.rate}%
-                                            </button>
-                                        ))}
+                            <div className="space-y-2 pt-1 border-t">
+                                {taxes.length > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                                        <span className="text-[11px] font-medium text-muted-foreground">Apply Tax from Settings (Invoice Only):</span>
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            {taxes.map(defTax => {
+                                                const isApplied = costingVatPercentage !== undefined &&
+                                                    costingVatPercentage !== null &&
+                                                    Math.abs(costingVatPercentage - defTax.rate) < 0.01;
+                                                const taxLabel = defTax.name.includes(`${defTax.rate}%`) ? defTax.name : `${defTax.name} (${defTax.rate}%)`;
+                                                return (
+                                                    <div key={defTax.id} className="flex items-center space-x-1.5">
+                                                        <Checkbox
+                                                            id={`costing-tax-${defTax.id}`}
+                                                            checked={isApplied}
+                                                            onCheckedChange={(checked) => {
+                                                                handleCostingVatPercentageChange(checked ? String(defTax.rate) : '');
+                                                            }}
+                                                        />
+                                                        <Label
+                                                            htmlFor={`costing-tax-${defTax.id}`}
+                                                            className="text-xs font-medium text-primary cursor-pointer"
+                                                        >
+                                                            {taxLabel}
+                                                        </Label>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                    <Input
-                                        type="number"
-                                        min="0"
-                                        max="100"
-                                        step="0.01"
-                                        placeholder="0.00"
-                                        value={costingVatPercentage !== undefined && costingVatPercentage !== null ? costingVatPercentage : ''}
-                                        onChange={(e) => handleCostingVatPercentageChange(e.target.value)}
-                                        className="h-8 text-xs font-mono"
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-xs">VAT Amount ({currency})</Label>
-                                    <Input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="0.00"
-                                        value={costingVat !== undefined && costingVat !== null ? costingVat : ''}
-                                        onChange={(e) => handleCostingVatAmountChange(e.target.value)}
-                                        className="h-8 text-xs font-mono"
-                                    />
+                                )}
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="space-y-1">
+                                        <div className="flex items-center justify-between">
+                                            <Label className="text-xs flex items-center gap-1">
+                                                <Percent className="h-3 w-3 text-muted-foreground" /> VAT Rate (%)
+                                            </Label>
+                                            {(costingVatPercentage || costingVat) ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCostingVatPercentageChange('')}
+                                                    className="text-[10px] text-destructive hover:underline"
+                                                >
+                                                    Clear VAT
+                                                </button>
+                                            ) : null}
+                                        </div>
+                                        <Input
+                                            type="number"
+                                            min="0"
+                                            max="100"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={costingVatPercentage !== undefined && costingVatPercentage !== null ? costingVatPercentage : ''}
+                                            onChange={(e) => handleCostingVatPercentageChange(e.target.value)}
+                                            className="h-8 text-xs font-mono"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs">VAT Amount ({currency})</Label>
+                                        <Input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={costingVat !== undefined && costingVat !== null ? costingVat : ''}
+                                            onChange={(e) => handleCostingVatAmountChange(e.target.value)}
+                                            className="h-8 text-xs font-mono"
+                                        />
+                                    </div>
                                 </div>
                             </div>
                             <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">

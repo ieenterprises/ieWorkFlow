@@ -2128,8 +2128,61 @@ export function AccountantWorkflowDesk() {
     if (job.items) {
       setSelectedItemIdsForInvoice(new Set(job.items.map((item) => item.id)));
     }
+    const itemsSubtotal = (job.items || []).reduce((acc, item) => {
+      const days = job.type === 'Rental' ? (item.rentalDays || job.rentalDays || 1) : 1;
+      return acc + (item.price || 0) * (item.quantity || 1) * days;
+    }, 0) + (job.type === 'Rental' && job.rentalCharges ? job.rentalCharges.reduce((acc, c) => acc + (Number(c.amount) || 0), 0) : 0);
+    const netBeforeTax = Math.max(0, itemsSubtotal - (job.discount || 0));
+    const effectiveRate =
+      job.vatPercentage !== undefined && job.vatPercentage > 0
+        ? job.vatPercentage
+        : job.vat && job.vat > 0 && netBeforeTax > 0
+        ? parseFloat(((job.vat / netBeforeTax) * 100).toFixed(2))
+        : 0;
+    if (effectiveRate > 0 && taxes && taxes.length > 0) {
+      const matched = taxes.filter((t) => Math.abs(t.rate - effectiveRate) < 0.01);
+      if (matched.length > 0) {
+        setSelectedTaxIds(new Set([matched[0].id]));
+      } else {
+        setSelectedTaxIds(new Set([taxes[0].id]));
+      }
+    } else {
+      setSelectedTaxIds(new Set());
+    }
     setSessionHistoryId(null);
     setIsPrintModalOpen(true);
+  };
+
+  const syncDeskInvoiceVatWithSelectedTaxes = async (nextTaxIds: Set<string>) => {
+    if (!selectedJobOrder) return;
+    const activeTaxes = (taxes || []).filter((t) => nextTaxIds.has(t.id));
+    const combinedRate = activeTaxes.reduce((acc, t) => acc + (Number(t.rate) || 0), 0);
+    const itemsSubtotal = (selectedJobOrder.items || []).reduce((acc, item) => {
+      const days = selectedJobOrder.type === 'Rental' ? (item.rentalDays || selectedJobOrder.rentalDays || 1) : 1;
+      return acc + (item.price || 0) * (item.quantity || 1) * days;
+    }, 0) + (selectedJobOrder.type === 'Rental' && selectedJobOrder.rentalCharges ? selectedJobOrder.rentalCharges.reduce((acc, c) => acc + (Number(c.amount) || 0), 0) : 0);
+    const baseSub = itemsSubtotal > 0 ? itemsSubtotal : Math.max(0, (selectedJobOrder.finalCost || 0) - (selectedJobOrder.vat || 0) + (selectedJobOrder.discount || 0));
+    const discountVal = selectedJobOrder.discount || 0;
+    const netSub = Math.max(0, baseSub - discountVal);
+    const newVatAmount = parseFloat(((netSub * combinedRate) / 100).toFixed(2));
+    const newFinalCost = parseFloat((netSub + newVatAmount).toFixed(2));
+
+    setSelectedJobOrder((prev) =>
+      prev && prev.id === selectedJobOrder.id
+        ? { ...prev, vatPercentage: combinedRate, vat: newVatAmount, finalCost: newFinalCost }
+        : prev
+    );
+
+    try {
+      const jobOrderRef = doc(db, 'job_orders', selectedJobOrder.id);
+      await updateDoc(jobOrderRef, {
+        vatPercentage: combinedRate,
+        vat: newVatAmount,
+        finalCost: newFinalCost,
+      });
+    } catch (err) {
+      console.error('Error syncing VAT from Accountant Desk Print Preview:', err);
+    }
   };
 
   const saveInvoiceToGeneratedHistory = async (action: 'PDF' | 'Excel' | 'Printed') => {
@@ -6839,10 +6892,13 @@ export function AccountantWorkflowDesk() {
                           if (checked) newSet.add(tax.id);
                           else newSet.delete(tax.id);
                           setSelectedTaxIds(newSet);
+                          syncDeskInvoiceVatWithSelectedTaxes(newSet);
                         }}
                       />
                       <Label htmlFor={`desk-tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
-                        {tax.name} ({tax.rate}%)
+                        {tax.name.includes(`(${tax.rate}%)`) || tax.name.includes(`${tax.rate}%`)
+                          ? tax.name
+                          : `${tax.name} (${tax.rate}%)`}
                       </Label>
                     </div>
                   ))}
