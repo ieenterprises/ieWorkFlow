@@ -23,10 +23,12 @@ type PrintableDocumentProps = {
   hidePrices?: boolean;
   recipientName?: string;
   recipientAddress?: string;
+  waybillRemark?: string;
+  generatedDate?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientName, recipientAddress }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientName, recipientAddress, waybillRemark, generatedDate }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -192,7 +194,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="text-right">
                         <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
                         <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
-                        <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
+                        <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
                     </div>
                 </header>
 
@@ -238,7 +240,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {jobOrder.items.map((item, index) => {
+                            {(itemsToDisplay && itemsToDisplay.length > 0 ? itemsToDisplay : jobOrder.items).map((item, index) => {
                                 const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 0);
                                 const daysMultiplier = itemDays > 0 ? itemDays : 1;
                                 const lineTotal = isRental
@@ -432,7 +434,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {jobOrder.poNumber && <p className="text-sm font-semibold">PO No: {jobOrder.poNumber}</p>}
                 </>
             )}
-            <p className="text-sm">Date: {format(new Date(), "PPP")}</p>
+            <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
           </div>
         </header>
 
@@ -484,10 +486,20 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
         </section>
 
-        {jobOrder.generalRemark && (
-          <section className="my-4 text-sm">
-              <h3 className="font-semibold mb-2 text-base">Remarks:</h3>
-              <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{jobOrder.generalRemark}</p>
+        {(waybillRemark || jobOrder.generalRemark) && (
+          <section className="my-4 text-sm space-y-2">
+              {type === 'Waybill' && waybillRemark && (
+                <div>
+                  <h3 className="font-semibold mb-1 text-base">Movement / Delivery Remark:</h3>
+                  <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{waybillRemark}</p>
+                </div>
+              )}
+              {jobOrder.generalRemark && (
+                <div>
+                  <h3 className="font-semibold mb-1 text-base">Remarks:</h3>
+                  <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{jobOrder.generalRemark}</p>
+                </div>
+              )}
           </section>
         )}
 

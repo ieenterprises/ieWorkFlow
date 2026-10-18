@@ -21,6 +21,7 @@ import {
   DocumentReference,
   InventoryItem,
   InventoryCategory,
+  GeneratedDocumentRecord,
 } from "@/lib/types";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -420,6 +421,8 @@ export function AccountantWorkflowDesk() {
   const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(() =>
     new Set(businessProfile?.bankAccounts?.map((b) => b.id) || [])
   );
+  const [selectedItemIdsForInvoice, setSelectedItemIdsForInvoice] = useState<Set<string>>(new Set());
+  const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
 
@@ -436,6 +439,11 @@ export function AccountantWorkflowDesk() {
   const selectedTaxesList = useMemo(() => {
     return (taxes || []).filter((tax) => selectedTaxIds.has(tax.id));
   }, [taxes, selectedTaxIds]);
+
+  const selectedInvoiceItems = useMemo(() => {
+    if (!selectedJobOrder?.items) return [];
+    return selectedJobOrder.items.filter((item) => selectedItemIdsForInvoice.has(item.id));
+  }, [selectedJobOrder?.items, selectedItemIdsForInvoice]);
 
   // =========================================================================
   // STANDARD NUMBERING GENERATION PATTERNS (From Job Orders & Requests Pages)
@@ -2117,7 +2125,61 @@ export function AccountantWorkflowDesk() {
     if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
+    if (job.items) {
+      setSelectedItemIdsForInvoice(new Set(job.items.map((item) => item.id)));
+    }
+    setSessionHistoryId(null);
     setIsPrintModalOpen(true);
+  };
+
+  const saveInvoiceToGeneratedHistory = async (action: 'PDF' | 'Excel' | 'Printed') => {
+    if (!selectedJobOrder || !loggedInUser?.businessId) return;
+    const nowIso = new Date().toISOString();
+    const recordId = sessionHistoryId || `gen-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const sanitizedItems = selectedInvoiceItems.map((item) => {
+      const cleanItem: any = { ...item };
+      Object.keys(cleanItem).forEach((k) => {
+        if (cleanItem[k] === undefined) delete cleanItem[k];
+      });
+      return cleanItem as JobOrderItem;
+    });
+
+    const newRecord: GeneratedDocumentRecord = {
+      id: recordId,
+      type: 'Invoice',
+      date: nowIso,
+      generatedById: loggedInUser.id || 'unknown',
+      generatedByName: loggedInUser.name || 'Accountant',
+      documentNumber: customInvoiceNumber || selectedJobOrder.jobOrderNumber,
+      items: sanitizedItems,
+      totalItemsInJob: selectedJobOrder.items?.length || 0,
+      selectedTaxes: selectedTaxesList.map((t) => ({ id: t.id, name: t.name, rate: t.rate, type: t.type, description: t.description || '' })),
+      selectedBankAccounts: selectedBankAccounts.map((b) => ({ id: b.id, accountName: b.accountName, bankName: b.bankName, accountNumber: b.accountNumber, sortCode: b.sortCode || '' })),
+      action,
+    };
+
+    try {
+      const existingHistory = selectedJobOrder.generatedHistory || [];
+      const existingIdx = existingHistory.findIndex((h) => h.id === recordId);
+      let updatedHistory: GeneratedDocumentRecord[];
+      if (existingIdx >= 0) {
+        updatedHistory = [...existingHistory];
+        updatedHistory[existingIdx] = {
+          ...updatedHistory[existingIdx],
+          ...newRecord,
+        };
+      } else {
+        updatedHistory = [newRecord, ...existingHistory];
+      }
+
+      const jobOrderRef = doc(db, 'job_orders', selectedJobOrder.id);
+      await updateDoc(jobOrderRef, { generatedHistory: updatedHistory });
+      setSessionHistoryId(recordId);
+      setSelectedJobOrder((prev) => (prev && prev.id === selectedJobOrder.id ? { ...prev, generatedHistory: updatedHistory } : prev));
+    } catch (error) {
+      console.error('Error saving invoice to generatedHistory:', error);
+    }
   };
 
   const handleOpenPrintVoucher = (exp: Request) => {
@@ -2170,6 +2232,7 @@ export function AccountantWorkflowDesk() {
 
   // Browser Print for Invoice
   const handlePrintInvoice = () => {
+    saveInvoiceToGeneratedHistory('Printed');
     handlePrintElement(printContainerRef.current, `Invoice-${customInvoiceNumber || selectedJobOrder?.jobOrderNumber || "Document"}`);
   };
 
@@ -2228,8 +2291,9 @@ export function AccountantWorkflowDesk() {
         page++;
       }
 
+      await saveInvoiceToGeneratedHistory('PDF');
       pdf.save(`Invoice-${customInvoiceNumber || selectedJobOrder.jobOrderNumber}.pdf`);
-      toast({ title: "PDF Downloaded", description: "Official Invoice PDF downloaded successfully." });
+      toast({ title: "PDF Downloaded & Saved to History", description: "Official Invoice PDF downloaded and recorded in Generated History." });
     } catch (err: any) {
       console.error("Invoice PDF error:", err);
       toast({ title: "PDF Failed", description: err.message, variant: "destructive" });
@@ -2365,7 +2429,8 @@ export function AccountantWorkflowDesk() {
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      toast({ title: "Excel Downloaded", description: "Your invoice has been exported to Excel." });
+      saveInvoiceToGeneratedHistory('Excel');
+      toast({ title: "Excel Downloaded & Saved to History", description: "Your invoice has been exported to Excel and saved in Generated History." });
     } catch (e: any) {
       console.error("Excel generation error", e);
       toast({ title: "Excel Export Failed", description: e.message, variant: "destructive" });
@@ -6809,6 +6874,55 @@ export function AccountantWorkflowDesk() {
                 </div>
               </div>
             )}
+
+            {selectedJobOrder?.items && selectedJobOrder.items.length > 0 && (
+              <div className="space-y-2 border-t pt-2">
+                <div className="flex items-center justify-between">
+                  <Label className="font-semibold text-xs">
+                    Select Items for Invoice ({selectedInvoiceItems.length} of {selectedJobOrder.items.length} selected):
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 text-[11px] px-2"
+                      onClick={() => setSelectedItemIdsForInvoice(new Set(selectedJobOrder.items.map((i) => i.id)))}
+                    >
+                      Select All
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 text-[11px] px-2"
+                      onClick={() => setSelectedItemIdsForInvoice(new Set())}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-4 max-h-24 overflow-y-auto p-2 bg-muted/50 rounded-md">
+                  {selectedJobOrder.items.map((item) => (
+                    <div key={item.id} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`desk-item-${item.id}`}
+                        checked={selectedItemIdsForInvoice.has(item.id)}
+                        onCheckedChange={(checked) => {
+                          const newSet = new Set(selectedItemIdsForInvoice);
+                          if (checked) newSet.add(item.id);
+                          else newSet.delete(item.id);
+                          setSelectedItemIdsForInvoice(newSet);
+                        }}
+                      />
+                      <Label htmlFor={`desk-item-${item.id}`} className="text-xs font-normal cursor-pointer">
+                        {item.description} (Qty: {item.quantity})
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 min-h-0">
@@ -6819,7 +6933,7 @@ export function AccountantWorkflowDesk() {
                     ref={printContainerRef}
                     data={selectedJobOrder}
                     type="Invoice"
-                    items={selectedJobOrder.items || []}
+                    items={selectedInvoiceItems}
                     customInvoiceNumber={customInvoiceNumber || selectedJobOrder.jobOrderNumber}
                     selectedBankAccounts={selectedBankAccounts}
                     selectedTaxes={selectedTaxesList}

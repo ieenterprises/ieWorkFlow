@@ -265,6 +265,27 @@ export type JobMovement = {
     items: string[]; // List of item descriptions
 };
 
+export type GeneratedDocumentRecord = {
+    id: string;
+    type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report';
+    date: string;
+    generatedById?: string | null;
+    generatedByName?: string | null;
+    documentNumber?: string | null;
+    items: JobOrderItem[];
+    totalItemsInJob?: number;
+    selectedTaxes?: Tax[];
+    selectedBankAccounts?: BankAccount[];
+    hidePrices?: boolean;
+    recipientType?: 'Customer' | 'Partner' | null;
+    recipientName?: string | null;
+    recipientAddress?: string | null;
+    remark?: string | null;
+    action?: 'PDF' | 'Excel' | 'Saved' | 'Printed';
+    pdfUrl?: string | null;
+    pdfPath?: string | null;
+};
+
 export type JobOrder = {
     id: string;
     jobOrderNumber: string;
@@ -299,6 +320,7 @@ export type JobOrder = {
     deskOrigin?: 'ACCOUNTANT_DESK' | 'REGISTRY_IMPORT' | string;
     generalRemark?: string;
     movements?: JobMovement[];
+    generatedHistory?: GeneratedDocumentRecord[];
     poNumber?: string;
     contactPerson?: string;
     description?: string;

@@ -13,7 +13,7 @@ import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCir
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, Tax } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -91,6 +91,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     vat: null,
     vatPercentage: null,
     movements: [],
+    generatedHistory: [],
     poNumber: '',
     contactPerson: '',
 };
@@ -171,12 +172,16 @@ export default function JobOrdersPage() {
     const [utilizedQuantity, setUtilizedQuantity] = useState<number>(0);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientName?: string; recipientAddress?: string; remark?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
     const [selectedPrintItemIds, setSelectedPrintItemIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
+    const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
+    const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
+    const [isSavingHistory, setIsSavingHistory] = useState(false);
+    const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -543,6 +548,14 @@ export default function JobOrdersPage() {
         fetchDocumentUrls(allPublicDocuments);
     }, [allPublicDocuments, fetchDocumentUrls]);
 
+    useEffect(() => {
+        if (selectedJobOrder?.id) {
+            const latest = jobOrders.find(jo => jo.id === selectedJobOrder.id);
+            if (latest) {
+                setSelectedJobOrder(latest);
+            }
+        }
+    }, [jobOrders, selectedJobOrder?.id]);
 
     const handleSelectJobOrder = async (jobOrder: JobOrder) => {
         setSelectedJobOrder(jobOrder);
@@ -865,6 +878,7 @@ export default function JobOrdersPage() {
             vat: editingJobOrder.vat !== undefined ? editingJobOrder.vat : null,
             vatPercentage: editingJobOrder.vatPercentage !== undefined ? editingJobOrder.vatPercentage : null,
             movements: editingJobOrder.movements || [],
+            generatedHistory: editingJobOrder.generatedHistory || [],
             poNumber: editingJobOrder.poNumber || '',
             contactPerson: editingJobOrder.contactPerson || '',
         };
@@ -1467,6 +1481,8 @@ export default function JobOrdersPage() {
     const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report') => {
       if (!selectedJobOrder) return;
       
+      setActiveHistoryRecord(null);
+      setSessionHistoryId(null);
       setSelectedBankIds(new Set()); // Reset selections when opening
       setSelectedTaxIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
@@ -1484,6 +1500,163 @@ export default function JobOrdersPage() {
 
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
       setIsPrintDialogOpen(true);
+    };
+
+    const handleReopenGeneratedHistory = (record: GeneratedDocumentRecord) => {
+        if (!selectedJobOrder) return;
+        setActiveHistoryRecord(record);
+        setSessionHistoryId(record.id);
+        setCustomInvoiceNumber(record.documentNumber || selectedJobOrder.jobOrderNumber);
+        setHidePricesInQuote(Boolean(record.hidePrices));
+        setSelectedTaxIds(new Set((record.selectedTaxes || []).map(t => t.id)));
+        setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
+        setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
+        if (record.recipientType) {
+            setWaybillRecipientType(record.recipientType);
+        }
+        setDocumentToPrint({
+            jobOrder: selectedJobOrder,
+            type: record.type,
+            items: record.items || [],
+            recipientType: record.recipientType || undefined,
+            recipientName: record.recipientName || undefined,
+            recipientAddress: record.recipientAddress || undefined,
+            remark: record.remark || undefined,
+            generatedDate: record.date,
+        });
+        setIsPrintDialogOpen(true);
+    };
+
+    const handleDeleteGeneratedHistory = async (recordId: string) => {
+        if (!selectedJobOrder) return;
+        try {
+            const updatedHistory = (selectedJobOrder.generatedHistory || []).filter(h => h.id !== recordId);
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
+                generatedHistory: updatedHistory,
+            });
+            const updatedJob = { ...selectedJobOrder, generatedHistory: updatedHistory };
+            setSelectedJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === selectedJobOrder.id ? updatedJob : j));
+            toast({ title: "History Record Removed", description: "The generated document entry was removed from history." });
+        } catch (err: any) {
+            toast({ title: "Error Removing Record", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const saveGeneratedDocumentToHistory = async (
+        actionType: 'PDF' | 'Excel' | 'Saved',
+        extra?: { pdfUrl?: string; pdfPath?: string; forceNew?: boolean }
+    ) => {
+        if (!documentToPrint) return null;
+        const latestJob = jobOrders.find(j => j.id === documentToPrint.jobOrder.id) || selectedJobOrder || documentToPrint.jobOrder;
+        const isFirstSaveInSession = !sessionHistoryId && !activeHistoryRecord;
+        const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+
+        const currentSelectedBanks = (businessProfile?.bankAccounts || []).filter(acc => selectedBankIds.has(acc.id));
+        const currentSelectedTaxes = (taxes || []).filter(tax => selectedTaxIds.has(tax.id));
+
+        const docNum = documentToPrint.type === 'Invoice'
+            ? (customInvoiceNumber || latestJob.jobOrderNumber)
+            : `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`;
+
+        const sanitizedSnapshotItems: JobOrderItem[] = (documentToPrint.items || []).map(it => {
+            const clean: Record<string, any> = { ...it };
+            for (const [k, v] of Object.entries(clean)) {
+                if (v === undefined) clean[k] = null;
+            }
+            return clean as JobOrderItem;
+        });
+
+        const newRecord: GeneratedDocumentRecord = {
+            id: recordId,
+            type: documentToPrint.type,
+            date: (!extra?.forceNew && activeHistoryRecord?.date) ? activeHistoryRecord.date : new Date().toISOString(),
+            generatedById: loggedInUser?.id || null,
+            generatedByName: loggedInUser?.name || 'Staff',
+            documentNumber: docNum,
+            items: sanitizedSnapshotItems,
+            totalItemsInJob: (latestJob.items || []).length,
+            selectedTaxes: currentSelectedTaxes.map(t => ({ id: t.id, name: t.name, rate: t.rate, type: t.type })),
+            selectedBankAccounts: currentSelectedBanks.map(b => ({ id: b.id, accountName: b.accountName, accountNumber: b.accountNumber, bankName: b.bankName })),
+            hidePrices: Boolean(hidePricesInQuote),
+            recipientType: documentToPrint.type === 'Waybill' ? (documentToPrint.recipientType || waybillRecipientType || 'Customer') : null,
+            recipientName: documentToPrint.recipientName || latestJob.customerName || null,
+            recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || null,
+            remark: documentToPrint.remark || null,
+            action: actionType,
+            pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
+            pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
+        };
+
+        const existingHistory = latestJob.generatedHistory || [];
+        const updatedHistory = existingHistory.some(h => h.id === recordId)
+            ? existingHistory.map(h => h.id === recordId ? newRecord : h)
+            : [...existingHistory, newRecord];
+
+        const updateData: Record<string, any> = {
+            generatedHistory: updatedHistory,
+        };
+
+        // If this is a brand-new Waybill generation (not re-opening an old history entry), also record the physical movement
+        if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
+            const updatedItems = (latestJob.items || []).map(jobItem => {
+                if ((documentToPrint.items || []).some(waybillItem => waybillItem.id === jobItem.id)) {
+                    return { ...jobItem, waybilled: true };
+                }
+                return jobItem;
+            });
+
+            const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
+            const movement: JobMovement = {
+                id: uid(),
+                date: new Date().toISOString(),
+                type: effRecipientType,
+                recipientName: documentToPrint.recipientName || latestJob.customerName,
+                recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
+                details: documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
+                items: (documentToPrint.items || []).map(i => i.description),
+            };
+
+            updateData.items = updatedItems;
+            updateData.movements = [...(latestJob.movements || []), movement];
+            if (effRecipientType === 'Customer') {
+                updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+            }
+        }
+
+        await updateDoc(doc(db, 'job_orders', latestJob.id), updateData);
+
+        const updatedJob: JobOrder = {
+            ...latestJob,
+            ...updateData,
+        };
+        setSelectedJobOrder(updatedJob);
+        setJobOrders(prev => prev.map(j => j.id === latestJob.id ? updatedJob : j));
+        setSessionHistoryId(recordId);
+        return newRecord;
+    };
+
+    const handleSaveToHistoryOnly = async (forceNew = false) => {
+        if (!documentToPrint) return;
+        if ((documentToPrint.items || []).length === 0) {
+            toast({ title: "No Items Selected", description: "Please select at least one item before saving to history.", variant: "destructive" });
+            return;
+        }
+        setIsSavingHistory(true);
+        try {
+            const saved = await saveGeneratedDocumentToHistory('Saved', { forceNew });
+            if (saved) {
+                setActiveHistoryRecord(saved);
+                toast({
+                    title: `Saved to Generated History`,
+                    description: `${saved.type} (${saved.items.length} of ${saved.totalItemsInJob || saved.items.length} item(s)) has been saved to Job #${documentToPrint.jobOrder.jobOrderNumber}'s Generated History.`,
+                });
+            }
+        } catch (err: any) {
+            toast({ title: "Failed to Save History", description: err.message, variant: "destructive" });
+        } finally {
+            setIsSavingHistory(false);
+        }
     };
 
     const handleTogglePrintItem = (itemId: string) => {
@@ -1570,44 +1743,18 @@ export default function JobOrdersPage() {
             await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
             
             const url = await getPublicUrl(loggedInUser.businessId, filePath);
+
+            // Save snapshot to Job Order's Generated History before navigating to PDF viewer
+            await saveGeneratedDocumentToHistory('PDF', { pdfUrl: url, pdfPath: filePath });
+
+            if (documentToPrint.type === 'Waybill') {
+                setIsWaybillDialogOpen(false);
+                setWaybillJobOrder(null);
+            }
             
             sessionStorage.setItem('pdfUrl', url);
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
-
-            if (documentToPrint.type === 'Waybill') {
-                const updatedItems = documentToPrint.jobOrder.items.map(jobItem => {
-                    if (documentToPrint.items.some(waybillItem => waybillItem.id === jobItem.id)) {
-                        return { ...jobItem, waybilled: true };
-                    }
-                    return jobItem;
-                });
-                
-                const movement: JobMovement = {
-                    id: uid(),
-                    date: new Date().toISOString(),
-                    type: waybillRecipientType,
-                    recipientName: documentToPrint.recipientName || documentToPrint.jobOrder.customerName,
-                    recipientAddress: documentToPrint.recipientAddress || documentToPrint.jobOrder.customerAddress || 'N/A',
-                    details: documentToPrint.remark || (waybillRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
-                    items: documentToPrint.items.map(i => i.description),
-                };
-
-                const updatedMovements = [...(documentToPrint.jobOrder.movements || []), movement];
-                
-                const updateData: any = { 
-                    items: updatedItems, 
-                    movements: updatedMovements 
-                };
-                
-                if (waybillRecipientType === 'Customer') {
-                    updateData.status = documentToPrint.jobOrder.type === 'Rental' ? 'Rented Out' : 'Completed';
-                }
-
-                await updateDoc(doc(db, 'job_orders', documentToPrint.jobOrder.id), updateData);
-                setIsWaybillDialogOpen(false);
-                setWaybillJobOrder(null);
-            }
       
         } catch (error: any) {
             console.error("PDF Generation/Upload Error: ", error);
@@ -1646,7 +1793,14 @@ export default function JobOrdersPage() {
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            toast({ title: "Excel Downloaded", description: "Your document has been exported to Excel." });
+
+            await saveGeneratedDocumentToHistory('Excel');
+            if (documentToPrint.type === 'Waybill') {
+                setIsWaybillDialogOpen(false);
+                setWaybillJobOrder(null);
+            }
+
+            toast({ title: "Excel Downloaded & Saved to History", description: `${documentToPrint.type} exported to Excel and recorded in Generated History.` });
         } catch (error: any) {
               console.error("Application error:", error);
             toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
@@ -1902,10 +2056,15 @@ export default function JobOrdersPage() {
             return;
         }
 
+        setActiveHistoryRecord(null);
+        setSessionHistoryId(null);
+        setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
+
         setDocumentToPrint({
             jobOrder: waybillJobOrder,
             type: 'Waybill',
             items: itemsToWaybill,
+            recipientType: waybillRecipientType,
             recipientName: waybillRecipientType === 'Partner' ? waybillPartnerName : waybillJobOrder.customerName,
             recipientAddress: waybillRecipientType === 'Partner' ? waybillPartnerAddress : (waybillJobOrder.customerAddress || 'N/A'),
             remark: waybillRemark,
@@ -2624,6 +2783,200 @@ export default function JobOrdersPage() {
                                             <p className="text-sm text-muted-foreground whitespace-pre-wrap p-4 border rounded-md bg-muted/50">{selectedJobOrder.generalRemark}</p>
                                         </div>
                                     )}
+
+                                    <Separator className="my-6" />
+
+                                    {/* Generated History Section (Quote, Invoice, Waybill, Full Report) */}
+                                    <div className="my-6">
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <h3 className="text-lg font-semibold flex items-center gap-2">
+                                                    <FileText className="h-5 w-5 text-primary" />
+                                                    Generated History
+                                                </h3>
+                                                <Badge variant="secondary" className="text-xs font-semibold">
+                                                    {(selectedJobOrder.generatedHistory || []).length} Saved
+                                                </Badge>
+                                                <span className="text-xs text-muted-foreground">
+                                                    (Quote, Invoice, Waybill, Full Report)
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                {(['All', 'Quote', 'Invoice', 'Waybill', 'Full Report'] as const).map((tab) => {
+                                                    const count = tab === 'All'
+                                                        ? (selectedJobOrder.generatedHistory || []).length
+                                                        : (selectedJobOrder.generatedHistory || []).filter(h => h.type === tab).length;
+                                                    return (
+                                                        <Button
+                                                            key={tab}
+                                                            type="button"
+                                                            size="sm"
+                                                            variant={historyFilterType === tab ? 'default' : 'outline'}
+                                                            onClick={() => setHistoryFilterType(tab)}
+                                                            className="h-7 px-2.5 text-xs"
+                                                        >
+                                                            {tab} ({count})
+                                                        </Button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {(() => {
+                                            const allHistory = [...(selectedJobOrder.generatedHistory || [])].sort(
+                                                (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+                                            );
+                                            const filteredHistory = historyFilterType === 'All'
+                                                ? allHistory
+                                                : allHistory.filter(h => h.type === historyFilterType);
+
+                                            if (filteredHistory.length === 0) {
+                                                return (
+                                                    <div className="border border-dashed rounded-lg p-6 text-center bg-muted/20">
+                                                        <p className="text-sm text-muted-foreground italic">
+                                                            {historyFilterType === 'All'
+                                                                ? "No generated documents saved yet. Generate a Quote, Invoice, Waybill, or Full Report to build a history trail you can preview and re-download anytime."
+                                                                : `No generated ${historyFilterType} records saved for this job order yet.`}
+                                                        </p>
+                                                        <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Quote')}>
+                                                                <FileText className="mr-1.5 h-3.5 w-3.5" /> Generate Quote
+                                                            </Button>
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
+                                                                <Printer className="mr-1.5 h-3.5 w-3.5" /> Generate Invoice
+                                                            </Button>
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenWaybillDialog(selectedJobOrder)}>
+                                                                <Truck className="mr-1.5 h-3.5 w-3.5" /> Generate Waybill
+                                                            </Button>
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Full Report')}>
+                                                                <FileText className="mr-1.5 h-3.5 w-3.5" /> Generate Full Report
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+
+                                            return (
+                                                <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                                                    {filteredHistory.map((rec) => {
+                                                        const chronologicalIndex = (selectedJobOrder.generatedHistory || []).findIndex(h => h.id === rec.id) + 1;
+                                                        const totalJobItems = rec.totalItemsInJob || (selectedJobOrder.items || []).length;
+                                                        const includedCount = (rec.items || []).length;
+                                                        const typeBadgeStyles: Record<GeneratedDocumentRecord['type'], string> = {
+                                                            'Quote': 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300',
+                                                            'Invoice': 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300',
+                                                            'Waybill': 'bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300',
+                                                            'Full Report': 'bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300',
+                                                        };
+
+                                                        const isRental = selectedJobOrder.type === 'Rental';
+                                                        const defaultDays = (selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1;
+                                                        const snapshotItemsAmount = (rec.items || []).reduce((acc, it) => {
+                                                            const days = isRental ? ((it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays) : 1;
+                                                            return acc + (it.price || 0) * (it.quantity || 1) * days;
+                                                        }, 0);
+
+                                                        return (
+                                                            <div
+                                                                key={rec.id}
+                                                                className="p-3.5 border rounded-lg bg-card hover:bg-accent/20 transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                                                            >
+                                                                <div className="space-y-1.5 flex-1 min-w-0">
+                                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                                        <Badge variant="outline" className={cn("font-semibold text-xs", typeBadgeStyles[rec.type])}>
+                                                                            {rec.type}
+                                                                        </Badge>
+                                                                        <span className="text-xs font-mono font-semibold text-foreground">
+                                                                            {rec.documentNumber || `${rec.type.toUpperCase()}-${selectedJobOrder.jobOrderNumber}`}
+                                                                        </span>
+                                                                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                                                            #{chronologicalIndex > 0 ? chronologicalIndex : 1} in Trail
+                                                                        </Badge>
+                                                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-medium">
+                                                                            {includedCount} of {totalJobItems} item{totalJobItems === 1 ? '' : 's'}
+                                                                        </Badge>
+                                                                        {rec.action && (
+                                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
+                                                                                {rec.action}
+                                                                            </Badge>
+                                                                        )}
+                                                                    </div>
+
+                                                                    <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
+                                                                        <span>Generated on <strong className="text-foreground">{format(new Date(rec.date), "MMM d, yyyy 'at' h:mm a")}</strong></span>
+                                                                        {rec.generatedByName && (
+                                                                            <>
+                                                                                <span>•</span>
+                                                                                <span>By: <strong className="text-foreground">{rec.generatedByName}</strong></span>
+                                                                            </>
+                                                                        )}
+                                                                        {canViewFinancials && rec.type !== 'Waybill' && !rec.hidePrices && (
+                                                                            <>
+                                                                                <span>•</span>
+                                                                                <span className="font-mono font-semibold text-foreground">
+                                                                                    Items Value: {currency}{snapshotItemsAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                                </span>
+                                                                            </>
+                                                                        )}
+                                                                    </div>
+
+                                                                    {rec.type === 'Waybill' && (
+                                                                        <div className="text-xs bg-muted/40 p-2 rounded border space-y-0.5">
+                                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                                <span className="font-semibold text-primary uppercase text-[10px]">
+                                                                                    {rec.recipientType || 'Customer'} Waybill
+                                                                                </span>
+                                                                                <span>•</span>
+                                                                                <span><strong>Recipient:</strong> {rec.recipientName || selectedJobOrder.customerName}</span>
+                                                                                {rec.recipientAddress && (
+                                                                                    <span className="text-muted-foreground">
+                                                                                        (<MapPin className="h-3 w-3 inline mr-0.5" />{rec.recipientAddress})
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            {rec.remark && (
+                                                                                <p className="italic text-muted-foreground">"{rec.remark}"</p>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+
+                                                                    <div className="flex flex-wrap gap-1.5 pt-1">
+                                                                        {(rec.items || []).map((it, idx) => (
+                                                                            <Badge key={`${it.id}-${idx}`} variant="outline" className="text-[11px] bg-background font-normal">
+                                                                                {it.description} <span className="font-semibold ml-1">(Qty: {it.quantity})</span>
+                                                                            </Badge>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+
+                                                                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="default"
+                                                                        className="h-8 text-xs gap-1.5"
+                                                                        onClick={() => handleReopenGeneratedHistory(rec)}
+                                                                        title={`Open ${rec.type} snapshot from ${format(new Date(rec.date), 'MMM d, yyyy h:mm a')} to preview and re-download PDF or Excel`}
+                                                                    >
+                                                                        <Download className="h-3.5 w-3.5" />
+                                                                        <span>Preview & Re-Download</span>
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="icon"
+                                                                        variant="ghost"
+                                                                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                                        onClick={() => handleDeleteGeneratedHistory(rec.id)}
+                                                                        title="Remove from Generated History"
+                                                                    >
+                                                                        <Trash2 className="h-4 w-4" />
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
 
                                     <Separator className="my-6" />
 
@@ -3770,8 +4123,19 @@ export default function JobOrdersPage() {
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
                 <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
                     <DialogHeader>
-                        <DialogTitle>Print Preview: {documentToPrint?.type}</DialogTitle>
-                        <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+                        <DialogTitle className="flex items-center gap-2 flex-wrap">
+                            <span>Print Preview: {documentToPrint?.type}</span>
+                            {activeHistoryRecord && (
+                                <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
+                                    Historical Snapshot • {format(new Date(activeHistoryRecord.date), "MMM d, yyyy h:mm a")}
+                                </Badge>
+                            )}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {activeHistoryRecord
+                                ? `Viewing saved ${activeHistoryRecord.type} snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")} (${activeHistoryRecord.items.length} of ${activeHistoryRecord.totalItemsInJob || (documentToPrint?.jobOrder?.items || []).length} items). You can re-download it as PDF or Excel.`
+                                : "Review the document before saving to Generated History, printing, or downloading."}
+                        </DialogDescription>
                     </DialogHeader>
                     
                     <div className="flex flex-col gap-4 py-2 border-b pb-4">
@@ -3848,12 +4212,12 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
-                        {(documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Invoice') && (documentToPrint?.jobOrder?.items || []).length > 0 && (
+                        {(documentToPrint?.jobOrder?.items || []).length > 0 && (
                             <div className="space-y-2 border rounded-md p-3 bg-muted/20">
                                 <div className="flex items-center justify-between">
                                     <Label className="font-semibold text-xs flex items-center gap-1.5">
                                         <CheckSquare className="h-3.5 w-3.5 text-primary" />
-                                        Select Items to include in {documentToPrint.type} ({selectedPrintItemIds.size}/{(documentToPrint.jobOrder.items || []).length} selected):
+                                        Select Items to include in {documentToPrint?.type} ({selectedPrintItemIds.size}/{(documentToPrint?.jobOrder?.items || []).length} selected):
                                     </Label>
                                     <div className="flex items-center gap-2">
                                         <Button
@@ -3878,7 +4242,7 @@ export default function JobOrdersPage() {
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
-                                    {(documentToPrint.jobOrder.items || []).map((item) => (
+                                    {(documentToPrint?.jobOrder?.items || []).map((item) => (
                                         <div
                                             key={item.id}
                                             className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
@@ -3919,14 +4283,25 @@ export default function JobOrdersPage() {
                                         hidePrices={hidePricesInQuote}
                                         recipientName={documentToPrint.recipientName}
                                         recipientAddress={documentToPrint.recipientAddress}
+                                        waybillRemark={documentToPrint.remark}
+                                        generatedDate={documentToPrint.generatedDate}
                                     />
                                 )}
                             </div>
                         </ScrollArea>
                     </div>
                     <DialogFooter className="flex-col sm:flex-row gap-2">
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                             <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
+                                disabled={isSavingHistory}
+                                title={activeHistoryRecord ? "Save current selection as a new entry in Generated History" : "Save this document snapshot to the Job Order's Generated History"}
+                            >
+                                {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
+                                {activeHistoryRecord ? 'Save as New History Entry' : 'Save to History'}
+                            </Button>
                             <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel}>
                                 {isGeneratingExcel ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-2 h-4 w-4"/>}
                                 Download Excel
