@@ -64,11 +64,22 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
     const receivedByName = data.receivedByName || (data.receivedById ? users.find(u => u.id === data.receivedById)?.name : null);
 
-    const isForStock = data.requestAssociation === 'FOR_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FOR_STOCK' || Boolean(data.isPurchaseForStock)));
-    const isFromStock = !isForStock && (data.requestAssociation === 'FROM_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FROM_STOCK' || Boolean(data.isStockRequisition))));
-    const reqAssocLabel = isForStock ? 'For Stock (Restocking)' : isFromStock ? 'From Stock (Store Issue)' : 'General Expense';
+    const isNonCurrentAsset =
+      data.requestAssociation === 'NON_CURRENT_ASSET' ||
+      data.expenditureType === 'CAPEX' ||
+      data.expenseCategoryId === 'MANUAL_ASSET' ||
+      data.expenseCategoryName?.toLowerCase().includes('non-current asset');
+    const isForStock = !isNonCurrentAsset && (data.requestAssociation === 'FOR_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FOR_STOCK' || Boolean(data.isPurchaseForStock))));
+    const isFromStock = !isNonCurrentAsset && !isForStock && (data.requestAssociation === 'FROM_STOCK' || (!data.requestAssociation && (data.jobOrderId === 'FROM_STOCK' || Boolean(data.isStockRequisition))));
+    const reqAssocLabel = isNonCurrentAsset
+      ? 'Non-Current Asset (Fixed Asset / CAPEX)'
+      : isForStock
+      ? 'For Stock (Restocking)'
+      : isFromStock
+      ? 'From Stock (Store Issue)'
+      : 'General Expense';
 
-    const jobOrder = (data.jobOrderId && data.jobOrderId !== 'FROM_STOCK' && data.jobOrderId !== 'FOR_STOCK' && data.jobOrderId !== 'GENERAL_EXPENSE') 
+    const jobOrder = (!isNonCurrentAsset && !isForStock && data.jobOrderId && data.jobOrderId !== 'FROM_STOCK' && data.jobOrderId !== 'FOR_STOCK' && data.jobOrderId !== 'NON_CURRENT_ASSET' && data.jobOrderId !== 'GENERAL_EXPENSE') 
       ? jobOrders.find(jo => jo.id === data.jobOrderId) 
       : null;
 

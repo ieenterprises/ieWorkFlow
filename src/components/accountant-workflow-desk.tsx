@@ -183,6 +183,7 @@ export function AccountantWorkflowDesk() {
     inventory = [],
     inventoryCategories = [],
     expenseCategories,
+    addExpenseCategory,
     paymentTypes,
     taxes,
     currency,
@@ -990,12 +991,29 @@ export function AccountantWorkflowDesk() {
     setEditingExpenseId(exp.id);
     setExpensePurchaseNumber(exp.purchaseOrderNumber || "");
 
-    const reqAssoc = exp.requestAssociation ||
-      (exp.jobOrderId === "FROM_STOCK" || exp.isStockRequisition ? "FROM_STOCK" :
-       exp.jobOrderId === "FOR_STOCK" || exp.isPurchaseForStock ? "FOR_STOCK" : "GENERAL_EXPENSE");
-    const realJobId = (exp.jobOrderId && exp.jobOrderId !== "FROM_STOCK" && exp.jobOrderId !== "FOR_STOCK" && exp.jobOrderId !== "GENERAL_EXPENSE")
-      ? exp.jobOrderId
-      : "";
+    const isNonCurrentAsset =
+      exp.requestAssociation === "NON_CURRENT_ASSET" ||
+      exp.expenditureType === "CAPEX" ||
+      exp.expenseCategoryId === "MANUAL_ASSET" ||
+      exp.expenseCategoryName?.toLowerCase().includes("non-current asset");
+    const reqAssoc = isNonCurrentAsset
+      ? "NON_CURRENT_ASSET"
+      : exp.requestAssociation ||
+        (exp.jobOrderId === "FROM_STOCK" || exp.isStockRequisition
+          ? "FROM_STOCK"
+          : exp.jobOrderId === "FOR_STOCK" || exp.isPurchaseForStock
+          ? "FOR_STOCK"
+          : "GENERAL_EXPENSE");
+    const realJobId =
+      reqAssoc !== "NON_CURRENT_ASSET" &&
+      reqAssoc !== "FOR_STOCK" &&
+      exp.jobOrderId &&
+      exp.jobOrderId !== "FROM_STOCK" &&
+      exp.jobOrderId !== "FOR_STOCK" &&
+      exp.jobOrderId !== "NON_CURRENT_ASSET" &&
+      exp.jobOrderId !== "GENERAL_EXPENSE"
+        ? exp.jobOrderId
+        : "";
 
     setExpenseRequestAssociation(reqAssoc);
     setExpenseJobOrderId(realJobId);
@@ -1400,7 +1418,25 @@ export function AccountantWorkflowDesk() {
             ` (Approved ${currency}${enteredAmount.toLocaleString()} by: ${approverName} via verbal request)`,
       });
 
-      if (!isFromStock && verbalPostToLedger) {
+      const isNonCurrentAssetApprove =
+        expenseToApprove.requestAssociation === "NON_CURRENT_ASSET" ||
+        expenseToApprove.expenditureType === "CAPEX" ||
+        expenseToApprove.expenseCategoryId === "MANUAL_ASSET";
+      const isForStockApprove =
+        expenseToApprove.requestAssociation === "FOR_STOCK" ||
+        expenseToApprove.jobOrderId === "FOR_STOCK" ||
+        Boolean(expenseToApprove.isPurchaseForStock);
+      const hasLinkedJobApprove = Boolean(
+        !isNonCurrentAssetApprove &&
+          !isForStockApprove &&
+          expenseToApprove.jobOrderId &&
+          expenseToApprove.jobOrderId !== "FROM_STOCK" &&
+          expenseToApprove.jobOrderId !== "FOR_STOCK" &&
+          expenseToApprove.jobOrderId !== "NON_CURRENT_ASSET" &&
+          expenseToApprove.jobOrderId !== "GENERAL_EXPENSE"
+      );
+
+      if (!isFromStock && !isNonCurrentAssetApprove && !isForStockApprove && !hasLinkedJobApprove && verbalPostToLedger) {
         await addGeneralJournalLedgerEntry({
           purchaseOrderNumber: expenseToApprove.purchaseOrderNumber || `PO-${expenseToApprove.id}`,
           requestedById: expenseToApprove.requestedById || loggedInUser?.id || "accountant",
@@ -1695,8 +1731,9 @@ export function AccountantWorkflowDesk() {
 
   // Save Verbal Expense / Requisition
   const handleSaveVerbalExpense = async () => {
-    const isFromStock = expenseRequestAssociation === "FROM_STOCK";
-    const isForStock = expenseRequestAssociation === "FOR_STOCK";
+    const isNonCurrentAsset = expenseRequestAssociation === "NON_CURRENT_ASSET";
+    const isFromStock = !isNonCurrentAsset && expenseRequestAssociation === "FROM_STOCK";
+    const isForStock = !isNonCurrentAsset && expenseRequestAssociation === "FOR_STOCK";
     const totalAmount = isFromStock
       ? 0
       : expenseIsDirectAmount
@@ -1758,7 +1795,7 @@ export function AccountantWorkflowDesk() {
         ? [
             {
               id: uid(),
-              name: expenseDescription || `${categoryName} (Verbal Disbursal)`,
+              name: expenseDescription || `${categoryName || "Requisition Item"} (Verbal Disbursal)`,
               quantity: 1,
               price: totalAmount,
               inventoryItemId: null,
@@ -1783,10 +1820,38 @@ export function AccountantWorkflowDesk() {
         calculatedPaymentStatus = expensePaymentStatus || "Unpaid";
       }
 
+      // Resolve or auto-create Non-Current Asset Expense Category for CAPEX
+      let assetExpCatId = expenseCategoryId;
+      let assetExpCatName = categoryName;
+      if (isNonCurrentAsset) {
+        let assetCat = expenseCategories.find((c) => c.type === "Non-Current Asset (for Balance Sheet)");
+        if (!assetCat && addExpenseCategory) {
+          try {
+            const newCatRef = await addExpenseCategory({
+              name: "Non-Current Assets",
+              type: "Non-Current Asset (for Balance Sheet)",
+            });
+            assetCat = {
+              id: newCatRef.id,
+              name: "Non-Current Assets",
+              type: "Non-Current Asset (for Balance Sheet)",
+              businessId: loggedInUser?.businessId || "",
+            };
+          } catch {}
+        }
+        assetExpCatId = assetCat?.id || "NON_CURRENT_ASSET_DEFAULT";
+        assetExpCatName = assetCat?.name || "Non-Current Assets";
+      }
+
       const requestData: Record<string, any> = {
         purchaseOrderNumber: finalPoNumber,
         requestAssociation: expenseRequestAssociation,
-        jobOrderId: expenseJobOrderId || expenseRequestAssociation,
+        jobOrderId:
+          isNonCurrentAsset || isForStock
+            ? isNonCurrentAsset
+              ? "NON_CURRENT_ASSET"
+              : "FOR_STOCK"
+            : expenseJobOrderId || expenseRequestAssociation,
         createdBy: loggedInUser?.id || "accountant",
         requestedById: finalRequestedById,
         assignedToIds: finalAssignToId ? [finalAssignToId] : [],
@@ -1801,14 +1866,22 @@ export function AccountantWorkflowDesk() {
         description: isAlreadyApproved
           ? `[FAST REQUEST FULFILLED] ${expenseDescription} (Approved by: ${approverName} via verbal request)`
           : `[PENDING VERBAL APPROVAL] ${expenseDescription}`,
-        expenseCategoryName: categoryName,
+        expenseCategoryName: isNonCurrentAsset ? assetExpCatName : categoryName,
         requestDocuments: expenseDocuments,
         isTreated: false,
         isDeskItem: true,
         deskOrigin: "ACCOUNTANT_DESK",
         isStockRequisition: isFromStock,
         isPurchaseForStock: isForStock,
+        isMovedToInventory: isNonCurrentAsset ? true : false,
         operationsAccountStatus: (!isFromStock && isAlreadyApproved && expensePostToOpsAccount) ? 'Added' : undefined,
+        ...(isNonCurrentAsset
+          ? {
+              expenditureType: "CAPEX" as const,
+              expenseCategoryId: assetExpCatId,
+              expenseCategoryName: assetExpCatName,
+            }
+          : {}),
       };
 
       if (isAlreadyApproved && finalApproverId) {
@@ -1830,7 +1903,7 @@ export function AccountantWorkflowDesk() {
       if (!isFromStock && targetVendorId) {
         requestData.vendorId = targetVendorId;
       }
-      if (expenseCategoryId) {
+      if (!isNonCurrentAsset && expenseCategoryId) {
         requestData.expenseCategoryId = expenseCategoryId;
         if (categoryName) {
           requestData.expenseCategoryName = categoryName;
@@ -1854,7 +1927,52 @@ export function AccountantWorkflowDesk() {
       } else {
         await addRequest(cleanData as any);
 
-        if (!isFromStock && isAlreadyApproved && expensePostToLedger) {
+        // If Non-Current Asset (CAPEX), also sync items to the Fixed Assets & Equipment tab of Inventory
+        if (isNonCurrentAsset && loggedInUser?.businessId) {
+          let nonCurrentInvCat = inventoryCategories.find(
+            (c) =>
+              c.name.trim().toLowerCase() === "non-current assets" ||
+              c.name.trim().toLowerCase() === "fixed assets"
+          );
+          let invCatId = nonCurrentInvCat?.id;
+          if (!invCatId) {
+            const newCatRef = await addDoc(collection(db, "inventory_categories"), {
+              name: "Non-Current Assets",
+              businessId: loggedInUser.businessId,
+            });
+            invCatId = newCatRef.id;
+          }
+          for (const it of formattedItems) {
+            const qtyToAdd = Math.max(1, it.quantity || 1);
+            const existingInv = inventory.find(
+              (inv) =>
+                inv.name.trim().toLowerCase() === it.name.trim().toLowerCase() &&
+                (inv.inventoryCategoryId === invCatId || Boolean(inv.isNonCurrentAsset))
+            );
+            if (existingInv) {
+              await updateDoc(doc(db, "inventory", existingInv.id), {
+                quantity: (existingInv.quantity || 0) + qtyToAdd,
+                price: it.price || existingInv.price,
+                isNonCurrentAsset: true,
+                inventoryCategoryId: invCatId,
+              });
+            } else {
+              await addDoc(collection(db, "inventory"), {
+                name: it.name,
+                quantity: qtyToAdd,
+                price: it.price || 0,
+                inventoryCategoryId: invCatId,
+                businessId: loggedInUser.businessId,
+                createdAt: new Date().toISOString(),
+                isNonCurrentAsset: true,
+                imageUrl: null,
+                invoicePath: null,
+              });
+            }
+          }
+        }
+
+        if (!isFromStock && !isNonCurrentAsset && !isForStock && !expenseJobOrderId && isAlreadyApproved && expensePostToLedger) {
           await addGeneralJournalLedgerEntry({
             purchaseOrderNumber: finalPoNumber,
             requestedById: loggedInUser?.id || "accountant",
@@ -2659,11 +2777,37 @@ export function AccountantWorkflowDesk() {
       ? `*Requested For (Requester):* ${requesterName}\n*Requested On Behalf By:* ${creatorName}\n`
       : `*Requested By (Requester):* ${requesterName}\n`;
 
-    const isForStock = exp.requestAssociation === "FOR_STOCK" || (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock)));
-    const isFromStock = !isForStock && (exp.requestAssociation === "FROM_STOCK" || (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition))));
-    const hasLinkedJob = Boolean(exp.jobOrderId && exp.jobOrderId !== "FROM_STOCK" && exp.jobOrderId !== "FOR_STOCK" && exp.jobOrderId !== "GENERAL_EXPENSE");
+    const isNonCurrentAsset =
+      exp.requestAssociation === "NON_CURRENT_ASSET" ||
+      exp.expenditureType === "CAPEX" ||
+      exp.expenseCategoryId === "MANUAL_ASSET" ||
+      exp.expenseCategoryName?.toLowerCase().includes("non-current asset");
+    const isForStock =
+      !isNonCurrentAsset &&
+      (exp.requestAssociation === "FOR_STOCK" ||
+        (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock))));
+    const isFromStock =
+      !isNonCurrentAsset &&
+      !isForStock &&
+      (exp.requestAssociation === "FROM_STOCK" ||
+        (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition))));
+    const hasLinkedJob = Boolean(
+      !isNonCurrentAsset &&
+        !isForStock &&
+        exp.jobOrderId &&
+        exp.jobOrderId !== "FROM_STOCK" &&
+        exp.jobOrderId !== "FOR_STOCK" &&
+        exp.jobOrderId !== "NON_CURRENT_ASSET" &&
+        exp.jobOrderId !== "GENERAL_EXPENSE"
+    );
     const linkedJob = hasLinkedJob ? jobOrders.find((j) => j.id === exp.jobOrderId) : null;
-    const reqAssocDisplay = isForStock ? "For Stock (Restocking)" : isFromStock ? "From Stock (Internal Issue)" : "General Expenses";
+    const reqAssocDisplay = isNonCurrentAsset
+      ? "Non-Current Asset (Fixed Asset / CAPEX)"
+      : isForStock
+      ? "For Stock (Restocking)"
+      : isFromStock
+      ? "From Stock (Internal Issue)"
+      : "General Expenses";
     const jobOrderLine = linkedJob ? `*Job Order:* #${linkedJob.jobOrderNumber || linkedJob.id} - ${linkedJob.customerName}\n` : "";
     const assocBlock = `*Request Association:* ${reqAssocDisplay}\n` + jobOrderLine;
 
@@ -3568,18 +3712,27 @@ export function AccountantWorkflowDesk() {
                     ) : (
                       filteredExpenses.map((exp) => {
                         const isSelected = selectedExpenseIds.includes(exp.id);
+                        const isNonCurrentAsset =
+                          exp.requestAssociation === "NON_CURRENT_ASSET" ||
+                          exp.expenditureType === "CAPEX" ||
+                          exp.expenseCategoryId === "MANUAL_ASSET" ||
+                          exp.expenseCategoryName?.toLowerCase().includes("non-current asset");
                         const isForStock =
-                          exp.requestAssociation === "FOR_STOCK" ||
-                          (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock)));
+                          !isNonCurrentAsset &&
+                          (exp.requestAssociation === "FOR_STOCK" ||
+                            (!exp.requestAssociation && (exp.jobOrderId === "FOR_STOCK" || Boolean(exp.isPurchaseForStock))));
                         const isFromStock =
-                          !isForStock && (
-                            exp.requestAssociation === "FROM_STOCK" ||
-                            (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition)))
-                          );
+                          !isNonCurrentAsset &&
+                          !isForStock &&
+                          (exp.requestAssociation === "FROM_STOCK" ||
+                            (!exp.requestAssociation && (exp.jobOrderId === "FROM_STOCK" || Boolean(exp.isStockRequisition))));
                         const hasLinkedJob = Boolean(
-                          exp.jobOrderId &&
+                          !isNonCurrentAsset &&
+                            !isForStock &&
+                            exp.jobOrderId &&
                             exp.jobOrderId !== "FROM_STOCK" &&
                             exp.jobOrderId !== "FOR_STOCK" &&
+                            exp.jobOrderId !== "NON_CURRENT_ASSET" &&
                             exp.jobOrderId !== "GENERAL_EXPENSE"
                         );
                         const linkedJob = hasLinkedJob ? jobOrders.find((j) => j.id === exp.jobOrderId) : null;
@@ -3653,6 +3806,11 @@ export function AccountantWorkflowDesk() {
                                   ? "Stock Issue"
                                   : `Method: ${(exp.payments && exp.payments[0]?.method) || "Bank Transfer"}`}
                               </span>
+                              {isNonCurrentAsset && (
+                                <Badge variant="secondary" className="text-[10px] h-4 px-1 bg-indigo-500/10 text-indigo-700 border-indigo-300 font-medium">
+                                  Non-Current Asset
+                                </Badge>
+                              )}
                               {isFromStock && (
                                 <Badge variant="secondary" className="text-[10px] h-4 px-1 bg-amber-500/10 text-amber-700 border-amber-300 font-medium">
                                   From Stock
@@ -5338,6 +5496,9 @@ export function AccountantWorkflowDesk() {
                     value={expenseRequestAssociation}
                     onValueChange={(val) => {
                       setExpenseRequestAssociation(val);
+                      if (val === "NON_CURRENT_ASSET" || val === "FOR_STOCK") {
+                        setExpenseJobOrderId("");
+                      }
                       if (val === "FROM_STOCK") {
                         setExpenseIsDirectAmount(false);
                       }
@@ -5350,76 +5511,80 @@ export function AccountantWorkflowDesk() {
                       <SelectItem value="GENERAL_EXPENSE">General Expenses</SelectItem>
                       <SelectItem value="FOR_STOCK">For Stock (Restocking)</SelectItem>
                       <SelectItem value="FROM_STOCK">From Stock (Issue from Store)</SelectItem>
+                      <SelectItem value="NON_CURRENT_ASSET">Non-Current Asset (Fixed Asset / CAPEX)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="job-order">Job Association (Optional)</Label>
-                  <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        role="combobox"
-                        aria-expanded={jobOrderPopoverOpen}
-                        className="w-full justify-between"
-                      >
-                        <span className="truncate">
-                          {expenseJobOrderId
-                            ? (() => {
-                                const jo = jobOrders.find((j) => j.id === expenseJobOrderId);
-                                return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
-                              })()
-                            : "None (No Job Linked)"}
-                        </span>
-                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                      <Command>
-                        <CommandInput placeholder="Search job orders..." />
-                        <CommandList>
-                          <CommandEmpty>No job orders found.</CommandEmpty>
-                          <CommandGroup>
-                            <CommandItem
-                              onSelect={() => {
-                                setExpenseJobOrderId("");
-                                setJobOrderPopoverOpen(false);
-                              }}
-                            >
-                              <Check
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  !expenseJobOrderId ? "opacity-100" : "opacity-0"
-                                )}
-                              />
-                              None (No Job Linked)
-                            </CommandItem>
-                            <Separator className="my-1" />
-                            {jobOrders.map((jo) => (
-                              <CommandItem
-                                key={jo.id}
-                                value={`${jo.jobOrderNumber} ${jo.customerName}`}
-                                onSelect={() => {
-                                  setExpenseJobOrderId(jo.id);
-                                  setJobOrderPopoverOpen(false);
-                                }}
-                              >
-                                <Check
-                                  className={cn(
-                                    "mr-2 h-4 w-4",
-                                    expenseJobOrderId === jo.id ? "opacity-100" : "opacity-0"
-                                  )}
-                                />
-                                #{jo.jobOrderNumber} - {jo.customerName}
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-                </div>
+                {expenseRequestAssociation !== "NON_CURRENT_ASSET" &&
+                  expenseRequestAssociation !== "FOR_STOCK" && (
+                    <div className="space-y-2">
+                      <Label htmlFor="job-order">Job Association (Optional)</Label>
+                      <Popover open={jobOrderPopoverOpen} onOpenChange={setJobOrderPopoverOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={jobOrderPopoverOpen}
+                            className="w-full justify-between"
+                          >
+                            <span className="truncate">
+                              {expenseJobOrderId
+                                ? (() => {
+                                    const jo = jobOrders.find((j) => j.id === expenseJobOrderId);
+                                    return jo ? `#${jo.jobOrderNumber} - ${jo.customerName}` : "None (No Job Linked)";
+                                  })()
+                                : "None (No Job Linked)"}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command>
+                            <CommandInput placeholder="Search job orders..." />
+                            <CommandList>
+                              <CommandEmpty>No job orders found.</CommandEmpty>
+                              <CommandGroup>
+                                <CommandItem
+                                  onSelect={() => {
+                                    setExpenseJobOrderId("");
+                                    setJobOrderPopoverOpen(false);
+                                  }}
+                                >
+                                  <Check
+                                    className={cn(
+                                      "mr-2 h-4 w-4",
+                                      !expenseJobOrderId ? "opacity-100" : "opacity-0"
+                                    )}
+                                  />
+                                  None (No Job Linked)
+                                </CommandItem>
+                                <Separator className="my-1" />
+                                {jobOrders.map((jo) => (
+                                  <CommandItem
+                                    key={jo.id}
+                                    value={`${jo.jobOrderNumber} ${jo.customerName}`}
+                                    onSelect={() => {
+                                      setExpenseJobOrderId(jo.id);
+                                      setJobOrderPopoverOpen(false);
+                                    }}
+                                  >
+                                    <Check
+                                      className={cn(
+                                        "mr-2 h-4 w-4",
+                                        expenseJobOrderId === jo.id ? "opacity-100" : "opacity-0"
+                                      )}
+                                    />
+                                    #{jo.jobOrderNumber} - {jo.customerName}
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )}
 
                 {expenseRequestAssociation !== "FROM_STOCK" && (
                   <>
@@ -5575,16 +5740,18 @@ export function AccountantWorkflowDesk() {
                     <Label className="text-xs font-semibold text-muted-foreground">
                       Automated One-Man Squad Postings:
                     </Label>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="exp-post-ledger"
-                        checked={expensePostToLedger}
-                        onCheckedChange={(c) => setExpensePostToLedger(!!c)}
-                      />
-                      <label htmlFor="exp-post-ledger" className="text-xs cursor-pointer">
-                        Auto-post to General Journal Ledger (Operating Expense)
-                      </label>
-                    </div>
+                    {expenseRequestAssociation === "GENERAL_EXPENSE" && !expenseJobOrderId && (
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="exp-post-ledger"
+                          checked={expensePostToLedger}
+                          onCheckedChange={(c) => setExpensePostToLedger(!!c)}
+                        />
+                        <label htmlFor="exp-post-ledger" className="text-xs cursor-pointer">
+                          Auto-post to General Journal Ledger (Operating Expense)
+                        </label>
+                      </div>
+                    )}
                     <div className="flex items-center space-x-2">
                       <Checkbox
                         id="exp-post-ops"
