@@ -159,7 +159,7 @@ export const getColumns = ({
     id: "actions",
     cell: ({ row }) => {
       const request = row.original
-      const isPrivilegedUser = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator';
+      const isPrivilegedUser = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Accountant';
 
       return (
         <DropdownMenu>

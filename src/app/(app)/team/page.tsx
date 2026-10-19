@@ -534,21 +534,19 @@ export default function TeamPage() {
   };
 
   const handleApplyRolePreset = (presetName: string) => {
-    if (presetName === "ALL" || presetName === "Owner" || presetName === "Administrator") {
+    if (presetName === "ALL" || presetName === "Owner" || presetName === "Administrator" || presetName === "Accountant") {
       setSelectedRolePages(APP_PAGE_DEFINITIONS.map(p => p.href));
       setSelectedRoleCanViewAmounts(true);
       setSelectedRolePermissions(ALL_ACTION_PERMISSIONS.map(p => p.id));
-      toast({ title: `${presetName === "ALL" ? "All Pages & Permissions" : presetName} Preset Applied`, description: "Granted all pages and action permissions with full valuation visibility." });
+      toast({ 
+        title: `${presetName === "ALL" ? "All Pages & Permissions" : presetName} Preset Applied`, 
+        description: `Granted full executive privileges across all 24 pages and all action permissions with complete financial visibility.` 
+      });
     } else if (presetName === "CLEAR") {
       setSelectedRolePages([]);
       setSelectedRoleCanViewAmounts(false);
       setSelectedRolePermissions([]);
       toast({ title: "Cleared", description: "All specialized pages and action permissions removed." });
-    } else if (presetName === "Accountant") {
-      setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Accountant"] || [])]);
-      setSelectedRoleCanViewAmounts(true);
-      setSelectedRolePermissions([...(DEFAULT_ROLE_PERMISSIONS["Accountant"] || [])]);
-      toast({ title: "Accountant Preset Applied", description: "Loaded financial statements, ledgers, accounts, and requisitions. Amounts and values are visible." });
     } else if (presetName === "Storekeeper") {
       setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Storekeeper"] || [])]);
       setSelectedRoleCanViewAmounts(false);
@@ -690,13 +688,27 @@ export default function TeamPage() {
     toast({ title: "Export Complete", description: `Team list has been downloaded.` });
   };
 
-  // Helper to render role badge with distinctive Storekeeper styling
+  // Helper to render role badge with distinctive styling
   const renderRoleBadge = (roleName: string) => {
     switch (roleName) {
       case "Owner":
         return <Badge variant="destructive" className="font-semibold">Owner</Badge>;
       case "Administrator":
         return <Badge variant="default" className="font-semibold">Administrator</Badge>;
+      case "Accountant":
+        return (
+          <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold inline-flex items-center gap-1.5 shadow-sm">
+            <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
+            Accountant
+          </Badge>
+        );
+      case "Workshop Manager":
+        return (
+          <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 font-semibold inline-flex items-center gap-1.5 shadow-sm">
+            <Wrench className="h-3.5 w-3.5 text-blue-600" />
+            Workshop Manager
+          </Badge>
+        );
       case "Manager":
         return <Badge variant="secondary" className="font-semibold">Manager</Badge>;
       case "Storekeeper":
@@ -704,6 +716,12 @@ export default function TeamPage() {
           <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 font-semibold inline-flex items-center gap-1.5 shadow-sm">
             <Warehouse className="h-3.5 w-3.5 text-amber-600" />
             Storekeeper
+          </Badge>
+        );
+      case "Staff":
+        return (
+          <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-300 font-semibold">
+            Staff
           </Badge>
         );
       default:

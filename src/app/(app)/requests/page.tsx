@@ -183,7 +183,7 @@ export default function RequestsPage() {
 
   const isAdmin = useMemo(() => {
     if (!loggedInUser) return false;
-    const adminRoles = ['Owner', 'Administrator'];
+    const adminRoles = ['Owner', 'Administrator', 'Accountant'];
     return (
       adminRoles.includes(loggedInUser.department) ||
       loggedInUser.department?.toLowerCase().includes('admin') ||

@@ -538,6 +538,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             (t.assignedToIds && t.assignedToIds.includes(loggedInUser.id)) ||
             loggedInUser.department === 'Owner' || 
             loggedInUser.department === 'Administrator' ||
+            loggedInUser.department === 'Accountant' ||
             loggedInUser.isSuperAdmin
         )).length;
         setTasksNotificationCount(pendingTasksCount);

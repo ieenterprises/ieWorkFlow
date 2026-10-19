@@ -11,8 +11,10 @@ export function isUserAdmin(user: Partial<User> | null | undefined): boolean {
   const dept = (user.department || "").toLowerCase();
   return (
     dept === "administrator" ||
+    dept === "accountant" ||
     dept === "owner" ||
     dept.includes("admin") ||
+    dept.includes("account") ||
     dept.includes("owner")
   );
 }
