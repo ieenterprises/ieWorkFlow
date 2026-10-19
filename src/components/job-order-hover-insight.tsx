@@ -20,6 +20,10 @@ import {
   CreditCard,
   Building2,
   Info,
+  Paperclip,
+  Share2,
+  PackageCheck,
+  FileSignature,
 } from "lucide-react";
 import type { JobOrder } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -40,9 +44,18 @@ export function JobOrderHoverInsight({
   align = "start",
   className,
 }: JobOrderHoverInsightProps) {
-  // 1. Analyze Job Order Lifecycle fulfillment states
+  // Analyze complete Job Order lifecycle & fulfillment steps
   const analysis = useMemo(() => {
-    // A. Proforma Invoice
+    // 1. Price Quotation (Quote)
+    const hasQuote = Boolean(
+      jobOrder.type === "Quote" ||
+      (jobOrder.generatedHistory &&
+        jobOrder.generatedHistory.some(h => h.type === "Quote")) ||
+      (jobOrder as any).quoteGeneratedAt
+    );
+    const quoteRecord = jobOrder.generatedHistory?.find(h => h.type === "Quote");
+
+    // 2. Proforma Invoice
     const hasProforma = Boolean(
       (jobOrder.generatedHistory &&
         jobOrder.generatedHistory.some(h => h.type === "Proforma Invoice")) ||
@@ -53,14 +66,14 @@ export function JobOrderHoverInsight({
       h => h.type === "Proforma Invoice"
     );
 
-    // B. Purchase Order (PO) from Client
+    // 3. Purchase Order (PO) from Client
     const hasPo = Boolean(
       (jobOrder.poNumber && jobOrder.poNumber.trim().length > 0) ||
       (jobOrder.poDocuments && jobOrder.poDocuments.length > 0)
     );
     const poNum = jobOrder.poNumber || (jobOrder.poDocuments?.[0]?.name ? "Document Attached" : null);
 
-    // C. Workshop Progression (Has it reached workshop?)
+    // 4. Workshop Progression (Has it reached workshop?)
     const reachedWorkshop = Boolean(
       jobOrder.status === "In Progress" ||
       jobOrder.status === "Completed" ||
@@ -74,16 +87,35 @@ export function JobOrderHoverInsight({
         ))
     );
 
-    // D. Waybill / Delivery Generation
-    const hasWaybill = Boolean(
-      (jobOrder.movements && jobOrder.movements.length > 0) ||
+    // 5. Waybill (A): Third-Party / Partner Waybill (Subcontractor / External Processing)
+    const partnerMovements = (jobOrder.movements || []).filter(m => m.type === "Partner");
+    const hasPartnerWaybill = Boolean(
+      partnerMovements.length > 0 ||
+      (jobOrder.generatedHistory &&
+        jobOrder.generatedHistory.some(h => h.type === "Waybill" && h.recipientType === "Partner"))
+    );
+    const latestPartnerMovement = partnerMovements[partnerMovements.length - 1];
+
+    // 6. Waybill (B): Customer Delivery Waybill (Final Client Dispatch)
+    const customerMovements = (jobOrder.movements || []).filter(
+      m => m.type === "Customer" || (!m.type && Boolean(m.recipientName))
+    );
+    const hasCustomerWaybill = Boolean(
+      customerMovements.length > 0 ||
       (jobOrder.items && jobOrder.items.some(item => item.waybilled)) ||
       (jobOrder.generatedHistory &&
-        jobOrder.generatedHistory.some(h => h.type === "Waybill"))
+        jobOrder.generatedHistory.some(
+          h => h.type === "Waybill" && (h.recipientType === "Customer" || !h.recipientType)
+        ))
     );
-    const waybillMovement = jobOrder.movements?.[jobOrder.movements.length - 1];
+    const latestCustomerMovement = customerMovements[customerMovements.length - 1];
 
-    // E. Final Commercial / Tax Invoice
+    // 7. Document Uploads (Drawings, Photos, Certificates, Delivery Slips)
+    const totalDocs =
+      (jobOrder.requestDocuments?.length || 0) + (jobOrder.poDocuments?.length || 0);
+    const hasDocuments = totalDocs > 0;
+
+    // 8. Final Commercial / Tax Invoice
     const hasFinalInvoice = Boolean(
       jobOrder.status === "Billed" ||
       (jobOrder.generatedHistory &&
@@ -94,35 +126,61 @@ export function JobOrderHoverInsight({
       h => h.type === "Invoice"
     );
 
-    // F. Payment Status
+    // 9. Payment Status
     const isPaid = jobOrder.paymentStatus === "Fully Paid";
     const isPartiallyPaid = jobOrder.paymentStatus === "Partially Paid";
 
-    // Checklist array
+    // Itemized Checklist
     const steps = [
+      {
+        id: "quote",
+        title: "Price Quotation (Quote)",
+        done: hasQuote,
+        icon: FileText,
+        detail: hasQuote
+          ? quoteRecord?.date
+            ? `Quoted on ${format(new Date(quoteRecord.date), "MMM d, yyyy")}`
+            : "Quote Generated"
+          : "Quote not generated (or direct order)",
+        urgency: "neutral",
+        optional: false,
+      },
       {
         id: "proforma",
         title: "Proforma Invoice",
         done: hasProforma,
-        icon: FileText,
+        icon: FileSignature,
         detail: hasProforma
           ? proformaRecord?.date
             ? `Issued on ${format(new Date(proformaRecord.date), "MMM d, yyyy")}`
             : "Proforma Invoice Generated"
           : "Not Generated yet",
         urgency: "neutral",
+        optional: false,
       },
       {
         id: "po",
         title: "Client Purchase Order (PO)",
         done: hasPo,
         icon: FileCheck,
-        detail: hasPo ? `PO: ${poNum}` : "Missing Client PO (Required)",
+        detail: hasPo ? `PO: ${poNum}` : "Missing Client PO (Required before delivery)",
         urgency: !hasPo ? "high" : "neutral",
+        optional: false,
+      },
+      {
+        id: "documents",
+        title: "Uploaded Documents & Files",
+        done: hasDocuments,
+        icon: Paperclip,
+        detail: hasDocuments
+          ? `${totalDocs} document(s) uploaded (PO/drawings/slips)`
+          : "No documents attached to job",
+        urgency: "neutral",
+        optional: false,
       },
       {
         id: "workshop",
-        title: "Workshop Reception",
+        title: "Workshop Reception & Work",
         done: reachedWorkshop,
         icon: Wrench,
         detail: reachedWorkshop
@@ -131,16 +189,29 @@ export function JobOrderHoverInsight({
             : "In Workshop / Stages in progress"
           : "Has NOT reached workshop (Intake only)",
         urgency: !reachedWorkshop ? "medium" : "neutral",
+        optional: false,
       },
       {
-        id: "waybill",
-        title: "Delivery Waybill",
-        done: hasWaybill,
-        icon: Truck,
-        detail: hasWaybill
-          ? `Dispatched / Waybill confirmed${waybillMovement?.recipientName ? ` to ${waybillMovement.recipientName}` : ""}`
-          : "Waybill Not Generated (Delivery pending)",
+        id: "partner-waybill",
+        title: "Third-Party / Partner Waybill",
+        done: hasPartnerWaybill,
+        icon: Share2,
+        detail: hasPartnerWaybill
+          ? `Dispatched to partner: ${latestPartnerMovement?.recipientName || "Third Party"}`
+          : "No Partner Waybill (Handled in-house)",
         urgency: "neutral",
+        optional: true,
+      },
+      {
+        id: "customer-waybill",
+        title: "Customer Delivery Waybill",
+        done: hasCustomerWaybill,
+        icon: Truck,
+        detail: hasCustomerWaybill
+          ? `Delivered to client: ${latestCustomerMovement?.recipientName || jobOrder.customerName}`
+          : "Customer Delivery Waybill Not Generated",
+        urgency: "neutral",
+        optional: false,
       },
       {
         id: "invoice",
@@ -151,10 +222,11 @@ export function JobOrderHoverInsight({
           ? invoiceRecord?.date
             ? `Billed on ${format(new Date(invoiceRecord.date), "MMM d, yyyy")}`
             : "Final Invoice Sent & Billed"
-          : hasWaybill
-          ? "CRITICAL: Delivered but Invoice NOT sent!"
-          : "Invoice Not Issued (Pending delivery/billing)",
-        urgency: hasWaybill && !hasFinalInvoice ? "critical" : "neutral",
+          : hasCustomerWaybill
+          ? "CRITICAL: Delivered to client but Final Invoice NOT sent!"
+          : "Final Invoice Not Issued (Pending delivery)",
+        urgency: hasCustomerWaybill && !hasFinalInvoice ? "critical" : "neutral",
+        optional: false,
       },
       {
         id: "payment",
@@ -167,6 +239,7 @@ export function JobOrderHoverInsight({
           ? "Partially Paid"
           : "Payment Pending / Unpaid",
         urgency: "neutral",
+        optional: false,
       },
     ];
 
@@ -175,28 +248,35 @@ export function JobOrderHoverInsight({
     // Critical Alerts
     const alerts: { text: string; level: "critical" | "warning" | "info" }[] = [];
 
-    if (hasWaybill && !hasFinalInvoice) {
+    if (hasCustomerWaybill && !hasFinalInvoice) {
       alerts.push({
-        text: "Job delivered via Waybill but Final Commercial Invoice has not been sent!",
+        text: "Delivered to customer via Waybill, but Final Commercial Invoice has not been sent!",
         level: "critical",
       });
     }
 
-    if (hasWaybill && !hasPo) {
+    if (hasCustomerWaybill && !hasPo) {
       alerts.push({
-        text: "Delivered to client without an uploaded client Purchase Order (PO)!",
+        text: "Goods were delivered to client without an uploaded client Purchase Order (PO)!",
         level: "critical",
       });
     } else if (!hasPo) {
       alerts.push({
-        text: "Client PO has not been uploaded. Request PO from client before delivery.",
+        text: "Client PO has not been uploaded. Upload client PO before confirming customer waybill.",
         level: "warning",
+      });
+    }
+
+    if (hasProforma && !hasPo) {
+      alerts.push({
+        text: "Proforma Invoice has been sent. Awaiting client to send their official PO.",
+        level: "info",
       });
     }
 
     if (!reachedWorkshop && jobOrder.status === "Not Started") {
       alerts.push({
-        text: "Job has not gotten to the workshop yet.",
+        text: "Job has not gotten to the workshop yet (requires workshop dispatch).",
         level: "info",
       });
     }
@@ -206,7 +286,7 @@ export function JobOrderHoverInsight({
       completedCount,
       totalSteps: steps.length,
       alerts,
-      isFullyFulfilled: completedCount === steps.length,
+      isFullyFulfilled: completedCount >= steps.length - 1, // partner waybill is optional
     };
   }, [jobOrder]);
 
@@ -218,7 +298,7 @@ export function JobOrderHoverInsight({
       <HoverCardContent
         side={side}
         align={align}
-        className="w-[360px] p-0 shadow-2xl border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden z-50 bg-popover"
+        className="w-[390px] p-0 shadow-2xl border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden z-50 bg-popover"
       >
         {/* Header */}
         <div className="p-3.5 bg-muted/40 border-b space-y-1.5">
@@ -240,7 +320,7 @@ export function JobOrderHoverInsight({
                   : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300"
               )}
             >
-              {analysis.completedCount}/{analysis.totalSteps} Fulfilled
+              {analysis.completedCount}/{analysis.totalSteps} Completed
             </Badge>
           </div>
 
@@ -256,7 +336,7 @@ export function JobOrderHoverInsight({
           </div>
         </div>
 
-        {/* Alerts Banner (if any urgent warnings) */}
+        {/* Alerts Banner */}
         {analysis.alerts.length > 0 && (
           <div className="p-2.5 bg-amber-50/90 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/60 space-y-1.5">
             {analysis.alerts.map((alert, idx) => (
@@ -283,10 +363,10 @@ export function JobOrderHoverInsight({
         )}
 
         {/* Interactive Fulfillment Checklist */}
-        <div className="p-3 space-y-2">
+        <div className="p-3 space-y-2 max-h-[360px] overflow-y-auto">
           <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
-            <span>Fulfillment Checklist</span>
-            <span className="text-[10px] font-mono lowercase">hover guide</span>
+            <span>Transaction & Production Flow</span>
+            <span className="text-[10px] font-mono lowercase text-primary">live guide</span>
           </div>
 
           <div className="space-y-1.5">
@@ -329,6 +409,9 @@ export function JobOrderHoverInsight({
                         >
                           {step.title}
                         </span>
+                        {step.optional && (
+                          <span className="text-[10px] text-muted-foreground">(Optional)</span>
+                        )}
                       </div>
                       <p
                         className={cn(
@@ -378,8 +461,8 @@ export function JobOrderHoverInsight({
 
         {/* Footer info & prompt */}
         <div className="p-2.5 bg-muted/30 border-t flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>Click to open and manage this job</span>
-          <span className="font-semibold text-primary">View Details →</span>
+          <span>Click to open full job details</span>
+          <span className="font-semibold text-primary">Open Job Order →</span>
         </div>
       </HoverCardContent>
     </HoverCard>

@@ -19,6 +19,7 @@ import {
   Briefcase,
   CreditCard,
   Info,
+  Paperclip,
 } from "lucide-react";
 import type { Request } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -126,6 +127,16 @@ export function RequestHoverInsight({
         detail: isInspected
           ? "Usage audited and reconciled"
           : "Usage inspection pending in audit module",
+        urgency: "neutral",
+      },
+      {
+        id: "documents",
+        title: "Attached Supporting Documents",
+        done: (request.requestDocuments?.length || 0) > 0,
+        icon: Paperclip,
+        detail: (request.requestDocuments?.length || 0) > 0
+          ? `${request.requestDocuments?.length} document(s) uploaded (receipts/quotes/slips)`
+          : "No supporting documents attached",
         urgency: "neutral",
       },
       {
