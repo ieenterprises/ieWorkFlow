@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -93,6 +93,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     movements: [],
     generatedHistory: [],
     poNumber: '',
+    poDocuments: [],
     contactPerson: '',
 };
 
@@ -161,6 +162,8 @@ export default function JobOrdersPage() {
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
+    const poFileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploadingPo, setIsUploadingPo] = useState(false);
     
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     
@@ -656,7 +659,8 @@ export default function JobOrdersPage() {
             rentalEndDate: job.rentalEndDate ? job.rentalEndDate.split('T')[0] : (job.deadline ? job.deadline.split('T')[0] : todayStr),
             rentalRatePerDay: job.rentalRatePerDay || (job.items && job.items[0]?.price) || 0,
             rentalCharges: job.rentalCharges || [],
-            requestDocuments: job.requestDocuments || []
+            requestDocuments: job.requestDocuments || [],
+            poDocuments: job.poDocuments || []
         } : {
             ...EMPTY_JOB_ORDER,
             jobOrderNumber: generateNewJobNumber(),
@@ -666,7 +670,8 @@ export default function JobOrdersPage() {
             rentalEndDate: todayStr,
             rentalRatePerDay: 0,
             rentalCharges: [],
-            requestDocuments: []
+            requestDocuments: [],
+            poDocuments: []
         });
         setIsJobOrderDialogOpen(true);
     };
@@ -899,6 +904,7 @@ export default function JobOrdersPage() {
             movements: editingJobOrder.movements || [],
             generatedHistory: editingJobOrder.generatedHistory || [],
             poNumber: editingJobOrder.poNumber || '',
+            poDocuments: editingJobOrder.poDocuments || [],
             contactPerson: editingJobOrder.contactPerson || '',
         };
 
@@ -1392,6 +1398,90 @@ export default function JobOrdersPage() {
         } catch (error: any) {
             console.error("Application error:", error);
             toast({ title: "Error Unlinking Document", description: error.message, variant: "destructive" });
+        }
+    };
+
+    const handleUploadPoDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+        const job = targetJobOrder || selectedJobOrder;
+        if (!job || !loggedInUser?.businessId) return;
+        const files = event.target.files;
+        if (!files || files.length === 0) return;
+
+        setIsUploadingPo(true);
+        const folder = `purchase_orders/${job.jobOrderNumber}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({
+                    path: `${folder}/${file.name}`,
+                    name: file.name,
+                    isPrivate: false,
+                    source: 'upload',
+                });
+            }
+
+            const updatedPoDocs = [...(job.poDocuments || []), ...uploaded];
+            await updateDoc(doc(db, 'job_orders', job.id), {
+                poDocuments: updatedPoDocs,
+            });
+
+            const updatedJob = { ...job, poDocuments: updatedPoDocs };
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+            setWaybillJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+
+            toast({
+                title: "Customer PO Uploaded",
+                description: `${files.length} PO document(s) uploaded. Customer delivery waybill is now unlocked.`,
+            });
+        } catch (err: any) {
+            console.error("PO upload error:", err);
+            toast({
+                title: "PO Upload Failed",
+                description: err.message,
+                variant: "destructive",
+            });
+        } finally {
+            setIsUploadingPo(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleDeletePoDocument = async (docPath: string, targetJobOrder?: JobOrder | null) => {
+        const job = targetJobOrder || selectedJobOrder;
+        if (!job || !loggedInUser?.businessId) return;
+
+        try {
+            try {
+                await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size: 0, updated: '', timeCreated: '' } }, '');
+            } catch (storageErr) {
+                console.warn("Storage deletion warning:", storageErr);
+            }
+
+            const updatedPoDocs = (job.poDocuments || []).filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+            await updateDoc(doc(db, 'job_orders', job.id), {
+                poDocuments: updatedPoDocs,
+            });
+
+            const updatedJob = { ...job, poDocuments: updatedPoDocs };
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+            setWaybillJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+
+            toast({
+                title: "PO Document Removed",
+                description: "Customer PO document has been removed.",
+            });
+        } catch (error: any) {
+            console.error("Error deleting PO document:", error);
+            toast({
+                title: "Error Removing PO Document",
+                description: error.message,
+                variant: "destructive",
+            });
         }
     };
 
@@ -2092,6 +2182,18 @@ export default function JobOrdersPage() {
         if (waybillRecipientType === 'Partner' && (!waybillPartnerName || !waybillPartnerAddress)) {
             toast({ title: "Partner Details Required", description: "Please enter the partner's name and address.", variant: "destructive" });
             return;
+        }
+
+        if (waybillRecipientType === 'Customer') {
+            const hasPo = Boolean(waybillJobOrder.poDocuments && waybillJobOrder.poDocuments.length > 0);
+            if (!hasPo) {
+                toast({
+                    title: "Customer PO Required",
+                    description: "You must upload the Customer's Purchase Order (PO) document before generating a delivery waybill for this customer.",
+                    variant: "destructive"
+                });
+                return;
+            }
         }
 
         setActiveHistoryRecord(null);
@@ -3159,38 +3261,136 @@ export default function JobOrdersPage() {
 
                                     {jobComplaints.length > 0 && (
                                         <>
-                                        <Separator className="my-6" />
-                                        <div>
-                                            <h3 className="text-lg font-semibold mb-4 text-destructive">Callback & Complaint History</h3>
-                                            <div className="space-y-4">
-                                                {jobComplaints.map(complaint => (
-                                                    <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
-                                                        <CardHeader className="pb-2 flex-row justify-between items-start">
-                                                            <div>
-                                                                <CardTitle className="text-base flex justify-between">
-                                                                    <span>{complaint.subject}</span>
-                                                                </CardTitle>
-                                                                <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
-                                                            </div>
-                                                            <div className="flex items-center space-x-2 pt-1">
-                                                                <Checkbox 
-                                                                    id={`complaint-ws-${complaint.id}`}
-                                                                    checked={complaint.status === 'Resolved'}
-                                                                    onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
-                                                                />
-                                                                <Label htmlFor={`complaint-ws-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
-                                                            </div>
-                                                        </CardHeader>
-                                                        <CardContent>
-                                                            <p className="text-sm">{complaint.complaint}</p>
-                                                            <Badge variant={complaint.status === 'Resolved' ? 'default' : 'destructive'} className="mt-2">{complaint.status}</Badge>
-                                                        </CardContent>
-                                                    </Card>
-                                                ))}
+                                            <Separator className="my-6" />
+                                            <div>
+                                                <h3 className="text-lg font-semibold mb-4 text-destructive">Callback & Complaint History</h3>
+                                                <div className="space-y-4">
+                                                    {jobComplaints.map(complaint => (
+                                                        <Card key={complaint.id} className={complaint.status === 'Resolved' ? 'bg-muted/50' : 'bg-destructive/10 border-destructive'}>
+                                                            <CardHeader className="pb-2 flex-row justify-between items-start">
+                                                                <div>
+                                                                    <CardTitle className="text-base flex justify-between">
+                                                                        <span>{complaint.subject}</span>
+                                                                    </CardTitle>
+                                                                    <CardDescription>{format(new Date(complaint.date), 'MMM d, yyyy')}</CardDescription>
+                                                                </div>
+                                                                <div className="flex items-center space-x-2 pt-1">
+                                                                    <Checkbox 
+                                                                        id={`complaint-ws-${complaint.id}`}
+                                                                        checked={complaint.status === 'Resolved'}
+                                                                        onCheckedChange={() => handleToggleComplaintStatus(complaint.id, complaint.status)}
+                                                                    />
+                                                                    <Label htmlFor={`complaint-ws-${complaint.id}`} className="text-sm">Mark as Resolved</Label>
+                                                                </div>
+                                                            </CardHeader>
+                                                            <CardContent>
+                                                                <p className="text-sm">{complaint.complaint}</p>
+                                                                <Badge variant={complaint.status === 'Resolved' ? 'default' : 'destructive'} className="mt-2">{complaint.status}</Badge>
+                                                            </CardContent>
+                                                        </Card>
+                                                    ))}
+                                                </div>
                                             </div>
-                                        </div>
                                         </>
                                     )}
+
+                                    <Separator className="my-6" />
+
+                                    {/* Customer Purchase Order (PO) Section */}
+                                    <div className="border rounded-lg p-4 bg-muted/20 space-y-3">
+                                        <div className="flex items-center justify-between flex-wrap gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <FileCheck className="h-5 w-5 text-sky-600" />
+                                                <h3 className="text-lg font-semibold">Customer Purchase Order (PO)</h3>
+                                                {(selectedJobOrder.poDocuments || []).length > 0 ? (
+                                                    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold flex items-center gap-1 text-xs">
+                                                        <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                                        <span>{(selectedJobOrder.poDocuments || []).length} PO Attached • Customer Waybill Unlocked</span>
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-semibold flex items-center gap-1 text-xs">
+                                                        <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                                                        <span>PO Required for Customer Waybill</span>
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <input 
+                                                    type="file" 
+                                                    ref={poFileInputRef} 
+                                                    className="hidden" 
+                                                    accept=".pdf,image/*,.doc,.docx" 
+                                                    onChange={(e) => handleUploadPoDocument(e)} 
+                                                    multiple 
+                                                />
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-8 text-xs gap-1.5"
+                                                    disabled={isUploadingPo}
+                                                    onClick={() => poFileInputRef.current?.click()}
+                                                    title="Upload Customer Purchase Order (PO) document"
+                                                >
+                                                    {isUploadingPo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-sky-600" />}
+                                                    <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO"}</span>
+                                                </Button>
+                                            </div>
+                                        </div>
+
+                                        {selectedJobOrder.poNumber && (
+                                            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                                                <span>Customer PO Number Reference:</span>
+                                                <span className="font-semibold text-foreground font-mono">{selectedJobOrder.poNumber}</span>
+                                            </div>
+                                        )}
+
+                                        {(selectedJobOrder.poDocuments || []).length > 0 ? (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                                {(selectedJobOrder.poDocuments || []).map((doc, idx) => {
+                                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                    const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `PO Document ${idx + 1}`;
+                                                    return (
+                                                        <div key={docPath} className="flex items-center justify-between p-2.5 border rounded-md bg-background shadow-xs">
+                                                            <div className="flex items-center gap-2 text-sm overflow-hidden min-w-0">
+                                                                <FileCheck className="h-4 w-4 text-sky-600 shrink-0" />
+                                                                <div className="flex flex-col truncate">
+                                                                    <span className="truncate font-medium text-xs" title={fileName}>{fileName}</span>
+                                                                    <span className="text-[10px] text-muted-foreground">PO Document</span>
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-7 px-2 text-xs gap-1"
+                                                                    onClick={() => handlePreviewDocument(doc)}
+                                                                    title="Preview PO Document"
+                                                                >
+                                                                    <Eye className="h-3.5 w-3.5" />
+                                                                    <span>Preview</span>
+                                                                </Button>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                                                    onClick={() => handleDeletePoDocument(docPath)}
+                                                                    title="Delete PO Document"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            <div className="border border-dashed rounded-md p-4 text-center bg-background/50">
+                                                <p className="text-xs text-muted-foreground">
+                                                    No customer PO document uploaded yet. Upload the customer's official Purchase Order to authorize goods delivery and waybill generation.
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
 
                                     <Separator className="my-6" />
 
@@ -4536,6 +4736,10 @@ export default function JobOrdersPage() {
 
                             {waybillRecipientType === 'Partner' ? (
                                 <div className="grid gap-4 p-4 border rounded-md bg-muted/30">
+                                    <div className="flex items-start gap-2 p-2.5 bg-blue-50/80 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 rounded text-xs text-blue-900 dark:text-blue-300">
+                                        <Info className="h-4 w-4 shrink-0 mt-0.5 text-blue-600" />
+                                        <span>Third-party partner movement (e.g. outsourcing, partner calibration/machining). A customer PO is <strong>not required</strong> for partner movement.</span>
+                                    </div>
                                     <div className="space-y-2">
                                         <Label>Partner Name</Label>
                                         <Input value={waybillPartnerName} onChange={e => setWaybillPartnerName(e.target.value)} placeholder="e.g., Specialized Machining Ltd" />
@@ -4546,9 +4750,58 @@ export default function JobOrdersPage() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="p-4 border rounded-md bg-muted/30 text-sm">
-                                    <p><span className="font-semibold">Recipient:</span> {waybillJobOrder?.customerName}</p>
-                                    <p className="text-muted-foreground mt-1"><MapPin className="h-3 w-3 inline mr-1" />{waybillJobOrder?.customerAddress || 'Address not set'}</p>
+                                <div className="p-4 border rounded-md bg-muted/30 text-sm space-y-3">
+                                    <div>
+                                        <p><span className="font-semibold">Recipient:</span> {waybillJobOrder?.customerName}</p>
+                                        <p className="text-muted-foreground mt-1"><MapPin className="h-3 w-3 inline mr-1" />{waybillJobOrder?.customerAddress || 'Address not set'}</p>
+                                    </div>
+
+                                    {/* PO verification banner */}
+                                    {Boolean(waybillJobOrder?.poDocuments && waybillJobOrder.poDocuments.length > 0) ? (
+                                        <div className="flex items-start gap-2.5 p-3 bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800 rounded-md text-xs text-emerald-900 dark:text-emerald-200">
+                                            <CheckCircle className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                                            <div className="flex-1">
+                                                <div className="font-semibold">Customer PO Verified • Ready to Waybill</div>
+                                                <div className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                                                    {waybillJobOrder?.poDocuments?.length} Customer PO document(s) on file. Waybill generation is unlocked for goods delivery.
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="p-3 bg-amber-50/90 border border-amber-300 dark:bg-amber-950/40 dark:border-amber-800 rounded-md text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                                            <div className="flex items-start gap-2">
+                                                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                                                <div className="flex-1">
+                                                    <div className="font-semibold">Customer Purchase Order (PO) Required</div>
+                                                    <div className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                                                        To generate a delivery waybill for the original customer, an authorized Customer PO must be uploaded first. Waybill generation is blocked until a PO is uploaded.
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="pt-1 flex items-center gap-2">
+                                                <input 
+                                                    type="file" 
+                                                    id="waybill-po-upload" 
+                                                    className="hidden" 
+                                                    accept=".pdf,image/*,.doc,.docx" 
+                                                    onChange={(e) => handleUploadPoDocument(e, waybillJobOrder)} 
+                                                    multiple 
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="default"
+                                                    className="h-7 text-xs gap-1.5 bg-amber-700 hover:bg-amber-800 text-white"
+                                                    disabled={isUploadingPo}
+                                                    onClick={() => document.getElementById('waybill-po-upload')?.click()}
+                                                >
+                                                    {isUploadingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+                                                    <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO Now"}</span>
+                                                </Button>
+                                                <span className="text-[11px] text-muted-foreground">Uploading unlocks Confirm Movement</span>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                             
@@ -4588,7 +4841,13 @@ export default function JobOrdersPage() {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsWaybillDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleConfirmWaybillGeneration}>Confirm Movement & Print</Button>
+                        <Button 
+                            onClick={handleConfirmWaybillGeneration}
+                            disabled={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0)}
+                            title={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0) ? "Upload Customer PO before confirming movement" : undefined}
+                        >
+                            Confirm Movement & Print
+                        </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

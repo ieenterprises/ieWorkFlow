@@ -322,6 +322,7 @@ export type JobOrder = {
     movements?: JobMovement[];
     generatedHistory?: GeneratedDocumentRecord[];
     poNumber?: string;
+    poDocuments?: DocumentReference[];
     contactPerson?: string;
     description?: string;
     isMerged?: boolean;
