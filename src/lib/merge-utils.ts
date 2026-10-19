@@ -47,19 +47,29 @@ export function canUserViewFinancials(user: Partial<User> | null | undefined, ro
     return true;
   }
 
-  // 4. Default fallback based on department name
-  const dept = (user.department || role?.name || "").toLowerCase();
+  // 4. Explicit check for restricted roles
+  const dept = (user.department || role?.name || "").trim().toLowerCase();
+  if (
+    dept === "staff" ||
+    dept === "storekeeper" ||
+    dept === "workshop manager" ||
+    dept.includes("workshop") ||
+    dept === "waitress" ||
+    dept === "bar man"
+  ) {
+    return false;
+  }
+
+  // 5. Default fallback based on department name
   return (
     dept === "administrator" ||
     dept === "owner" ||
-    dept === "manager" ||
     dept === "accountant" ||
     dept === "cashier" ||
     dept.includes("admin") ||
     dept.includes("owner") ||
     dept.includes("account") ||
-    dept.includes("finance") ||
-    dept.includes("manager")
+    dept.includes("finance")
   );
 }
 

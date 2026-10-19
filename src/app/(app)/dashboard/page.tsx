@@ -160,7 +160,7 @@ export default function DashboardPage() {
 
     const canUpdateUsageUnlimitedly = useMemo(() => {
         if (!loggedInUser) return false;
-        const privilegedRoles = ['Owner', 'Administrator', 'Manager'];
+        const privilegedRoles = ['Owner', 'Administrator', 'Manager', 'Workshop Manager'];
         return privilegedRoles.includes(loggedInUser.department);
     }, [loggedInUser]);
 

@@ -722,7 +722,7 @@ export type Department = {
   canViewAmounts?: boolean;
 };
 
-export type UserDepartment = "Owner" | "Administrator" | "Manager" | "Staff" | "Storekeeper" | string;
+export type UserDepartment = "Owner" | "Administrator" | "Accountant" | "Storekeeper" | "Workshop Manager" | "Staff" | "Manager" | string;
 
 export type VoidedLog = {
   id: string;

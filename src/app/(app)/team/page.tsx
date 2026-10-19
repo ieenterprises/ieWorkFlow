@@ -45,6 +45,9 @@ import {
   Sparkles,
   ChevronDown,
   ChevronUp,
+  RefreshCw,
+  Wrench,
+  Loader2,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -87,6 +90,7 @@ import {
   APP_PAGE_DEFINITIONS,
   DEFAULT_ROLE_PAGES,
   DEFAULT_ROLE_PERMISSIONS,
+  DEFAULT_BUSINESS_ROLES,
   getRolePageDefault,
   getRoleCanViewAmountsDefault,
   isPageAllowedForUser,
@@ -108,7 +112,7 @@ import { updateUserPassword, updateUserEmail, deleteUserAuth } from './actions';
 const EMPTY_USER: Partial<User> = {
   name: "",
   email: "",
-  department: "Manager",
+  department: "Staff",
   password: "",
   avatar_url: "https://placehold.co/100x100.png",
   permissions: [],
@@ -182,21 +186,75 @@ export default function TeamPage() {
     setLoading(false);
   }, []);
 
-  // Auto-seed Storekeeper role if not already in departments for this business
+  const [isRestoringRoles, setIsRestoringRoles] = useState(false);
+
+  // Auto-seed required default roles (Owner, Administrator, Accountant, Storekeeper, Workshop Manager, Staff) if not present
   useEffect(() => {
     if (!loggedInUser?.businessId || roles.length === 0) return;
-    const hasStorekeeper = roles.some(r => r.name.toLowerCase() === 'storekeeper');
-    if (!hasStorekeeper) {
-      addDoc(collection(db, 'departments'), {
-        name: "Storekeeper",
-        permissions: DEFAULT_ROLE_PERMISSIONS["Storekeeper"] || [],
-        allowedPages: DEFAULT_ROLE_PAGES["Storekeeper"] || [],
-        canViewAmounts: false,
-        businessId: loggedInUser.businessId,
-        created_at: new Date().toISOString()
-      }).catch(err => console.error("Error auto-creating Storekeeper role:", err));
-    }
+    DEFAULT_BUSINESS_ROLES.forEach(defaultRole => {
+      const exists = roles.some(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
+      if (!exists) {
+        addDoc(collection(db, 'departments'), {
+          name: defaultRole.name,
+          permissions: defaultRole.permissions,
+          allowedPages: defaultRole.allowedPages,
+          canViewAmounts: defaultRole.canViewAmounts,
+          businessId: loggedInUser.businessId,
+          created_at: new Date().toISOString()
+        }).catch(err => console.error(`Error auto-creating ${defaultRole.name} role:`, err));
+      }
+    });
   }, [roles, loggedInUser?.businessId]);
+
+  const handleSyncDefaultRoles = async () => {
+    if (!loggedInUser?.businessId) return;
+    if (!canManageRoles) {
+      toast({ title: "Permission Denied", description: "You do not have permission to configure roles.", variant: "destructive" });
+      return;
+    }
+    setIsRestoringRoles(true);
+    try {
+      const batch = writeBatch(db);
+      let createdCount = 0;
+      let updatedCount = 0;
+
+      for (const defaultRole of DEFAULT_BUSINESS_ROLES) {
+        const existingRole = roles.find(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
+        if (existingRole?.id) {
+          if (!existingRole.allowedPages || existingRole.allowedPages.length === 0 || !existingRole.permissions || existingRole.permissions.length === 0) {
+            batch.update(doc(db, 'departments', existingRole.id), {
+              allowedPages: defaultRole.allowedPages,
+              permissions: defaultRole.permissions,
+              canViewAmounts: defaultRole.canViewAmounts,
+            });
+            updatedCount++;
+          }
+        } else {
+          const newDocRef = doc(collection(db, 'departments'));
+          batch.set(newDocRef, {
+            name: defaultRole.name,
+            permissions: defaultRole.permissions,
+            allowedPages: defaultRole.allowedPages,
+            canViewAmounts: defaultRole.canViewAmounts,
+            businessId: loggedInUser.businessId,
+            created_at: new Date().toISOString(),
+          });
+          createdCount++;
+        }
+      }
+
+      await batch.commit();
+      toast({
+        title: "Default Roles Synchronized",
+        description: `Verified standard roles for this business (${createdCount} added, ${updatedCount} updated).`,
+      });
+    } catch (err: any) {
+      console.error("Error syncing roles:", err);
+      toast({ title: "Sync Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsRestoringRoles(false);
+    }
+  };
 
   const filteredUsers = useMemo(() => {
     if (!userSearchTerm) return users;
@@ -476,31 +534,36 @@ export default function TeamPage() {
   };
 
   const handleApplyRolePreset = (presetName: string) => {
-    if (presetName === "ALL") {
+    if (presetName === "ALL" || presetName === "Owner" || presetName === "Administrator") {
       setSelectedRolePages(APP_PAGE_DEFINITIONS.map(p => p.href));
       setSelectedRoleCanViewAmounts(true);
       setSelectedRolePermissions(ALL_ACTION_PERMISSIONS.map(p => p.id));
-      toast({ title: "All Pages & Permissions Selected", description: "Granted all 24 pages and all action permissions." });
+      toast({ title: `${presetName === "ALL" ? "All Pages & Permissions" : presetName} Preset Applied`, description: "Granted all pages and action permissions with full valuation visibility." });
     } else if (presetName === "CLEAR") {
       setSelectedRolePages([]);
       setSelectedRoleCanViewAmounts(false);
       setSelectedRolePermissions([]);
       toast({ title: "Cleared", description: "All specialized pages and action permissions removed." });
-    } else if (presetName === "Storekeeper") {
-      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Storekeeper"]]);
-      setSelectedRoleCanViewAmounts(false);
-      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Storekeeper"]]);
-      toast({ title: "Storekeeper Preset Applied", description: "Loaded inventory & stock pages and warehouse actions. Amounts restricted (hidden)." });
-    } else if (presetName === "Staff") {
-      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Staff"]]);
-      setSelectedRoleCanViewAmounts(false);
-      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Staff"]]);
-      toast({ title: "Staff Preset Applied", description: "Loaded staff operational pages and actions. Amounts restricted (hidden)." });
-    } else if (presetName === "Manager") {
-      setSelectedRolePages([...DEFAULT_ROLE_PAGES["Manager"]]);
+    } else if (presetName === "Accountant") {
+      setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Accountant"] || [])]);
       setSelectedRoleCanViewAmounts(true);
-      setSelectedRolePermissions([...DEFAULT_ROLE_PERMISSIONS["Manager"]]);
-      toast({ title: "Manager Preset Applied", description: "Loaded manager pages, commercial valuation and operations. Amounts visible." });
+      setSelectedRolePermissions([...(DEFAULT_ROLE_PERMISSIONS["Accountant"] || [])]);
+      toast({ title: "Accountant Preset Applied", description: "Loaded financial statements, ledgers, accounts, and requisitions. Amounts and values are visible." });
+    } else if (presetName === "Storekeeper") {
+      setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Storekeeper"] || [])]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([...(DEFAULT_ROLE_PERMISSIONS["Storekeeper"] || [])]);
+      toast({ title: "Storekeeper Preset Applied", description: "Loaded inventory, warehouse, stock movements, and usage audit. Amounts are restricted (hidden)." });
+    } else if (presetName === "Workshop Manager" || presetName === "Manager") {
+      setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Workshop Manager"] || DEFAULT_ROLE_PAGES["Manager"] || [])]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([...(DEFAULT_ROLE_PERMISSIONS["Workshop Manager"] || DEFAULT_ROLE_PERMISSIONS["Manager"] || [])]);
+      toast({ title: "Workshop Manager Preset Applied", description: "Loaded job orders, workflow stages, certificates, and technical tasks. Amounts restricted by default." });
+    } else if (presetName === "Staff") {
+      setSelectedRolePages([...(DEFAULT_ROLE_PAGES["Staff"] || [])]);
+      setSelectedRoleCanViewAmounts(false);
+      setSelectedRolePermissions([...(DEFAULT_ROLE_PERMISSIONS["Staff"] || [])]);
+      toast({ title: "Staff Preset Applied", description: "Loaded staff operational pages and actions. Amounts and costs are restricted (hidden)." });
     }
   };
 
@@ -877,19 +940,32 @@ export default function TeamPage() {
                 <div>
                   <CardTitle>Roles & Access Controls</CardTitle>
                   <CardDescription>
-                    Define roles (e.g. Storekeeper, Manager, Staff) and configure which pages they can access under Specialized Page Access, whether they can see financial amounts/prices, and their system action permissions.
+                    Configure default business roles (Owner, Administrator, Accountant, Storekeeper, Workshop Manager, Staff). Customize specialized page access, amount/price visibility, and operational permissions.
                   </CardDescription>
                 </div>
-                <Button
-                  onClick={() => handleOpenRoleDialog(null)}
-                  size="sm"
-                  className={cn("self-end", !canManageRoles && "opacity-60 cursor-not-allowed")}
-                  disabled={!canManageRoles}
-                  title="Add Role"
-                >
-                  <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
-                  <span className="hidden lg:inline">Add Role</span>
-                </Button>
+                <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+                  <Button
+                    onClick={handleSyncDefaultRoles}
+                    variant="outline"
+                    size="sm"
+                    disabled={isRestoringRoles || !canManageRoles}
+                    className="gap-1.5"
+                    title="Ensure all 6 standard roles exist with recommended defaults"
+                  >
+                    {isRestoringRoles ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4 text-primary" />}
+                    <span>Sync Default Roles</span>
+                  </Button>
+                  <Button
+                    onClick={() => handleOpenRoleDialog(null)}
+                    size="sm"
+                    className={cn(!canManageRoles && "opacity-60 cursor-not-allowed")}
+                    disabled={!canManageRoles}
+                    title="Add Custom Role"
+                  >
+                    <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" />
+                    <span className="hidden lg:inline">Add Role</span>
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -1088,9 +1164,21 @@ export default function TeamPage() {
                     {roles.map(role => (
                       <SelectItem key={role.id} value={role.name}>
                         <div className="flex items-center gap-2">
-                          <span>{role.name}</span>
+                          <span className="font-medium">{role.name}</span>
+                          {role.name === "Accountant" && (
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">(Finance & Ledgers)</span>
+                          )}
                           {role.name === "Storekeeper" && (
-                            <span className="text-xs text-amber-600 font-medium">(Store & Inventory)</span>
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">(Store & Inventory)</span>
+                          )}
+                          {(role.name === "Workshop Manager" || role.name === "Manager") && (
+                            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-medium">(Shop & WorkFlow)</span>
+                          )}
+                          {role.name === "Staff" && (
+                            <span className="text-[11px] text-muted-foreground font-medium">(Workshop Execution)</span>
+                          )}
+                          {role.name === "Administrator" && (
+                            <span className="text-[11px] text-purple-600 dark:text-purple-400 font-medium">(Full Admin Access)</span>
                           )}
                         </div>
                       </SelectItem>
@@ -1197,10 +1285,28 @@ export default function TeamPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 text-[11px] px-2 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                    className="h-6 text-[11px] px-2 bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    onClick={() => handleApplyRolePreset("Accountant")}
+                  >
+                    <DollarSign className="h-3 w-3 mr-1 text-emerald-600" /> Accountant
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
                     onClick={() => handleApplyRolePreset("Storekeeper")}
                   >
                     <Warehouse className="h-3 w-3 mr-1 text-amber-600" /> Storekeeper
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-[11px] px-2 bg-blue-50 text-blue-800 border-blue-300 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300"
+                    onClick={() => handleApplyRolePreset("Workshop Manager")}
+                  >
+                    <Wrench className="h-3 w-3 mr-1 text-blue-600" /> Workshop Manager
                   </Button>
                   <Button
                     type="button"
@@ -1216,9 +1322,9 @@ export default function TeamPage() {
                     variant="outline"
                     size="sm"
                     className="h-6 text-[11px] px-2"
-                    onClick={() => handleApplyRolePreset("Manager")}
+                    onClick={() => handleApplyRolePreset("Administrator")}
                   >
-                    Manager
+                    Administrator
                   </Button>
                 </div>
 

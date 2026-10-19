@@ -66,7 +66,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 export default function FileManagerPage() {
     const { loggedInUser, loadingUser, users, addReminder, fileManagerTabs, setFileManagerTabs, departments } = useSettings();
-    const isPrivileged = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Manager';
+    const isPrivileged = loggedInUser?.department === 'Owner' || loggedInUser?.department === 'Administrator' || loggedInUser?.department === 'Manager' || loggedInUser?.department === 'Workshop Manager' || loggedInUser?.department === 'Accountant';
     const isStaff = loggedInUser?.department === 'Staff';
 
     const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
@@ -253,7 +253,7 @@ export default function FileManagerPage() {
 
                 // Any custom tab (not 'files') gets the notification logic
                 if (currentTab.id !== 'files' && loggedInUser) {
-                    const managers = users.filter(u => ['Owner', 'Administrator', 'Manager'].includes(u.department));
+                    const managers = users.filter(u => ['Owner', 'Administrator', 'Manager', 'Workshop Manager', 'Accountant'].includes(u.department));
                     for (const m of managers) {
                         await addReminder({
                             assignedTo: m.id,
@@ -524,7 +524,7 @@ export default function FileManagerPage() {
             );
 
             if (currentTab.id !== 'files' && loggedInUser) {
-                const managers = users.filter(u => ['Owner', 'Administrator', 'Manager'].includes(u.department));
+                const managers = users.filter(u => ['Owner', 'Administrator', 'Manager', 'Workshop Manager', 'Accountant'].includes(u.department));
                 for (const m of managers) {
                     await addReminder({
                         assignedTo: m.id,
