@@ -849,7 +849,7 @@ export function getRoleCanViewAmountsDefault(role?: Partial<Department> | null, 
     if (name === "owner" || name === "administrator" || name === "accountant" || name === "cashier") {
         return true;
     }
-    if (name === "staff" || name === "storekeeper" || name === "workshop manager" || name.includes("workshop")) {
+    if (name === "staff" || name === "storekeeper" || name === "workshop manager" || name === "manager" || name.includes("workshop")) {
         return false;
     }
     const roleKey = role?.name || roleName || "";
@@ -867,8 +867,9 @@ export function isPageAllowedForUser(
 ): boolean {
     if (!user) return false;
 
-    // Super admin, business owner, and temporary access users bypass page checks
-    if (user.isSuperAdmin || user.department === "Owner" || user.temp_access_given) {
+    // Super admin, business owner, administrator, and accountant bypass page checks (full executive access)
+    const userDept = (user.department || "").trim().toLowerCase();
+    if (user.isSuperAdmin || userDept === "owner" || userDept === "administrator" || userDept === "accountant" || user.temp_access_given) {
         return true;
     }
 
@@ -899,8 +900,9 @@ export function hasActionPermission(
 ): boolean {
     if (!user) return false;
 
-    // Super admin, business owner, and temporary access users bypass permission checks
-    if (user.isSuperAdmin || user.department === "Owner" || user.temp_access_given) {
+    // Super admin, business owner, administrator, and accountant bypass permission checks (full executive privileges)
+    const userDept = (user.department || "").trim().toLowerCase();
+    if (user.isSuperAdmin || userDept === "owner" || userDept === "administrator" || userDept === "accountant" || user.temp_access_given) {
         return true;
     }
 

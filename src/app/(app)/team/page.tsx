@@ -128,7 +128,7 @@ const EMPTY_ROLE: Partial<Role> = {
 
 const allActionPermissionIds = ALL_ACTION_PERMISSIONS.map(p => p.id);
 
-const systemRoles = ["Owner"];
+const systemRoles = ["Owner", "Administrator", "Accountant"];
 
 export default function TeamPage() {
   const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings } = useSettings();
@@ -188,9 +188,26 @@ export default function TeamPage() {
 
   const [isRestoringRoles, setIsRestoringRoles] = useState(false);
 
-  // Auto-seed required default roles (Owner, Administrator, Accountant, Storekeeper, Workshop Manager, Staff) if not present
+  // Auto-seed and repair default roles (Owner, Administrator, Accountant, Storekeeper, Workshop Manager, Staff)
   useEffect(() => {
-    if (!loggedInUser?.businessId || roles.length === 0) return;
+    if (!loggedInUser?.businessId || roles.length === 0 || isRestoringRoles) return;
+
+    // Check if Accountant, Administrator, Staff, or Manager require synchronization
+    const accountantRole = roles.find(r => r.name.toLowerCase() === "accountant");
+    const managerRole = roles.find(r => r.name.toLowerCase() === "manager");
+    const staffRole = roles.find(r => r.name.toLowerCase() === "staff");
+
+    const needsAutoRepair =
+      (accountantRole && (accountantRole.allowedPages?.length ?? 0) < APP_PAGE_DEFINITIONS.length) ||
+      (managerRole && (managerRole.allowedPages?.length ?? 0) > 14) ||
+      (staffRole && (staffRole.allowedPages?.length ?? 0) > 8);
+
+    if (needsAutoRepair) {
+      handleSyncDefaultRoles();
+      return;
+    }
+
+    // Auto-create any missing standard roles
     DEFAULT_BUSINESS_ROLES.forEach(defaultRole => {
       const exists = roles.some(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
       if (!exists) {
@@ -218,17 +235,17 @@ export default function TeamPage() {
       let createdCount = 0;
       let updatedCount = 0;
 
+      // 1. Synchronize all 6 standard business roles to canonical definitions
       for (const defaultRole of DEFAULT_BUSINESS_ROLES) {
         const existingRole = roles.find(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
         if (existingRole?.id) {
-          if (!existingRole.allowedPages || existingRole.allowedPages.length === 0 || !existingRole.permissions || existingRole.permissions.length === 0) {
-            batch.update(doc(db, 'departments', existingRole.id), {
-              allowedPages: defaultRole.allowedPages,
-              permissions: defaultRole.permissions,
-              canViewAmounts: defaultRole.canViewAmounts,
-            });
-            updatedCount++;
-          }
+          batch.update(doc(db, 'departments', existingRole.id), {
+            name: defaultRole.name,
+            allowedPages: defaultRole.allowedPages,
+            permissions: defaultRole.permissions,
+            canViewAmounts: defaultRole.canViewAmounts,
+          });
+          updatedCount++;
         } else {
           const newDocRef = doc(collection(db, 'departments'));
           batch.set(newDocRef, {
@@ -243,10 +260,37 @@ export default function TeamPage() {
         }
       }
 
+      // 2. Resolve legacy/redundant "Manager" role if present
+      const managerRole = roles.find(r => r.name.toLowerCase() === "manager");
+      if (managerRole?.id) {
+        // Reassign any users with "Manager" to "Workshop Manager"
+        const usersToMigrate = users.filter(u => u.department === "Manager");
+        for (const userToMigrate of usersToMigrate) {
+          if (userToMigrate.id) {
+            batch.update(doc(db, 'users', userToMigrate.id), {
+              department: "Workshop Manager",
+            });
+          }
+        }
+
+        // Delete duplicate Manager document or convert it to Workshop Manager
+        const hasWorkshopManager = roles.some(r => r.name.toLowerCase() === "workshop manager") || createdCount > 0;
+        if (hasWorkshopManager) {
+          batch.delete(doc(db, 'departments', managerRole.id));
+        } else {
+          batch.update(doc(db, 'departments', managerRole.id), {
+            name: "Workshop Manager",
+            allowedPages: DEFAULT_ROLE_PAGES["Workshop Manager"],
+            permissions: DEFAULT_ROLE_PERMISSIONS["Workshop Manager"],
+            canViewAmounts: false,
+          });
+        }
+      }
+
       await batch.commit();
       toast({
         title: "Default Roles Synchronized",
-        description: `Verified standard roles for this business (${createdCount} added, ${updatedCount} updated).`,
+        description: `Owner, Administrator, and Accountant are set with equal executive access (24 pages, all actions). Workshop Manager, Storekeeper, and Staff are set to their respective operational baselines.`,
       });
     } catch (err: any) {
       console.error("Error syncing roles:", err);
@@ -467,32 +511,32 @@ export default function TeamPage() {
     const initialCanViewAmounts = getRoleCanViewAmountsDefault(targetRole, targetRole.name);
     setSelectedRoleCanViewAmounts(initialCanViewAmounts);
 
-    const isTargetOwner = targetRole.name === "Owner";
+    const isTargetExecutive = targetRole.name === "Owner" || targetRole.name === "Administrator" || targetRole.name === "Accountant";
 
-    const defaultPerms = isTargetOwner
+    const defaultPerms = isTargetExecutive
       ? ALL_ACTION_PERMISSIONS.map(p => p.id)
       : (targetRole.name && DEFAULT_ROLE_PERMISSIONS[targetRole.name]
           ? DEFAULT_ROLE_PERMISSIONS[targetRole.name]
           : (Array.isArray(targetRole.permissions) ? targetRole.permissions : (DEFAULT_ROLE_PERMISSIONS["Staff"] || [])));
 
-    const initialPerms = isTargetOwner
+    const initialPerms = isTargetExecutive
       ? ALL_ACTION_PERMISSIONS.map(p => p.id)
       : (Array.isArray(targetRole.permissions)
           ? [...targetRole.permissions]
           : [...defaultPerms]);
 
-    const syncedPerms = initialCanViewAmounts
+    const syncedPerms = (isTargetExecutive || initialCanViewAmounts)
       ? Array.from(new Set([...initialPerms, "CAN_VIEW_AMOUNTS"]))
       : initialPerms.filter(p => p !== "CAN_VIEW_AMOUNTS");
     setSelectedRolePermissions(syncedPerms);
 
-    const defaultPages = isTargetOwner
+    const defaultPages = isTargetExecutive
       ? APP_PAGE_DEFINITIONS.map(p => p.href)
       : (targetRole.name && DEFAULT_ROLE_PAGES[targetRole.name]
           ? DEFAULT_ROLE_PAGES[targetRole.name]
           : DEFAULT_ROLE_PAGES["Staff"] || []);
 
-    const initialPages = isTargetOwner
+    const initialPages = isTargetExecutive
       ? APP_PAGE_DEFINITIONS.map(p => p.href)
       : (Array.isArray(targetRole.allowedPages)
           ? [...targetRole.allowedPages]
@@ -1013,30 +1057,38 @@ export default function TeamPage() {
                   <TableBody>
                     {filteredRoles.length > 0 ? (
                       filteredRoles.map((role) => {
-                        const isOwnerRole = role.name === "Owner";
+                        const isExecutiveRole = role.name === "Owner" || role.name === "Administrator" || role.name === "Accountant";
+                        const isLegacyManager = role.name === "Manager";
 
-                        const pageCount = isOwnerRole
+                        const pageCount = isExecutiveRole
                           ? APP_PAGE_DEFINITIONS.length
-                          : (Array.isArray(role.allowedPages)
-                              ? role.allowedPages.length
-                              : (DEFAULT_ROLE_PAGES[role.name]?.length ?? DEFAULT_ROLE_PAGES["Staff"]?.length ?? 0));
-                        const canViewAmounts = isOwnerRole
+                          : isLegacyManager
+                            ? (DEFAULT_ROLE_PAGES["Workshop Manager"]?.length ?? 14)
+                            : (Array.isArray(role.allowedPages)
+                                ? role.allowedPages.length
+                                : (DEFAULT_ROLE_PAGES[role.name]?.length ?? DEFAULT_ROLE_PAGES["Staff"]?.length ?? 8));
+
+                        const canViewAmounts = isExecutiveRole
                           ? true
-                          : (role.canViewAmounts !== undefined
-                              ? Boolean(role.canViewAmounts)
-                              : getRoleCanViewAmountsDefault(role, role.name));
+                          : isLegacyManager
+                            ? false
+                            : (role.canViewAmounts !== undefined
+                                ? Boolean(role.canViewAmounts)
+                                : getRoleCanViewAmountsDefault(role, role.name));
 
-                        const roleActionPerms = isOwnerRole
+                        const roleActionPerms = isExecutiveRole
                           ? ALL_ACTION_PERMISSIONS.map(p => p.id)
-                          : (Array.isArray(role.permissions)
-                              ? role.permissions
-                              : (DEFAULT_ROLE_PERMISSIONS[role.name] || DEFAULT_ROLE_PERMISSIONS["Staff"] || []));
+                          : isLegacyManager
+                            ? (DEFAULT_ROLE_PERMISSIONS["Workshop Manager"] || [])
+                            : (Array.isArray(role.permissions)
+                                ? role.permissions
+                                : (DEFAULT_ROLE_PERMISSIONS[role.name] || DEFAULT_ROLE_PERMISSIONS["Staff"] || []));
 
-                        const actionPermsCount = isOwnerRole
+                        const actionPermsCount = isExecutiveRole
                           ? ALL_ACTION_PERMISSIONS.length
                           : (roleActionPerms.filter(p => p !== "CAN_VIEW_AMOUNTS").length + (canViewAmounts ? 1 : 0));
 
-                        const totalConfiguredActions = isOwnerRole
+                        const totalConfiguredActions = isExecutiveRole
                           ? (APP_PAGE_DEFINITIONS.length + ALL_ACTION_PERMISSIONS.length)
                           : (pageCount + actionPermsCount);
 
@@ -1050,7 +1102,13 @@ export default function TeamPage() {
                                   {pageCount} / {APP_PAGE_DEFINITIONS.length} pages
                                 </Badge>
                                 <span className="text-xs text-muted-foreground">
-                                  {role.name === "Storekeeper" ? "Inventory & stock focused" : isOwnerRole ? "Full access" : "Role baseline"}
+                                  {role.name === "Storekeeper" 
+                                    ? "Inventory & stock focused" 
+                                    : isExecutiveRole 
+                                      ? "Full executive access" 
+                                      : role.name === "Workshop Manager" || role.name === "Manager"
+                                        ? "Workshop & workflow focused"
+                                        : "Role baseline"}
                                 </span>
                               </div>
                             </TableCell>
