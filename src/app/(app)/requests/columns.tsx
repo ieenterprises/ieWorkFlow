@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, RotateCcw, PlusCircle, MinusCircle } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, RotateCcw, PlusCircle, MinusCircle, Briefcase } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -217,6 +217,28 @@ export const getColumns = ({
         {
             accessorKey: "jobOrderNumber",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
+            cell: ({ row }) => {
+                const req = row.original;
+                const isForStock = req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK' || Boolean((req as any).isPurchaseForStock);
+                const isFromStockDirect = (req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK') && !req.jobOrderNumber;
+                if (isForStock) {
+                    return <Badge variant="outline" className="text-[11px] bg-blue-50 text-blue-700 border-blue-200">Catalog Restock</Badge>;
+                }
+                if (isFromStockDirect) {
+                    return <Badge variant="outline" className="text-[11px] bg-amber-50 text-amber-700 border-amber-200">Internal Store</Badge>;
+                }
+                if (req.jobOrderNumber) {
+                    return (
+                        <RequestHoverInsight request={req} currency={currency}>
+                            <Badge variant="outline" className="font-mono text-[11px] bg-primary/5 text-primary border-primary/30 flex items-center gap-1 cursor-pointer w-fit" title="Hover to view request & job association fulfillment guide">
+                                <Briefcase className="h-3 w-3" />
+                                <span>#{req.jobOrderNumber}</span>
+                            </Badge>
+                        </RequestHoverInsight>
+                    );
+                }
+                return <span className="text-muted-foreground text-xs">—</span>;
+            }
         },
         {
             accessorKey: "vendorName",
