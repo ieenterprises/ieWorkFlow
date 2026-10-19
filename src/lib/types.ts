@@ -267,7 +267,7 @@ export type JobMovement = {
 
 export type GeneratedDocumentRecord = {
     id: string;
-    type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report';
+    type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice';
     date: string;
     generatedById?: string | null;
     generatedByName?: string | null;

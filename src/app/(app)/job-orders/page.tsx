@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -168,7 +168,7 @@ export default function JobOrdersPage() {
     const [selectedRequest, setSelectedRequest] = useState<(Request & { requesterName?: string; usedCost?: number }) | null>(null);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
@@ -177,7 +177,7 @@ export default function JobOrdersPage() {
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
-    const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
+    const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -1466,7 +1466,7 @@ export default function JobOrdersPage() {
         return baseTaxes;
     }, [taxes, documentToPrint?.jobOrder, selectedJobOrder, getEffectiveJobVatRate]);
 
-    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report') => {
+    const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice') => {
       if (!selectedJobOrder) return;
       
       setActiveHistoryRecord(null);
@@ -1475,8 +1475,8 @@ export default function JobOrdersPage() {
       setHidePricesInQuote(false); // Reset price toggle
 
       // Quotations and Waybills NEVER carry VAT.
-      // For Invoice and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
-      if (type === 'Invoice' || type === 'Full Report') {
+      // For Invoice, Proforma Invoice, and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
+      if (type === 'Invoice' || type === 'Proforma Invoice' || type === 'Full Report') {
           const effectiveRate = getEffectiveJobVatRate(selectedJobOrder);
           if (effectiveRate > 0) {
               const matchedByRate = (taxes || []).find(t => Math.abs(t.rate - effectiveRate) < 0.01);
@@ -1494,9 +1494,11 @@ export default function JobOrdersPage() {
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
       setSelectedPrintItemIds(allItemIds);
 
-      // Calculate default invoice number if it's an invoice
+      // Calculate default invoice / proforma invoice number
       if (type === 'Invoice') {
           setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
+      } else if (type === 'Proforma Invoice') {
+          setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
       } else {
           setCustomInvoiceNumber('');
       }
@@ -1509,7 +1511,7 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder) return;
         setActiveHistoryRecord(record);
         setSessionHistoryId(record.id);
-        setCustomInvoiceNumber(record.documentNumber || selectedJobOrder.jobOrderNumber);
+        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
@@ -1562,6 +1564,8 @@ export default function JobOrdersPage() {
 
         const docNum = documentToPrint.type === 'Invoice'
             ? (customInvoiceNumber || latestJob.jobOrderNumber)
+            : documentToPrint.type === 'Proforma Invoice'
+            ? (customInvoiceNumber || `PI-${latestJob.jobOrderNumber}`)
             : `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`;
 
         const sanitizedSnapshotItems: JobOrderItem[] = (documentToPrint.items || []).map(it => {
@@ -1588,6 +1592,7 @@ export default function JobOrdersPage() {
                 is_default: Boolean(t.is_default),
                 businessId: t.businessId || latestJob.businessId || '',
             })),
+            selectedBankAccounts: currentSelectedBanks,
             hidePrices: Boolean(hidePricesInQuote),
             recipientType: documentToPrint.type === 'Waybill' ? (documentToPrint.recipientType || waybillRecipientType || 'Customer') : null,
             recipientName: documentToPrint.recipientName || latestJob.customerName || null,
@@ -2713,6 +2718,9 @@ export default function JobOrdersPage() {
                                                     <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Quote')}>
                                                         <FileText className="mr-2 h-4 w-4" /> Generate Quote
                                                     </DropdownMenuItem>
+                                                    <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Proforma Invoice')}>
+                                                        <FileCheck className="mr-2 h-4 w-4 text-sky-600" /> Generate Proforma Invoice
+                                                    </DropdownMenuItem>
                                                     <DropdownMenuItem onSelect={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                         <Printer className="mr-2 h-4 w-4" /> Generate Invoice
                                                     </DropdownMenuItem>
@@ -2882,15 +2890,15 @@ export default function JobOrdersPage() {
                                                     <FileText className="h-5 w-5 text-primary" />
                                                     Generated History
                                                 </h3>
-                                                <Badge variant="secondary" className="text-xs font-semibold">
+                                                 <Badge variant="secondary" className="text-xs font-semibold">
                                                     {(selectedJobOrder.generatedHistory || []).length} Saved
                                                 </Badge>
                                                 <span className="text-xs text-muted-foreground">
-                                                    (Quote, Invoice, Waybill, Full Report)
+                                                    (Quote, Proforma Invoice, Invoice, Waybill, Full Report)
                                                 </span>
                                             </div>
                                             <div className="flex items-center gap-1.5 flex-wrap">
-                                                {(['All', 'Quote', 'Invoice', 'Waybill', 'Full Report'] as const).map((tab) => {
+                                                {(['All', 'Quote', 'Proforma Invoice', 'Invoice', 'Waybill', 'Full Report'] as const).map((tab) => {
                                                     const count = tab === 'All'
                                                         ? (selectedJobOrder.generatedHistory || []).length
                                                         : (selectedJobOrder.generatedHistory || []).filter(h => h.type === tab).length;
@@ -2923,12 +2931,15 @@ export default function JobOrdersPage() {
                                                     <div className="border border-dashed rounded-lg p-6 text-center bg-muted/20">
                                                         <p className="text-sm text-muted-foreground italic">
                                                             {historyFilterType === 'All'
-                                                                ? "No generated documents saved yet. Generate a Quote, Invoice, Waybill, or Full Report to build a history trail you can preview and re-download anytime."
+                                                                ? "No generated documents saved yet. Generate a Quote, Proforma Invoice, Invoice, Waybill, or Full Report to build a history trail you can preview and re-download anytime."
                                                                 : `No generated ${historyFilterType} records saved for this job order yet.`}
                                                         </p>
                                                         <div className="flex items-center justify-center gap-2 mt-3 flex-wrap">
                                                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Quote')}>
                                                                 <FileText className="mr-1.5 h-3.5 w-3.5" /> Generate Quote
+                                                            </Button>
+                                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Proforma Invoice')}>
+                                                                <FileCheck className="mr-1.5 h-3.5 w-3.5 text-sky-600" /> Generate Proforma Invoice
                                                             </Button>
                                                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleOpenPrintDialog('Invoice')} disabled={!canGenerateInvoice(selectedJobOrder)}>
                                                                 <Printer className="mr-1.5 h-3.5 w-3.5" /> Generate Invoice
@@ -2952,6 +2963,7 @@ export default function JobOrdersPage() {
                                                         const includedCount = (rec.items || []).length;
                                                         const typeBadgeStyles: Record<GeneratedDocumentRecord['type'], string> = {
                                                             'Quote': 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300',
+                                                            'Proforma Invoice': 'bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/40 dark:text-sky-300',
                                                             'Invoice': 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300',
                                                             'Waybill': 'bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300',
                                                             'Full Report': 'bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300',
@@ -4324,9 +4336,11 @@ export default function JobOrdersPage() {
                     </DialogHeader>
                     
                     <div className="flex flex-col gap-4 py-2 border-b pb-4">
-                        {documentToPrint?.type === 'Invoice' && (
+                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && (
                             <div className="flex items-center gap-4">
-                                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">Invoice Number:</Label>
+                                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
+                                    {documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice Number:'}
+                                </Label>
                                 <Input 
                                     id="edit-invoice-number"
                                     value={customInvoiceNumber}
@@ -4347,7 +4361,7 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
-                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
+                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
                             <div className="space-y-2">
                                 <Label className="font-semibold">Select Tax(es) to apply:</Label>
                                 <div className="flex flex-wrap gap-4">
@@ -4370,9 +4384,11 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
-                        {documentToPrint?.type === 'Invoice' && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
+                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
                             <div className="space-y-2">
-                                <Label className="font-semibold">Select Bank Account(s) to display on invoice:</Label>
+                                <Label className="font-semibold">
+                                    {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
+                                </Label>
                                 <div className="flex flex-wrap gap-4">
                                     {businessProfile.bankAccounts.map(acc => (
                                         <div key={acc.id} className="flex items-center space-x-2">

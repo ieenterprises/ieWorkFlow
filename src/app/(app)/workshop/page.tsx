@@ -615,7 +615,7 @@ export default function WorkFlowPage() {
     const [waybillRemark, setWaybillRemark] = useState('');
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
-    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
+    const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);

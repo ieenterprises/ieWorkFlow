@@ -11,7 +11,7 @@ import { numberToWords } from "@/lib/utils";
 import { History, MapPin } from "lucide-react";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 
-type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report';
+type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
 
 type PrintableDocumentProps = {
   data: JobOrder;
@@ -169,8 +169,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
 
     const invoiceNumber = useMemo(() => {
-        if (type !== 'Invoice') return '';
+        if (type !== 'Invoice' && type !== 'Proforma Invoice') return '';
         if (customInvoiceNumber) return customInvoiceNumber;
+        if (type === 'Proforma Invoice') return `PI-${jobOrder.jobOrderNumber}`;
         return jobOrder.jobOrderNumber;
     }, [type, jobOrder.jobOrderNumber, customInvoiceNumber]);
     
@@ -437,10 +438,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </div>
           <div className="text-right">
             <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            {type === 'Invoice' ? (
+            {type === 'Invoice' || type === 'Proforma Invoice' ? (
                 <>
                     <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
-                    <p className="text-sm font-bold">Invoice No: {invoiceNumber}</p>
+                    <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
                     {jobOrder.poNumber && <p className="text-sm font-semibold text-gray-800">PO No: {jobOrder.poNumber}</p>}
                 </>
             ) : (
@@ -468,7 +469,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
                     {isRental ? 'Rental Order' : 'Non-Rental Order'}
                 </p>
-                {type === 'Invoice' && (
+                {(type === 'Invoice' || type === 'Proforma Invoice') && (
                     <>
                         <h3 className="font-semibold mb-1">Job Order No:</h3>
                         <p className="text-gray-700">{jobOrder.jobOrderNumber}</p>
@@ -613,17 +614,17 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         </div>
                       </div>
                     )}
-                    <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : invoiceTotalBg }}>
+                    <div className="flex justify-between p-1 rounded" style={{ backgroundColor: type === 'Quote' ? quoteTotalBg : (type === 'Proforma Invoice' ? '#e0f2fe' : invoiceTotalBg) }}>
                         <span className="font-bold">{(discountAmount > 0 || taxCalcs.length > 0) ? 'Net Subtotal:' : 'Grand Total:'}</span>
                         <span className="font-bold">{currency}{formatNumber(totalCost)}</span>
                     </div>
                     {taxCalcs.length > 0 && (
                         <div className="space-y-1">
                             {taxCalcs.map(tax => (
-                                <div key={tax.id} className="flex justify-between text-gray-600">
-                                    <span>{formatTaxDisplayName(tax)}</span>
-                                    <span>{currency}{formatNumber(tax.calculatedAmount)}</span>
-                                </div>
+                                 <div key={tax.id} className="flex justify-between text-gray-600">
+                                     <span>{formatTaxDisplayName(tax)}</span>
+                                     <span>{currency}{formatNumber(tax.calculatedAmount)}</span>
+                                 </div>
                             ))}
                         </div>
                     )}
@@ -663,9 +664,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                </div>
            )}
 
-           {type === 'Invoice' && selectedBankAccounts && selectedBankAccounts.length > 0 && (
+           {(type === 'Invoice' || type === 'Proforma Invoice') && selectedBankAccounts && selectedBankAccounts.length > 0 && (
                <section className="my-8 text-sm">
-                   <h3 className="font-semibold mb-2 text-base text-gray-500">PAYMENT INFORMATION:</h3>
+                   <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Proforma Invoice' ? 'PAYMENT / BANK TRANSFER DETAILS:' : 'PAYMENT INFORMATION:'}</h3>
                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                        {selectedBankAccounts.map(acc => (
                            <div key={acc.id} className="p-3 border rounded-md bg-gray-50 space-y-1">
@@ -676,6 +677,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                        ))}
                    </div>
                </section>
+           )}
+
+           {type === 'Proforma Invoice' && (
+               <div className="mt-4 p-3 rounded-md bg-sky-50 border border-sky-200 text-xs text-sky-900">
+                   <p><span className="font-semibold">Notice:</span> This is a Proforma Invoice issued for preview, internal approvals, advance payment, or bank transfer purposes. It is not a commercial tax invoice or legal demand for payment.</p>
+               </div>
            )}
 
         </section>
