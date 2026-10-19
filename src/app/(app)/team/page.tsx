@@ -128,7 +128,7 @@ const EMPTY_ROLE: Partial<Role> = {
 
 const allActionPermissionIds = ALL_ACTION_PERMISSIONS.map(p => p.id);
 
-const systemRoles = ["Owner", "Administrator", "Accountant"];
+const systemRoles = ["Owner"];
 
 export default function TeamPage() {
   const { users, departments: roles, getPermissionsForDepartment, loggedInUser, featureSettings } = useSettings();
@@ -207,20 +207,22 @@ export default function TeamPage() {
       return;
     }
 
-    // Auto-create any missing standard roles
-    DEFAULT_BUSINESS_ROLES.forEach(defaultRole => {
-      const exists = roles.some(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
-      if (!exists) {
-        addDoc(collection(db, 'departments'), {
-          name: defaultRole.name,
-          permissions: defaultRole.permissions,
-          allowedPages: defaultRole.allowedPages,
-          canViewAmounts: defaultRole.canViewAmounts,
-          businessId: loggedInUser.businessId,
-          created_at: new Date().toISOString()
-        }).catch(err => console.error(`Error auto-creating ${defaultRole.name} role:`, err));
-      }
-    });
+    // Only auto-create missing roles on first-time business setup (when <= 1 role exists)
+    if (roles.length <= 1) {
+      DEFAULT_BUSINESS_ROLES.forEach(defaultRole => {
+        const exists = roles.some(r => r.name.toLowerCase() === defaultRole.name.toLowerCase());
+        if (!exists) {
+          addDoc(collection(db, 'departments'), {
+            name: defaultRole.name,
+            permissions: defaultRole.permissions,
+            allowedPages: defaultRole.allowedPages,
+            canViewAmounts: defaultRole.canViewAmounts,
+            businessId: loggedInUser.businessId,
+            created_at: new Date().toISOString()
+          }).catch(err => console.error(`Error auto-creating ${defaultRole.name} role:`, err));
+        }
+      });
+    }
   }, [roles, loggedInUser?.businessId]);
 
   const handleSyncDefaultRoles = async () => {
@@ -692,8 +694,13 @@ export default function TeamPage() {
       return;
     }
     const roleToDelete = roles.find(d => d.id === roleId);
-    if (!roleToDelete || users.some(user => user.department === roleToDelete.name)) {
-      toast({ title: "Cannot Delete Role", description: "This role is currently assigned to one or more users.", variant: "destructive" });
+    if (!roleToDelete) return;
+    if (roleToDelete.name === "Owner") {
+      toast({ title: "Cannot Delete Owner", description: "The Owner role is the root business authority and cannot be deleted.", variant: "destructive" });
+      return;
+    }
+    if (users.some(user => user.department === roleToDelete.name)) {
+      toast({ title: "Cannot Delete Role", description: `This role is currently assigned to active team members. Please reassign those members before deleting '${roleToDelete.name}'.`, variant: "destructive" });
       return;
     }
     try {

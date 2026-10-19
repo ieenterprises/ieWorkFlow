@@ -52,6 +52,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
+import { JobOrderHoverInsight } from "@/components/job-order-hover-insight";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -2706,34 +2707,36 @@ export default function JobOrdersPage() {
                                                 aria-label={`Select job order ${job.jobOrderNumber}`}
                                                 className="ml-2"
                                             />
-                                            <div 
-                                                role="button" 
-                                                tabIndex={0} 
-                                                onClick={() => handleSelectJobOrder(job)} 
-                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectJobOrder(job); } }}
-                                                className="flex-1 text-left p-2 rounded-md cursor-pointer select-none"
-                                            >
-                                                <div className="flex justify-between items-start">
-                                                    <div className="font-semibold truncate">{job.customerName}</div>
-                                                    <div className="text-xs text-muted-foreground whitespace-nowrap">{format(new Date(job.date), 'MMM d, yyyy')}</div>
-                                                </div>
-                                                <div className="flex justify-between items-center mt-1 gap-2">
-                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                        <div className="text-sm text-muted-foreground truncate">#{job.jobOrderNumber}</div>
-                                                        {renderFilingStatus(job)}
+                                            <JobOrderHoverInsight jobOrder={job} side="right" align="start">
+                                                <div 
+                                                    role="button" 
+                                                    tabIndex={0} 
+                                                    onClick={() => handleSelectJobOrder(job)} 
+                                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectJobOrder(job); } }}
+                                                    className="flex-1 text-left p-2 rounded-md cursor-pointer select-none"
+                                                >
+                                                    <div className="flex justify-between items-start">
+                                                        <div className="font-semibold truncate">{job.customerName}</div>
+                                                        <div className="text-xs text-muted-foreground whitespace-nowrap">{format(new Date(job.date), 'MMM d, yyyy')}</div>
                                                     </div>
-                                                    <div className="flex items-center gap-2 shrink-0">
-                                                        {job.isMerged && (
-                                                            <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
-                                                                Merged
-                                                            </Badge>
-                                                        )}
-                                                        <JobTypeBadge type={job.type || 'Order'} />
-                                                        <PaymentStatusBadge status={job.paymentStatus} />
-                                                        <JobStatusBadge job={job} />
+                                                    <div className="flex justify-between items-center mt-1 gap-2">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <div className="text-sm text-muted-foreground truncate">#{job.jobOrderNumber}</div>
+                                                            {renderFilingStatus(job)}
+                                                        </div>
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            {job.isMerged && (
+                                                                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
+                                                                    Merged
+                                                                </Badge>
+                                                            )}
+                                                            <JobTypeBadge type={job.type || 'Order'} />
+                                                            <PaymentStatusBadge status={job.paymentStatus} />
+                                                            <JobStatusBadge job={job} />
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
+                                            </JobOrderHoverInsight>
                                         </div>
                                     ))}
                                 </div>
@@ -2771,6 +2774,17 @@ export default function JobOrdersPage() {
                                             )}
                                         </div>
                                         <div className="flex items-center gap-2 flex-wrap">
+                                            <JobOrderHoverInsight jobOrder={selectedJobOrder} side="bottom" align="end">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-7 text-xs font-semibold gap-1.5 bg-background shadow-2xs hover:bg-muted border-primary/40 text-primary hover:text-primary cursor-pointer"
+                                                    title="Hover to inspect fulfillment checklist, missing PO, waybill & invoice status"
+                                                >
+                                                    <FileCheck className="h-3.5 w-3.5" />
+                                                    <span>Fulfillment Guide</span>
+                                                </Button>
+                                            </JobOrderHoverInsight>
                                             {renderFilingStatus(selectedJobOrder)}
                                             {selectedJobOrder.isMerged && (
                                                 <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">

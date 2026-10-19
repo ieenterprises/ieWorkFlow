@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
+import { RequestHoverInsight } from "@/components/request-hover-insight";
 
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
@@ -103,15 +104,17 @@ export const getColumns = ({
                 const req = row.original;
                 return (
                     <div className="flex items-center gap-1.5">
-                        <button
-                            type="button"
-                            onClick={() => onPreviewRequest(req)}
-                            className="font-mono font-semibold text-xs text-primary hover:underline hover:text-primary/80 flex items-center gap-1 text-left cursor-pointer"
-                            title="Click to preview requisition details"
-                        >
-                            <span>{req.purchaseOrderNumber || `#${req.id.substring(0, 7)}`}</span>
-                            <Eye className="h-3 w-3 opacity-60 inline" />
-                        </button>
+                        <RequestHoverInsight request={req} currency={currency}>
+                            <button
+                                type="button"
+                                onClick={() => onPreviewRequest(req)}
+                                className="font-mono font-semibold text-xs text-primary hover:underline hover:text-primary/80 flex items-center gap-1 text-left cursor-pointer"
+                                title="Hover to inspect fulfillment checklist; click to preview details"
+                            >
+                                <span>{req.purchaseOrderNumber || `#${req.id.substring(0, 7)}`}</span>
+                                <Eye className="h-3 w-3 opacity-60 inline" />
+                            </button>
+                        </RequestHoverInsight>
                         {req.isMerged && (
                             <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px] px-1 py-0">
                                 Merged
