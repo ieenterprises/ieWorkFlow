@@ -3668,34 +3668,34 @@ export default function JobOrdersPage() {
                                                                 </div>
                                                             ))}
                                                             <div className="flex justify-between items-center text-sm font-semibold pt-1 border-t">
-                                                                <span>Gross Rental Subtotal</span>
+                                                                <span>Gross Rental Total</span>
                                                                 <span className="font-mono">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
                                                             </div>
                                                         </>
                                                     ) : (
                                                         <div className="flex justify-between items-center text-sm">
-                                                            <span>Subtotal</span>
+                                                            <span>Gross Total</span>
                                                             <span className="font-mono font-medium">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {(selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (
                                                         <div className="flex justify-between items-center text-sm text-emerald-600 dark:text-emerald-400">
-                                                            <span>Discount Given {selectedJobOrder.discountPercentage ? `(${selectedJobOrder.discountPercentage}%)` : ''}</span>
+                                                            <span>Less: Discount {selectedJobOrder.discountPercentage ? `(${selectedJobOrder.discountPercentage}%)` : ''}</span>
                                                             <span className="font-mono font-medium">- {currency}{selectedJobDiscountAmount.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {((selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0))) && (
                                                         <div className="flex justify-between items-center text-xs text-muted-foreground pt-0.5">
-                                                            <span>Net Subtotal</span>
+                                                            <span>Subtotal (Excl. Tax)</span>
                                                             <span className="font-mono">{currency}{selectedJobNetAfterDiscount.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {(selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0)) && (
                                                         <div className="flex justify-between items-center text-sm text-blue-600 dark:text-blue-400">
-                                                            <span>VAT {selectedJobOrder.vatPercentage ? `(${selectedJobOrder.vatPercentage}%)` : ''}</span>
+                                                            <span>Add: VAT {selectedJobOrder.vatPercentage ? `(${selectedJobOrder.vatPercentage}%)` : ''}</span>
                                                             <span className="font-mono font-medium">+ {currency}{selectedJobVatAmount.toFixed(2)}</span>
                                                         </div>
                                                     )}
@@ -3720,7 +3720,7 @@ export default function JobOrdersPage() {
                                                         <span>{currency}{totalPaid.toFixed(2)}</span>
                                                     </div>
                                                     <div className="flex justify-between items-center font-bold text-lg pt-1">
-                                                        <span>Final Billed Cost</span>
+                                                        <span>Net Total</span>
                                                         <span>{currency}{finalBilledCost.toFixed(2)}</span>
                                                     </div>
                                                     <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : 'text-emerald-600'}`}>
