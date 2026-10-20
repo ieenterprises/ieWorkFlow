@@ -284,6 +284,8 @@ export type GeneratedDocumentRecord = {
     action?: 'PDF' | 'Excel' | 'Saved' | 'Printed';
     pdfUrl?: string | null;
     pdfPath?: string | null;
+    displayCurrency?: string | null;
+    conversionRate?: number | null;
 };
 
 export type JobOrder = {
@@ -302,6 +304,8 @@ export type JobOrder = {
     status: 'Not Started' | 'In Progress' | 'Completed' | 'Billed' | 'Rented Out';
     paymentStatus: PaymentStatus;
     payments: Payment[];
+    currency?: string;
+    exchangeRate?: number;
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: DocumentReference[];
@@ -441,6 +445,8 @@ export type Request = {
     status: 'Pending' | 'For Review' | 'Approved' | 'Rejected' | 'Completed';
     paymentStatus: PaymentStatus;
     payments: Payment[];
+    currency?: string;
+    exchangeRate?: number;
     items: RequestItem[];
     totalCost: number;
     discount?: number | null;
@@ -696,6 +702,7 @@ export type BusinessSettings = {
     featureSettings: FeatureSettings;
     receiptSettings: Record<string, ReceiptSettings>;
     currency: string;
+    exchangeRates?: Record<string, number>;
     workshopSettings?: {
         pageTitle?: string;
     };

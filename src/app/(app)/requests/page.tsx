@@ -54,12 +54,14 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { executeUnmergeRequest, canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 const EMPTY_REQUISITION: Partial<Request> = {
   purchaseOrderNumber: '',
+  currency: 'NGN',
   requestAssociation: 'GENERAL_EXPENSE',
   jobOrderId: "",
   requestedById: "",
@@ -125,7 +127,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequestsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, exchangeRates, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory } = useSettings();
   
   const currentUserRole = useMemo(() => {
     return (departments || []).find((d: any) => d.name === loggedInUser?.department);
@@ -141,9 +143,19 @@ export default function RequestsPage() {
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
+  const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('NGN');
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+
+  const activeRequestCurrency = editingRequisition?.currency || currency || 'NGN';
+  const activeRequestSymbol = getCurrencySymbol(activeRequestCurrency);
+
+  const printConversion = useMemo(() => {
+    if (!requisitionToPrint) return { rate: 1, convertedAmount: 0 };
+    const originalCurrency = requisitionToPrint.currency || currency || 'NGN';
+    return convertCurrency(1, originalCurrency, selectedPrintCurrency, exchangeRates, currency);
+  }, [requisitionToPrint, selectedPrintCurrency, exchangeRates, currency]);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -321,6 +333,7 @@ export default function RequestsPage() {
     } else {
       initialRequisition = {
         ...EMPTY_REQUISITION,
+        currency: currency || 'NGN',
         requestAssociation: 'GENERAL_EXPENSE',
         jobOrderId: '',
         requestedById: loggedInUser?.id || '',
@@ -498,6 +511,7 @@ export default function RequestsPage() {
 
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
+        currency: editingRequisition.currency || currency || 'NGN',
         requestAssociation: editingRequisition.requestAssociation || (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
         jobOrderId: (isNonCurrentAsset || isForStock)
           ? (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : 'FOR_STOCK')
@@ -861,6 +875,7 @@ export default function RequestsPage() {
 
   const handleOpenPrintDialog = (requisition: Request) => {
     setRequisitionToPrint(requisition);
+    setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
     setIsPrintDialogOpen(true);
   };
 
@@ -1480,6 +1495,24 @@ export default function RequestsPage() {
                             <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
                         </div>
                     </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="req-currency">Currency</Label>
+                        <Select
+                            value={editingRequisition.currency || currency || 'NGN'}
+                            onValueChange={(val) => setEditingRequisition(prev => prev ? ({ ...prev, currency: val }) : null)}
+                        >
+                            <SelectTrigger id="req-currency">
+                                <SelectValue placeholder="Select Currency" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SUPPORTED_CURRENCIES.map(curr => (
+                                    <SelectItem key={curr.code} value={curr.code}>
+                                        {curr.code} ({curr.symbol}) - {curr.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                      <div className="space-y-2">
                         <Label htmlFor="request-association">Request Association</Label>
                         <Select
@@ -1758,7 +1791,7 @@ export default function RequestsPage() {
                     
                     {isDirectAmount ? (
                         <div className="space-y-2 pt-2">
-                            <Label htmlFor="direct-amount">Gross Amount ({currency})</Label>
+                            <Label htmlFor="direct-amount">Gross Amount ({activeRequestSymbol})</Label>
                             <Input
                                 id="direct-amount"
                                 type="number"
@@ -1800,7 +1833,7 @@ export default function RequestsPage() {
                                                 Quantity: {item.quantity} units {item.inventoryItemId ? <span className="text-blue-600 font-semibold">(Stock Item)</span> : <span className="text-emerald-600 font-semibold">(From Stock)</span>}
                                             </p>
                                         ) : (
-                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {activeRequestSymbol}{item.price.toFixed(2)} = {activeRequestSymbol}{(item.quantity * item.price).toFixed(2)}</p>
                                         )}
                                     </div>
                                     <div>
@@ -1826,11 +1859,11 @@ export default function RequestsPage() {
                             ) : (
                                 <div className="text-right">
                                     {canViewFinancials ? (
-                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {activeRequestSymbol}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : isDirectAmount ? (
-                                        <span>Total: {currency}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
+                                        <span>Total: {activeRequestSymbol}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
                                     ) : !editingRequisition.items?.some(it => it.inventoryItemId) && (editingRequisition.items || []).length > 0 ? (
-                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {activeRequestSymbol}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : (
                                         <span className="text-base font-bold">
                                             Total Items: {editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
@@ -1852,7 +1885,7 @@ export default function RequestsPage() {
                                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                                     <span>Gross Subtotal:</span>
                                     <span className="font-semibold text-foreground text-sm font-mono">
-                                        {currency}{calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {activeRequestSymbol}{calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
                                 <div className="grid grid-cols-2 gap-3 pt-1 border-t">
@@ -1872,7 +1905,7 @@ export default function RequestsPage() {
                                         />
                                     </div>
                                     <div className="space-y-1">
-                                        <Label className="text-xs">Discount Amount ({currency})</Label>
+                                        <Label className="text-xs">Discount Amount ({activeRequestSymbol})</Label>
                                         <Input
                                             type="number"
                                             min="0"
@@ -1887,7 +1920,7 @@ export default function RequestsPage() {
                                 <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                     <span>Net Requisition Total:</span>
                                     <span className="text-base text-primary font-mono">
-                                        {currency}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {activeRequestSymbol}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
                             </div>
@@ -2179,11 +2212,11 @@ export default function RequestsPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="item-price">Unit Price</Label>
+                                    <Label htmlFor="item-price">Unit Price ({activeRequestSymbol})</Label>
                                     <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="item-total-price">Total Price</Label>
+                                    <Label htmlFor="item-total-price">Total Price ({activeRequestSymbol})</Label>
                                     <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
                                 </div>
                             </div>
@@ -2218,10 +2251,46 @@ export default function RequestsPage() {
                 <DialogTitle>Print Preview</DialogTitle>
                 <DialogDescription>Review the document before printing or downloading.</DialogDescription>
             </DialogHeader>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
+                <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-muted-foreground">Currency Switcher:</span>
+                    <Select value={selectedPrintCurrency} onValueChange={setSelectedPrintCurrency}>
+                        <SelectTrigger className="h-8 w-44 text-xs font-medium">
+                            <SelectValue placeholder="Display Currency" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {SUPPORTED_CURRENCIES.map(curr => (
+                                <SelectItem key={curr.code} value={curr.code} className="text-xs">
+                                    {curr.code} ({curr.symbol}) - {curr.name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+                {selectedPrintCurrency !== (requisitionToPrint?.currency || currency || 'NGN') && (
+                    <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
+                        <span>Converted at:</span>
+                        <span className="font-semibold text-foreground">
+                            1 {requisitionToPrint?.currency || currency || 'NGN'} = {printConversion.rate.toFixed(4)} {selectedPrintCurrency}
+                        </span>
+                    </div>
+                )}
+            </div>
+
             <div className="flex-1 min-h-0">
                 <ScrollArea className="h-full bg-secondary rounded-md p-4">
                 <div className="flex justify-center">
-                    {requisitionToPrint && <PrintableRequest ref={printRef} data={requisitionToPrint} type="Requisition" />}
+                    {requisitionToPrint && (
+                        <PrintableRequest 
+                            ref={printRef} 
+                            data={requisitionToPrint} 
+                            type="Requisition" 
+                            displayCurrency={selectedPrintCurrency}
+                            conversionRate={printConversion.rate}
+                            originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
+                        />
+                    )}
                 </div>
                 </ScrollArea>
             </div>
@@ -2251,12 +2320,18 @@ export default function RequestsPage() {
                               Merged
                           </Badge>
                       )}
+                      <Badge variant="outline" className="font-mono text-xs font-semibold">
+                          {requestToPreview?.currency || currency || 'NGN'}
+                      </Badge>
                   </div>
                   <DialogDescription>
                        Preview of request #{requestToPreview?.purchaseOrderNumber || requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
               </DialogHeader>
-              {requestToPreview && (
+              {requestToPreview && (() => {
+                  const previewRequestCurrency = requestToPreview.currency || currency || 'NGN';
+                  const previewRequestSymbol = getCurrencySymbol(previewRequestCurrency);
+                  return (
               <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
                   <div className="space-y-1">
                       <h4 className="font-semibold text-sm">Description</h4>
@@ -2320,13 +2395,13 @@ export default function RequestsPage() {
                         <div>
                           <span className="font-semibold">Total Cost:</span>{" "}
                           {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition))
-                            ? `${currency}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
+                            ? `${previewRequestSymbol}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
                                 const up = (item.price && item.price > 0)
                                   ? item.price
                                   : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
                                 return sum + (item.quantity || 1) * up;
                               }, 0)).toFixed(2)} (Stock Valuation)`
-                            : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}
+                            : `${previewRequestSymbol}${(requestToPreview.totalCost || 0).toFixed(2)}`}
                         </div>
                       )}
                   </div>
@@ -2441,7 +2516,7 @@ export default function RequestsPage() {
                                                                         const lineTotal = (item.quantity || 1) * up;
                                                                         return (
                                                                             <>
-                                                                                <span>{currency}{lineTotal.toFixed(2)}</span>
+                                                                                <span>{previewRequestSymbol}{lineTotal.toFixed(2)}</span>
                                                                                 <span className="block text-[10px] text-muted-foreground font-sans">(From Stock)</span>
                                                                             </>
                                                                         );
@@ -2451,10 +2526,10 @@ export default function RequestsPage() {
                                                        ) : (
                                                            <>
                                                                <TableCell className="text-right font-mono">
-                                                                   {currency}{(item.price || 0).toFixed(2)}
+                                                                   {previewRequestSymbol}{(item.price || 0).toFixed(2)}
                                                                </TableCell>
                                                                <TableCell className="text-right font-mono font-semibold">
-                                                                   {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
+                                                                   {previewRequestSymbol}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
                                                                </TableCell>
                                                            </>
                                                        )}
@@ -2485,14 +2560,14 @@ export default function RequestsPage() {
                                         <TableRow key={p.id}>
                                             <TableCell>{p.date ? (() => { try { return format(new Date(p.date), 'PPP'); } catch { return p.date; } })() : '—'}</TableCell>
                                             <TableCell>{p.method}</TableCell>
-                                            <TableCell className="text-right">{currency}{(p.amount || 0).toFixed(2)}</TableCell>
+                                            <TableCell className="text-right">{previewRequestSymbol}{(p.amount || 0).toFixed(2)}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>
                                 <TableFooter>
                                     <TableRow>
                                         <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
-                                        <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
+                                        <TableCell className="text-right font-semibold">{previewRequestSymbol}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
                                     </TableRow>
                                 </TableFooter>
                             </Table>
@@ -2549,7 +2624,7 @@ export default function RequestsPage() {
                       )}
                    </div>
               </div>
-              )}
+              );})()}
               {requestToPreview && (
                 <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

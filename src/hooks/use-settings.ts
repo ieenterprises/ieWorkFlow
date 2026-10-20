@@ -13,6 +13,7 @@ import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl as getStoragePublicUrl } from '@/lib/firebase-storage';
 import { useToast } from './use-toast';
+import { DEFAULT_EXCHANGE_RATES } from '@/lib/currency';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption, User, AccessCode, WorkshopStage, BankAccount, Business, SubscriptionRequest } from '@/lib/types';
 
@@ -187,6 +188,8 @@ type SettingsContextType = {
     setOwnerSelectedBranch: React.Dispatch<React.SetStateAction<BranchType | null>>;
     currency: string;
     setCurrency: (value: React.SetStateAction<string>) => void;
+    exchangeRates: Record<string, number>;
+    setExchangeRates: (value: React.SetStateAction<Record<string, number>>) => void;
     getPermissionsForDepartment: (department: string) => AnyPermission[];
 
     // Cross-page state
@@ -298,7 +301,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const [voidedLogs, setVoidedLogsState] = useState<VoidedLog[]>([]);
     const [openTickets, setOpenTicketsState] = useState<OpenTicket[]>([]);
     const [shifts, setShiftsState] = useState<Shift[]>([]);
-    const [currency, setCurrencyState] = useState<string>('$');
+    const [currency, setCurrencyState] = useState<string>('NGN');
+    const [exchangeRates, setExchangeRatesState] = useState<Record<string, number>>(DEFAULT_EXCHANGE_RATES);
     const [accessCodes, setAccessCodes] = useState<AccessCode[]>([]);
     const [workshopSettings, setWorkshopSettingsState] = useState<BusinessSettings['workshopSettings']>({ pageTitle: 'WorkFlow' });
     const [fileManagerTabs, setFileManagerTabsState] = useState<FileManagerTab[]>([]);
@@ -770,7 +774,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                             const settingsData = doc.data();
                             setFeatureSettingsState(settingsData.featureSettings || {});
                             setReceiptSettingsState(settingsData.receiptSettings || {});
-                            setCurrencyState(settingsData.currency || '$');
+                            setCurrencyState(settingsData.currency || 'NGN');
+                            setExchangeRatesState(settingsData.exchangeRates || DEFAULT_EXCHANGE_RATES);
                             setWorkshopSettingsState(settingsData.workshopSettings || { pageTitle: 'WorkFlow' });
                             setFileManagerTabsState(settingsData.fileManagerTabs || []);
                         }
@@ -889,6 +894,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setFeatureSettings = createSetterWithDbSync(featureSettings, setFeatureSettingsState, 'featureSettings');
     const setReceiptSettings = createSetterWithDbSync(receiptSettings, setReceiptSettingsState, 'receiptSettings');
     const setCurrency = createSetterWithDbSync(currency, setCurrencyState, 'currency');
+    const setExchangeRates = createSetterWithDbSync(exchangeRates, setExchangeRatesState, 'exchangeRates');
     const setWorkshopSettings = createSetterWithDbSync(workshopSettings, setWorkshopSettingsState, 'workshopSettings');
     const setFileManagerTabs = createSetterWithDbSync(fileManagerTabs, setFileManagerTabsState, 'fileManagerTabs');
     
@@ -1388,6 +1394,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         selectedDevice, setSelectedDevice,
         ownerSelectedBranch, setOwnerSelectedBranch,
         currency, setCurrency,
+        exchangeRates, setExchangeRates,
         getPermissionsForDepartment,
         debtToSettle, setDebtToSettle,
         printableData, setPrintableData,

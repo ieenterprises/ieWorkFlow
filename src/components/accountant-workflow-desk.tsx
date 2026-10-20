@@ -33,6 +33,7 @@ import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
 
 import {
   Card,
@@ -188,6 +189,7 @@ export function AccountantWorkflowDesk() {
     paymentTypes,
     taxes,
     currency,
+    exchangeRates,
     businessProfile,
     loggedInUser,
     addJobOrder,
@@ -312,6 +314,8 @@ export function AccountantWorkflowDesk() {
   const [isMoveToModalOpen, setIsMoveToModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isPrintVoucherModalOpen, setIsPrintVoucherModalOpen] = useState(false);
+  const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
+  const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
 
   // Existing Job Order Selection Modal
   const [isSelectExistingJobOrderModalOpen, setIsSelectExistingJobOrderModalOpen] = useState(false);
@@ -473,6 +477,7 @@ export function AccountantWorkflowDesk() {
   // =========================================================================
   // FORM STATES: FAST INVOICE (Matching Job Order Form in job-orders/page.tsx)
   // =========================================================================
+  const [invoiceCurrency, setInvoiceCurrency] = useState<string>("NGN");
   const [invoiceType, setInvoiceType] = useState<"Order" | "Quote" | "Rental">("Order");
   const [invoiceNumber, setInvoiceNumber] = useState<string>("");
   const [invoiceCustomerId, setInvoiceCustomerId] = useState<string>("");
@@ -769,6 +774,7 @@ export function AccountantWorkflowDesk() {
     const today = new Date().toISOString().split("T")[0];
     const initialNo = generateNewJobNumber("", today);
     setInvoiceType("Order");
+    setInvoiceCurrency(currency || "NGN");
     setInvoiceNumber(initialNo);
     setInvoiceCustomerId("");
     setInvoiceCustomerName("");
@@ -800,6 +806,7 @@ export function AccountantWorkflowDesk() {
   const handleEditInvoice = (inv: JobOrder) => {
     setEditingInvoiceId(inv.id);
     setInvoiceType(inv.type || "Order");
+    setInvoiceCurrency(inv.currency || currency || "NGN");
     setInvoiceNumber(inv.jobOrderNumber || "");
     setInvoiceCustomerId(inv.customerId || "");
     setInvoiceCustomerName(inv.customerName || "");
@@ -830,7 +837,35 @@ export function AccountantWorkflowDesk() {
   // =========================================================================
   // FORM STATES: VERBAL EXPENSE (Matching Requisition Form in requests/page.tsx)
   // =========================================================================
+  const [expenseCurrency, setExpenseCurrency] = useState<string>("NGN");
   const [expensePurchaseNumber, setExpensePurchaseNumber] = useState<string>("");
+
+  const activeInvoiceSymbol = useMemo(() => getCurrencySymbol(invoiceCurrency || currency), [invoiceCurrency, currency]);
+  const activeExpenseSymbol = useMemo(() => getCurrencySymbol(expenseCurrency || currency), [expenseCurrency, currency]);
+
+  const invoicePrintConversion = useMemo(() => {
+    const origCurrency = selectedJobOrder?.currency || currency || "NGN";
+    const targetCurrency = selectedInvoicePrintCurrency || origCurrency;
+    const conv = convertCurrency(1, origCurrency, targetCurrency, exchangeRates, currency);
+    return {
+      rate: conv.rate,
+      targetCurrency,
+      origCurrency,
+      isConverted: origCurrency !== targetCurrency,
+    };
+  }, [selectedJobOrder?.currency, currency, selectedInvoicePrintCurrency, exchangeRates]);
+
+  const voucherPrintConversion = useMemo(() => {
+    const origCurrency = selectedExpense?.currency || currency || "NGN";
+    const targetCurrency = selectedVoucherPrintCurrency || origCurrency;
+    const conv = convertCurrency(1, origCurrency, targetCurrency, exchangeRates, currency);
+    return {
+      rate: conv.rate,
+      targetCurrency,
+      origCurrency,
+      isConverted: origCurrency !== targetCurrency,
+    };
+  }, [selectedExpense?.currency, currency, selectedVoucherPrintCurrency, exchangeRates]);
   const [expenseRequestAssociation, setExpenseRequestAssociation] = useState<string>("GENERAL_EXPENSE");
   const [expenseJobOrderId, setExpenseJobOrderId] = useState<string>("");
   const [expenseVendorId, setExpenseVendorId] = useState<string>("");
@@ -1106,6 +1141,7 @@ export function AccountantWorkflowDesk() {
   // Open Verbal Expense Modal (Create New)
   const handleOpenVerbalExpenseModal = () => {
     setEditingExpenseId(null);
+    setExpenseCurrency(currency || "NGN");
     setExpensePurchaseNumber(generateNewPurchaseNumber());
     setExpenseRequestAssociation("GENERAL_EXPENSE");
     setExpenseJobOrderId("");
@@ -1141,6 +1177,7 @@ export function AccountantWorkflowDesk() {
   // Open Fast Request Modal in Edit Mode
   const handleEditExpense = (exp: Request) => {
     setEditingExpenseId(exp.id);
+    setExpenseCurrency(exp.currency || currency || "NGN");
     setExpensePurchaseNumber(exp.purchaseOrderNumber || "");
 
     const isNonCurrentAsset =
@@ -1835,6 +1872,7 @@ export function AccountantWorkflowDesk() {
           date: new Date(invoiceDate).toISOString(),
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
+          currency: invoiceCurrency,
           paymentStatus: finalInvoicePaymentStatus,
           payments: finalInvoicePayments,
           items: cleanItems,
@@ -1849,7 +1887,7 @@ export function AccountantWorkflowDesk() {
 
         toast({
           title: "Invoice Updated Successfully!",
-          description: `Successfully updated ${finalJobNumber} for ${invoiceCustomerName} (${currency} ${calculatedTotal.toLocaleString()}).`,
+          description: `Successfully updated ${finalJobNumber} for ${invoiceCustomerName} (${getCurrencySymbol(invoiceCurrency || currency)} ${calculatedTotal.toLocaleString()}).`,
         });
       } else {
         const jobOrderData: Omit<JobOrder, "id" | "businessId"> = {
@@ -1863,6 +1901,7 @@ export function AccountantWorkflowDesk() {
           date: new Date(invoiceDate).toISOString(),
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
+          currency: invoiceCurrency,
           status: invoiceType === "Rental" ? "Rented Out" : "Completed",
           paymentStatus: finalInvoicePaymentStatus,
           payments: finalInvoicePayments,
@@ -1883,7 +1922,7 @@ export function AccountantWorkflowDesk() {
 
         toast({
           title: "Invoice & Job Order Created!",
-          description: `Successfully saved ${finalJobNumber} for ${invoiceCustomerName} (${currency} ${calculatedTotal.toLocaleString()}).`,
+          description: `Successfully saved ${finalJobNumber} for ${invoiceCustomerName} (${getCurrencySymbol(invoiceCurrency || currency)} ${calculatedTotal.toLocaleString()}).`,
         });
       }
 
@@ -2039,6 +2078,7 @@ export function AccountantWorkflowDesk() {
         vendorName: isFromStock ? "—" : (expenseVendorName.trim() || "Various"),
         vendorAddress: isFromStock ? null : (expenseVendorAddress.trim() || null),
         date: new Date(expenseDate).toISOString(),
+        currency: expenseCurrency,
         status: isAlreadyApproved ? "Approved" : "Pending",
         paymentStatus: isFromStock ? "—" : calculatedPaymentStatus,
         payments: finalPayments,
@@ -2294,6 +2334,7 @@ export function AccountantWorkflowDesk() {
   // =========================================================================
   const handleOpenPrintInvoice = (job: JobOrder) => {
     setSelectedJobOrder(job);
+    setSelectedInvoicePrintCurrency(job.currency || currency || "NGN");
     setCustomInvoiceNumber(job.jobOrderNumber || job.id);
     if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
@@ -2410,6 +2451,7 @@ export function AccountantWorkflowDesk() {
 
   const handleOpenPrintVoucher = (exp: Request) => {
     setSelectedExpense(exp);
+    setSelectedVoucherPrintCurrency(exp.currency || currency || "NGN");
     setIsPrintVoucherModalOpen(true);
   };
 
@@ -3627,11 +3669,11 @@ export function AccountantWorkflowDesk() {
                           </TableCell>
 
                           <TableCell className="whitespace-nowrap">
-                            <div className="font-bold">{currency} {inv.computedTotal.toLocaleString()}</div>
+                            <div className="font-bold">{getCurrencySymbol(inv.currency || currency)} {inv.computedTotal.toLocaleString()}</div>
                             {inv.isPartiallyPaid && (
                               <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
-                                <div className="text-emerald-600 font-semibold">Paid: {currency} {inv.amountPaid.toLocaleString()}</div>
-                                <div className="text-rose-600 font-semibold">Bal: {currency} {inv.balanceDue.toLocaleString()}</div>
+                                <div className="text-emerald-600 font-semibold">Paid: {getCurrencySymbol(inv.currency || currency)} {inv.amountPaid.toLocaleString()}</div>
+                                <div className="text-rose-600 font-semibold">Bal: {getCurrencySymbol(inv.currency || currency)} {inv.balanceDue.toLocaleString()}</div>
                               </div>
                             )}
                           </TableCell>
@@ -3654,7 +3696,7 @@ export function AccountantWorkflowDesk() {
                                   <AlertCircle className="h-3 w-3 text-amber-600" /> Part Payment
                                 </Badge>
                                 <span className="text-[10px] text-rose-600 font-bold">
-                                  Bal: {currency} {inv.balanceDue.toLocaleString()}
+                                  Bal: {getCurrencySymbol(inv.currency || currency)} {inv.balanceDue.toLocaleString()}
                                 </span>
                               </div>
                             ) : (
@@ -4126,12 +4168,12 @@ export function AccountantWorkflowDesk() {
                             ) : (
                               <>
                                 <div className="font-bold text-rose-600 dark:text-rose-400">
-                                  {currency} {exp.computedTotal.toLocaleString()}
+                                  {getCurrencySymbol(exp.currency || currency)} {exp.computedTotal.toLocaleString()}
                                 </div>
                                 {exp.isPartiallyPaid && (
                                   <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
-                                    <div className="text-emerald-600 font-semibold">Disbursed: {currency} {exp.amountPaid.toLocaleString()}</div>
-                                    <div className="text-rose-600 font-semibold">Bal: {currency} {exp.balanceDue.toLocaleString()}</div>
+                                    <div className="text-emerald-600 font-semibold">Disbursed: {getCurrencySymbol(exp.currency || currency)} {exp.amountPaid.toLocaleString()}</div>
+                                    <div className="text-rose-600 font-semibold">Bal: {getCurrencySymbol(exp.currency || currency)} {exp.balanceDue.toLocaleString()}</div>
                                   </div>
                                 )}
                               </>
@@ -4896,6 +4938,25 @@ export function AccountantWorkflowDesk() {
               {/* LEFT COLUMN: IDENTICAL TO JOB ORDER FORM */}
               <div className="space-y-4">
                 <div className="grid grid-cols-4 items-center gap-4">
+                  <Label htmlFor="invoice-currency" className="text-right">Currency</Label>
+                  <Select
+                    value={invoiceCurrency}
+                    onValueChange={(val) => setInvoiceCurrency(val)}
+                  >
+                    <SelectTrigger id="invoice-currency" className="col-span-3">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SUPPORTED_CURRENCIES.map((c) => (
+                        <SelectItem key={c.code} value={c.code}>
+                          {c.code} ({c.symbol}) - {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid grid-cols-4 items-center gap-4">
                   <Label htmlFor="job-type" className="text-right">Job Type</Label>
                   <Select
                     value={invoiceType}
@@ -4917,7 +4978,7 @@ export function AccountantWorkflowDesk() {
                     endDate={invoiceRentalEndDate}
                     rentalDays={invoiceRentalDays}
                     ratePerDay={invoiceRentalRatePerDay}
-                    currency={currency}
+                    currency={activeInvoiceSymbol}
                     onRangeChange={(start, end, days) => {
                       setInvoiceRentalStartDate(start);
                       setInvoiceRentalEndDate(end);
@@ -5203,14 +5264,14 @@ export function AccountantWorkflowDesk() {
                             <TableHead className="w-16 text-center">Qty</TableHead>
                             {invoiceType === "Rental" ? (
                               <>
-                                <TableHead className="w-28 text-right">Rate / Day ({currency})</TableHead>
+                                <TableHead className="w-28 text-right">Rate / Day ({activeInvoiceSymbol})</TableHead>
                                 <TableHead className="w-16 text-center">Days</TableHead>
-                                <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                <TableHead className="w-24 text-right">Total ({activeInvoiceSymbol})</TableHead>
                               </>
                             ) : (
                               <>
-                                <TableHead className="w-24 text-right">Price ({currency})</TableHead>
-                                <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                <TableHead className="w-24 text-right">Price ({activeInvoiceSymbol})</TableHead>
+                                <TableHead className="w-24 text-right">Total ({activeInvoiceSymbol})</TableHead>
                               </>
                             )}
                             <TableHead className="text-right w-16">Actions</TableHead>
@@ -5252,13 +5313,13 @@ export function AccountantWorkflowDesk() {
                                       />
                                     </TableCell>
                                     <TableCell className="text-right text-xs font-semibold">
-                                      {currency}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      {activeInvoiceSymbol}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1))).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </TableCell>
                                   </>
                                 ) : (
                                   <>
-                                    <TableCell className="text-right text-xs">{currency}{(item.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
-                                    <TableCell className="text-right text-xs font-semibold">{currency}{((item.price || 0) * item.quantity).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                    <TableCell className="text-right text-xs">{activeInvoiceSymbol}{(item.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                    <TableCell className="text-right text-xs font-semibold">{activeInvoiceSymbol}{((item.price || 0) * item.quantity).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
                                   </>
                                 )}
                                 <TableCell className="text-right">
@@ -5301,17 +5362,17 @@ export function AccountantWorkflowDesk() {
                     <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
                       {invoiceType === "Rental" ? (
                         <>
-                          <div>Equipment Rental {(invoiceRentalDays && invoiceRentalDays > 0) ? `(${invoiceRentalDays} day(s))` : '(Daily Rate)'}: {currency}{(invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)).toFixed(2)}</div>
+                          <div>Equipment Rental {(invoiceRentalDays && invoiceRentalDays > 0) ? `(${invoiceRentalDays} day(s))` : '(Daily Rate)'}: {activeInvoiceSymbol}{(invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)).toFixed(2)}</div>
                           {(invoiceRentalCharges || []).length > 0 && (
-                            <div>Other Charges: {currency}{(invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0).toFixed(2)}</div>
+                            <div>Other Charges: {activeInvoiceSymbol}{(invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0).toFixed(2)}</div>
                           )}
                           <div className="font-bold text-base text-foreground">
-                            Total: {currency}{((invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)) + (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
+                            Total: {activeInvoiceSymbol}{((invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)) + (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
                           </div>
                         </>
                       ) : (
                         <div className="font-bold text-base text-foreground">
-                          Total: {currency}{" "}
+                          Total: {activeInvoiceSymbol}{" "}
                           {invoiceItems
                             .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
                             .toFixed(2)}
@@ -5340,7 +5401,7 @@ export function AccountantWorkflowDesk() {
                               className="h-8 flex-1 text-xs"
                             />
                             <div className="relative w-32">
-                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{currency}</span>
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{activeInvoiceSymbol}</span>
                               <Input
                                 type="number"
                                 min="0"
@@ -5687,7 +5748,7 @@ export function AccountantWorkflowDesk() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="inv-item-price">
-                    {invoiceType === "Rental" ? `Rate / Day (${currency})` : `Price (${currency})`}
+                    {invoiceType === "Rental" ? `Rate / Day (${activeInvoiceSymbol})` : `Price (${activeInvoiceSymbol})`}
                   </Label>
                   <Input
                     id="inv-item-price"
@@ -5762,6 +5823,25 @@ export function AccountantWorkflowDesk() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 pb-16">
               {/* LEFT COLUMN: MATCHING REQUISITIONS FORM */}
               <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="expense-currency">Currency</Label>
+                  <Select
+                    value={expenseCurrency}
+                    onValueChange={(val) => setExpenseCurrency(val)}
+                  >
+                    <SelectTrigger id="expense-currency">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SUPPORTED_CURRENCIES.map((c) => (
+                        <SelectItem key={c.code} value={c.code}>
+                          {c.code} ({c.symbol}) - {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="purchaseOrderNumber">Purchase No.</Label>
                   <div className="flex items-center gap-2">
@@ -6175,7 +6255,7 @@ export function AccountantWorkflowDesk() {
                               </p>
                             ) : (
                               <p className="text-xs text-muted-foreground">
-                                {item.quantity} x {currency}{(item.price || 0).toFixed(2)} = {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
+                                {item.quantity} x {activeExpenseSymbol}{(item.price || 0).toFixed(2)} = {activeExpenseSymbol}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
                               </p>
                             )}
                           </div>
@@ -6223,7 +6303,7 @@ export function AccountantWorkflowDesk() {
                       ) : (
                         <div className="text-right">
                           <span>
-                            Total: {currency}
+                            Total: {activeExpenseSymbol}
                             {expenseItems
                               .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
                               .toFixed(2)}
@@ -6656,7 +6736,7 @@ export function AccountantWorkflowDesk() {
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="exp-item-unit-price">Unit Price ({currency})</Label>
+                      <Label htmlFor="exp-item-unit-price">Unit Price ({activeExpenseSymbol})</Label>
                       <Input
                         id="exp-item-unit-price"
                         type="number"
@@ -6666,7 +6746,7 @@ export function AccountantWorkflowDesk() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="exp-item-total-price">Total Price ({currency})</Label>
+                      <Label htmlFor="exp-item-total-price">Total Price ({activeExpenseSymbol})</Label>
                       <Input
                         id="exp-item-total-price"
                         type="number"
@@ -7039,16 +7119,39 @@ export function AccountantWorkflowDesk() {
           </DialogHeader>
 
           <div className="flex flex-col gap-4 py-2 border-b pb-4">
-            <div className="flex items-center gap-4">
-              <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
-                Invoice Number:
-              </Label>
-              <Input
-                id="edit-invoice-number"
-                value={customInvoiceNumber}
-                onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                className="max-w-xs font-mono"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
+                  Invoice Number:
+                </Label>
+                <Input
+                  id="edit-invoice-number"
+                  value={customInvoiceNumber}
+                  onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                  className="max-w-xs font-mono"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Label htmlFor="desk-invoice-currency-switcher" className="whitespace-nowrap text-xs font-semibold">
+                  Display Currency:
+                </Label>
+                <Select
+                  value={selectedInvoicePrintCurrency}
+                  onValueChange={(val) => setSelectedInvoicePrintCurrency(val)}
+                >
+                  <SelectTrigger id="desk-invoice-currency-switcher" className="w-[180px] h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.code} ({c.symbol}) - {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             {taxes && taxes.length > 0 && (
@@ -7168,6 +7271,9 @@ export function AccountantWorkflowDesk() {
                     selectedTaxes={selectedTaxesList}
                     recipientName={selectedJobOrder.customerName}
                     recipientAddress={selectedJobOrder.customerAddress || ""}
+                    displayCurrency={selectedInvoicePrintCurrency}
+                    conversionRate={invoicePrintConversion.rate}
+                    originalCurrency={selectedJobOrder.currency || currency || "NGN"}
                   />
                 )}
               </div>
@@ -7205,6 +7311,32 @@ export function AccountantWorkflowDesk() {
             <DialogDescription>Review the requisition document before printing or downloading.</DialogDescription>
           </DialogHeader>
 
+          <div className="flex items-center justify-between gap-4 py-2 border-b">
+            <div className="text-xs text-muted-foreground">
+              Original Currency: <span className="font-semibold text-foreground">{selectedExpense?.currency || currency || "NGN"}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="desk-voucher-currency" className="whitespace-nowrap text-xs font-semibold">
+                Display Currency:
+              </Label>
+              <Select
+                value={selectedVoucherPrintCurrency}
+                onValueChange={(val) => setSelectedVoucherPrintCurrency(val)}
+              >
+                <SelectTrigger id="desk-voucher-currency" className="w-[180px] h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.code} ({c.symbol}) - {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
           <div className="flex-1 min-h-0">
             <ScrollArea className="h-full bg-secondary rounded-md p-4">
               <div className="flex justify-center">
@@ -7213,6 +7345,9 @@ export function AccountantWorkflowDesk() {
                     ref={printVoucherRef}
                     data={selectedExpense}
                     type="Requisition"
+                    displayCurrency={selectedVoucherPrintCurrency}
+                    conversionRate={voucherPrintConversion.rate}
+                    originalCurrency={selectedExpense.currency || currency || "NGN"}
                   />
                 )}
               </div>

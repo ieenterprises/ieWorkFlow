@@ -22,6 +22,7 @@ import {
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
 import { RequestHoverInsight } from "@/components/request-hover-insight";
+import { getCurrencySymbol } from "@/lib/currency";
 
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
@@ -327,7 +328,8 @@ export const getColumns = ({
                 cell: ({ row }) => {
                     const req = row.original;
                     const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
-                    return isFromStock ? "—" : `${currency}${req.totalCost.toFixed(2)}`;
+                    const reqSymbol = getCurrencySymbol(req.currency || currency);
+                    return isFromStock ? "—" : `${reqSymbol}${req.totalCost.toFixed(2)}`;
                 },
             },
         );
@@ -408,7 +410,8 @@ export const getColumns = ({
                 const isRemoved = req.operationsAccountStatus === 'Removed';
 
                 if (isAdded) {
-                    const formattedAmt = `${currency || ""}${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    const reqSymbol = getCurrencySymbol(req.currency || currency);
+                    const formattedAmt = `${reqSymbol}${totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                     if (isFullyPaid) {
                         return (
                             <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/30 dark:text-emerald-300 font-medium">

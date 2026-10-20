@@ -9,16 +9,27 @@ import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 import { numberToWords } from "@/lib/utils";
 import { canUserViewFinancials } from "@/lib/merge-utils";
+import { getCurrencySymbol } from "@/lib/currency";
 
 type PrintableRequestProps = {
   data: Request;
   type: 'Request' | 'Requisition';
+  displayCurrency?: string;
+  conversionRate?: number;
+  originalCurrency?: string;
 };
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
-  ({ data, type }, ref) => {
+  ({ data, type, displayCurrency, conversionRate, originalCurrency }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
+
+    const activeCurrency = displayCurrency || data.currency || currency || 'NGN';
+    const convRate = (conversionRate !== undefined && conversionRate > 0) ? conversionRate : 1;
+    const currencySymbol = getCurrencySymbol(activeCurrency);
+    const origCurrency = originalCurrency || data.currency || currency || 'NGN';
+    const isConverted = Boolean(displayCurrency && displayCurrency !== origCurrency && convRate !== 1);
+    const conv = (amount: number) => Math.round(((amount || 0) * convRate) * 100) / 100;
     
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
     const businessNameColor = themeColors[0];
@@ -139,6 +150,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
             <p className="text-sm">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
             <p className="text-sm">Date: {format(new Date(data.date), "PPP")}</p>
+            <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
           </div>
         </header>
 
@@ -279,10 +291,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                           {isStockedIn ? qtyStockedIn : "0 (Pending)"}
                         </TableCell>
                         <TableCell className="text-right border-r border-black">
-                          {currency}{formatNumber(item.price)}
+                          {currencySymbol}{formatNumber(conv(item.price))}
                         </TableCell>
                         <TableCell className="text-right border-r border-black font-semibold">
-                          {currency}{formatNumber(item.price * item.quantity)}
+                          {currencySymbol}{formatNumber(conv(item.price * item.quantity))}
                         </TableCell>
                       </>
                     ) : isFromStock ? (
@@ -309,10 +321,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                       <>
                         <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
                         <TableCell className="text-right border-r border-black">
-                          {currency}{formatNumber(item.price)}
+                          {currencySymbol}{formatNumber(conv(item.price))}
                         </TableCell>
                         <TableCell className="text-right border-r border-black font-semibold">
-                          {currency}{formatNumber(item.price * item.quantity)}
+                          {currencySymbol}{formatNumber(conv(item.price * item.quantity))}
                         </TableCell>
                       </>
                     )}
@@ -330,32 +342,32 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                       <div className="space-y-1 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-700">
                           <span>Subtotal:</span>
-                          <span className="font-semibold">{currency}{formatNumber(requestSubtotal)}</span>
+                          <span className="font-semibold">{currencySymbol}{formatNumber(conv(requestSubtotal))}</span>
                         </div>
                         <div className="flex justify-between text-emerald-700 font-medium">
                           <span>Discount Received {data.discountPercentage ? `(${data.discountPercentage}%)` : ''}:</span>
-                          <span>-{currency}{formatNumber(discountAmount)}</span>
+                          <span>-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                         </div>
                       </div>
                     )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
                         <span className="font-bold">{discountAmount > 0 ? 'Net Total Cost:' : 'Total Cost:'}</span>
                         <span className="font-bold">
-                          {isFromStock ? 'From Stock (No Cost)' : `${currency}${formatNumber(data.totalCost)}`}
+                          {isFromStock ? 'From Stock (No Cost)' : `${currencySymbol}${formatNumber(conv(data.totalCost))}`}
                         </span>
                     </div>
                     {!isFromStock && (data.payments || []).length > 0 && <Separator />}
                     {!isFromStock && (data.payments || []).map(p => (
                         <div key={p.id} className="flex justify-between text-gray-600">
                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
-                            <span>({currency}{formatNumber(p.amount)})</span>
+                            <span>({currencySymbol}{formatNumber(conv(p.amount))})</span>
                         </div>
                     ))}
                     {!isFromStock && (data.payments || []).length > 0 && (
                       <>
                         <div className="flex justify-between font-semibold">
                             <span >Total Paid:</span>
-                            <span>{currency}{formatNumber(totalPaid)}</span>
+                            <span>{currencySymbol}{formatNumber(conv(totalPaid))}</span>
                         </div>
                         <Separator />
                       </>
@@ -363,7 +375,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     {!isFromStock && (
                       <div className="flex justify-between font-bold text-lg">
                           <span>Balance Due:</span>
-                          <span>{currency}{formatNumber(balanceDue)}</span>
+                          <span>{currencySymbol}{formatNumber(conv(balanceDue))}</span>
                       </div>
                     )}
                 </div>
@@ -371,7 +383,14 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               
               {!isFromStock && (
                 <div className="mt-4 text-sm italic">
-                    <p><span className="font-bold">Amount in words:</span> {numberToWords(data.totalCost, currency)}</p>
+                    <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(data.totalCost), activeCurrency)}</p>
+                </div>
+              )}
+
+              {isConverted && !isFromStock && (
+                <div className="mt-2 text-xs text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-2">
+                    <span className="font-semibold not-italic">Currency Exchange Note: </span>
+                    Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Total: {getCurrencySymbol(origCurrency)}{formatNumber(data.totalCost)})
                 </div>
               )}
             </>

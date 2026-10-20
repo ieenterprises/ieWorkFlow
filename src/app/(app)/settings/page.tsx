@@ -30,7 +30,7 @@ import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/lib/permissions";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-
+import { SUPPORTED_CURRENCIES, DEFAULT_EXCHANGE_RATES, getCurrencySymbol, getCurrencyCode } from "@/lib/currency";
 
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
@@ -40,19 +40,10 @@ const settingsNav = [
   { id: "subscription", label: "Subscription", icon: ShoppingCart },
 ];
 
-const currencies = [
-    { value: 'USD', label: 'USD ($) - United States Dollar' },
-    { value: 'EUR', label: 'EUR (€) - Euro' },
-    { value: 'GBP', label: 'GBP (£) - British Pound Sterling' },
-    { value: 'JPY', label: 'JPY (¥) - Japanese Yen' },
-    { value: 'AUD', label: 'AUD (A$) - Australian Dollar' },
-    { value: 'CAD', label: 'CAD (C$) - Canadian Dollar' },
-    { value: 'CHF', label: 'CHF (Fr) - Swiss Franc' },
-    { value: 'CNY', label: 'CNY (元) - Chinese Yuan' },
-    { value: 'SEK', label: 'SEK (kr) - Swedish Krona' },
-    { value: 'NZD', label: 'NZD (NZ$) - New Zealand Dollar' },
-    { value: 'NGN', label: 'NGN (₦) - Nigerian Naira' },
-];
+const currencies = SUPPORTED_CURRENCIES.map(c => ({
+  value: c.code,
+  label: `${c.code} (${c.symbol}) - ${c.name}`
+}));
 
 const EMPTY_TAX: Partial<Tax> = { name: '', rate: 0, type: 'Added', is_default: false };
 const EMPTY_PAYMENT_TYPE: Partial<PaymentType> = { name: '', type: 'Other' };
@@ -74,6 +65,9 @@ export default function SettingsPage() {
     deleteCertificateStatusOption,
     taxes,
     currency,
+    setCurrency,
+    exchangeRates,
+    setExchangeRates,
     paymentTypes,
     users,
     generateAccessCode,
@@ -83,7 +77,6 @@ export default function SettingsPage() {
     addTax,
     updateTax,
     deleteTax,
-    setCurrency,
     addPaymentType,
     updatePaymentType,
     deletePaymentType,
@@ -95,6 +88,49 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState("profile");
   
   const { toast } = useToast();
+
+  const [isAddCurrencyDialogOpen, setIsAddCurrencyDialogOpen] = useState(false);
+  const [newCurrencyCode, setNewCurrencyCode] = useState("");
+  const [newCurrencyRate, setNewCurrencyRate] = useState("");
+
+  const handleUpdateRate = (code: string, newRate: number) => {
+    if (newRate <= 0) return;
+    setExchangeRates((prev) => ({
+      ...prev,
+      [code]: newRate,
+    }));
+    toast({ title: "Exchange Rate Updated", description: `1 ${code} = ${newRate.toLocaleString()} ${currency}` });
+  };
+
+  const handleAddCurrencyRate = () => {
+    if (!newCurrencyCode) return;
+    const rate = parseFloat(newCurrencyRate) || 1;
+    setExchangeRates((prev) => ({
+      ...prev,
+      [newCurrencyCode]: rate,
+    }));
+    setIsAddCurrencyDialogOpen(false);
+    setNewCurrencyCode("");
+    setNewCurrencyRate("");
+    toast({ title: "Currency Added", description: `Added ${newCurrencyCode} at equivalent 1 ${newCurrencyCode} = ${rate.toLocaleString()} ${currency}` });
+  };
+
+  const handleRemoveCurrencyRate = (code: string) => {
+    if (code === currency) {
+      toast({ title: "Cannot Remove Base Currency", variant: "destructive" });
+      return;
+    }
+    setExchangeRates((prev) => {
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
+    toast({ title: "Currency Removed", description: `${code} has been removed from exchange rates.` });
+  };
+
+  const mergedRates = useMemo(() => {
+    return { ...DEFAULT_EXCHANGE_RATES, ...(exchangeRates || {}) };
+  }, [exchangeRates]);
   
   const [isTaxDialogOpen, setIsTaxDialogOpen] = useState(false);
   const [editingTax, setEditingTax] = useState<Partial<Tax> | null>(null);
@@ -710,16 +746,27 @@ export default function SettingsPage() {
             {activeSection === 'taxes_currency' && (
                  <div className="space-y-6">
                     <Card>
-                        <CardHeader>
-                            <CardTitle>Currency</CardTitle>
-                            <CardDescription>Set the default currency for your business transactions.</CardDescription>
+                        <CardHeader className="flex flex-row items-start justify-between pb-4">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                  <DollarSign className="h-5 w-5 text-primary" />
+                                  Multi-Currency & Exchange Rates
+                                </CardTitle>
+                                <CardDescription>
+                                    Configure your organization's base currency and exchange rates/equivalents for international transactions and foreign currency invoicing.
+                                </CardDescription>
+                            </div>
+                            <Button size="sm" variant="outline" onClick={() => setIsAddCurrencyDialogOpen(true)}>
+                                <PlusCircle className="mr-2 h-4 w-4" /> Add Foreign Currency
+                            </Button>
                         </CardHeader>
-                        <CardContent>
-                            <div className="max-w-xs space-y-2">
-                                <Label htmlFor="currency">Currency</Label>
-                                <Select value={currency} onValueChange={(value) => { setCurrency(value); toast({title: "Settings Saved"}); }}>
-                                    <SelectTrigger id="currency">
-                                        <SelectValue placeholder="Select a currency" />
+                        <CardContent className="space-y-6">
+                            <div className="p-4 rounded-lg border bg-muted/30 max-w-md">
+                                <Label htmlFor="base-currency" className="text-sm font-semibold text-foreground">Organization Base Currency</Label>
+                                <p className="text-xs text-muted-foreground mb-3">All base accounting, ledger entries, and default rates are evaluated in this currency.</p>
+                                <Select value={currency} onValueChange={(value) => { setCurrency(value); toast({ title: "Base Currency Updated", description: `Base currency set to ${value}` }); }}>
+                                    <SelectTrigger id="base-currency" className="bg-background">
+                                        <SelectValue placeholder="Select base currency" />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {currencies.map(c => (
@@ -727,6 +774,88 @@ export default function SettingsPage() {
                                         ))}
                                     </SelectContent>
                                 </Select>
+                            </div>
+
+                            <div className="space-y-3">
+                                <div>
+                                    <h4 className="text-sm font-semibold text-foreground">Configured Exchange Rates & Equivalents</h4>
+                                    <p className="text-xs text-muted-foreground">
+                                        Specify how much 1 unit of each foreign currency is worth in your base currency (<strong>{currency}</strong>).
+                                        Used when converting job orders, quotations, and invoices during printing and export.
+                                    </p>
+                                </div>
+                                <div className="rounded-md border overflow-hidden">
+                                  <Table>
+                                    <TableHeader className="bg-muted/50">
+                                      <TableRow>
+                                        <TableHead>Foreign Currency</TableHead>
+                                        <TableHead>Code & Symbol</TableHead>
+                                        <TableHead>Exchange Rate / Equivalent (1 Foreign Unit = ? {currency})</TableHead>
+                                        <TableHead>Conversion Example</TableHead>
+                                        <TableHead className="text-right">Actions</TableHead>
+                                      </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                      {Object.entries(mergedRates).map(([code, rate]) => {
+                                        const currInfo = SUPPORTED_CURRENCIES.find(c => c.code === code);
+                                        const isBase = code === currency;
+                                        return (
+                                          <TableRow key={code} className={isBase ? "bg-primary/5 font-medium" : ""}>
+                                            <TableCell>
+                                              <div className="flex items-center gap-2">
+                                                <Badge variant={isBase ? "default" : "secondary"}>{code}</Badge>
+                                                <span>{currInfo?.name || code}</span>
+                                                {isBase && <Badge variant="outline" className="text-[10px] text-primary border-primary">Base</Badge>}
+                                              </div>
+                                            </TableCell>
+                                            <TableCell className="font-mono text-sm">
+                                              {currInfo?.symbol || code} ({code})
+                                            </TableCell>
+                                            <TableCell>
+                                              {isBase ? (
+                                                <span className="text-sm text-muted-foreground">1.00 (Base Currency)</span>
+                                              ) : (
+                                                <div className="flex items-center gap-2 max-w-[220px]">
+                                                  <span className="text-xs text-muted-foreground whitespace-nowrap">1 {code} =</span>
+                                                  <Input 
+                                                    type="number" 
+                                                    step="any"
+                                                    min="0.0001"
+                                                    defaultValue={rate}
+                                                    onBlur={(e) => {
+                                                      const val = parseFloat(e.target.value);
+                                                      if (!isNaN(val) && val > 0 && val !== rate) {
+                                                        handleUpdateRate(code, val);
+                                                      }
+                                                    }}
+                                                    className="h-8 text-sm"
+                                                  />
+                                                  <span className="text-xs font-semibold">{currency}</span>
+                                                </div>
+                                              )}
+                                            </TableCell>
+                                            <TableCell className="text-xs text-muted-foreground">
+                                              {isBase ? `100 ${currency} = 100 ${currency}` : `100 ${code} ≈ ${(100 * (Number(rate) || 1)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                              {!isBase && (
+                                                <Button 
+                                                  variant="ghost" 
+                                                  size="icon" 
+                                                  className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                                                  onClick={() => handleRemoveCurrencyRate(code)}
+                                                  title={`Remove ${code}`}
+                                                >
+                                                  <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                              )}
+                                            </TableCell>
+                                          </TableRow>
+                                        );
+                                      })}
+                                    </TableBody>
+                                  </Table>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
@@ -1015,6 +1144,62 @@ export default function SettingsPage() {
                 <Button variant="outline" onClick={() => setIsCertificateStatusDialogOpen(false)}>Cancel</Button>
                 <Button onClick={handleSaveCertificateStatus}>Save</Button>
             </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isAddCurrencyDialogOpen} onOpenChange={setIsAddCurrencyDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add Foreign Currency Rate</DialogTitle>
+            <DialogDescription>
+              Select a currency and set its conversion rate relative to your base currency ({currency}).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-4 space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="currency-select">Currency</Label>
+              <Select value={newCurrencyCode} onValueChange={(val) => {
+                setNewCurrencyCode(val);
+                if (!newCurrencyRate) {
+                  setNewCurrencyRate(String(DEFAULT_EXCHANGE_RATES[val] || 1));
+                }
+              }}>
+                <SelectTrigger id="currency-select">
+                  <SelectValue placeholder="Select currency to add" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SUPPORTED_CURRENCIES.filter(c => c.code !== currency).map(c => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.code} ({c.symbol}) - {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {newCurrencyCode && (
+              <div className="space-y-2">
+                <Label htmlFor="currency-rate">
+                  Exchange Rate (1 {newCurrencyCode} in {currency})
+                </Label>
+                <Input 
+                  id="currency-rate"
+                  type="number"
+                  step="any"
+                  min="0.0001"
+                  placeholder={`e.g. ${DEFAULT_EXCHANGE_RATES[newCurrencyCode] || 1}`}
+                  value={newCurrencyRate}
+                  onChange={(e) => setNewCurrencyRate(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Estimate: 1 {newCurrencyCode} = {(Number(newCurrencyRate) || DEFAULT_EXCHANGE_RATES[newCurrencyCode] || 1).toLocaleString()} {currency}
+                </p>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsAddCurrencyDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleAddCurrencyRate} disabled={!newCurrencyCode || !newCurrencyRate}>Save Currency</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

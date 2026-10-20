@@ -31,6 +31,7 @@ import { PrintableDocument } from "@/components/printable-document";
 import { generateJobOrderNumber } from "@/lib/numbering";
 import { isUserAdmin, canUserViewFinancials, executeUnmergeJobOrder } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
+import { SUPPORTED_CURRENCIES, convertCurrency, getCurrencySymbol } from "@/lib/currency";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -76,6 +77,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     date: new Date().toISOString(),
     deadline: new Date(new Date().setDate(new Date().getDate() + 7)).toISOString(), // Default to 1 week
     type: 'Order',
+    currency: 'NGN',
     rentalDays: 1,
     rentalStartDate: new Date().toISOString().split('T')[0],
     rentalEndDate: new Date().toISOString().split('T')[0],
@@ -147,10 +149,13 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 };
 
 export default function JobOrdersPage() {
-    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
+    const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
+
+    const activeJobCurrency = editingJobOrder?.currency || currency || 'NGN';
+    const activeJobSymbol = getCurrencySymbol(activeJobCurrency);
 
     const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<JobOrderItem | null>(null);
@@ -173,6 +178,7 @@ export default function JobOrdersPage() {
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [documentToPrint, setDocumentToPrint] = useState<{ jobOrder: JobOrder; type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice'; items: JobOrderItem[]; recipientType?: 'Customer' | 'Partner'; recipientName?: string; recipientAddress?: string; remark?: string; generatedDate?: string } | null>(null);
+    const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('');
     const [customInvoiceNumber, setCustomInvoiceNumber] = useState('');
     const [selectedBankIds, setSelectedBankIds] = useState<Set<string>>(new Set());
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
@@ -182,6 +188,12 @@ export default function JobOrdersPage() {
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
+
+    const printConversionRate = useMemo(() => {
+        const fromCurr = documentToPrint?.jobOrder?.currency || currency || 'NGN';
+        const toCurr = selectedPrintCurrency || fromCurr;
+        return convertCurrency(1, fromCurr, toCurr, exchangeRates, currency).rate;
+    }, [documentToPrint?.jobOrder?.currency, selectedPrintCurrency, exchangeRates, currency]);
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -545,6 +557,9 @@ export default function JobOrdersPage() {
         return finalBilledCost - totalPaid;
     }, [finalBilledCost, totalPaid]);
 
+    const selectedJobCurrency = selectedJobOrder?.currency || currency || 'NGN';
+    const selectedJobSymbol = getCurrencySymbol(selectedJobCurrency);
+
     const lastMovement = useMemo(() => {
         if (!selectedJobOrder?.movements || selectedJobOrder.movements.length === 0) return null;
         return selectedJobOrder.movements[selectedJobOrder.movements.length - 1];
@@ -903,6 +918,7 @@ export default function JobOrdersPage() {
             date: editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
+            currency: editingJobOrder.currency || currency || 'NGN',
             rentalDays: isRental ? (orderRentalDays || null) : null,
             rentalStartDate: isRental ? (editingJobOrder.rentalStartDate || editingJobOrder.date || null) : null,
             rentalEndDate: isRental ? (editingJobOrder.rentalEndDate || null) : null,
@@ -1676,6 +1692,7 @@ export default function JobOrdersPage() {
       setSessionHistoryId(null);
       setSelectedBankIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
+      setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
 
       // Quotations and Waybills NEVER carry VAT.
       // For Invoice, Proforma Invoice, and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
@@ -1715,6 +1732,7 @@ export default function JobOrdersPage() {
         setActiveHistoryRecord(record);
         setSessionHistoryId(record.id);
         setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
+        setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
@@ -1804,6 +1822,8 @@ export default function JobOrdersPage() {
             action: actionType,
             pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
+            displayCurrency: selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN',
+            conversionRate: printConversionRate,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3054,6 +3074,7 @@ export default function JobOrdersPage() {
                                             )}
                                             <JobStatusBadge job={selectedJobOrder} />
                                             <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
+                                            <Badge variant="outline" className="font-mono text-xs font-semibold">{selectedJobCurrency}</Badge>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
@@ -3170,10 +3191,10 @@ export default function JobOrdersPage() {
                                                             className="w-full min-h-[40px] text-xs"
                                                         />
                                                     </TableCell>
-                                                    {canViewFinancials && <TableCell className="text-right font-mono">{currency}{(item.price || 0).toFixed(2)}</TableCell>}
+                                                    {canViewFinancials && <TableCell className="text-right font-mono">{selectedJobSymbol}{(item.price || 0).toFixed(2)}</TableCell>}
                                                     {canViewFinancials && (
                                                         <TableCell className="text-right font-mono">
-                                                            {currency}{((item.price || 0) * item.quantity * (selectedJobOrder.type === 'Rental' ? ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1)) : 1)).toFixed(2)}
+                                                            {selectedJobSymbol}{((item.price || 0) * item.quantity * (selectedJobOrder.type === 'Rental' ? ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1)) : 1)).toFixed(2)}
                                                         </TableCell>
                                                     )}
                                                     {selectedJobOrder.type === 'Rental' && (
@@ -3199,7 +3220,7 @@ export default function JobOrdersPage() {
                                                         {selectedJobOrder.type === 'Rental' ? 'Equipment Subtotal' : 'Subtotal'}
                                                     </TableCell>
                                                     <TableCell className="text-right font-bold font-mono">
-                                                        {currency}{(selectedJobOrder.type === 'Rental' ? selectedJobEquipmentSubtotal : selectedJobGrossSubtotal).toFixed(2)}
+                                                        {selectedJobSymbol}{(selectedJobOrder.type === 'Rental' ? selectedJobEquipmentSubtotal : selectedJobGrossSubtotal).toFixed(2)}
                                                     </TableCell>
                                                     {selectedJobOrder.type === 'Rental' && <TableCell />}
                                                 </TableRow>
@@ -3223,7 +3244,7 @@ export default function JobOrdersPage() {
                                                         <TableRow key={charge.id || idx}>
                                                             <TableCell>{idx + 1}</TableCell>
                                                             <TableCell className="font-medium">{charge.name}</TableCell>
-                                                            {canViewFinancials && <TableCell className="text-right font-mono">{currency}{(charge.amount || 0).toFixed(2)}</TableCell>}
+                                                            {canViewFinancials && <TableCell className="text-right font-mono">{selectedJobSymbol}{(charge.amount || 0).toFixed(2)}</TableCell>}
                                                         </TableRow>
                                                     ))}
                                                 </TableBody>
@@ -3231,7 +3252,7 @@ export default function JobOrdersPage() {
                                                     <TableFooter>
                                                         <TableRow>
                                                             <TableCell colSpan={2} className="text-right font-bold">Total Additional Charges</TableCell>
-                                                            <TableCell className="text-right font-bold font-mono">{currency}{selectedJobChargesSubtotal.toFixed(2)}</TableCell>
+                                                            <TableCell className="text-right font-bold font-mono">{selectedJobSymbol}{selectedJobChargesSubtotal.toFixed(2)}</TableCell>
                                                         </TableRow>
                                                     </TableFooter>
                                                 )}
@@ -3803,44 +3824,44 @@ export default function JobOrdersPage() {
                                                         <>
                                                             <div className="flex justify-between items-center text-sm">
                                                                 <span>Equipment Rental {(selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? `(${selectedJobOrder.rentalDays} day(s))` : '(Daily Rate)'}</span>
-                                                                <span className="font-mono font-medium">{currency}{selectedJobEquipmentSubtotal.toFixed(2)}</span>
+                                                                <span className="font-mono font-medium">{selectedJobSymbol}{selectedJobEquipmentSubtotal.toFixed(2)}</span>
                                                             </div>
                                                             {(selectedJobOrder.rentalCharges || []).map((ch, idx) => (
                                                                 <div key={ch.id || idx} className="flex justify-between items-center text-xs text-muted-foreground pl-2">
                                                                     <span>• {ch.name || 'Additional Charge'}</span>
-                                                                    <span className="font-mono">{currency}{(ch.amount || 0).toFixed(2)}</span>
+                                                                    <span className="font-mono">{selectedJobSymbol}{(ch.amount || 0).toFixed(2)}</span>
                                                                 </div>
                                                             ))}
                                                             <div className="flex justify-between items-center text-sm font-semibold pt-1 border-t">
                                                                 <span>Gross Rental Total</span>
-                                                                <span className="font-mono">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
+                                                                <span className="font-mono">{selectedJobSymbol}{selectedJobGrossSubtotal.toFixed(2)}</span>
                                                             </div>
                                                         </>
                                                     ) : (
                                                         <div className="flex justify-between items-center text-sm">
                                                             <span>Gross Total</span>
-                                                            <span className="font-mono font-medium">{currency}{selectedJobGrossSubtotal.toFixed(2)}</span>
+                                                            <span className="font-mono font-medium">{selectedJobSymbol}{selectedJobGrossSubtotal.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {(selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (
                                                         <div className="flex justify-between items-center text-sm text-emerald-600 dark:text-emerald-400">
                                                             <span>Less: Discount {selectedJobOrder.discountPercentage ? `(${selectedJobOrder.discountPercentage}%)` : ''}</span>
-                                                            <span className="font-mono font-medium">- {currency}{selectedJobDiscountAmount.toFixed(2)}</span>
+                                                            <span className="font-mono font-medium">- {selectedJobSymbol}{selectedJobDiscountAmount.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {((selectedJobDiscountAmount > 0 || (selectedJobOrder.discountPercentage && selectedJobOrder.discountPercentage > 0)) && (selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0))) && (
                                                         <div className="flex justify-between items-center text-xs text-muted-foreground pt-0.5">
                                                             <span>Subtotal (Excl. Tax)</span>
-                                                            <span className="font-mono">{currency}{selectedJobNetAfterDiscount.toFixed(2)}</span>
+                                                            <span className="font-mono">{selectedJobSymbol}{selectedJobNetAfterDiscount.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
                                                     {(selectedJobVatAmount > 0 || (selectedJobOrder.vatPercentage && selectedJobOrder.vatPercentage > 0)) && (
                                                         <div className="flex justify-between items-center text-sm text-blue-600 dark:text-blue-400">
                                                             <span>Add: VAT {selectedJobOrder.vatPercentage ? `(${selectedJobOrder.vatPercentage}%)` : ''}</span>
-                                                            <span className="font-mono font-medium">+ {currency}{selectedJobVatAmount.toFixed(2)}</span>
+                                                            <span className="font-mono font-medium">+ {selectedJobSymbol}{selectedJobVatAmount.toFixed(2)}</span>
                                                         </div>
                                                     )}
 
@@ -3851,7 +3872,7 @@ export default function JobOrdersPage() {
                                                             {(selectedJobOrder.payments || []).map(p => (
                                                                 <div key={p.id} className="flex justify-between text-muted-foreground">
                                                                     <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')} ({p.method})</span>
-                                                                    <span>({currency}{formatNumber(p.amount)})</span>
+                                                                    <span>({selectedJobSymbol}{formatNumber(p.amount)})</span>
                                                                 </div>
                                                             ))}
                                                         </div>
@@ -3861,15 +3882,15 @@ export default function JobOrdersPage() {
                                                     <Separator/>
                                                     <div className="flex justify-between items-center font-semibold">
                                                         <span>Total Paid</span>
-                                                        <span>{currency}{totalPaid.toFixed(2)}</span>
+                                                        <span>{selectedJobSymbol}{totalPaid.toFixed(2)}</span>
                                                     </div>
                                                     <div className="flex justify-between items-center font-bold text-lg pt-1">
                                                         <span>Net Total</span>
-                                                        <span>{currency}{finalBilledCost.toFixed(2)}</span>
+                                                        <span>{selectedJobSymbol}{finalBilledCost.toFixed(2)}</span>
                                                     </div>
                                                     <div className={`flex justify-between items-center font-bold text-lg pt-1 ${balanceDue > 0 ? 'text-destructive' : 'text-emerald-600'}`}>
                                                         <span>Balance Due</span>
-                                                        <span>{currency}{balanceDue.toFixed(2)}</span>
+                                                        <span>{selectedJobSymbol}{balanceDue.toFixed(2)}</span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -3895,6 +3916,31 @@ export default function JobOrdersPage() {
                         <>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
                             <div className="space-y-4">
+                                <div className="grid grid-cols-4 items-center gap-4">
+                                    <Label htmlFor="job-currency" className="text-right flex items-center justify-end gap-1 font-semibold">
+                                        <DollarSign className="h-3.5 w-3.5 text-primary" /> Currency
+                                    </Label>
+                                    <Select
+                                        value={editingJobOrder.currency || currency || 'NGN'}
+                                        onValueChange={(value: string) =>
+                                            setEditingJobOrder((prev) => ({
+                                                ...prev,
+                                                currency: value,
+                                            }))
+                                        }
+                                    >
+                                        <SelectTrigger id="job-currency" className="col-span-3">
+                                            <SelectValue placeholder="Select Currency" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {SUPPORTED_CURRENCIES.map(c => (
+                                                <SelectItem key={c.code} value={c.code}>
+                                                    {c.code} ({c.symbol}) - {c.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
                                     <Label htmlFor="job-type" className="text-right">Job Type</Label>
                                     <Select
@@ -3922,7 +3968,7 @@ export default function JobOrdersPage() {
                                         endDate={editingJobOrder.rentalEndDate || undefined}
                                         rentalDays={editingJobOrder.rentalDays ?? undefined}
                                         ratePerDay={editingJobOrder.rentalRatePerDay ?? undefined}
-                                        currency={currency}
+                                        currency={activeJobCurrency}
                                         onRangeChange={(start, end, days) => {
                                             setEditingJobOrder(prev => prev ? ({
                                                 ...prev,
@@ -4083,7 +4129,7 @@ export default function JobOrdersPage() {
                                     </div>
                                     {isDirectAmount ? (
                                         <div className="space-y-2 pt-2">
-                                            <Label htmlFor="direct-amount-job">Gross Job Cost ({currency})</Label>
+                                            <Label htmlFor="direct-amount-job">Gross Job Cost ({activeJobSymbol})</Label>
                                             <Input
                                                 id="direct-amount-job"
                                                 type="number"
@@ -4131,15 +4177,15 @@ export default function JobOrdersPage() {
                                                             <TableHead className="w-14 text-center">Qty</TableHead>
                                                             {editingJobOrder.type === 'Rental' ? (
                                                                 <>
-                                                                    <TableHead className="w-28 text-right">Rate / Day ({currency})</TableHead>
+                                                                    <TableHead className="w-28 text-right">Rate / Day ({activeJobSymbol})</TableHead>
                                                                     <TableHead className="w-16 text-center">Days</TableHead>
-                                                                    <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                                    <TableHead className="w-24 text-right">Total ({activeJobSymbol})</TableHead>
                                                                 </>
                                                             ) : (
                                                                 canViewFinancials && (
                                                                     <>
-                                                                        <TableHead className="w-24 text-right">Price ({currency})</TableHead>
-                                                                        <TableHead className="w-24 text-right">Total ({currency})</TableHead>
+                                                                        <TableHead className="w-24 text-right">Price ({activeJobSymbol})</TableHead>
+                                                                        <TableHead className="w-24 text-right">Total ({activeJobSymbol})</TableHead>
                                                                     </>
                                                                 )
                                                             )}
@@ -4177,14 +4223,14 @@ export default function JobOrdersPage() {
                                                                                 />
                                                                             </TableCell>
                                                                             <TableCell className="text-right text-xs font-semibold">
-                                                                                {currency}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1))).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                                {activeJobSymbol}{((item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1))).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                             </TableCell>
                                                                         </>
                                                                     ) : (
                                                                         canViewFinancials && (
                                                                             <>
-                                                                                <TableCell className="text-right text-xs">{currency}{(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
-                                                                                <TableCell className="text-right text-xs font-semibold">{currency}{((item.price || 0) * item.quantity).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                                <TableCell className="text-right text-xs">{activeJobSymbol}{(item.price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
+                                                                                <TableCell className="text-right text-xs font-semibold">{activeJobSymbol}{((item.price || 0) * item.quantity).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
                                                                             </>
                                                                         )
                                                                     )}
@@ -4205,9 +4251,9 @@ export default function JobOrdersPage() {
                                             {canViewFinancials && (
                                                 <div className="space-y-1 text-right text-xs text-muted-foreground pr-2 pt-1">
                                                     {editingJobOrder.type === 'Rental' ? (
-                                                        <div>Equipment Rental {(editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? `(${editingJobOrder.rentalDays} day(s))` : '(Daily Rate)'}: {currency}{((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)).toFixed(2)}</div>
+                                                        <div>Equipment Rental {(editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? `(${editingJobOrder.rentalDays} day(s))` : '(Daily Rate)'}: {activeJobSymbol}{((editingJobOrder.items || []).length > 0 ? (editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((editingJobOrder.rentalDays && editingJobOrder.rentalDays > 0) ? editingJobOrder.rentalDays : 1)), 0) : (editingJobOrder.rentalRatePerDay || 0)).toFixed(2)}</div>
                                                     ) : (
-                                                        <div>Items Subtotal: {currency}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
+                                                        <div>Items Subtotal: {activeJobSymbol}{(editingJobOrder.items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0).toFixed(2)}</div>
                                                     )}
                                                 </div>
                                             )}
@@ -4268,7 +4314,7 @@ export default function JobOrdersPage() {
                                             <div className="flex items-center justify-between text-xs text-muted-foreground">
                                                 <span>Gross Subtotal:</span>
                                                 <span className="font-semibold text-foreground text-sm font-mono">
-                                                    {currency}{calculateJobSubtotal(editingJobOrder).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    {activeJobSymbol}{calculateJobSubtotal(editingJobOrder).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                 </span>
                                             </div>
                                             <div className="grid grid-cols-2 gap-3 pt-1 border-t">
@@ -4288,7 +4334,7 @@ export default function JobOrdersPage() {
                                                     />
                                                 </div>
                                                 <div className="space-y-1">
-                                                    <Label className="text-xs">Discount Amount ({currency})</Label>
+                                                    <Label className="text-xs">Discount Amount ({activeJobSymbol})</Label>
                                                     <Input
                                                         type="number"
                                                         min="0"
@@ -4359,7 +4405,7 @@ export default function JobOrdersPage() {
                                                         />
                                                     </div>
                                                     <div className="space-y-1">
-                                                        <Label className="text-xs">VAT Amount ({currency})</Label>
+                                                        <Label className="text-xs">VAT Amount ({activeJobSymbol})</Label>
                                                         <Input
                                                             type="number"
                                                             min="0"
@@ -4375,7 +4421,7 @@ export default function JobOrdersPage() {
                                             <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                                 <span>Net Job Total:</span>
                                                 <span className="text-base text-primary font-mono">
-                                                    {currency}{(editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null 
+                                                    {activeJobSymbol}{(editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null 
                                                         ? editingJobOrder.finalCost 
                                                         : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0) + (editingJobOrder.vat || 0))
                                                     ).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -4644,7 +4690,7 @@ export default function JobOrdersPage() {
                             )}
                             {(canViewFinancials || isManualItem || editingJobOrder?.type === 'Rental') && (
                                 <div className="space-y-2">
-                                    <Label htmlFor="item-price">{editingJobOrder?.type === 'Rental' ? 'Rate / Day (₦)' : 'Price (₦)'}</Label>
+                                    <Label htmlFor="item-price">{editingJobOrder?.type === 'Rental' ? `Rate / Day (${activeJobSymbol})` : `Price (${activeJobSymbol})`}</Label>
                                     <Input
                                         id="item-price"
                                         type="number"
@@ -4850,6 +4896,39 @@ export default function JobOrdersPage() {
                     </DialogHeader>
                     
                     <div className="flex flex-col gap-4 py-2 border-b pb-4">
+                        {documentToPrint?.type !== 'Waybill' && (
+                            <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-muted/40">
+                                <div className="flex items-center gap-2">
+                                    <DollarSign className="h-4 w-4 text-primary" />
+                                    <Label htmlFor="print-currency-switcher" className="font-semibold text-xs whitespace-nowrap">
+                                        Document Currency:
+                                    </Label>
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <Select 
+                                        value={selectedPrintCurrency || documentToPrint?.jobOrder?.currency || currency || 'NGN'} 
+                                        onValueChange={(val) => setSelectedPrintCurrency(val)}
+                                    >
+                                        <SelectTrigger id="print-currency-switcher" className="h-8 text-xs w-[220px] bg-background">
+                                            <SelectValue placeholder="Select display currency" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {SUPPORTED_CURRENCIES.map(c => (
+                                                <SelectItem key={c.code} value={c.code}>
+                                                    {c.code} ({c.symbol}) - {c.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    {printConversionRate !== 1 && (
+                                        <Badge variant="secondary" className="text-[11px] font-normal">
+                                            Exchange: 1 {documentToPrint?.jobOrder?.currency || currency} = {printConversionRate < 1 ? printConversionRate.toFixed(4) : printConversionRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {selectedPrintCurrency}
+                                        </Badge>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
                         {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && (
                             <div className="flex items-center gap-4">
                                 <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
@@ -4999,6 +5078,9 @@ export default function JobOrdersPage() {
                                         recipientType={documentToPrint.recipientType}
                                         waybillRemark={documentToPrint.remark}
                                         generatedDate={documentToPrint.generatedDate}
+                                        displayCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency}
+                                        conversionRate={printConversionRate}
+                                        originalCurrency={documentToPrint.jobOrder.currency || currency}
                                     />
                                 )}
                             </div>

@@ -55,6 +55,16 @@ export function numberToWords(num: number, currencyCode?: string): string {
     'GBP': { main: 'Pound', sub: 'Pence' },
     '€': { main: 'Euro', sub: 'Cents' },
     'EUR': { main: 'Euro', sub: 'Cents' },
+    'CAD': { main: 'Canadian Dollar', sub: 'Cents' },
+    'C$': { main: 'Canadian Dollar', sub: 'Cents' },
+    'AUD': { main: 'Australian Dollar', sub: 'Cents' },
+    'A$': { main: 'Australian Dollar', sub: 'Cents' },
+    'JPY': { main: 'Yen', sub: 'Sen' },
+    '¥': { main: 'Yen', sub: 'Sen' },
+    'CNY': { main: 'Yuan', sub: 'Fen' },
+    'ZAR': { main: 'Rand', sub: 'Cents' },
+    'GHS': { main: 'Ghana Cedi', sub: 'Pesewas' },
+    'KES': { main: 'Kenyan Shilling', sub: 'Cents' },
   };
 
   const currency = currencyCode ? (currencyMap[currencyCode] || { main: currencyCode, sub: 'Cents' }) : { main: '', sub: 'Cents' };
