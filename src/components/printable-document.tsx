@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 import { numberToWords } from "@/lib/utils";
-import { History, MapPin } from "lucide-react";
+import { History, MapPin, CheckCircle, AlertTriangle, Check } from "lucide-react";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 
 type DocumentType = 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
@@ -21,6 +21,7 @@ type PrintableDocumentProps = {
   selectedBankAccounts?: BankAccount[];
   selectedTaxes?: Tax[];
   hidePrices?: boolean;
+  recipientType?: 'Customer' | 'Partner' | null;
   recipientName?: string;
   recipientAddress?: string;
   waybillRemark?: string;
@@ -28,7 +29,7 @@ type PrintableDocumentProps = {
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientName, recipientAddress, waybillRemark, generatedDate }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -174,6 +175,24 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         if (type === 'Proforma Invoice') return `PI-${jobOrder.jobOrderNumber}`;
         return jobOrder.jobOrderNumber;
     }, [type, jobOrder.jobOrderNumber, customInvoiceNumber]);
+    
+    const effectiveRecipientType = useMemo<'Customer' | 'Partner'>(() => {
+        if (recipientType) return recipientType;
+        if (recipientName && jobOrder.customerName && recipientName.trim().toLowerCase() !== jobOrder.customerName.trim().toLowerCase()) {
+            return 'Partner';
+        }
+        return 'Customer';
+    }, [recipientType, recipientName, jobOrder.customerName]);
+
+    const effectivePaymentStatus = useMemo<'Fully Paid' | 'Partially Paid' | 'Unpaid'>(() => {
+        if (jobOrder.paymentStatus === 'Fully Paid' || (finalGrandTotal > 0 && totalPaid >= finalGrandTotal)) {
+            return 'Fully Paid';
+        }
+        if (jobOrder.paymentStatus === 'Partially Paid' || (totalPaid > 0 && totalPaid < finalGrandTotal)) {
+            return 'Partially Paid';
+        }
+        return 'Unpaid';
+    }, [jobOrder.paymentStatus, totalPaid, finalGrandTotal]);
     
     const itemsToDisplay = items;
 
@@ -410,8 +429,25 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
 
     return (
-      <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
-        <header className="flex justify-between items-start pb-4 border-b">
+      <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col relative overflow-hidden">
+        {/* Invoice Payment Status Watermark */}
+        {type === 'Invoice' && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden" aria-hidden="true">
+                <div 
+                    className={`transform -rotate-30 text-7xl md:text-8xl font-black uppercase tracking-widest border-[10px] px-14 py-4 rounded-3xl select-none text-center ${
+                        effectivePaymentStatus === 'Fully Paid'
+                            ? 'text-emerald-600/10 border-emerald-600/15 print:text-emerald-700/20 print:border-emerald-700/25'
+                            : effectivePaymentStatus === 'Partially Paid'
+                            ? 'text-amber-600/10 border-amber-600/15 print:text-amber-700/20 print:border-amber-700/25'
+                            : 'text-rose-600/10 border-rose-600/15 print:text-rose-700/20 print:border-rose-700/25'
+                    }`}
+                >
+                    {effectivePaymentStatus === 'Fully Paid' ? 'PAID' : effectivePaymentStatus === 'Partially Paid' ? 'PARTIALLY PAID' : 'UNPAID'}
+                </div>
+            </div>
+        )}
+
+        <header className="flex justify-between items-start pb-4 border-b relative z-10">
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
                 <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
@@ -451,12 +487,88 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 </>
             )}
             <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
+            
+            {/* Invoice Payment Status Badge */}
+            {type === 'Invoice' && (
+                <div className="mt-2 flex justify-end">
+                    {effectivePaymentStatus === 'Fully Paid' ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                            PAID IN FULL
+                        </span>
+                    ) : effectivePaymentStatus === 'Partially Paid' ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-amber-50 text-amber-900 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                            <AlertTriangle className="h-3.5 w-3.5 stroke-[2.5]" />
+                            PARTIALLY PAID ({currency}{formatNumber(totalPaid)} of {currency}{formatNumber(finalGrandTotal)})
+                        </span>
+                    ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-800 border-2 border-rose-500 shadow-sm print:border-rose-700 print:text-rose-900 print:bg-rose-50">
+                            PAYMENT DUE / UNPAID
+                        </span>
+                    )}
+                </div>
+            )}
+
+            {/* Waybill Type Badge */}
+            {type === 'Waybill' && (
+                <div className="mt-2 flex justify-end">
+                    {effectiveRecipientType === 'Partner' ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-amber-50 text-amber-950 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 stroke-[2.5]" />
+                            Waybill for Movement only and not Delivery
+                        </span>
+                    ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-emerald-50 text-emerald-950 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-950 print:bg-emerald-50">
+                            <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0 stroke-[2.5]" />
+                            Original waybill for delivery to Client
+                        </span>
+                    )}
+                </div>
+            )}
           </div>
         </header>
 
-        <section className="my-6 grid grid-cols-2 gap-8 text-sm">
+        {/* Waybill Prominent Full-Width Banner */}
+        {type === 'Waybill' && (
+            <div className={`mt-3 py-1.5 px-3 rounded text-xs font-black uppercase tracking-wider flex items-center justify-between border-2 z-10 relative ${
+                effectiveRecipientType === 'Partner'
+                    ? 'bg-amber-50/90 border-amber-500 text-amber-950 print:border-amber-600 print:text-amber-950'
+                    : 'bg-emerald-50/90 border-emerald-600 text-emerald-950 print:border-emerald-700 print:text-emerald-950'
+            }`}>
+                <span className="flex items-center gap-2">
+                    {effectiveRecipientType === 'Partner' ? (
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 stroke-[2.5]" />
+                    ) : (
+                        <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0 stroke-[2.5]" />
+                    )}
+                    <span>
+                        {effectiveRecipientType === 'Partner'
+                            ? 'Waybill for Movement only and not Delivery'
+                            : 'Original waybill for delivery to Client'}
+                    </span>
+                </span>
+                <span className="text-[10px] font-bold opacity-80">
+                    {effectiveRecipientType === 'Partner' ? 'THIRD-PARTY / SUBCONTRACTOR' : 'ORIGINAL CLIENT SHIPMENT'}
+                </span>
+            </div>
+        )}
+
+        <section className="my-6 grid grid-cols-2 gap-8 text-sm relative z-10">
             <div>
-                <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
+                <div className="flex items-center gap-2 mb-2">
+                    <h3 className="font-semibold text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
+                    {type === 'Waybill' && (
+                        effectiveRecipientType === 'Partner' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-400">
+                                Movement Only
+                            </span>
+                        ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-400">
+                                Original Client
+                            </span>
+                        )
+                    )}
+                </div>
                 <p className="font-bold">{recipientName || jobOrder.customerName}</p>
                 {jobOrder.contactPerson && (
                     <p className="text-gray-800 mt-1 font-medium">

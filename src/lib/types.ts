@@ -323,6 +323,13 @@ export type JobOrder = {
     generatedHistory?: GeneratedDocumentRecord[];
     poNumber?: string;
     poDocuments?: DocumentReference[];
+    poBypass?: {
+        bypassed: boolean;
+        authorizedById: string;
+        authorizedByName: string;
+        reason?: string;
+        bypassedAt: string;
+    } | null;
     contactPerson?: string;
     description?: string;
     isMerged?: boolean;

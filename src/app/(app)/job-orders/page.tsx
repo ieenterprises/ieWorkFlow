@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -240,8 +240,14 @@ export default function JobOrdersPage() {
     const router = useRouter();
     const pathname = usePathname();
     const [isExporting, setIsExporting] = useState(false);
+
+    const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
+    const [poBypassAdminId, setPoBypassAdminId] = useState('');
+    const [poBypassReason, setPoBypassReason] = useState('');
+    const [isSubmittingPoBypass, setIsSubmittingPoBypass] = useState(false);
     
     const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
+    const adminUsers = useMemo(() => (users || []).filter(u => isUserAdmin(u)), [users]);
     const canViewFinancials = useMemo(() => canUserViewFinancials(loggedInUser), [loggedInUser]);
     const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
     const canManageJobOrders = useMemo(() => hasActionPermission(loggedInUser, 'MANAGE_JOB_ORDERS', userRole), [loggedInUser, userRole]);
@@ -1486,6 +1492,94 @@ export default function JobOrdersPage() {
         }
     };
 
+    const handleOpenPoBypassDialog = (job: JobOrder) => {
+        const defaultAdmin = adminUsers.find(u => u.id === loggedInUser?.id) || adminUsers[0] || loggedInUser;
+        setPoBypassAdminId(defaultAdmin?.id || '');
+        setPoBypassReason('');
+        setIsPoBypassDialogOpen(true);
+    };
+
+    const handleConfirmPoBypass = async () => {
+        if (!waybillJobOrder) return;
+        const authorizingUser = (users || []).find(u => u.id === poBypassAdminId) || loggedInUser;
+        if (!authorizingUser) {
+            toast({ title: "Admin Required", description: "Please select an Administrator authorizing the bypass.", variant: "destructive" });
+            return;
+        }
+
+        setIsSubmittingPoBypass(true);
+        try {
+            const bypassRecord = {
+                bypassed: true,
+                authorizedById: authorizingUser.id,
+                authorizedByName: authorizingUser.name,
+                reason: poBypassReason.trim() || 'Management approval without PO upload',
+                bypassedAt: new Date().toISOString()
+            };
+
+            await updateDoc(doc(db, 'job_orders', waybillJobOrder.id), {
+                poBypass: bypassRecord
+            });
+
+            const updatedJobOrder: JobOrder = {
+                ...waybillJobOrder,
+                poBypass: bypassRecord
+            };
+
+            setWaybillJobOrder(updatedJobOrder);
+            setJobOrders(prev => prev.map(j => j.id === waybillJobOrder.id ? updatedJobOrder : j));
+            if (selectedJobOrder?.id === waybillJobOrder.id) {
+                setSelectedJobOrder(updatedJobOrder);
+            }
+
+            toast({
+                title: "PO Bypass Authorized",
+                description: `Customer delivery waybill authorization granted by ${authorizingUser.name}.`,
+            });
+            setIsPoBypassDialogOpen(false);
+        } catch (err: any) {
+            console.error("Error authorizing PO bypass:", err);
+            toast({
+                title: "Authorization Failed",
+                description: err?.message || "Could not save PO bypass authorization.",
+                variant: "destructive"
+            });
+        } finally {
+            setIsSubmittingPoBypass(false);
+        }
+    };
+
+    const handleRevokePoBypass = async (job: JobOrder) => {
+        try {
+            await updateDoc(doc(db, 'job_orders', job.id), {
+                poBypass: null
+            });
+
+            const updatedJobOrder: JobOrder = {
+                ...job,
+                poBypass: null
+            };
+
+            setWaybillJobOrder(updatedJobOrder);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJobOrder : j));
+            if (selectedJobOrder?.id === job.id) {
+                setSelectedJobOrder(updatedJobOrder);
+            }
+
+            toast({
+                title: "Bypass Revoked",
+                description: "PO bypass has been revoked. An authorized PO document is required again for customer delivery.",
+            });
+        } catch (err: any) {
+            console.error("Error revoking PO bypass:", err);
+            toast({
+                title: "Revocation Failed",
+                description: err?.message || "Could not revoke PO bypass.",
+                variant: "destructive"
+            });
+        }
+    };
+
     const handlePreviewDocument = async (docRef: DocumentReference | string) => {
         if (!loggedInUser?.businessId) return;
         try {
@@ -1735,13 +1829,16 @@ export default function JobOrdersPage() {
             });
 
             const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
+            const isCustomerBypassed = effRecipientType === 'Customer' && Boolean(latestJob.poBypass?.bypassed) && (!latestJob.poDocuments || latestJob.poDocuments.length === 0);
+            const bypassNote = isCustomerBypassed ? ` [PO Bypassed by ${latestJob.poBypass?.authorizedByName || 'Admin'}${latestJob.poBypass?.reason ? `: ${latestJob.poBypass.reason}` : ''}]` : '';
+
             const movement: JobMovement = {
                 id: uid(),
                 date: new Date().toISOString(),
                 type: effRecipientType,
                 recipientName: documentToPrint.recipientName || latestJob.customerName,
                 recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
-                details: documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
+                details: (documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`)) + bypassNote,
                 items: (documentToPrint.items || []).map(i => i.description),
             };
 
@@ -2187,10 +2284,11 @@ export default function JobOrdersPage() {
 
         if (waybillRecipientType === 'Customer') {
             const hasPo = Boolean(waybillJobOrder.poDocuments && waybillJobOrder.poDocuments.length > 0);
-            if (!hasPo) {
+            const isBypassed = Boolean(waybillJobOrder.poBypass?.bypassed);
+            if (!hasPo && !isBypassed) {
                 toast({
                     title: "Customer PO Required",
-                    description: "You must upload the Customer's Purchase Order (PO) document before generating a delivery waybill for this customer.",
+                    description: "You must upload the Customer's Purchase Order (PO) document or have an Admin bypass authorized before generating a delivery waybill for this customer.",
                     variant: "destructive"
                 });
                 return;
@@ -4696,6 +4794,7 @@ export default function JobOrdersPage() {
                                         hidePrices={hidePricesInQuote}
                                         recipientName={documentToPrint.recipientName}
                                         recipientAddress={documentToPrint.recipientAddress}
+                                        recipientType={documentToPrint.recipientType}
                                         waybillRemark={documentToPrint.remark}
                                         generatedDate={documentToPrint.generatedDate}
                                     />
@@ -4781,6 +4880,30 @@ export default function JobOrdersPage() {
                                                 </div>
                                             </div>
                                         </div>
+                                    ) : Boolean(waybillJobOrder?.poBypass?.bypassed) ? (
+                                        <div className="flex items-start gap-2.5 p-3 bg-blue-50 border border-blue-300 dark:bg-blue-950/40 dark:border-blue-800 rounded-md text-xs text-blue-900 dark:text-blue-200">
+                                            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-blue-600" />
+                                            <div className="flex-1">
+                                                <div className="font-semibold flex items-center justify-between">
+                                                    <span>PO Bypassed by Management • Ready to Waybill</span>
+                                                    <Button 
+                                                        type="button" 
+                                                        variant="ghost" 
+                                                        size="sm" 
+                                                        className="h-5 px-1.5 text-[10px] text-blue-700 hover:text-blue-900 hover:bg-blue-100"
+                                                        onClick={() => waybillJobOrder && handleRevokePoBypass(waybillJobOrder)}
+                                                    >
+                                                        Revoke
+                                                    </Button>
+                                                </div>
+                                                <div className="text-[11px] text-blue-800 dark:text-blue-300 mt-0.5">
+                                                    Authorized by <span className="font-semibold">{waybillJobOrder?.poBypass?.authorizedByName}</span>
+                                                    {waybillJobOrder?.poBypass?.bypassedAt && ` on ${format(new Date(waybillJobOrder.poBypass.bypassedAt), 'PPp')}`}.
+                                                    {waybillJobOrder?.poBypass?.reason && ` Reason: "${waybillJobOrder.poBypass.reason}".`}
+                                                    {' '}Waybill generation is unlocked for goods delivery.
+                                                </div>
+                                            </div>
+                                        </div>
                                     ) : (
                                         <div className="p-3 bg-amber-50/90 border border-amber-300 dark:bg-amber-950/40 dark:border-amber-800 rounded-md text-xs text-amber-900 dark:text-amber-200 space-y-2">
                                             <div className="flex items-start gap-2">
@@ -4788,11 +4911,11 @@ export default function JobOrdersPage() {
                                                 <div className="flex-1">
                                                     <div className="font-semibold">Customer Purchase Order (PO) Required</div>
                                                     <div className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
-                                                        To generate a delivery waybill for the original customer, an authorized Customer PO must be uploaded first. Waybill generation is blocked until a PO is uploaded.
+                                                        To generate a delivery waybill for the original customer, an authorized Customer PO must be uploaded first, or approved via Admin Bypass. Waybill generation is blocked until a PO is uploaded or authorized.
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div className="pt-1 flex items-center gap-2">
+                                            <div className="pt-1 flex flex-wrap items-center gap-2">
                                                 <input 
                                                     type="file" 
                                                     id="waybill-po-upload" 
@@ -4812,7 +4935,17 @@ export default function JobOrdersPage() {
                                                     {isUploadingPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
                                                     <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO Now"}</span>
                                                 </Button>
-                                                <span className="text-[11px] text-muted-foreground">Uploading unlocks Confirm Movement</span>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 text-xs gap-1.5 border-amber-600 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                                                    onClick={() => waybillJobOrder && handleOpenPoBypassDialog(waybillJobOrder)}
+                                                >
+                                                    <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
+                                                    <span>Bypass PO</span>
+                                                </Button>
+                                                <span className="text-[11px] text-muted-foreground">Uploading or Admin Bypass unlocks Confirm Movement</span>
                                             </div>
                                         </div>
                                     )}
@@ -4857,10 +4990,81 @@ export default function JobOrdersPage() {
                         <Button variant="outline" onClick={() => setIsWaybillDialogOpen(false)}>Cancel</Button>
                         <Button 
                             onClick={handleConfirmWaybillGeneration}
-                            disabled={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0)}
-                            title={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0) ? "Upload Customer PO before confirming movement" : undefined}
+                            disabled={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0) && !waybillJobOrder?.poBypass?.bypassed}
+                            title={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0) && !waybillJobOrder?.poBypass?.bypassed ? "Upload Customer PO or authorize an Admin Bypass before confirming movement" : undefined}
                         >
                             Confirm Movement & Print
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Authorize PO Bypass Dialog */}
+            <Dialog open={isPoBypassDialogOpen} onOpenChange={setIsPoBypassDialogOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <ShieldAlert className="h-5 w-5 text-amber-600" />
+                            <span>Authorize Customer PO Bypass</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            A delivery waybill for an original customer normally requires an uploaded Customer PO. If management has authorized dispatch without a PO on file, select the authorizing Administrator or Management staff below.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-2">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="bypass-admin" className="text-xs font-semibold">
+                                Authorizing Admin / Management Staff <span className="text-destructive">*</span>
+                            </Label>
+                            <Select value={poBypassAdminId} onValueChange={setPoBypassAdminId}>
+                                <SelectTrigger id="bypass-admin">
+                                    <SelectValue placeholder="Select authorizing Admin..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {adminUsers.length > 0 ? (
+                                        adminUsers.map(admin => (
+                                            <SelectItem key={admin.id} value={admin.id}>
+                                                {admin.name} ({admin.department || 'Management'})
+                                            </SelectItem>
+                                        ))
+                                    ) : (
+                                        (users || []).map(u => (
+                                            <SelectItem key={u.id} value={u.id}>
+                                                {u.name} ({u.department || 'Staff'})
+                                            </SelectItem>
+                                        ))
+                                    )}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="bypass-reason" className="text-xs font-semibold">
+                                Reason / Justification for Bypass
+                            </Label>
+                            <Textarea
+                                id="bypass-reason"
+                                value={poBypassReason}
+                                onChange={e => setPoBypassReason(e.target.value)}
+                                placeholder="e.g., Urgent delivery approved by MD; physical PO will be issued tomorrow."
+                                rows={3}
+                            />
+                            <p className="text-[11px] text-muted-foreground">
+                                This authorization will be recorded on the Job Order and movement history with the selected Admin's name.
+                            </p>
+                        </div>
+                    </div>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button variant="outline" onClick={() => setIsPoBypassDialogOpen(false)} disabled={isSubmittingPoBypass}>
+                            Cancel
+                        </Button>
+                        <Button 
+                            onClick={handleConfirmPoBypass} 
+                            disabled={isSubmittingPoBypass || !poBypassAdminId} 
+                            className="bg-amber-700 hover:bg-amber-800 text-white"
+                        >
+                            {isSubmittingPoBypass ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                            Confirm Bypass & Unlock
                         </Button>
                     </DialogFooter>
                 </DialogContent>

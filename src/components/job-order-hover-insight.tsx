@@ -67,11 +67,13 @@ export function JobOrderHoverInsight({
     );
 
     // 3. Purchase Order (PO) from Client
+    const isPoBypassed = Boolean(jobOrder.poBypass?.bypassed);
     const hasPo = Boolean(
       (jobOrder.poNumber && jobOrder.poNumber.trim().length > 0) ||
-      (jobOrder.poDocuments && jobOrder.poDocuments.length > 0)
+      (jobOrder.poDocuments && jobOrder.poDocuments.length > 0) ||
+      isPoBypassed
     );
-    const poNum = jobOrder.poNumber || (jobOrder.poDocuments?.[0]?.name ? "Document Attached" : null);
+    const poNum = jobOrder.poNumber || (jobOrder.poDocuments?.[0]?.name ? `${jobOrder.poDocuments.length} PO Doc(s) Attached` : isPoBypassed ? `Bypassed by ${jobOrder.poBypass?.authorizedByName || 'Admin'}` : null);
 
     // 4. Workshop Progression (Has it reached workshop?)
     const reachedWorkshop = Boolean(
@@ -163,7 +165,11 @@ export function JobOrderHoverInsight({
         title: "Client Purchase Order (PO)",
         done: hasPo,
         icon: FileCheck,
-        detail: hasPo ? `PO: ${poNum}` : "Missing Client PO (Required before delivery)",
+        detail: hasPo
+          ? isPoBypassed && (!jobOrder.poDocuments || jobOrder.poDocuments.length === 0)
+            ? `PO Bypassed by Admin: ${jobOrder.poBypass?.authorizedByName || 'Authorized'}`
+            : `PO: ${poNum}`
+          : "Missing Client PO (Required before delivery)",
         urgency: !hasPo ? "high" : "neutral",
         optional: false,
       },
