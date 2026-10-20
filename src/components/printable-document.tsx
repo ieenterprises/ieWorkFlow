@@ -3,6 +3,7 @@
 import React, { useMemo } from "react";
 import { format } from "date-fns";
 import type { JobOrder, Request, WorkshopStage, JobOrderItem, Complaint, BankAccount, JobMovement, Tax } from "@/lib/types";
+import { getJobOrderPOs } from "@/lib/types";
 import { useSettings } from "@/hooks/use-settings";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
@@ -31,10 +32,13 @@ type PrintableDocumentProps = {
   conversionRate?: number;
   originalCurrency?: string;
   splitPercentage?: number;
+  selectedPoIndex?: number;
+  selectedPoSuffix?: string;
+  activePoNumber?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -184,12 +188,39 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
 
+    const pos = useMemo(() => getJobOrderPOs(jobOrder), [jobOrder]);
+
+    const effectivePoSuffix = useMemo(() => {
+        if (selectedPoSuffix) return selectedPoSuffix;
+        if (typeof selectedPoIndex === 'number' && selectedPoIndex >= 0 && pos[selectedPoIndex]) {
+            return pos[selectedPoIndex].suffix || String.fromCharCode(65 + selectedPoIndex);
+        }
+        if (pos.length > 0) {
+            return pos[0].suffix || 'A';
+        }
+        return '';
+    }, [selectedPoSuffix, selectedPoIndex, pos]);
+
+    const effectivePoNumber = useMemo(() => {
+        if (activePoNumber) return activePoNumber;
+        if (typeof selectedPoIndex === 'number' && selectedPoIndex >= 0 && pos[selectedPoIndex]) {
+            return pos[selectedPoIndex].poNumber;
+        }
+        if (pos.length > 0) {
+            return pos[0].poNumber;
+        }
+        return jobOrder.poNumber || '';
+    }, [activePoNumber, selectedPoIndex, pos, jobOrder.poNumber]);
+
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice' && type !== 'Proforma Invoice') return '';
         if (customInvoiceNumber) return customInvoiceNumber;
-        if (type === 'Proforma Invoice') return `PI-${jobOrder.jobOrderNumber}`;
-        return jobOrder.jobOrderNumber;
-    }, [type, jobOrder.jobOrderNumber, customInvoiceNumber]);
+        const base = type === 'Proforma Invoice' ? `PI-${jobOrder.jobOrderNumber}` : jobOrder.jobOrderNumber;
+        if (effectivePoSuffix && !base.endsWith(`-${effectivePoSuffix}`)) {
+            return `${base}-${effectivePoSuffix}`;
+        }
+        return base;
+    }, [type, jobOrder.jobOrderNumber, customInvoiceNumber, effectivePoSuffix]);
     
     const effectiveRecipientType = useMemo<'Customer' | 'Partner'>(() => {
         if (recipientType) return recipientType;
@@ -513,12 +544,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <>
                     <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
                     <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
-                    {jobOrder.poNumber && <p className="text-sm font-semibold text-gray-800">PO No: {jobOrder.poNumber}</p>}
+                    {effectivePoNumber && <p className="text-sm font-semibold text-gray-800">PO No: {effectivePoNumber}</p>}
                 </>
             ) : (
                 <>
                     <p className="text-sm">Ref No: {documentNumber}</p>
-                    {jobOrder.poNumber && <p className="text-sm font-semibold">PO No: {jobOrder.poNumber}</p>}
+                    {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
                 </>
             )}
             <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
@@ -625,10 +656,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <p className="text-gray-700">{jobOrder.jobOrderNumber}</p>
                     </>
                 )}
-                {jobOrder.poNumber && (
+                {effectivePoNumber && (
                     <div className="mt-1">
                         <h3 className="font-semibold mb-0.5">Customer PO No:</h3>
-                        <p className="text-gray-900 font-bold">{jobOrder.poNumber}</p>
+                        <p className="text-gray-900 font-bold">{effectivePoNumber}</p>
                     </div>
                 )}
                 <h3 className="font-semibold mb-1 mt-2">Job Date:</h3>

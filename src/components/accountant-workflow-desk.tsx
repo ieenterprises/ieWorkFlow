@@ -22,6 +22,8 @@ import {
   InventoryItem,
   InventoryCategory,
   GeneratedDocumentRecord,
+  getJobOrderPOs,
+  ClientPurchaseOrderEntry,
 } from "@/lib/types";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -318,6 +320,9 @@ export function AccountantWorkflowDesk() {
   const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
   const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
   const [invoiceSplitPercentage, setInvoiceSplitPercentage] = useState<number>(100);
+  const [invoicePoIndex, setInvoicePoIndex] = useState<number>(0);
+  const [invoicePoSuffix, setInvoicePoSuffix] = useState<string>('');
+  const [invoiceActivePoNumber, setInvoiceActivePoNumber] = useState<string>('');
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -488,6 +493,9 @@ export function AccountantWorkflowDesk() {
   const [invoiceCustomerAddress, setInvoiceCustomerAddress] = useState<string>("");
   const [invoiceContactPerson, setInvoiceContactPerson] = useState<string>("");
   const [invoicePoNumber, setInvoicePoNumber] = useState<string>("");
+  const [invoicePoNumbers, setInvoicePoNumbers] = useState<ClientPurchaseOrderEntry[]>([
+    { id: 'po_0', poNumber: '', suffix: 'A', percentage: null }
+  ]);
   const [invoiceDescription, setInvoiceDescription] = useState<string>("");
   const [invoiceGeneralRemark, setInvoiceGeneralRemark] = useState<string>("Completed and delivered to client.");
   const [invoiceDate, setInvoiceDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
@@ -784,6 +792,7 @@ export function AccountantWorkflowDesk() {
     setInvoiceCustomerAddress("");
     setInvoiceContactPerson("");
     setInvoicePoNumber("");
+    setInvoicePoNumbers([{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
     setInvoiceCustomerSearch("");
     setInvoiceDescription("Completed Workshop Job / Delivered Service");
     setInvoiceGeneralRemark("Completed and delivered to client.");
@@ -816,6 +825,8 @@ export function AccountantWorkflowDesk() {
     setInvoiceCustomerAddress(inv.customerAddress || "");
     setInvoiceContactPerson(inv.contactPerson || "");
     setInvoicePoNumber(inv.poNumber || "");
+    const rawPos = getJobOrderPOs(inv);
+    setInvoicePoNumbers(rawPos.length > 0 ? rawPos : [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
     setInvoiceCustomerSearch(inv.customerName || "");
     setInvoiceDescription((inv as any).description || inv.generalRemark || "Completed Workshop Job / Delivered Service");
     setInvoiceGeneralRemark(inv.generalRemark || "Completed and delivered to client.");
@@ -1863,6 +1874,16 @@ export function AccountantWorkflowDesk() {
         finalInvoicePaymentStatus = "Partially Paid";
       }
 
+      const cleanPoNumbers = (invoicePoNumbers || [])
+        .filter((p) => p && p.poNumber && p.poNumber.trim())
+        .map((p, idx) => ({
+          id: p.id || `po_${Date.now()}_${idx}`,
+          poNumber: p.poNumber.trim(),
+          suffix: p.suffix || String.fromCharCode(65 + idx),
+          percentage: p.percentage && p.percentage > 0 ? Number(p.percentage) : null,
+        }));
+      const primaryPoNumber = (cleanPoNumbers.length > 0 ? cleanPoNumbers[0].poNumber : invoicePoNumber).trim() || undefined;
+
       if (editingInvoiceId) {
         await updateJobOrder(editingInvoiceId, {
           jobOrderNumber: finalJobNumber,
@@ -1870,7 +1891,8 @@ export function AccountantWorkflowDesk() {
           customerName: invoiceCustomerName.trim(),
           customerAddress: invoiceCustomerAddress.trim() || null,
           contactPerson: invoiceContactPerson.trim() || undefined,
-          poNumber: invoicePoNumber.trim() || undefined,
+          poNumber: primaryPoNumber,
+          poNumbers: cleanPoNumbers,
           generalRemark: invoiceGeneralRemark || invoiceDescription,
           date: new Date(invoiceDate).toISOString(),
           deadline: new Date(invoiceDeadline).toISOString(),
@@ -1899,7 +1921,8 @@ export function AccountantWorkflowDesk() {
           customerName: invoiceCustomerName.trim(),
           customerAddress: invoiceCustomerAddress.trim() || null,
           contactPerson: invoiceContactPerson.trim() || undefined,
-          poNumber: invoicePoNumber.trim() || undefined,
+          poNumber: primaryPoNumber,
+          poNumbers: cleanPoNumbers,
           generalRemark: invoiceGeneralRemark || invoiceDescription,
           date: new Date(invoiceDate).toISOString(),
           deadline: new Date(invoiceDeadline).toISOString(),
@@ -2338,7 +2361,29 @@ export function AccountantWorkflowDesk() {
   const handleOpenPrintInvoice = (job: JobOrder) => {
     setSelectedJobOrder(job);
     setSelectedInvoicePrintCurrency(job.currency || currency || "NGN");
-    setCustomInvoiceNumber(job.jobOrderNumber || job.id);
+    
+    // Detect and initialize PO selection & Invoice Suffix
+    const pos = getJobOrderPOs(job);
+    const baseNumber = job.jobOrderNumber || job.id;
+    if (pos.length > 0) {
+      setInvoicePoIndex(0);
+      const firstSuffix = pos[0].suffix || 'A';
+      setInvoicePoSuffix(firstSuffix);
+      setInvoiceActivePoNumber(pos[0].poNumber);
+      if (pos[0].percentage && pos[0].percentage > 0) {
+        setInvoiceSplitPercentage(pos[0].percentage);
+      } else {
+        setInvoiceSplitPercentage(100);
+      }
+      setCustomInvoiceNumber(baseNumber.endsWith(`-${firstSuffix}`) ? baseNumber : `${baseNumber}-${firstSuffix}`);
+    } else {
+      setInvoicePoIndex(0);
+      setInvoicePoSuffix('');
+      setInvoiceActivePoNumber('');
+      setInvoiceSplitPercentage(100);
+      setCustomInvoiceNumber(baseNumber);
+    }
+
     if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
@@ -2366,7 +2411,6 @@ export function AccountantWorkflowDesk() {
     } else {
       setSelectedTaxIds(new Set());
     }
-    setInvoiceSplitPercentage(100);
     setSessionHistoryId(null);
     setIsPrintModalOpen(true);
   };
@@ -2429,6 +2473,8 @@ export function AccountantWorkflowDesk() {
       selectedBankAccounts: selectedBankAccounts as any,
       action,
       splitPercentage: (invoiceSplitPercentage && invoiceSplitPercentage > 0 && invoiceSplitPercentage !== 100) ? invoiceSplitPercentage : null,
+      poNumber: invoiceActivePoNumber || selectedJobOrder.poNumber || null,
+      poSuffix: invoicePoSuffix || null,
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
     };
@@ -5131,15 +5177,105 @@ export function AccountantWorkflowDesk() {
                   />
                 </div>
 
-                <div className="grid grid-cols-4 items-center gap-4">
-                  <Label htmlFor="invoice-po-number" className="text-right">PO No.</Label>
-                  <Input
-                    id="invoice-po-number"
-                    value={invoicePoNumber}
-                    onChange={(e) => setInvoicePoNumber(e.target.value)}
-                    className="col-span-3"
-                    placeholder="e.g. PO-9824 (Client Purchase Order No.)"
-                  />
+                <div className="grid grid-cols-4 items-start gap-4">
+                  <div>
+                    <Label className="text-right font-medium text-xs block">Client PO No(s)</Label>
+                    <p className="text-[10px] text-muted-foreground text-right mt-0.5">Suffix: -A, -B, -C</p>
+                  </div>
+                  <div className="col-span-3 space-y-2">
+                    {(() => {
+                      const rawPOs = (invoicePoNumbers && invoicePoNumbers.length > 0)
+                        ? invoicePoNumbers
+                        : (invoicePoNumber
+                            ? [{ id: 'po_0', poNumber: invoicePoNumber, suffix: 'A', percentage: null }]
+                            : [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
+
+                      return (
+                        <div className="space-y-2">
+                          {rawPOs.map((entry, idx) => {
+                            const suffix = String.fromCharCode(65 + idx);
+                            return (
+                              <div key={entry.id || idx} className="flex items-center gap-1.5">
+                                <Badge variant="outline" className="h-8 px-2 text-[11px] font-mono font-bold bg-muted shrink-0 text-foreground">
+                                  PO {idx + 1} (-{suffix})
+                                </Badge>
+                                <Input
+                                  value={entry.poNumber || ''}
+                                  onChange={(e) => {
+                                    const newVal = e.target.value;
+                                    const updated = rawPOs.map((p, i) => i === idx ? { ...p, poNumber: newVal, suffix } : p);
+                                    setInvoicePoNumbers(updated);
+                                    setInvoicePoNumber(updated[0]?.poNumber || '');
+                                  }}
+                                  placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)} (Client Purchase Order No.)`}
+                                  className="flex-1 font-mono text-xs h-8"
+                                />
+                                <div className="flex items-center gap-1 shrink-0" title="Optional split percentage for this PO (e.g. 40 or 60)">
+                                  <Input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    value={entry.percentage !== null && entry.percentage !== undefined ? entry.percentage : ''}
+                                    onChange={(e) => {
+                                      const pctVal = e.target.value === '' ? null : parseFloat(e.target.value);
+                                      const updated = rawPOs.map((p, i) => i === idx ? { ...p, percentage: isNaN(pctVal as number) ? null : pctVal } : p);
+                                      setInvoicePoNumbers(updated);
+                                    }}
+                                    placeholder="%"
+                                    className="w-14 h-8 text-xs text-center font-bold"
+                                  />
+                                  <span className="text-xs text-muted-foreground">%</span>
+                                </div>
+                                {rawPOs.length > 1 && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
+                                    onClick={() => {
+                                      const updated = rawPOs.filter((_, i) => i !== idx).map((p, i) => ({
+                                        ...p,
+                                        suffix: String.fromCharCode(65 + i)
+                                      }));
+                                      setInvoicePoNumbers(updated);
+                                      setInvoicePoNumber(updated[0]?.poNumber || '');
+                                    }}
+                                    title="Remove this PO"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs gap-1.5 text-primary border-dashed hover:border-primary"
+                            onClick={() => {
+                              const nextIdx = rawPOs.length;
+                              const nextSuffix = String.fromCharCode(65 + nextIdx);
+                              const updated = [
+                                ...rawPOs,
+                                {
+                                  id: `po_${Date.now()}_${nextIdx}`,
+                                  poNumber: '',
+                                  suffix: nextSuffix,
+                                  percentage: null
+                                }
+                              ];
+                              setInvoicePoNumbers(updated);
+                            }}
+                          >
+                            <PlusCircle className="h-3.5 w-3.5" />
+                            <span>Add PO Number (PO {rawPOs.length + 1} -{String.fromCharCode(65 + rawPOs.length)})</span>
+                          </Button>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
@@ -7162,6 +7298,53 @@ export function AccountantWorkflowDesk() {
               </div>
             </div>
 
+            {/* Client PO Selector Bar */}
+            {selectedJobOrder && (() => {
+              const jobOrderPOs = getJobOrderPOs(selectedJobOrder);
+              if (jobOrderPOs.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-3 p-2.5 bg-blue-50/60 dark:bg-blue-950/20 rounded-lg border border-blue-200">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="outline" className="bg-blue-600 text-white border-blue-700 text-[11px] font-bold">
+                      Client PO
+                    </Badge>
+                    <Label className="font-semibold text-xs whitespace-nowrap">
+                      Select Client PO to Generate / Print:
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {jobOrderPOs.map((po, idx) => {
+                      const isSelected = invoicePoIndex === idx;
+                      const suffix = po.suffix || String.fromCharCode(65 + idx);
+                      return (
+                        <Button
+                          key={po.id || idx}
+                          type="button"
+                          size="sm"
+                          variant={isSelected ? "default" : "outline"}
+                          className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-blue-700 hover:bg-blue-800 text-white font-bold' : ''}`}
+                          onClick={() => {
+                            setInvoicePoIndex(idx);
+                            setInvoicePoSuffix(suffix);
+                            setInvoiceActivePoNumber(po.poNumber);
+                            if (po.percentage && po.percentage > 0) {
+                              setInvoiceSplitPercentage(po.percentage);
+                            }
+                            const base = selectedJobOrder.jobOrderNumber || selectedJobOrder.id;
+                            if (base) {
+                              setCustomInvoiceNumber(`${base}-${suffix}`);
+                            }
+                          }}
+                        >
+                          PO {idx + 1} ({po.poNumber}): Suffix -{suffix} {po.percentage ? `(${po.percentage}%)` : ''}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
               <div className="flex items-center gap-1.5">
                 <Percent className="h-4 w-4 text-amber-600" />
@@ -7328,6 +7511,9 @@ export function AccountantWorkflowDesk() {
                     conversionRate={invoicePrintConversion.rate}
                     originalCurrency={selectedJobOrder.currency || currency || "NGN"}
                     splitPercentage={invoiceSplitPercentage}
+                    selectedPoIndex={invoicePoIndex}
+                    selectedPoSuffix={invoicePoSuffix}
+                    activePoNumber={invoiceActivePoNumber}
                   />
                 )}
               </div>

@@ -13,7 +13,7 @@ import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCir
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -185,6 +185,9 @@ export default function JobOrdersPage() {
     const [selectedPrintItemIds, setSelectedPrintItemIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
     const [splitPercentage, setSplitPercentage] = useState<number>(100);
+    const [selectedPoIndex, setSelectedPoIndex] = useState<number>(0);
+    const [selectedPoSuffix, setSelectedPoSuffix] = useState<string>('');
+    const [activePoNumber, setActivePoNumber] = useState<string>('');
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -684,7 +687,8 @@ export default function JobOrdersPage() {
             rentalRatePerDay: job.rentalRatePerDay || (job.items && job.items[0]?.price) || 0,
             rentalCharges: job.rentalCharges || [],
             requestDocuments: job.requestDocuments || [],
-            poDocuments: job.poDocuments || []
+            poDocuments: job.poDocuments || [],
+            poNumbers: getJobOrderPOs(job),
         } : {
             ...EMPTY_JOB_ORDER,
             jobOrderNumber: generateNewJobNumber(),
@@ -695,7 +699,8 @@ export default function JobOrdersPage() {
             rentalRatePerDay: 0,
             rentalCharges: [],
             requestDocuments: [],
-            poDocuments: []
+            poDocuments: [],
+            poNumbers: [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }],
         });
         setIsJobOrderDialogOpen(true);
     };
@@ -938,7 +943,17 @@ export default function JobOrdersPage() {
             vatPercentage: editingJobOrder.vatPercentage !== undefined ? editingJobOrder.vatPercentage : null,
             movements: editingJobOrder.movements || [],
             generatedHistory: editingJobOrder.generatedHistory || [],
-            poNumber: editingJobOrder.poNumber || '',
+            poNumber: (editingJobOrder.poNumbers && editingJobOrder.poNumbers.length > 0)
+                ? (editingJobOrder.poNumbers.find(p => p.poNumber && p.poNumber.trim())?.poNumber || editingJobOrder.poNumber || '')
+                : (editingJobOrder.poNumber || ''),
+            poNumbers: (editingJobOrder.poNumbers || [])
+                .filter(p => p && p.poNumber && p.poNumber.trim())
+                .map((p, idx) => ({
+                    id: p.id || `po_${idx}`,
+                    poNumber: p.poNumber.trim(),
+                    percentage: typeof p.percentage === 'number' ? p.percentage : null,
+                    suffix: p.suffix || String.fromCharCode(65 + idx),
+                })),
             poDocuments: editingJobOrder.poDocuments || [],
             contactPerson: editingJobOrder.contactPerson || '',
         };
@@ -1716,13 +1731,37 @@ export default function JobOrdersPage() {
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
       setSelectedPrintItemIds(allItemIds);
 
-      // Calculate default invoice / proforma invoice number
-      if (type === 'Invoice') {
-          setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
-      } else if (type === 'Proforma Invoice') {
-          setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
+      // Detect and initialize PO selection & Invoice Suffix
+      const pos = getJobOrderPOs(selectedJobOrder);
+      if (pos.length > 0) {
+          setSelectedPoIndex(0);
+          const firstSuffix = pos[0].suffix || 'A';
+          setSelectedPoSuffix(firstSuffix);
+          setActivePoNumber(pos[0].poNumber);
+          if (pos[0].percentage && pos[0].percentage > 0) {
+              setSplitPercentage(pos[0].percentage);
+          } else {
+              setSplitPercentage(100);
+          }
+          if (type === 'Invoice') {
+              setCustomInvoiceNumber(`${selectedJobOrder.jobOrderNumber}-${firstSuffix}`);
+          } else if (type === 'Proforma Invoice') {
+              setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}-${firstSuffix}`);
+          } else {
+              setCustomInvoiceNumber('');
+          }
       } else {
-          setCustomInvoiceNumber('');
+          setSelectedPoIndex(0);
+          setSelectedPoSuffix('');
+          setActivePoNumber('');
+          setSplitPercentage(100);
+          if (type === 'Invoice') {
+              setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
+          } else if (type === 'Proforma Invoice') {
+              setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
+          } else {
+              setCustomInvoiceNumber('');
+          }
       }
 
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
@@ -1737,6 +1776,13 @@ export default function JobOrdersPage() {
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+        setSelectedPoSuffix(record.poSuffix || '');
+        setActivePoNumber(record.poNumber || '');
+        const pos = getJobOrderPOs(selectedJobOrder);
+        const matchIdx = record.poNumber 
+            ? pos.findIndex(p => p.poNumber === record.poNumber) 
+            : (record.poSuffix ? pos.findIndex(p => p.suffix === record.poSuffix) : 0);
+        setSelectedPoIndex(matchIdx >= 0 ? matchIdx : 0);
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
         setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
@@ -1828,6 +1874,8 @@ export default function JobOrdersPage() {
             displayCurrency: selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN',
             conversionRate: printConversionRate,
             splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
+            poNumber: activePoNumber || latestJob.poNumber || null,
+            poSuffix: selectedPoSuffix || null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -4077,15 +4125,117 @@ export default function JobOrdersPage() {
                                         placeholder="e.g. Engr. Johnson / Mrs. Sarah"
                                     />
                                 </div>
-                                <div className="grid grid-cols-4 items-center gap-4">
-                                    <Label htmlFor="po-number" className="text-right">PO No.</Label>
-                                    <Input
-                                        id="po-number"
-                                        value={editingJobOrder?.poNumber || ''}
-                                        onChange={(e) => setEditingJobOrder(prev => prev ? ({...prev, poNumber: e.target.value}) : null)}
-                                        className="col-span-3"
-                                        placeholder="e.g. PO-9824 (Client Purchase Order No.)"
-                                    />
+                                <div className="grid grid-cols-4 items-start gap-4 pt-1">
+                                    <div className="text-right pt-1.5">
+                                        <Label className="text-right font-medium text-xs">Client PO No(s)</Label>
+                                        <p className="text-[10px] text-muted-foreground mt-0.5">Suffix: -A, -B, -C</p>
+                                    </div>
+                                    <div className="col-span-3 space-y-2">
+                                        {(() => {
+                                            const rawPOs = (editingJobOrder?.poNumbers && editingJobOrder.poNumbers.length > 0)
+                                                ? editingJobOrder.poNumbers
+                                                : (editingJobOrder?.poNumber 
+                                                    ? [{ id: 'po_0', poNumber: editingJobOrder.poNumber, suffix: 'A', percentage: null }]
+                                                    : [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
+                                            
+                                            return (
+                                                <div className="space-y-2">
+                                                    {rawPOs.map((entry, idx) => {
+                                                        const suffix = String.fromCharCode(65 + idx);
+                                                        return (
+                                                            <div key={entry.id || idx} className="flex items-center gap-1.5">
+                                                                <Badge variant="outline" className="h-8 px-2 text-[11px] font-mono font-bold bg-muted shrink-0 text-foreground">
+                                                                    PO {idx + 1} (-{suffix})
+                                                                </Badge>
+                                                                <Input
+                                                                    value={entry.poNumber || ''}
+                                                                    onChange={(e) => {
+                                                                        const newVal = e.target.value;
+                                                                        const updated = rawPOs.map((p, i) => i === idx ? { ...p, poNumber: newVal, suffix } : p);
+                                                                        setEditingJobOrder(prev => prev ? ({
+                                                                            ...prev,
+                                                                            poNumber: updated[0]?.poNumber || '',
+                                                                            poNumbers: updated
+                                                                        }) : null);
+                                                                    }}
+                                                                    placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)} (Client Purchase Order No.)`}
+                                                                    className="flex-1 font-mono text-xs h-8"
+                                                                />
+                                                                <div className="flex items-center gap-1 shrink-0" title="Optional split percentage for this PO (e.g. 40 or 60)">
+                                                                    <Input
+                                                                        type="number"
+                                                                        min={1}
+                                                                        max={100}
+                                                                        value={entry.percentage !== null && entry.percentage !== undefined ? entry.percentage : ''}
+                                                                        onChange={(e) => {
+                                                                            const pctVal = e.target.value === '' ? null : parseFloat(e.target.value);
+                                                                            const updated = rawPOs.map((p, i) => i === idx ? { ...p, percentage: isNaN(pctVal as number) ? null : pctVal } : p);
+                                                                            setEditingJobOrder(prev => prev ? ({
+                                                                                ...prev,
+                                                                                poNumbers: updated
+                                                                            }) : null);
+                                                                        }}
+                                                                        placeholder="%"
+                                                                        className="w-14 h-8 text-xs text-center font-bold"
+                                                                    />
+                                                                    <span className="text-xs text-muted-foreground">%</span>
+                                                                </div>
+                                                                {rawPOs.length > 1 && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
+                                                                        onClick={() => {
+                                                                            const updated = rawPOs.filter((_, i) => i !== idx).map((p, i) => ({
+                                                                                ...p,
+                                                                                suffix: String.fromCharCode(65 + i)
+                                                                            }));
+                                                                            setEditingJobOrder(prev => prev ? ({
+                                                                                ...prev,
+                                                                                poNumber: updated[0]?.poNumber || '',
+                                                                                poNumbers: updated
+                                                                            }) : null);
+                                                                        }}
+                                                                        title="Remove this PO"
+                                                                    >
+                                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                                    </Button>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-7 text-xs gap-1.5 text-primary border-dashed hover:border-primary"
+                                                        onClick={() => {
+                                                            const nextIdx = rawPOs.length;
+                                                            const nextSuffix = String.fromCharCode(65 + nextIdx);
+                                                            const updated = [
+                                                                ...rawPOs,
+                                                                {
+                                                                    id: `po_${Date.now()}_${nextIdx}`,
+                                                                    poNumber: '',
+                                                                    suffix: nextSuffix,
+                                                                    percentage: null
+                                                                }
+                                                            ];
+                                                            setEditingJobOrder(prev => prev ? ({
+                                                                ...prev,
+                                                                poNumbers: updated
+                                                            }) : null);
+                                                        }}
+                                                    >
+                                                        <PlusCircle className="h-3.5 w-3.5" />
+                                                        <span>Add PO Number (PO {rawPOs.length + 1} -{String.fromCharCode(65 + rawPOs.length)})</span>
+                                                    </Button>
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
                                     <Label htmlFor="job-description" className="text-right pt-2">Description</Label>
@@ -4940,6 +5090,54 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
+                        {documentToPrint?.type !== 'Waybill' && (() => {
+                            const jobOrderPOs = getJobOrderPOs(documentToPrint?.jobOrder);
+                            if (jobOrderPOs.length === 0) return null;
+                            return (
+                                <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 border-blue-200">
+                                    <div className="flex items-center gap-2">
+                                        <Badge variant="outline" className="bg-blue-100 text-blue-900 border-blue-300 font-bold text-xs">
+                                            Client PO
+                                        </Badge>
+                                        <Label className="font-semibold text-xs whitespace-nowrap">
+                                            Select Client PO to Generate / Print:
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        {jobOrderPOs.map((po, idx) => {
+                                            const isSelected = selectedPoIndex === idx;
+                                            const suffix = po.suffix || String.fromCharCode(65 + idx);
+                                            return (
+                                                <Button
+                                                    key={po.id || idx}
+                                                    type="button"
+                                                    size="sm"
+                                                    variant={isSelected ? "default" : "outline"}
+                                                    className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-blue-700 hover:bg-blue-800 text-white font-bold' : ''}`}
+                                                    onClick={() => {
+                                                        setSelectedPoIndex(idx);
+                                                        setSelectedPoSuffix(suffix);
+                                                        setActivePoNumber(po.poNumber);
+                                                        if (po.percentage && po.percentage > 0) {
+                                                            setSplitPercentage(po.percentage);
+                                                        }
+                                                        const base = documentToPrint?.type === 'Proforma Invoice' 
+                                                            ? `PI-${documentToPrint.jobOrder.jobOrderNumber}` 
+                                                            : documentToPrint?.jobOrder.jobOrderNumber;
+                                                        if (base) {
+                                                            setCustomInvoiceNumber(`${base}-${suffix}`);
+                                                        }
+                                                    }}
+                                                >
+                                                    PO {idx + 1} ({po.poNumber}): Suffix -{suffix} {po.percentage ? `(${po.percentage}%)` : ''}
+                                                </Button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
                         {documentToPrint?.type !== 'Waybill' && (
                             <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
                                 <div className="flex items-center gap-1.5">
@@ -5140,6 +5338,9 @@ export default function JobOrdersPage() {
                                         conversionRate={printConversionRate}
                                         originalCurrency={documentToPrint.jobOrder.currency || currency}
                                         splitPercentage={splitPercentage}
+                                        selectedPoIndex={selectedPoIndex}
+                                        selectedPoSuffix={selectedPoSuffix}
+                                        activePoNumber={activePoNumber}
                                     />
                                 )}
                             </div>

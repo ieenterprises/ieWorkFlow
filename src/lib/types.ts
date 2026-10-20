@@ -289,7 +289,40 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     displayCurrency?: string | null;
     conversionRate?: number | null;
     splitPercentage?: number | null;
+    poNumber?: string | null;
+    poSuffix?: string | null;
 };
+
+export interface ClientPurchaseOrderEntry {
+    id: string;
+    poNumber: string;
+    percentage?: number | null;
+    suffix?: string;
+}
+
+export function getJobOrderPOs(jobOrder?: Partial<JobOrder> | null): ClientPurchaseOrderEntry[] {
+    if (!jobOrder) return [];
+    if (Array.isArray(jobOrder.poNumbers) && jobOrder.poNumbers.length > 0) {
+        return jobOrder.poNumbers
+            .filter(p => p && (typeof p === 'string' ? Boolean((p as string).trim()) : Boolean(p.poNumber && p.poNumber.trim())))
+            .map((p, idx) => {
+                const defaultSuffix = String.fromCharCode(65 + idx);
+                if (typeof p === 'string') {
+                    return { id: `po_${idx}`, poNumber: (p as string).trim(), suffix: defaultSuffix };
+                }
+                return {
+                    id: p.id || `po_${idx}`,
+                    poNumber: p.poNumber.trim(),
+                    percentage: typeof p.percentage === 'number' ? p.percentage : null,
+                    suffix: p.suffix || defaultSuffix,
+                };
+            });
+    }
+    if (jobOrder.poNumber && jobOrder.poNumber.trim()) {
+        return [{ id: 'po_0', poNumber: jobOrder.poNumber.trim(), suffix: 'A' }];
+    }
+    return [];
+}
 
 export type JobOrder = {
     id: string;
@@ -329,6 +362,7 @@ export type JobOrder = {
     movements?: JobMovement[];
     generatedHistory?: GeneratedDocumentRecord[];
     poNumber?: string;
+    poNumbers?: ClientPurchaseOrderEntry[];
     poDocuments?: DocumentReference[];
     poBypass?: {
         bypassed: boolean;
