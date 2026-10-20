@@ -1538,8 +1538,19 @@ export default function RequisitionsPage() {
   };
 
   const activeDossierRequisitions = useMemo(() => {
-    return requests.filter(req => !req.excludeFromRequisitions);
-  }, [requests]);
+    return requests
+      .filter(req => !req.excludeFromRequisitions)
+      .map(req => {
+        if (editingRequisition && editingRequisition.id === req.id) {
+          return {
+            ...req,
+            ...editingRequisition,
+            requestDocuments: editingRequisition.requestDocuments || req.requestDocuments || [],
+          };
+        }
+        return req;
+      });
+  }, [requests, editingRequisition]);
 
   const dossierTotals = useMemo(() => {
     let gross = 0;
@@ -1638,28 +1649,44 @@ export default function RequisitionsPage() {
         } catch {
           try {
             const blob = new Blob([buffer]);
-            const imgUrl = URL.createObjectURL(blob);
-            const img = new window.Image();
-            img.crossOrigin = "anonymous";
-            await new Promise((resolve, reject) => {
-              img.onload = resolve;
-              img.onerror = reject;
-              img.src = imgUrl;
-            });
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth || img.width;
-            canvas.height = img.naturalHeight || img.height;
-            const ctx = canvas.getContext('2d');
-            ctx?.drawImage(img, 0, 0);
-            URL.revokeObjectURL(imgUrl);
-            const dataUrl = canvas.toDataURL('image/png');
-            const b64 = dataUrl.split(',')[1];
-            const binaryStr = atob(b64);
-            const bytes = new Uint8Array(binaryStr.length);
-            for (let i = 0; i < binaryStr.length; i++) {
-              bytes[i] = binaryStr.charCodeAt(i);
+            if (typeof createImageBitmap === "function") {
+              const imgBitmap = await createImageBitmap(blob);
+              const canvas = document.createElement("canvas");
+              canvas.width = imgBitmap.width;
+              canvas.height = imgBitmap.height;
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(imgBitmap, 0, 0);
+              const dataUrl = canvas.toDataURL("image/png");
+              const b64 = dataUrl.split(",")[1];
+              const binaryStr = atob(b64);
+              const bytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i++) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              embeddedImg = await doc.embedPng(bytes);
+            } else {
+              const imgUrl = URL.createObjectURL(blob);
+              const img = new window.Image();
+              await new Promise((resolve, reject) => {
+                img.onload = resolve;
+                img.onerror = reject;
+                img.src = imgUrl;
+              });
+              const canvas = document.createElement("canvas");
+              canvas.width = img.naturalWidth || img.width;
+              canvas.height = img.naturalHeight || img.height;
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(img, 0, 0);
+              URL.revokeObjectURL(imgUrl);
+              const dataUrl = canvas.toDataURL("image/png");
+              const b64 = dataUrl.split(",")[1];
+              const binaryStr = atob(b64);
+              const bytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i++) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              embeddedImg = await doc.embedPng(bytes);
             }
-            embeddedImg = await doc.embedPng(bytes);
           } catch (e) {
             console.warn("Could not decode image fallback:", e);
           }
@@ -1794,9 +1821,52 @@ export default function RequisitionsPage() {
             if (!targetUrl) continue;
 
             try {
-              const res = await fetch(targetUrl);
-              if (!res.ok) continue;
-              const buffer = await res.arrayBuffer();
+              let buffer: ArrayBuffer | null = null;
+
+              // 1. Try direct fetch
+              try {
+                const directRes = await fetch(targetUrl);
+                if (directRes.ok) {
+                  buffer = await directRes.arrayBuffer();
+                }
+              } catch (directErr) {
+                console.warn("Direct attachment fetch failed (likely browser CORS), trying server proxy...", directErr);
+              }
+
+              // 2. Fallback to /api/download-proxy to bypass browser CORS
+              if (!buffer) {
+                try {
+                  const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                  const proxyRes = await fetch(proxyUrl);
+                  if (proxyRes.ok) {
+                    buffer = await proxyRes.arrayBuffer();
+                  }
+                } catch (proxyErr) {
+                  console.warn("Proxy fetch failed:", proxyErr);
+                }
+              }
+
+              // 3. If targetUrl failed and docPath exists, re-resolve a fresh URL via getPublicUrl and fetch via proxy
+              if (!buffer && docPath) {
+                try {
+                  const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
+                  if (freshUrl && freshUrl !== targetUrl) {
+                    const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
+                    const freshRes = await fetch(freshProxyUrl);
+                    if (freshRes.ok) {
+                      buffer = await freshRes.arrayBuffer();
+                    }
+                  }
+                } catch (freshErr) {
+                  console.warn("Re-resolving fresh attachment URL failed:", freshErr);
+                }
+              }
+
+              if (!buffer) {
+                console.warn(`Could not retrieve file bytes for attachment on requisition ${reqPoOrId}:`, targetUrl);
+                continue;
+              }
+
               const header = new Uint8Array(buffer.slice(0, 4));
               const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
 
