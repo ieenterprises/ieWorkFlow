@@ -191,6 +191,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const pos = useMemo(() => getJobOrderPOs(jobOrder), [jobOrder]);
 
     const effectivePoSuffix = useMemo(() => {
+        if (type !== 'Invoice') return '';
         if (selectedPoSuffix) return selectedPoSuffix;
         if (typeof selectedPoIndex === 'number' && selectedPoIndex >= 0 && pos[selectedPoIndex]) {
             return pos[selectedPoIndex].suffix || String.fromCharCode(65 + selectedPoIndex);
@@ -199,9 +200,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             return pos[0].suffix || 'A';
         }
         return '';
-    }, [selectedPoSuffix, selectedPoIndex, pos]);
+    }, [type, selectedPoSuffix, selectedPoIndex, pos]);
 
     const effectivePoNumber = useMemo(() => {
+        if (type !== 'Invoice') return '';
         if (activePoNumber) return activePoNumber;
         if (typeof selectedPoIndex === 'number' && selectedPoIndex >= 0 && pos[selectedPoIndex]) {
             return pos[selectedPoIndex].poNumber;
@@ -210,7 +212,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             return pos[0].poNumber;
         }
         return jobOrder.poNumber || '';
-    }, [activePoNumber, selectedPoIndex, pos, jobOrder.poNumber]);
+    }, [type, activePoNumber, selectedPoIndex, pos, jobOrder.poNumber]);
 
     const invoiceNumber = useMemo(() => {
         if (type !== 'Invoice' && type !== 'Proforma Invoice') return '';

@@ -1731,25 +1731,15 @@ export default function JobOrdersPage() {
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
       setSelectedPrintItemIds(allItemIds);
 
-      // Detect and initialize PO selection & Invoice Suffix
+      // Detect and initialize PO selection & Invoice Suffix (Only for Invoice)
       const pos = getJobOrderPOs(selectedJobOrder);
-      if (pos.length > 0) {
+      if (type === 'Invoice' && pos.length > 0) {
           setSelectedPoIndex(0);
           const firstSuffix = pos[0].suffix || 'A';
           setSelectedPoSuffix(firstSuffix);
           setActivePoNumber(pos[0].poNumber);
-          if (pos[0].percentage && pos[0].percentage > 0) {
-              setSplitPercentage(pos[0].percentage);
-          } else {
-              setSplitPercentage(100);
-          }
-          if (type === 'Invoice') {
-              setCustomInvoiceNumber(`${selectedJobOrder.jobOrderNumber}-${firstSuffix}`);
-          } else if (type === 'Proforma Invoice') {
-              setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}-${firstSuffix}`);
-          } else {
-              setCustomInvoiceNumber('');
-          }
+          setSplitPercentage(100);
+          setCustomInvoiceNumber(`${selectedJobOrder.jobOrderNumber}-${firstSuffix}`);
       } else {
           setSelectedPoIndex(0);
           setSelectedPoSuffix('');
@@ -1776,13 +1766,19 @@ export default function JobOrdersPage() {
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
-        setSelectedPoSuffix(record.poSuffix || '');
-        setActivePoNumber(record.poNumber || '');
-        const pos = getJobOrderPOs(selectedJobOrder);
-        const matchIdx = record.poNumber 
-            ? pos.findIndex(p => p.poNumber === record.poNumber) 
-            : (record.poSuffix ? pos.findIndex(p => p.suffix === record.poSuffix) : 0);
-        setSelectedPoIndex(matchIdx >= 0 ? matchIdx : 0);
+        if (record.type === 'Invoice') {
+            setSelectedPoSuffix(record.poSuffix || '');
+            setActivePoNumber(record.poNumber || '');
+            const pos = getJobOrderPOs(selectedJobOrder);
+            const matchIdx = record.poNumber 
+                ? pos.findIndex(p => p.poNumber === record.poNumber) 
+                : (record.poSuffix ? pos.findIndex(p => p.suffix === record.poSuffix) : 0);
+            setSelectedPoIndex(matchIdx >= 0 ? matchIdx : 0);
+        } else {
+            setSelectedPoSuffix('');
+            setActivePoNumber('');
+            setSelectedPoIndex(0);
+        }
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
         setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
@@ -4161,25 +4157,6 @@ export default function JobOrdersPage() {
                                                                     placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)} (Client Purchase Order No.)`}
                                                                     className="flex-1 font-mono text-xs h-8"
                                                                 />
-                                                                <div className="flex items-center gap-1 shrink-0" title="Optional split percentage for this PO (e.g. 40 or 60)">
-                                                                    <Input
-                                                                        type="number"
-                                                                        min={1}
-                                                                        max={100}
-                                                                        value={entry.percentage !== null && entry.percentage !== undefined ? entry.percentage : ''}
-                                                                        onChange={(e) => {
-                                                                            const pctVal = e.target.value === '' ? null : parseFloat(e.target.value);
-                                                                            const updated = rawPOs.map((p, i) => i === idx ? { ...p, percentage: isNaN(pctVal as number) ? null : pctVal } : p);
-                                                                            setEditingJobOrder(prev => prev ? ({
-                                                                                ...prev,
-                                                                                poNumbers: updated
-                                                                            }) : null);
-                                                                        }}
-                                                                        placeholder="%"
-                                                                        className="w-14 h-8 text-xs text-center font-bold"
-                                                                    />
-                                                                    <span className="text-xs text-muted-foreground">%</span>
-                                                                </div>
                                                                 {rawPOs.length > 1 && (
                                                                     <Button
                                                                         type="button"
@@ -5090,7 +5067,7 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
-                        {documentToPrint?.type !== 'Waybill' && (() => {
+                        {documentToPrint?.type === 'Invoice' && (() => {
                             const jobOrderPOs = getJobOrderPOs(documentToPrint?.jobOrder);
                             if (jobOrderPOs.length === 0) return null;
                             return (
@@ -5118,18 +5095,13 @@ export default function JobOrdersPage() {
                                                         setSelectedPoIndex(idx);
                                                         setSelectedPoSuffix(suffix);
                                                         setActivePoNumber(po.poNumber);
-                                                        if (po.percentage && po.percentage > 0) {
-                                                            setSplitPercentage(po.percentage);
-                                                        }
-                                                        const base = documentToPrint?.type === 'Proforma Invoice' 
-                                                            ? `PI-${documentToPrint.jobOrder.jobOrderNumber}` 
-                                                            : documentToPrint?.jobOrder.jobOrderNumber;
+                                                        const base = documentToPrint?.jobOrder.jobOrderNumber;
                                                         if (base) {
                                                             setCustomInvoiceNumber(`${base}-${suffix}`);
                                                         }
                                                     }}
                                                 >
-                                                    PO {idx + 1} ({po.poNumber}): Suffix -{suffix} {po.percentage ? `(${po.percentage}%)` : ''}
+                                                    PO {idx + 1} ({po.poNumber}): Suffix -{suffix}
                                                 </Button>
                                             );
                                         })}

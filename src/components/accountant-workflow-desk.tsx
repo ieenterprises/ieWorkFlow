@@ -5210,22 +5210,6 @@ export function AccountantWorkflowDesk() {
                                   placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)} (Client Purchase Order No.)`}
                                   className="flex-1 font-mono text-xs h-8"
                                 />
-                                <div className="flex items-center gap-1 shrink-0" title="Optional split percentage for this PO (e.g. 40 or 60)">
-                                  <Input
-                                    type="number"
-                                    min={1}
-                                    max={100}
-                                    value={entry.percentage !== null && entry.percentage !== undefined ? entry.percentage : ''}
-                                    onChange={(e) => {
-                                      const pctVal = e.target.value === '' ? null : parseFloat(e.target.value);
-                                      const updated = rawPOs.map((p, i) => i === idx ? { ...p, percentage: isNaN(pctVal as number) ? null : pctVal } : p);
-                                      setInvoicePoNumbers(updated);
-                                    }}
-                                    placeholder="%"
-                                    className="w-14 h-8 text-xs text-center font-bold"
-                                  />
-                                  <span className="text-xs text-muted-foreground">%</span>
-                                </div>
                                 {rawPOs.length > 1 && (
                                   <Button
                                     type="button"
@@ -7327,16 +7311,13 @@ export function AccountantWorkflowDesk() {
                             setInvoicePoIndex(idx);
                             setInvoicePoSuffix(suffix);
                             setInvoiceActivePoNumber(po.poNumber);
-                            if (po.percentage && po.percentage > 0) {
-                              setInvoiceSplitPercentage(po.percentage);
-                            }
                             const base = selectedJobOrder.jobOrderNumber || selectedJobOrder.id;
                             if (base) {
                               setCustomInvoiceNumber(`${base}-${suffix}`);
                             }
                           }}
                         >
-                          PO {idx + 1} ({po.poNumber}): Suffix -{suffix} {po.percentage ? `(${po.percentage}%)` : ''}
+                          PO {idx + 1} ({po.poNumber}): Suffix -{suffix}
                         </Button>
                       );
                     })}
