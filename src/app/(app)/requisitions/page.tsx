@@ -150,6 +150,7 @@ export default function RequisitionsPage() {
   const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord<RequestItem> | null>(null);
   const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
   const [isSavingHistory, setIsSavingHistory] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
   const printConversion = useMemo(() => {
     if (!requisitionToPrint) return { rate: 1, convertedAmount: 0 };
@@ -363,7 +364,9 @@ export default function RequisitionsPage() {
         requestedById: loggedInUser?.id || '',
         assignedToIds: [],
         purchaseOrderNumber: nextPoNumber,
+        currency: currency || 'NGN',
         paymentStatus: 'Unpaid',
+        payments: [],
       };
       setApprovalMode("PENDING_APPROVAL");
       setApprovedById("");
@@ -546,6 +549,7 @@ export default function RequisitionsPage() {
         ] : [],
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
         payments: isFromStock ? [] : (editingRequisition.payments || []),
+        currency: editingRequisition.currency || currency || 'NGN',
         items: finalItems,
         totalCost: isFromStock ? 0 : finalTotalCost,
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
@@ -1203,27 +1207,322 @@ export default function RequisitionsPage() {
     }
   };
   
+  const getEditingRequisitionNetTotal = (req: Partial<Request> | null): number => {
+    if (!req) return 0;
+    const gross = calculateRequisitionGrossSubtotal(req);
+    const discountAmt = req.discount || (req.discountPercentage ? (gross * req.discountPercentage) / 100 : 0);
+    const net = Math.max(0, gross - discountAmt);
+    return net > 0 ? net : (req.totalCost || 0);
+  };
+
+  const handleRequestPaymentStatusChange = (newStatus: PaymentStatus) => {
+    if (!editingRequisition) return;
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const defaultMethod = paymentTypes[0]?.name || 'Cash';
+
+    if (newStatus === 'Fully Paid') {
+      const fullPayment: Payment = {
+        id: uid(),
+        date: new Date().toISOString(),
+        amount: netTotal,
+        method: defaultMethod,
+      };
+      setEditingRequisition(prev => ({
+        ...prev!,
+        paymentStatus: 'Fully Paid',
+        payments: [fullPayment],
+      }));
+    } else if (newStatus === 'Partially Paid') {
+      const existingPayments = editingRequisition.payments || [];
+      const existingTotal = existingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      
+      if (existingPayments.length === 0 || existingTotal === 0 || (netTotal > 0 && existingTotal >= netTotal)) {
+        const partialPayment: Payment = {
+          id: uid(),
+          date: new Date().toISOString(),
+          amount: 0,
+          method: defaultMethod,
+        };
+        setEditingRequisition(prev => ({
+          ...prev!,
+          paymentStatus: 'Partially Paid',
+          payments: [partialPayment],
+        }));
+      } else {
+        setEditingRequisition(prev => ({
+          ...prev!,
+          paymentStatus: 'Partially Paid',
+        }));
+      }
+    } else {
+      // Unpaid
+      setEditingRequisition(prev => ({
+        ...prev!,
+        paymentStatus: 'Unpaid',
+        payments: [],
+      }));
+    }
+  };
+
   const handleAddPayment = () => {
     if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_REQUISITION_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
-    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const defaultMethod = paymentTypes[0]?.name || 'Cash';
+    const newPayment: Payment = {
+      id: uid(),
+      date: new Date().toISOString(),
+      amount: 0,
+      method: defaultMethod,
+    };
+    const newPayments = [...(editingRequisition.payments || []), newPayment];
+    const sum = newPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = editingRequisition.paymentStatus || 'Partially Paid';
+    if (netTotal > 0 && sum >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else {
+      derivedStatus = 'Partially Paid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: newPayments }));
   };
 
   const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+    if (!editingRequisition) return;
+    const updatedPayments = (editingRequisition.payments || []).map(p => {
+      if (p.id === paymentId) {
+        return { ...p, [field]: value };
+      }
+      return p;
+    });
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (netTotal > 0 && totalPaid >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+      derivedStatus = 'Partially Paid';
+    } else if (updatedPayments.length > 0) {
+      derivedStatus = 'Partially Paid';
+    } else {
+      derivedStatus = 'Unpaid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: updatedPayments }));
   };
 
   const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+    if (!editingRequisition) return;
+    const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = 'Unpaid';
+    if (netTotal > 0 && totalPaid >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+      derivedStatus = 'Partially Paid';
+    } else if (updatedPayments.length > 0) {
+      derivedStatus = 'Partially Paid';
+    } else {
+      derivedStatus = 'Unpaid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: updatedPayments }));
+  };
+
+  const handleGenerateRequisitionReport = async () => {
+    if (!loggedInUser?.businessId) {
+      toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
+      return;
+    }
+
+    setIsGeneratingReport(true);
+    try {
+      const activeRequisitions = requests.filter(req => !req.excludeFromRequisitions);
+      if (activeRequisitions.length === 0) {
+        toast({ title: "No Records", description: "There are no requisitions to export.", variant: "destructive" });
+        return;
+      }
+
+      // Pre-resolve URLs with a cache to avoid duplicate network calls
+      const urlCache = new Map<string, string>();
+      const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+        if (!pathOrUrl) return "";
+        if (
+          pathOrUrl.startsWith("http://") ||
+          pathOrUrl.startsWith("https://") ||
+          pathOrUrl.startsWith("data:") ||
+          pathOrUrl.startsWith("blob:")
+        ) {
+          return pathOrUrl;
+        }
+        if (urlCache.has(pathOrUrl)) {
+          return urlCache.get(pathOrUrl)!;
+        }
+        try {
+          const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+          urlCache.set(pathOrUrl, resolved);
+          return resolved;
+        } catch {
+          urlCache.set(pathOrUrl, pathOrUrl);
+          return pathOrUrl;
+        }
+      };
+
+      // Collect and resolve URLs for each requisition
+      const rows = await Promise.all(
+        activeRequisitions.map(async (req, index) => {
+          const isNonCurrentAsset =
+            req.requestAssociation === 'NON_CURRENT_ASSET' ||
+            req.expenditureType === 'CAPEX' ||
+            req.expenseCategoryId === 'MANUAL_ASSET' ||
+            req.expenseCategoryName?.toLowerCase().includes('non-current asset');
+          const isFromStock =
+            !isNonCurrentAsset && (
+              req.requestAssociation === 'FROM_STOCK' ||
+              req.jobOrderId === 'FROM_STOCK' ||
+              Boolean(req.isStockRequisition)
+            );
+          const isForStock =
+            !isNonCurrentAsset && !isFromStock && (
+              req.requestAssociation === 'FOR_STOCK' ||
+              req.jobOrderId === 'FOR_STOCK' ||
+              Boolean(req.isPurchaseForStock)
+            );
+          
+          let associationLabel = "General Expenses";
+          if (isNonCurrentAsset) associationLabel = "Non-Current Asset (CAPEX)";
+          else if (isFromStock) associationLabel = "From Stock (Store Issue)";
+          else if (isForStock) associationLabel = "For Stock (Restocking)";
+
+          let jobOrderRef = "—";
+          if (
+            !isNonCurrentAsset &&
+            !isForStock &&
+            req.jobOrderId &&
+            req.jobOrderId !== 'FROM_STOCK' &&
+            req.jobOrderId !== 'FOR_STOCK' &&
+            req.jobOrderId !== 'NON_CURRENT_ASSET' &&
+            req.jobOrderId !== 'GENERAL_EXPENSE'
+          ) {
+            const jo = jobOrders.find(j => j.id === req.jobOrderId);
+            jobOrderRef = jo ? `#${jo.jobOrderNumber} (${jo.customerName || ''})` : req.jobOrderId;
+          }
+
+          const reqCurrency = req.currency || currency || 'NGN';
+          const totalCost = Number(req.totalCost) || 0;
+          const discountVal = Number(req.discount) || 0;
+          const grossAmount = totalCost + discountVal;
+
+          const paymentsList = req.payments || [];
+          const paymentsSum = paymentsList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+          const totalPaid = paymentsSum > 0
+            ? paymentsSum
+            : typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0
+            ? (req as any).amountPaid
+            : req.paymentStatus === 'Fully Paid'
+            ? totalCost
+            : 0;
+          const balanceDue = isFromStock ? 0 : Math.max(0, totalCost - totalPaid);
+
+          // Format detailed items
+          const itemsSummary = (req.items || []).map((it, idx) => {
+            return `${idx + 1}. ${it.name} (Qty: ${it.quantity || 1} @ ${reqCurrency} ${(it.price || 0).toLocaleString()})`;
+          }).join(" | ");
+
+          // Format payment history
+          const paymentDetails = paymentsList.length > 0
+            ? paymentsList.map(p => {
+                const dStr = p.date ? (() => { try { return format(new Date(p.date), 'yyyy-MM-dd'); } catch { return p.date; } })() : '-';
+                return `${dStr}: ${reqCurrency} ${(Number(p.amount) || 0).toLocaleString()} via ${p.method || 'Cash'}`;
+              }).join(" | ")
+            : (totalPaid > 0 ? `${reqCurrency} ${totalPaid.toLocaleString()} (Direct/Full)` : "No payments recorded");
+
+          // Requested by & Approved by
+          const requester = req.requesterName || users.find(u => u.id === req.requestedById)?.name || req.requestedById || "—";
+          const approvalsStr = (req.approvals && req.approvals.length > 0)
+            ? req.approvals.map(a => `${a.userName} (${(() => { try { return format(new Date(a.date), 'yyyy-MM-dd'); } catch { return a.date; } })()})`).join(" | ")
+            : (req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || req.approvedById) : "Pending Approval");
+
+          // Stock movement info
+          let stockMovement = "Operational Expense";
+          if (isFromStock) stockMovement = "Store Issue (Stock Deducted)";
+          else if (isForStock) stockMovement = "Restock Purchase (Added to Store)";
+          else if (isNonCurrentAsset) stockMovement = "Capitalized Fixed Asset";
+
+          // Generated Document History (URLs/links to generated document records)
+          const historyRecords = req.generatedHistory || [];
+          const historyLinks = await Promise.all(historyRecords.map(async (h) => {
+            const url = await resolveUrl(h.pdfUrl || h.pdfPath);
+            const dateStr = h.date ? (() => { try { return format(new Date(h.date), 'yyyy-MM-dd'); } catch { return h.date; } })() : '';
+            return url ? `${url} (${h.action || 'Saved'} ${dateStr})` : (h.pdfPath || `${h.type} ${dateStr}`);
+          }));
+          const generatedHistoryColumn = historyLinks.filter(Boolean).join(" | ");
+
+          // Attached Files (URLs/links to receipts, invoices, supporting documents)
+          const docRefs = (req.requestDocuments || []) as (DocumentReference | string)[];
+          const attachedLinks = await Promise.all(docRefs.map(async (d) => {
+            const pathOrUrl = typeof d === 'string' ? d : (d.url || d.path);
+            return await resolveUrl(pathOrUrl);
+          }));
+          if (req.invoicePath) {
+            const invUrl = await resolveUrl(req.invoicePath);
+            if (invUrl && !attachedLinks.includes(invUrl)) attachedLinks.push(invUrl);
+          }
+          const attachedFilesColumn = attachedLinks.filter(Boolean).join(" | ");
+
+          return {
+            "S/N": index + 1,
+            "Requisition / PO No.": req.purchaseOrderNumber || `REQ-${req.id.substring(0, 8).toUpperCase()}`,
+            "Date": req.date ? (() => { try { return format(new Date(req.date), 'yyyy-MM-dd'); } catch { return req.date; } })() : "—",
+            "Association": associationLabel,
+            "Job Order Association": jobOrderRef,
+            "Category / Department": req.expenseCategoryName || "Operations",
+            "Vendor / Supplier": req.vendorName || "—",
+            "Description": req.description || "—",
+            "Items Summary": itemsSummary || "—",
+            "Currency": reqCurrency,
+            "Gross Amount": grossAmount.toFixed(2),
+            "Discount": discountVal.toFixed(2),
+            "Net Total Cost": totalCost.toFixed(2),
+            "Total Paid": totalPaid.toFixed(2),
+            "Balance Due": balanceDue.toFixed(2),
+            "Payment Status": isFromStock ? "Store Issue" : (req.paymentStatus || "Unpaid"),
+            "Payment History": paymentDetails,
+            "Approval Status": req.status || "Pending",
+            "Requested By": requester,
+            "Approved By": approvalsStr,
+            "Stock / Asset Movement": stockMovement,
+            "Generated Document History": generatedHistoryColumn || "—",
+            "Attached File": attachedFilesColumn || "—",
+          };
+        })
+      );
+
+      const csvString = Papa.unparse(rows);
+      const blob = new Blob(["\uFEFF" + csvString], { type: "text/csv;charset=utf-8;" });
+      const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+      const fileName = `Requisition_Operations_Report_${nowFormatted}.csv`;
+
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      link.setAttribute("href", url);
+      link.setAttribute("download", fileName);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      toast({
+        title: "Report Generated Successfully",
+        description: `Exported ${rows.length} requisition records with payment history, generated document history, and attached file links.`,
+      });
+    } catch (err: any) {
+      console.error("Error generating requisition report:", err);
+      toast({
+        title: "Report Generation Failed",
+        description: err.message || "An error occurred while generating the CSV report.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingReport(false);
+    }
   };
   
   const handlePreviewRequest = (request: Request) => {
@@ -1472,6 +1771,21 @@ export default function RequisitionsPage() {
           } : undefined}
         >
             <div className="flex items-center gap-2">
+                <Button 
+                  variant="outline" 
+                  onClick={handleGenerateRequisitionReport} 
+                  disabled={isGeneratingReport}
+                  title="Generate Requisition Operational & Accounting Report"
+                >
+                  {isGeneratingReport ? (
+                    <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-emerald-600" />
+                  ) : (
+                    <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                  )}
+                  <span className="hidden lg:inline">
+                    {isGeneratingReport ? "Generating Report..." : "Generate Report"}
+                  </span>
+                </Button>
                 <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Requisition">
                   <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
                   <span className="hidden lg:inline">New Requisition</span>
@@ -1507,6 +1821,24 @@ export default function RequisitionsPage() {
                             <Input id="purchaseOrderNumber" value={editingRequisition.purchaseOrderNumber || ''} onChange={(e) => setEditingRequisition(prev => ({...prev, purchaseOrderNumber: e.target.value}))} />
                             <Button type="button" variant="outline" size="icon" onClick={handleGeneratePurchaseNumber}><RefreshCw className="h-4 w-4" /></Button>
                         </div>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="req-currency">Currency</Label>
+                        <Select
+                            value={editingRequisition.currency || currency || 'NGN'}
+                            onValueChange={(val) => setEditingRequisition(prev => prev ? ({ ...prev, currency: val }) : null)}
+                        >
+                            <SelectTrigger id="req-currency">
+                                <SelectValue placeholder="Select Currency" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SUPPORTED_CURRENCIES.map(curr => (
+                                    <SelectItem key={curr.code} value={curr.code}>
+                                        {curr.code} ({curr.symbol}) - {curr.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                      <div className="space-y-2">
                         <Label htmlFor="request-association">Request Association</Label>
@@ -1925,7 +2257,7 @@ export default function RequisitionsPage() {
                             <div className="space-y-4">
                                 <div className="space-y-2">
                                     <Label>Payment Status</Label>
-                                    <Select value={editingRequisition.paymentStatus} onValueChange={(value) => setEditingRequisition(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
+                                    <Select value={editingRequisition.paymentStatus || 'Unpaid'} onValueChange={(value) => handleRequestPaymentStatusChange(value as PaymentStatus)}>
                                         <SelectTrigger><SelectValue/></SelectTrigger>
                                         <SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent>
                                     </Select>
@@ -1936,7 +2268,7 @@ export default function RequisitionsPage() {
                                         {(editingRequisition.payments || []).length > 0 ? (
                                             (editingRequisition.payments || []).map(p => (
                                                 <div key={p.id} className="flex items-center gap-2">
-                                                    <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
+                                                    <Input type="date" value={p.date ? format(new Date(p.date), 'yyyy-MM-dd') : ''} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
                                                     <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
                                                     <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select>
                                                     <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
