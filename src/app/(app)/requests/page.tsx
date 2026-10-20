@@ -27,11 +27,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
-import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory } from "@/lib/types";
+import { Request, RequestItem, DocumentReference, InventoryItem, Payment, PaymentStatus, Supplier, ExpenseCategory, GeneratedDocumentRecord } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, RotateCcw, FolderUp, Unlink, Percent } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, RotateCcw, FolderUp, Unlink, Percent, History } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -144,6 +144,10 @@ export default function RequestsPage() {
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
   const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('NGN');
+  const [splitPercentage, setSplitPercentage] = useState<number>(100);
+  const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord<RequestItem> | null>(null);
+  const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
+  const [isSavingHistory, setIsSavingHistory] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
@@ -874,9 +878,121 @@ export default function RequestsPage() {
   };
 
   const handleOpenPrintDialog = (requisition: Request) => {
+    setActiveHistoryRecord(null);
+    setSessionHistoryId(null);
+    setSplitPercentage(100);
     setRequisitionToPrint(requisition);
     setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
     setIsPrintDialogOpen(true);
+  };
+
+  const saveGeneratedRequestToHistory = async (
+    actionType: 'PDF' | 'Excel' | 'Saved',
+    extra?: { pdfUrl?: string; pdfPath?: string; forceNew?: boolean }
+  ) => {
+    if (!requisitionToPrint) return null;
+    const targetRequest = requests.find(r => r.id === requisitionToPrint.id) || requisitionToPrint;
+    const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_req_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+
+    const sanitizedSnapshotItems: RequestItem[] = (targetRequest.items || []).map(it => {
+      const clean: Record<string, any> = { ...it };
+      for (const [k, v] of Object.entries(clean)) {
+        if (v === undefined) clean[k] = null;
+      }
+      return clean as RequestItem;
+    });
+
+    const newRecord: GeneratedDocumentRecord<RequestItem> = {
+      id: recordId,
+      type: 'Requisition',
+      date: (!extra?.forceNew && activeHistoryRecord?.date) ? activeHistoryRecord.date : new Date().toISOString(),
+      generatedById: loggedInUser?.id || null,
+      generatedByName: loggedInUser?.name || 'Staff',
+      documentNumber: targetRequest.purchaseOrderNumber || `REQ-${targetRequest.id.substring(0, 8).toUpperCase()}`,
+      items: sanitizedSnapshotItems,
+      action: actionType,
+      pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
+      pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
+      displayCurrency: selectedPrintCurrency || targetRequest.currency || currency || 'NGN',
+      conversionRate: printConversion.rate,
+      splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
+      totalItemsInJob: (targetRequest.items || []).length,
+    };
+
+    const existingHistory = targetRequest.generatedHistory || [];
+    const updatedHistory: GeneratedDocumentRecord<RequestItem>[] = existingHistory.some(h => h.id === recordId)
+      ? existingHistory.map(h => h.id === recordId ? newRecord : h)
+      : [...existingHistory, newRecord];
+
+    try {
+      await updateDoc(doc(db, 'requests', targetRequest.id), {
+        generatedHistory: updatedHistory,
+      });
+      const updatedReq = { ...targetRequest, generatedHistory: updatedHistory };
+      setRequisitionToPrint(updatedReq);
+      if (requestToPreview && requestToPreview.id === targetRequest.id) {
+        setRequestToPreview(updatedReq);
+      }
+      setSessionHistoryId(recordId);
+      setActiveHistoryRecord(newRecord);
+      return newRecord;
+    } catch (err: any) {
+      console.error("Error saving request to generated history:", err);
+      return null;
+    }
+  };
+
+  const handleSaveToHistoryOnly = async (forceNew = false) => {
+    setIsSavingHistory(true);
+    try {
+      const saved = await saveGeneratedRequestToHistory('Saved', { forceNew });
+      if (saved) {
+        toast({
+          title: "Saved to Generated History",
+          description: `Requisition snapshot has been recorded in Generated History.`,
+        });
+      }
+    } finally {
+      setIsSavingHistory(false);
+    }
+  };
+
+  const handleReopenGeneratedRequestHistory = (record: GeneratedDocumentRecord<RequestItem>, req: Request) => {
+    setActiveHistoryRecord(record);
+    setSessionHistoryId(record.id);
+    setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
+    setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+    setRequisitionToPrint(req);
+    setIsPreviewDialogOpen(false);
+    setIsPrintDialogOpen(true);
+  };
+
+  const handleDeleteGeneratedRequestHistory = async (recordId: string, reqId: string) => {
+    const targetReq = requests.find(r => r.id === reqId) || requestToPreview;
+    if (!targetReq) return;
+    try {
+      const updatedHistory = (targetReq.generatedHistory || []).filter(h => h.id !== recordId);
+      await updateDoc(doc(db, 'requests', targetReq.id), {
+        generatedHistory: updatedHistory,
+      });
+      const updatedReq = { ...targetReq, generatedHistory: updatedHistory };
+      if (requestToPreview && requestToPreview.id === targetReq.id) {
+        setRequestToPreview(updatedReq);
+      }
+      if (requisitionToPrint && requisitionToPrint.id === targetReq.id) {
+        setRequisitionToPrint(updatedReq);
+      }
+      toast({
+        title: "History Entry Deleted",
+        description: "Document snapshot was removed from Generated History.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Delete Failed",
+        description: err.message,
+        variant: "destructive",
+      });
+    }
   };
 
   const handleGeneratePdf = async () => {
@@ -937,6 +1053,8 @@ export default function RequestsPage() {
         
         const url = await getPublicUrl(loggedInUser.businessId, filePath);
 
+        await saveGeneratedRequestToHistory('PDF', { pdfUrl: url, pdfPath: filePath });
+
         sessionStorage.setItem('pdfUrl', url);
         sessionStorage.setItem('returnPath', pathname);
         router.push('/pdf-viewer');
@@ -982,7 +1100,8 @@ export default function RequestsPage() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        toast({ title: "Excel Downloaded", description: "Your request has been exported to Excel." });
+        await saveGeneratedRequestToHistory('Excel');
+        toast({ title: "Excel Downloaded & Saved to History", description: "Your request has been exported to Excel and saved to Generated History." });
     } catch (error: any) {
           console.error("Application error:", error);
         toast({ title: "Excel Export Failed", description: error.message, variant: "destructive" });
@@ -2248,34 +2367,92 @@ export default function RequestsPage() {
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
             <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
             <DialogHeader>
-                <DialogTitle>Print Preview</DialogTitle>
-                <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+                <DialogTitle className="flex items-center gap-2 flex-wrap">
+                    <span>Print Preview: Requisition</span>
+                    {activeHistoryRecord && (
+                        <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
+                            Historical Snapshot • {format(new Date(activeHistoryRecord.date), "MMM d, yyyy h:mm a")}
+                        </Badge>
+                    )}
+                </DialogTitle>
+                <DialogDescription>
+                    {activeHistoryRecord
+                        ? `Viewing saved Requisition snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")}. You can re-download it as PDF or Excel.`
+                        : "Review the requisition before saving to Generated History, printing, or downloading."}
+                </DialogDescription>
             </DialogHeader>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
-                <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground">Currency Switcher:</span>
-                    <Select value={selectedPrintCurrency} onValueChange={setSelectedPrintCurrency}>
-                        <SelectTrigger className="h-8 w-44 text-xs font-medium">
-                            <SelectValue placeholder="Display Currency" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {SUPPORTED_CURRENCIES.map(curr => (
-                                <SelectItem key={curr.code} value={curr.code} className="text-xs">
-                                    {curr.code} ({curr.symbol}) - {curr.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </div>
-                {selectedPrintCurrency !== (requisitionToPrint?.currency || currency || 'NGN') && (
-                    <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
-                        <span>Converted at:</span>
-                        <span className="font-semibold text-foreground">
-                            1 {requisitionToPrint?.currency || currency || 'NGN'} = {printConversion.rate.toFixed(4)} {selectedPrintCurrency}
-                        </span>
+            <div className="flex flex-col gap-3 py-1 border-b pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 bg-muted/40 rounded-lg border">
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-muted-foreground">Currency Switcher:</span>
+                        <Select value={selectedPrintCurrency} onValueChange={setSelectedPrintCurrency}>
+                            <SelectTrigger className="h-8 w-44 text-xs font-medium">
+                                <SelectValue placeholder="Display Currency" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SUPPORTED_CURRENCIES.map(curr => (
+                                    <SelectItem key={curr.code} value={curr.code} className="text-xs">
+                                        {curr.code} ({curr.symbol}) - {curr.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
-                )}
+                    {selectedPrintCurrency !== (requisitionToPrint?.currency || currency || 'NGN') && (
+                        <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
+                            <span>Converted at:</span>
+                            <span className="font-semibold text-foreground">
+                                1 {requisitionToPrint?.currency || currency || 'NGN'} = {printConversion.rate.toFixed(4)} {selectedPrintCurrency}
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-1.5">
+                        <Percent className="h-4 w-4 text-amber-600" />
+                        <Label htmlFor="req-split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                            Split Rate & Total (%):
+                        </Label>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1">
+                            <Input
+                                id="req-split-percentage-input"
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={splitPercentage}
+                                onChange={(e) => {
+                                    const val = parseFloat(e.target.value);
+                                    setSplitPercentage(isNaN(val) ? 100 : val);
+                                }}
+                                className="h-8 text-xs w-20 bg-background font-bold text-center"
+                            />
+                            <span className="text-xs font-bold">%</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                            {[100, 60, 50, 40].map((pct) => (
+                                <Button
+                                    key={pct}
+                                    type="button"
+                                    size="sm"
+                                    variant={splitPercentage === pct ? "default" : "outline"}
+                                    className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                                    onClick={() => setSplitPercentage(pct)}
+                                >
+                                    {pct}%
+                                </Button>
+                            ))}
+                        </div>
+                        {splitPercentage !== 100 && (
+                            <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                                Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
+                            </Badge>
+                        )}
+                    </div>
+                </div>
             </div>
 
             <div className="flex-1 min-h-0">
@@ -2289,14 +2466,24 @@ export default function RequestsPage() {
                             displayCurrency={selectedPrintCurrency}
                             conversionRate={printConversion.rate}
                             originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
+                            splitPercentage={splitPercentage}
                         />
                     )}
                 </div>
                 </ScrollArea>
             </div>
             <DialogFooter className="flex-col sm:flex-row gap-2">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
+                    <Button
+                        variant="secondary"
+                        onClick={() => handleSaveToHistoryOnly(Boolean(activeHistoryRecord))}
+                        disabled={isSavingHistory}
+                        title={activeHistoryRecord ? "Save current snapshot as new entry" : "Save snapshot to Generated History"}
+                    >
+                        {isSavingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <History className="mr-2 h-4 w-4" />}
+                        {activeHistoryRecord ? 'Save as New History Entry' : 'Save to History'}
+                    </Button>
                     <Button variant="outline" onClick={handleGenerateExcel} disabled={isGeneratingExcel} title="Download Excel">
                         {isGeneratingExcel ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4"/>}
                         <span className="hidden lg:inline">Download Excel</span>
@@ -2623,11 +2810,132 @@ export default function RequestsPage() {
                           <p className="text-sm text-muted-foreground">No documents attached.</p>
                       )}
                    </div>
+                   <Separator />
+                   <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-semibold text-sm">Generated Documents History</h4>
+                          {(requestToPreview.generatedHistory || []).length > 0 && (
+                            <Badge variant="secondary" className="text-xs">
+                              {(requestToPreview.generatedHistory || []).length} snapshot{(requestToPreview.generatedHistory || []).length === 1 ? '' : 's'}
+                            </Badge>
+                          )}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1.5 border-emerald-300 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 dark:bg-emerald-950/30 font-semibold"
+                          onClick={() => {
+                            setIsPreviewDialogOpen(false);
+                            handleOpenPrintDialog(requestToPreview);
+                          }}
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          <span>Generate / Print</span>
+                        </Button>
+                      </div>
+
+                      {(requestToPreview.generatedHistory || []).length > 0 ? (
+                        <div className="space-y-2">
+                          {[...(requestToPreview.generatedHistory || [])]
+                            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                            .map((rec, idx) => (
+                              <div
+                                key={rec.id || idx}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 rounded-lg border bg-muted/30 hover:bg-muted/50 gap-2 transition-colors"
+                              >
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-mono font-semibold text-foreground">
+                                      {rec.documentNumber || `REQ-${requestToPreview.id.substring(0, 8)}`}
+                                    </span>
+                                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                                      {rec.type || 'Requisition'}
+                                    </Badge>
+                                    {rec.splitPercentage && (
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-900 border-amber-300 font-bold dark:bg-amber-950/40 dark:text-amber-300">
+                                        {rec.splitPercentage}% Split
+                                      </Badge>
+                                    )}
+                                    {rec.action && (
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
+                                        {rec.action}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
+                                    <span>Generated on <strong className="text-foreground">{format(new Date(rec.date), "MMM d, yyyy 'at' h:mm a")}</strong></span>
+                                    {rec.generatedByName && (
+                                      <>
+                                        <span>•</span>
+                                        <span>By: <strong className="text-foreground">{rec.generatedByName}</strong></span>
+                                      </>
+                                    )}
+                                    {rec.displayCurrency && (
+                                      <>
+                                        <span>•</span>
+                                        <span>Currency: <strong className="text-foreground">{rec.displayCurrency}</strong></span>
+                                      </>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {(rec.items || []).map((it: any, iIdx: number) => (
+                                      <Badge key={it.id || iIdx} variant="outline" className="text-[10px] bg-background font-normal">
+                                        {it.name || it.description} <span className="font-semibold ml-1">(Qty: {it.quantity})</span>
+                                      </Badge>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                  <Button
+                                    size="sm"
+                                    variant="default"
+                                    className="h-8 text-xs gap-1.5"
+                                    onClick={() => handleReopenGeneratedRequestHistory(rec, requestToPreview)}
+                                    title="Preview snapshot and re-download PDF or Excel"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                    <span>Preview & Re-Download</span>
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                    onClick={() => handleDeleteGeneratedRequestHistory(rec.id, requestToPreview.id)}
+                                    title="Delete history entry"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground italic">
+                          No document snapshots generated yet. Click "Generate / Print" above to create and save one.
+                        </p>
+                      )}
+                   </div>
               </div>
               );})()}
               {requestToPreview && (
                 <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 border-emerald-300 text-emerald-700 bg-emerald-50/60 hover:bg-emerald-100 dark:bg-emerald-950/30 font-semibold"
+                      onClick={() => {
+                        setIsPreviewDialogOpen(false);
+                        handleOpenPrintDialog(requestToPreview);
+                      }}
+                    >
+                      <Printer className="w-4 h-4 text-emerald-600" />
+                      Print / Split Requisition
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"

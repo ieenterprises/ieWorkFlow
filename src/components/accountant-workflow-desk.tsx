@@ -165,6 +165,7 @@ import {
   AlertCircle,
   Store,
   Calendar,
+  Percent,
 } from "lucide-react";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -316,6 +317,8 @@ export function AccountantWorkflowDesk() {
   const [isPrintVoucherModalOpen, setIsPrintVoucherModalOpen] = useState(false);
   const [selectedInvoicePrintCurrency, setSelectedInvoicePrintCurrency] = useState<string>("NGN");
   const [selectedVoucherPrintCurrency, setSelectedVoucherPrintCurrency] = useState<string>("NGN");
+  const [invoiceSplitPercentage, setInvoiceSplitPercentage] = useState<number>(100);
+  const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
   const [isSelectExistingJobOrderModalOpen, setIsSelectExistingJobOrderModalOpen] = useState(false);
@@ -2363,6 +2366,7 @@ export function AccountantWorkflowDesk() {
     } else {
       setSelectedTaxIds(new Set());
     }
+    setInvoiceSplitPercentage(100);
     setSessionHistoryId(null);
     setIsPrintModalOpen(true);
   };
@@ -2424,6 +2428,9 @@ export function AccountantWorkflowDesk() {
       selectedTaxes: selectedTaxesList as any,
       selectedBankAccounts: selectedBankAccounts as any,
       action,
+      splitPercentage: (invoiceSplitPercentage && invoiceSplitPercentage > 0 && invoiceSplitPercentage !== 100) ? invoiceSplitPercentage : null,
+      displayCurrency: selectedInvoicePrintCurrency,
+      conversionRate: invoicePrintConversion.rate,
     };
 
     try {
@@ -2452,6 +2459,7 @@ export function AccountantWorkflowDesk() {
   const handleOpenPrintVoucher = (exp: Request) => {
     setSelectedExpense(exp);
     setSelectedVoucherPrintCurrency(exp.currency || currency || "NGN");
+    setVoucherSplitPercentage(100);
     setIsPrintVoucherModalOpen(true);
   };
 
@@ -7154,6 +7162,51 @@ export function AccountantWorkflowDesk() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+              <div className="flex items-center gap-1.5">
+                <Percent className="h-4 w-4 text-amber-600" />
+                <Label htmlFor="desk-split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                  Split Rate & Total (%):
+                </Label>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1">
+                  <Input
+                    id="desk-split-percentage-input"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={invoiceSplitPercentage}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setInvoiceSplitPercentage(isNaN(val) ? 100 : val);
+                    }}
+                    className="h-8 text-xs w-20 bg-background font-bold text-center"
+                  />
+                  <span className="text-xs font-bold">%</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {[100, 60, 50, 40].map((pct) => (
+                    <Button
+                      key={pct}
+                      type="button"
+                      size="sm"
+                      variant={invoiceSplitPercentage === pct ? "default" : "outline"}
+                      className={`h-7 px-2 text-[11px] ${invoiceSplitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                      onClick={() => setInvoiceSplitPercentage(pct)}
+                    >
+                      {pct}%
+                    </Button>
+                  ))}
+                </div>
+                {invoiceSplitPercentage !== 100 && (
+                  <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                    Invoice will show RATE {invoiceSplitPercentage}% & TOTAL {invoiceSplitPercentage}%
+                  </Badge>
+                )}
+              </div>
+            </div>
+
             {taxes && taxes.length > 0 && (
               <div className="space-y-2">
                 <Label className="font-semibold text-xs">Select Tax(es) to apply:</Label>
@@ -7274,6 +7327,7 @@ export function AccountantWorkflowDesk() {
                     displayCurrency={selectedInvoicePrintCurrency}
                     conversionRate={invoicePrintConversion.rate}
                     originalCurrency={selectedJobOrder.currency || currency || "NGN"}
+                    splitPercentage={invoiceSplitPercentage}
                   />
                 )}
               </div>
@@ -7337,6 +7391,51 @@ export function AccountantWorkflowDesk() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+            <div className="flex items-center gap-1.5">
+              <Percent className="h-4 w-4 text-amber-600" />
+              <Label htmlFor="desk-voucher-split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                Split Rate & Total (%):
+              </Label>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1">
+                <Input
+                  id="desk-voucher-split-percentage-input"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={voucherSplitPercentage}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    setVoucherSplitPercentage(isNaN(val) ? 100 : val);
+                  }}
+                  className="h-8 text-xs w-20 bg-background font-bold text-center"
+                />
+                <span className="text-xs font-bold">%</span>
+              </div>
+              <div className="flex items-center gap-1">
+                {[100, 60, 50, 40].map((pct) => (
+                  <Button
+                    key={pct}
+                    type="button"
+                    size="sm"
+                    variant={voucherSplitPercentage === pct ? "default" : "outline"}
+                    className={`h-7 px-2 text-[11px] ${voucherSplitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                    onClick={() => setVoucherSplitPercentage(pct)}
+                  >
+                    {pct}%
+                  </Button>
+                ))}
+              </div>
+              {voucherSplitPercentage !== 100 && (
+                <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                  Voucher will show RATE {voucherSplitPercentage}% & TOTAL {voucherSplitPercentage}%
+                </Badge>
+              )}
+            </div>
+          </div>
+
           <div className="flex-1 min-h-0">
             <ScrollArea className="h-full bg-secondary rounded-md p-4">
               <div className="flex justify-center">
@@ -7348,6 +7447,7 @@ export function AccountantWorkflowDesk() {
                     displayCurrency={selectedVoucherPrintCurrency}
                     conversionRate={voucherPrintConversion.rate}
                     originalCurrency={selectedExpense.currency || currency || "NGN"}
+                    splitPercentage={voucherSplitPercentage}
                   />
                 )}
               </div>

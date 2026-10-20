@@ -17,10 +17,11 @@ type PrintableRequestProps = {
   displayCurrency?: string;
   conversionRate?: number;
   originalCurrency?: string;
+  splitPercentage?: number;
 };
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
-  ({ data, type, displayCurrency, conversionRate, originalCurrency }, ref) => {
+  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
 
@@ -31,6 +32,9 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const isConverted = Boolean(displayCurrency && displayCurrency !== origCurrency && convRate !== 1);
     const conv = (amount: number) => Math.round(((amount || 0) * convRate) * 100) / 100;
     
+    const isSplit = Boolean(splitPercentage && splitPercentage > 0 && splitPercentage !== 100);
+    const splitFactor = isSplit ? (splitPercentage! / 100) : 1;
+
     const themeColors = businessProfile?.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e'];
     const businessNameColor = themeColors[0];
     const tableHeaderBg = themeColors[1];
@@ -98,24 +102,26 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     
     const requestSubtotal = useMemo(() => {
       if (data.items && data.items.length > 0) {
-        const sum = data.items.reduce((acc, it) => acc + (it.price || 0) * it.quantity, 0);
+        const sum = data.items.reduce((acc, it) => acc + ((it.price || 0) * splitFactor) * it.quantity, 0);
         if (sum > 0) return sum;
       }
-      return (data.totalCost || 0) + (data.discount || 0);
-    }, [data.items, data.totalCost, data.discount]);
+      return ((data.totalCost || 0) + (data.discount || 0)) * splitFactor;
+    }, [data.items, data.totalCost, data.discount, splitFactor]);
 
     const discountAmount = useMemo(() => {
       if (data.discountPercentage && data.discountPercentage > 0) {
         return (requestSubtotal * data.discountPercentage) / 100;
       }
       if (data.discount && data.discount > 0) {
-        return Math.min(requestSubtotal, data.discount);
+        return Math.min(requestSubtotal, data.discount * splitFactor);
       }
       return 0;
-    }, [data.discountPercentage, data.discount, requestSubtotal]);
+    }, [data.discountPercentage, data.discount, requestSubtotal, splitFactor]);
 
+    const scaledTotalCost = Math.max(0, requestSubtotal - discountAmount);
     const totalPaid = (data.payments || []).reduce((acc, p) => acc + p.amount, 0);
-    const balanceDue = data.totalCost - totalPaid;
+    const effectiveTotalPaid = isSplit ? Math.round(totalPaid * splitFactor * 100) / 100 : totalPaid;
+    const balanceDue = Math.max(0, scaledTotalCost - effectiveTotalPaid);
     
     const showCreatedBy = creator && creator.id !== requester?.id;
 
@@ -201,6 +207,18 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
             </section>
         )}
 
+        {isSplit && !isFromStock && (
+            <div className="my-3 p-2.5 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
+                <span className="font-bold flex items-center gap-1.5">
+                    <span className="inline-block w-2 h-2 rounded-full bg-amber-600"></span>
+                    Split Valuation Notice: Generated at {splitPercentage}% of original requisition amount.
+                </span>
+                <span className="font-medium text-amber-900">
+                    (Original 100% Total Cost: {currencySymbol}{formatNumber(conv(data.totalCost))})
+                </span>
+            </div>
+        )}
+
         <section className="my-6 flex-1">
           <Table className="border border-black border-collapse">
             <TableHeader>
@@ -224,8 +242,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                   <>
                     <TableHead className="text-center w-24 border-r border-black text-black">Qty Requested</TableHead>
                     <TableHead className="text-center w-24 border-r border-black text-black">Qty Stocked In</TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">Unit Price</TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">Total Price</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">
+                      {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
+                    </TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black">
+                      {isSplit ? `TOTAL ${splitPercentage}% (${activeCurrency})` : 'Total Price'}
+                    </TableHead>
                   </>
                 ) : isFromStock ? (
                   <>
@@ -237,8 +259,12 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 ) : (
                   <>
                     <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                    <TableHead className="text-right w-32 border-r border-black text-black">Unit Price</TableHead>
-                    <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black">
+                      {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
+                    </TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black">
+                      {isSplit ? `TOTAL ${splitPercentage}% (${activeCurrency})` : 'Total Price'}
+                    </TableHead>
                   </>
                 )}
               </TableRow>
@@ -249,6 +275,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                 const qtyStockedIn = isStockedIn ? (item.inspectedQuantity ?? item.utilizedQuantity ?? item.quantity) : 0;
                 const isIssued = data.status === "Completed" || item.utilizedQuantity !== undefined;
                 const qtyIssued = item.utilizedQuantity !== undefined ? item.utilizedQuantity : (data.status === "Completed" ? item.quantity : 0);
+                const scaledPrice = (item.price || 0) * splitFactor;
+                const lineTotal = scaledPrice * item.quantity;
 
                 return (
                   <TableRow key={item.id} className="border-b border-black">
@@ -291,10 +319,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                           {isStockedIn ? qtyStockedIn : "0 (Pending)"}
                         </TableCell>
                         <TableCell className="text-right border-r border-black">
-                          {currencySymbol}{formatNumber(conv(item.price))}
+                          {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
                         <TableCell className="text-right border-r border-black font-semibold">
-                          {currencySymbol}{formatNumber(conv(item.price * item.quantity))}
+                          {currencySymbol}{formatNumber(conv(lineTotal))}
                         </TableCell>
                       </>
                     ) : isFromStock ? (
@@ -321,10 +349,10 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                       <>
                         <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
                         <TableCell className="text-right border-r border-black">
-                          {currencySymbol}{formatNumber(conv(item.price))}
+                          {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
                         <TableCell className="text-right border-r border-black font-semibold">
-                          {currencySymbol}{formatNumber(conv(item.price * item.quantity))}
+                          {currencySymbol}{formatNumber(conv(lineTotal))}
                         </TableCell>
                       </>
                     )}
@@ -341,7 +369,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                     {discountAmount > 0 && !isFromStock && (
                       <div className="space-y-1 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-700">
-                          <span>Subtotal:</span>
+                          <span>Subtotal {isSplit ? `(${splitPercentage}%):` : ':'}</span>
                           <span className="font-semibold">{currencySymbol}{formatNumber(conv(requestSubtotal))}</span>
                         </div>
                         <div className="flex justify-between text-emerald-700 font-medium">
@@ -351,23 +379,23 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                       </div>
                     )}
                     <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
-                        <span className="font-bold">{discountAmount > 0 ? 'Net Total Cost:' : 'Total Cost:'}</span>
+                        <span className="font-bold">{discountAmount > 0 ? `Net Total Cost ${isSplit ? `(${splitPercentage}%):` : ':'}` : `Total Cost ${isSplit ? `(${splitPercentage}%):` : ':'}`}</span>
                         <span className="font-bold">
-                          {isFromStock ? 'From Stock (No Cost)' : `${currencySymbol}${formatNumber(conv(data.totalCost))}`}
+                          {isFromStock ? 'From Stock (No Cost)' : `${currencySymbol}${formatNumber(conv(scaledTotalCost))}`}
                         </span>
                     </div>
                     {!isFromStock && (data.payments || []).length > 0 && <Separator />}
                     {!isFromStock && (data.payments || []).map(p => (
                         <div key={p.id} className="flex justify-between text-gray-600">
                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
-                            <span>({currencySymbol}{formatNumber(conv(p.amount))})</span>
+                            <span>({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
                         </div>
                     ))}
                     {!isFromStock && (data.payments || []).length > 0 && (
                       <>
                         <div className="flex justify-between font-semibold">
-                            <span >Total Paid:</span>
-                            <span>{currencySymbol}{formatNumber(conv(totalPaid))}</span>
+                            <span>Total Paid {isSplit ? `(${splitPercentage}%):` : ':'}</span>
+                            <span>{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
                         </div>
                         <Separator />
                       </>
@@ -383,7 +411,7 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
               
               {!isFromStock && (
                 <div className="mt-4 text-sm italic">
-                    <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(data.totalCost), activeCurrency)}</p>
+                    <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(scaledTotalCost), activeCurrency)}</p>
                 </div>
               )}
 

@@ -1003,7 +1003,7 @@ export default function WorkFlowPage() {
         }
         setDocumentToPrint({
             jobOrder: job,
-            type: record.type,
+            type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
             items: record.items || [],
             recipientType: record.recipientType || undefined,
             recipientName: record.recipientName || undefined,
@@ -1441,7 +1441,7 @@ export default function WorkFlowPage() {
                                                                     <div className="flex flex-wrap gap-1 pt-1">
                                                                         {(rec.items || []).map((it, idx) => (
                                                                             <Badge key={`${it.id}-${idx}`} variant="outline" className="text-[10px]">
-                                                                                {it.description} (Qty: {it.quantity})
+                                                                                {(it as any).description || (it as any).name} (Qty: {it.quantity})
                                                                             </Badge>
                                                                         ))}
                                                                     </div>

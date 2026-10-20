@@ -184,6 +184,7 @@ export default function JobOrdersPage() {
     const [selectedTaxIds, setSelectedTaxIds] = useState<Set<string>>(new Set());
     const [selectedPrintItemIds, setSelectedPrintItemIds] = useState<Set<string>>(new Set());
     const [hidePricesInQuote, setHidePricesInQuote] = useState(false);
+    const [splitPercentage, setSplitPercentage] = useState<number>(100);
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -1692,6 +1693,7 @@ export default function JobOrdersPage() {
       setSessionHistoryId(null);
       setSelectedBankIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
+      setSplitPercentage(100); // Default to 100% full valuation
       setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
 
       // Quotations and Waybills NEVER carry VAT.
@@ -1734,6 +1736,7 @@ export default function JobOrdersPage() {
         setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
+        setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
         setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
@@ -1742,7 +1745,7 @@ export default function JobOrdersPage() {
         }
         setDocumentToPrint({
             jobOrder: selectedJobOrder,
-            type: record.type,
+            type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
             items: record.items || [],
             recipientType: record.recipientType || undefined,
             recipientName: record.recipientName || undefined,
@@ -1824,6 +1827,7 @@ export default function JobOrdersPage() {
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
             displayCurrency: selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN',
             conversionRate: printConversionRate,
+            splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3354,13 +3358,15 @@ export default function JobOrdersPage() {
                                                             'Invoice': 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300',
                                                             'Waybill': 'bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300',
                                                             'Full Report': 'bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300',
+                                                            'Requisition': 'bg-teal-50 text-teal-800 border-teal-300 dark:bg-teal-950/40 dark:text-teal-300',
                                                         };
 
                                                         const isRental = selectedJobOrder.type === 'Rental';
                                                         const defaultDays = (selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1;
                                                         const snapshotItemsAmount = (rec.items || []).reduce((acc, it) => {
-                                                            const days = isRental ? ((it.rentalDays && it.rentalDays > 0) ? it.rentalDays : defaultDays) : 1;
-                                                            return acc + (it.price || 0) * (it.quantity || 1) * days;
+                                                            const jobIt = it as JobOrderItem;
+                                                            const days = isRental ? ((jobIt.rentalDays && jobIt.rentalDays > 0) ? jobIt.rentalDays : defaultDays) : 1;
+                                                            return acc + (jobIt.price || 0) * (jobIt.quantity || 1) * days;
                                                         }, 0);
 
                                                         return (
@@ -3382,6 +3388,11 @@ export default function JobOrdersPage() {
                                                                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-medium">
                                                                             {includedCount} of {totalJobItems} item{totalJobItems === 1 ? '' : 's'}
                                                                         </Badge>
+                                                                        {rec.splitPercentage && (
+                                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-amber-50 text-amber-900 border-amber-300 font-bold dark:bg-amber-950/40 dark:text-amber-300">
+                                                                                {rec.splitPercentage}% Split
+                                                                            </Badge>
+                                                                        )}
                                                                         {rec.action && (
                                                                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
                                                                                 {rec.action}
@@ -3430,7 +3441,7 @@ export default function JobOrdersPage() {
                                                                     <div className="flex flex-wrap gap-1.5 pt-1">
                                                                         {(rec.items || []).map((it, idx) => (
                                                                             <Badge key={`${it.id}-${idx}`} variant="outline" className="text-[11px] bg-background font-normal">
-                                                                                {it.description} <span className="font-semibold ml-1">(Qty: {it.quantity})</span>
+                                                                                {(it as any).description || (it as any).name} <span className="font-semibold ml-1">(Qty: {it.quantity})</span>
                                                                             </Badge>
                                                                         ))}
                                                                     </div>
@@ -4929,6 +4940,53 @@ export default function JobOrdersPage() {
                             </div>
                         )}
 
+                        {documentToPrint?.type !== 'Waybill' && (
+                            <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
+                                <div className="flex items-center gap-1.5">
+                                    <Percent className="h-4 w-4 text-amber-600" />
+                                    <Label htmlFor="split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                                        Split Rate & Total (%):
+                                    </Label>
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <div className="flex items-center gap-1">
+                                        <Input
+                                            id="split-percentage-input"
+                                            type="number"
+                                            min={1}
+                                            max={100}
+                                            value={splitPercentage}
+                                            onChange={(e) => {
+                                                const val = parseFloat(e.target.value);
+                                                setSplitPercentage(isNaN(val) ? 100 : val);
+                                            }}
+                                            className="h-8 text-xs w-20 bg-background font-bold text-center"
+                                        />
+                                        <span className="text-xs font-bold">%</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        {[100, 60, 50, 40].map((pct) => (
+                                            <Button
+                                                key={pct}
+                                                type="button"
+                                                size="sm"
+                                                variant={splitPercentage === pct ? "default" : "outline"}
+                                                className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                                                onClick={() => setSplitPercentage(pct)}
+                                            >
+                                                {pct}%
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    {splitPercentage !== 100 && (
+                                        <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                                            Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
+                                        </Badge>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
                         {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && (
                             <div className="flex items-center gap-4">
                                 <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
@@ -5081,6 +5139,7 @@ export default function JobOrdersPage() {
                                         displayCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency}
                                         conversionRate={printConversionRate}
                                         originalCurrency={documentToPrint.jobOrder.currency || currency}
+                                        splitPercentage={splitPercentage}
                                     />
                                 )}
                             </div>

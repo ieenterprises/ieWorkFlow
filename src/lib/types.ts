@@ -265,14 +265,16 @@ export type JobMovement = {
     items: string[]; // List of item descriptions
 };
 
-export type GeneratedDocumentRecord = {
+export type GeneratedDocumentType = 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice' | 'Requisition';
+
+export type GeneratedDocumentRecord<T = JobOrderItem> = {
     id: string;
-    type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice';
+    type: GeneratedDocumentType;
     date: string;
     generatedById?: string | null;
     generatedByName?: string | null;
     documentNumber?: string | null;
-    items: JobOrderItem[];
+    items: T[];
     totalItemsInJob?: number;
     selectedTaxes?: Tax[];
     selectedBankAccounts?: BankAccount[];
@@ -286,6 +288,7 @@ export type GeneratedDocumentRecord = {
     pdfPath?: string | null;
     displayCurrency?: string | null;
     conversionRate?: number | null;
+    splitPercentage?: number | null;
 };
 
 export type JobOrder = {
@@ -493,6 +496,7 @@ export type Request = {
     })[];
     excludeFromRequisitions?: boolean;
     operationsAccountStatus?: 'Added' | 'Removed';
+    generatedHistory?: GeneratedDocumentRecord<RequestItem>[];
 }
 
 export type GeneralJournalLedgerEntry = Request & {

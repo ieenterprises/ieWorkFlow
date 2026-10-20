@@ -30,10 +30,11 @@ type PrintableDocumentProps = {
   displayCurrency?: string;
   conversionRate?: number;
   originalCurrency?: string;
+  splitPercentage?: number;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -67,20 +68,22 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     }, [complaints, jobOrder.id]);
 
     const isRental = jobOrder.type === 'Rental';
+    const isSplit = Boolean(splitPercentage && splitPercentage > 0 && splitPercentage !== 100);
+    const splitFactor = isSplit ? (splitPercentage! / 100) : 1;
 
     const equipmentRentalSubtotal = useMemo(() => {
         if (!isRental) return 0;
         const defaultDays = (jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 1;
         return (items || []).reduce((acc, item) => {
             const days = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : defaultDays;
-            return acc + (item.price || 0) * item.quantity * days;
+            return acc + (item.price || 0) * splitFactor * item.quantity * days;
         }, 0);
-    }, [isRental, items, jobOrder.rentalDays]);
+    }, [isRental, items, jobOrder.rentalDays, splitFactor]);
 
     const rentalChargesTotal = useMemo(() => {
         if (!isRental) return 0;
-        return (jobOrder.rentalCharges || []).reduce((acc, ch) => acc + (ch.amount || 0), 0);
-    }, [isRental, jobOrder.rentalCharges]);
+        return (jobOrder.rentalCharges || []).reduce((acc, ch) => acc + (ch.amount || 0) * splitFactor, 0);
+    }, [isRental, jobOrder.rentalCharges, splitFactor]);
 
     const subtotalBeforeDiscount = useMemo(() => {
         if (isRental) {
@@ -88,26 +91,26 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         }
         if (items !== undefined) {
             if (items.length === 0) return 0;
-            const calculated = items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+            const calculated = items.reduce((acc, item) => acc + (item.price || 0) * splitFactor * item.quantity, 0);
             if (calculated > 0 || (jobOrder.items && jobOrder.items.length === items.length && calculated === 0 && !jobOrder.finalCost)) {
                 return calculated;
             }
         }
         if (jobOrder.finalCost && jobOrder.finalCost > 0) {
-            return Math.max(0, jobOrder.finalCost - (jobOrder.vat || 0) + (jobOrder.discount || 0));
+            return Math.max(0, (jobOrder.finalCost - (jobOrder.vat || 0) + (jobOrder.discount || 0)) * splitFactor);
         }
-        return (items || []).reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-    }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.vat, jobOrder.discount, jobOrder.items]);
+        return (items || []).reduce((acc, item) => acc + (item.price || 0) * splitFactor * item.quantity, 0);
+    }, [isRental, equipmentRentalSubtotal, rentalChargesTotal, items, jobOrder.finalCost, jobOrder.vat, jobOrder.discount, jobOrder.items, splitFactor]);
 
     const discountAmount = useMemo(() => {
         if (jobOrder.discountPercentage && jobOrder.discountPercentage > 0) {
             return (subtotalBeforeDiscount * jobOrder.discountPercentage) / 100;
         }
         if (jobOrder.discount && jobOrder.discount > 0) {
-            return Math.min(subtotalBeforeDiscount, jobOrder.discount);
+            return Math.min(subtotalBeforeDiscount, jobOrder.discount * splitFactor);
         }
         return 0;
-    }, [jobOrder.discountPercentage, jobOrder.discount, subtotalBeforeDiscount]);
+    }, [jobOrder.discountPercentage, jobOrder.discount, subtotalBeforeDiscount, splitFactor]);
 
     const totalCost = useMemo(() => {
         return Math.max(0, subtotalBeforeDiscount - discountAmount);
@@ -158,12 +161,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 name: 'VAT',
                 rate: totalCost > 0 ? Math.round(((jobOrder.vat / totalCost) * 100) * 100) / 100 : 0,
                 type: 'Added',
-                calculatedAmount: jobOrder.vat
+                calculatedAmount: isSplit ? Math.round(jobOrder.vat * splitFactor * 100) / 100 : jobOrder.vat
             });
         }
 
         return calcs;
-    }, [type, selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat]);
+    }, [type, selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat, isSplit, splitFactor]);
 
     const finalGrandTotal = useMemo(() => {
         let total = totalCost;
@@ -175,7 +178,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         return Math.round(total * 100) / 100;
     }, [totalCost, taxCalcs]);
     
-    const balanceDue = finalGrandTotal - totalPaid;
+    const effectiveTotalPaid = isSplit ? Math.round(totalPaid * splitFactor * 100) / 100 : totalPaid;
+    const balanceDue = Math.max(0, finalGrandTotal - effectiveTotalPaid);
     
     const documentTitle = type;
     const documentNumber = `${type.toUpperCase()}-${jobOrder.jobOrderNumber}`;
@@ -665,6 +669,18 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </section>
         )}
 
+        {isSplit && (
+            <div className="my-3 p-2.5 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
+                <span className="font-bold flex items-center gap-1.5">
+                    <span className="inline-block w-2 h-2 rounded-full bg-amber-600"></span>
+                    Split Valuation Notice: Generated at {splitPercentage}% of original order rate.
+                </span>
+                <span className="font-medium text-amber-900">
+                    (Original 100% Net Total: {currencySymbol}{formatNumber(conv(finalGrandTotal / splitFactor))})
+                </span>
+            </div>
+        )}
+
         <section className="my-6 flex-1">
           <Table className="border border-black border-collapse">
             <TableHeader>
@@ -673,17 +689,30 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : (isRental ? 'Equipment Description' : 'Item / Service Description')}</TableHead>
                 <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
                 {isRental && <TableHead className="text-center w-20 border-r border-black text-black">Days</TableHead>}
-                {type !== 'Waybill' && !effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>}
-                {type !== 'Waybill' && !effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black">Total Price</TableHead>}
+                {type !== 'Waybill' && !effectiveHidePrices && (
+                  <TableHead className="text-right w-36 border-r border-black text-black">
+                    {isSplit 
+                      ? `RATE ${splitPercentage}% (${activeCurrency})` 
+                      : (isRental ? 'Rate / Day' : 'Unit Price')}
+                  </TableHead>
+                )}
+                {type !== 'Waybill' && !effectiveHidePrices && (
+                  <TableHead className="text-right w-36 border-r border-black text-black">
+                    {isSplit 
+                      ? `TOTAL ${splitPercentage}% (${activeCurrency})` 
+                      : 'Total Price'}
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
               {itemsToDisplay.map((item, index) => {
                 const itemDays = (item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((jobOrder.rentalDays && jobOrder.rentalDays > 0) ? jobOrder.rentalDays : 0);
                 const daysMultiplier = itemDays > 0 ? itemDays : 1;
+                const scaledPrice = (item.price || 0) * splitFactor;
                 const lineTotal = isRental 
-                  ? (item.price || 0) * item.quantity * daysMultiplier
-                  : (item.price || 0) * item.quantity;
+                  ? scaledPrice * item.quantity * daysMultiplier
+                  : scaledPrice * item.quantity;
 
                 return (
                   <TableRow key={index} className="border-b border-black">
@@ -694,7 +723,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     </TableCell>
                     <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
                     {isRental && <TableCell className="text-center border-r border-black font-semibold">{itemDays > 0 ? itemDays : '—'}</TableCell>}
-                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(item.price || 0))}</TableCell>}
+                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(scaledPrice))}</TableCell>}
                     {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
                   </TableRow>
                 );
@@ -715,7 +744,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                   <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
                     <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
                     <TableHead className="border-r border-black text-black">Charge Description</TableHead>
-                    <TableHead className="text-right w-36 border-r border-black text-black">Amount</TableHead>
+                    <TableHead className="text-right w-36 border-r border-black text-black">
+                      {isSplit ? `Amount ${splitPercentage}%` : 'Amount'}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -723,7 +754,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <TableRow key={ch.id || idx} className="border-b border-black">
                       <TableCell className="border-r border-black">{idx + 1}</TableCell>
                       <TableCell className="border-r border-black font-medium">{ch.name}</TableCell>
-                      <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(ch.amount))}</TableCell>
+                      <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -737,13 +768,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {isRental && (
                       <div className="space-y-1 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-600">
-                          <span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'}:</span>
+                          <span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'} {isSplit ? `(${splitPercentage}%)` : ''}:</span>
                           <span className="font-semibold">{currencySymbol}{formatNumber(conv(equipmentRentalSubtotal))}</span>
                         </div>
                         {(jobOrder.rentalCharges || []).map((ch, idx) => (
                           <div key={ch.id || idx} className="flex justify-between text-gray-600">
-                            <span>• {ch.name || 'Other Charge'}:</span>
-                            <span className="font-semibold">{currencySymbol}{formatNumber(conv(ch.amount || 0))}</span>
+                            <span>• {ch.name || 'Other Charge'} {isSplit ? `(${splitPercentage}%)` : ''}:</span>
+                            <span className="font-semibold">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</span>
                           </div>
                         ))}
                       </div>
@@ -751,7 +782,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {/* Gross Total and Discount */}
                     <div className="space-y-1 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-700">
-                          <span>Gross Total:</span>
+                          <span>Gross Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
                           <span className="font-semibold">{currencySymbol}{formatNumber(conv(subtotalBeforeDiscount))}</span>
                         </div>
                         {discountAmount > 0 && (
@@ -787,7 +818,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         backgroundColor: type === 'Quote' ? quoteTotalBg : (type === 'Proforma Invoice' ? '#e0f2fe' : invoiceTotalBg) 
                       }}
                     >
-                        <span className="font-bold text-sm">Net Total:</span>
+                        <span className="font-bold text-sm">Net Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
                         <span className="font-bold text-sm">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
                     </div>
                     {type === 'Invoice' && (
@@ -796,12 +827,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             {(jobOrder.payments || []).map(p => (
                                 <div key={p.id} className="flex justify-between text-gray-600">
                                     <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
-                                    <span>({currencySymbol}{formatNumber(conv(p.amount))})</span>
+                                    <span>({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
                                 </div>
                             ))}
                             <div className="flex justify-between font-semibold">
-                                <span >Total Paid:</span>
-                                <span className="font-semibold">{currencySymbol}{formatNumber(conv(totalPaid))}</span>
+                                <span >Total Paid{isSplit ? ` (${splitPercentage}%):` : ':'}</span>
+                                <span className="font-semibold">{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
                             </div>
                             <Separator />
                             <div className="flex justify-between font-bold text-lg">
