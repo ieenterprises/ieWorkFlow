@@ -54,6 +54,7 @@ import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -125,7 +126,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequisitionsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, expenseCategories = [], addExpenseCategory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requisitionsNotificationCount } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, expenseCategories = [], addExpenseCategory, users, loggedInUser, currency, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requisitionsNotificationCount, exchangeRates } = useSettings();
   
   const currentUserRole = useMemo(() => {
     return (departments || []).find((d: any) => d.name === loggedInUser?.department);
@@ -141,6 +142,7 @@ export default function RequisitionsPage() {
   
   const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
+  const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('NGN');
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
@@ -148,6 +150,12 @@ export default function RequisitionsPage() {
   const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord<RequestItem> | null>(null);
   const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
   const [isSavingHistory, setIsSavingHistory] = useState(false);
+
+  const printConversion = useMemo(() => {
+    if (!requisitionToPrint) return { rate: 1, convertedAmount: 0 };
+    const originalCurrency = requisitionToPrint.currency || currency || 'NGN';
+    return convertCurrency(1, originalCurrency, selectedPrintCurrency, exchangeRates, currency);
+  }, [requisitionToPrint, selectedPrintCurrency, exchangeRates, currency]);
 
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RequestItem | null>(null);
@@ -890,6 +898,7 @@ export default function RequisitionsPage() {
     setSessionHistoryId(null);
     setSplitPercentage(100);
     setRequisitionToPrint(requisition);
+    setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
     setIsPrintDialogOpen(true);
   };
 
@@ -920,7 +929,8 @@ export default function RequisitionsPage() {
       action: actionType,
       pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
       pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
-      displayCurrency: targetRequest.currency || currency || 'NGN',
+      displayCurrency: selectedPrintCurrency || targetRequest.currency || currency || 'NGN',
+      conversionRate: printConversion.rate,
       splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
       totalItemsInJob: (targetRequest.items || []).length,
     };
@@ -966,6 +976,7 @@ export default function RequisitionsPage() {
   const handleReopenGeneratedRequestHistory = (record: GeneratedDocumentRecord<RequestItem>, req: Request) => {
     setActiveHistoryRecord(record);
     setSessionHistoryId(record.id);
+    setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
     setRequisitionToPrint(req);
     setIsPreviewDialogOpen(false);
@@ -2218,59 +2229,84 @@ export default function RequisitionsPage() {
         <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
             <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
             <DialogHeader>
-                <DialogTitle>Print Preview</DialogTitle>
-                <DialogDescription>Review the document before printing or downloading.</DialogDescription>
+                <DialogTitle>Print Preview: Requisition</DialogTitle>
+                <DialogDescription>
+                    {activeHistoryRecord
+                        ? `Viewing saved Requisition snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")}. You can re-download it as PDF or Excel.`
+                        : "Review the requisition before saving to Generated History, printing, or downloading."}
+                </DialogDescription>
             </DialogHeader>
 
-            {/* Percentage Split Control */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg">
-                <div className="flex items-center gap-2">
-                    <Percent className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                    <div>
-                        <span className="text-xs font-bold text-amber-900 dark:text-amber-200">Rate / Total Split:</span>
-                        <span className="text-[11px] text-muted-foreground ml-1.5 hidden sm:inline">
-                            Divides item rates & totals by percentage (useful for partial/split purchase orders).
-                        </span>
+            <div className="flex flex-col gap-3 py-1 border-b pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 bg-muted/40 rounded-lg border">
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-muted-foreground">Currency Switcher:</span>
+                        <Select value={selectedPrintCurrency} onValueChange={setSelectedPrintCurrency}>
+                            <SelectTrigger className="h-8 w-44 text-xs font-medium">
+                                <SelectValue placeholder="Display Currency" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SUPPORTED_CURRENCIES.map(curr => (
+                                    <SelectItem key={curr.code} value={curr.code} className="text-xs">
+                                        {curr.code} ({curr.symbol}) - {curr.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                    <div className="flex items-center gap-1">
-                        <Label htmlFor="req-split-pct-input" className="text-xs font-semibold whitespace-nowrap">
-                            Percentage:
-                        </Label>
-                        <Input
-                            id="req-split-pct-input"
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={splitPercentage}
-                            onChange={(e) => {
-                                const val = parseFloat(e.target.value);
-                                setSplitPercentage(isNaN(val) ? 100 : val);
-                            }}
-                            className="h-8 text-xs w-20 bg-background font-bold text-center"
-                        />
-                        <span className="text-xs font-bold">%</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                        {[100, 60, 50, 40].map((pct) => (
-                            <Button
-                                key={pct}
-                                type="button"
-                                size="sm"
-                                variant={splitPercentage === pct ? "default" : "outline"}
-                                className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
-                                onClick={() => setSplitPercentage(pct)}
-                            >
-                                {pct}%
-                            </Button>
-                        ))}
-                    </div>
-                    {splitPercentage !== 100 && (
-                        <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
-                            Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
-                        </Badge>
+                    {selectedPrintCurrency !== (requisitionToPrint?.currency || currency || 'NGN') && (
+                        <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
+                            <span>Converted at:</span>
+                            <span className="font-semibold text-foreground">
+                                1 {requisitionToPrint?.currency || currency || 'NGN'} = {printConversion.rate.toFixed(4)} {selectedPrintCurrency}
+                            </span>
+                        </div>
                     )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-1.5">
+                        <Percent className="h-4 w-4 text-amber-600" />
+                        <Label htmlFor="req-split-pct-input" className="font-semibold text-xs whitespace-nowrap">
+                            Split Rate & Total (%):
+                        </Label>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1">
+                            <Input
+                                id="req-split-pct-input"
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={splitPercentage}
+                                onChange={(e) => {
+                                    const val = parseFloat(e.target.value);
+                                    setSplitPercentage(isNaN(val) ? 100 : val);
+                                }}
+                                className="h-8 text-xs w-20 bg-background font-bold text-center"
+                            />
+                            <span className="text-xs font-bold">%</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                            {[100, 60, 50, 40].map((pct) => (
+                                <Button
+                                    key={pct}
+                                    type="button"
+                                    size="sm"
+                                    variant={splitPercentage === pct ? "default" : "outline"}
+                                    className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                                    onClick={() => setSplitPercentage(pct)}
+                                >
+                                    {pct}%
+                                </Button>
+                            ))}
+                        </div>
+                        {splitPercentage !== 100 && (
+                            <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                                Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
+                            </Badge>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -2282,6 +2318,9 @@ export default function RequisitionsPage() {
                             ref={printRef} 
                             data={requisitionToPrint} 
                             type="Requisition" 
+                            displayCurrency={selectedPrintCurrency}
+                            conversionRate={printConversion.rate}
+                            originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
                             splitPercentage={splitPercentage}
                         />
                     )}
