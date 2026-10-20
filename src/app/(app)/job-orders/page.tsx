@@ -857,15 +857,25 @@ export default function JobOrdersPage() {
             }];
         }
         
-        const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const totalPaid = (editingJobOrder.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
         let paymentStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Unpaid';
+        let finalPayments = [...(editingJobOrder.payments || [])];
         
-        if (finalCost > 0 && totalPaid >= finalCost) {
+        if (paymentStatus === 'Fully Paid') {
+            if (finalPayments.length === 0 || (finalPayments.length === 1 && finalPayments[0].amount !== finalCost)) {
+                finalPayments = [{
+                    id: finalPayments[0]?.id || uid(),
+                    date: finalPayments[0]?.date || new Date().toISOString(),
+                    amount: finalCost,
+                    method: finalPayments[0]?.method || (paymentTypes[0]?.name || 'Bank Transfer'),
+                }];
+            }
+        } else if (paymentStatus === 'Unpaid') {
+            finalPayments = [];
+        } else if (finalCost > 0 && totalPaid >= finalCost) {
             paymentStatus = 'Fully Paid';
         } else if (totalPaid > 0) {
             paymentStatus = 'Partially Paid';
-        } else {
-            paymentStatus = 'Unpaid';
         }
 
         let finalJobNumber = editingJobOrder.jobOrderNumber;
@@ -900,7 +910,7 @@ export default function JobOrdersPage() {
             rentalCharges: isRental ? (editingJobOrder.rentalCharges || []) : [],
             status: editingJobOrder.status || 'Not Started',
             paymentStatus: paymentStatus,
-            payments: editingJobOrder.payments || [],
+            payments: finalPayments,
             items: sanitizedItems,
             businessId: loggedInUser.businessId,
             requestDocuments: editingJobOrder.requestDocuments || [],
@@ -2150,10 +2160,33 @@ export default function JobOrdersPage() {
     const handleSaveCosts = async () => {
         if (!selectedJobOrder) return;
     
-        const totalPaid = (selectedJobOrder.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const existingPayments = selectedJobOrder.payments || [];
+        const totalPaid = existingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
         let paymentStatus: PaymentStatus = costingPaymentStatus;
+        let finalPayments = [...existingPayments];
     
-        if (totalCost > 0 && totalPaid >= totalCost) {
+        if (costingPaymentStatus === 'Fully Paid') {
+            paymentStatus = 'Fully Paid';
+            finalPayments = [{
+                id: uid(),
+                date: new Date().toISOString(),
+                amount: totalCost,
+                method: paymentTypes[0]?.name || 'Bank Transfer'
+            }];
+        } else if (costingPaymentStatus === 'Unpaid') {
+            paymentStatus = 'Unpaid';
+            finalPayments = [];
+        } else if (costingPaymentStatus === 'Partially Paid') {
+            paymentStatus = 'Partially Paid';
+            if (finalPayments.length === 0 || totalPaid >= totalCost || totalPaid === 0) {
+                finalPayments = [{
+                    id: uid(),
+                    date: new Date().toISOString(),
+                    amount: 0,
+                    method: paymentTypes[0]?.name || 'Bank Transfer'
+                }];
+            }
+        } else if (totalCost > 0 && totalPaid >= totalCost) {
             paymentStatus = 'Fully Paid';
         } else if (totalPaid > 0) {
             paymentStatus = 'Partially Paid';
@@ -2169,6 +2202,7 @@ export default function JobOrdersPage() {
             vat: costingVat !== undefined ? costingVat : null,
             vatPercentage: costingVatPercentage !== undefined ? costingVatPercentage : null,
             paymentStatus: paymentStatus,
+            payments: finalPayments,
         };
 
         try {
@@ -2235,10 +2269,96 @@ export default function JobOrdersPage() {
         return job.items.some(item => item.isCompleted);
     }
 
+    const getEditingJobOrderNetTotal = (job: Partial<JobOrder> | null): number => {
+        if (!job) return 0;
+        const isRental = job.type === 'Rental';
+        const orderRentalDays = job.rentalDays && job.rentalDays > 0 ? job.rentalDays : 1;
+        const items = job.items || [];
+        const calculatedEquipmentTotal = isRental
+            ? items.reduce((acc, item) => {
+                const days = item.rentalDays && item.rentalDays > 0 ? item.rentalDays : orderRentalDays;
+                return acc + (item.price || 0) * (item.quantity || 1) * days;
+            }, 0)
+            : items.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+        const rentalChargesTotal = isRental
+            ? (job.rentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
+            : 0;
+        const grossTotal = calculatedEquipmentTotal + rentalChargesTotal;
+        const discountAmt = job.discount || (job.discountPercentage ? (grossTotal * job.discountPercentage) / 100 : 0);
+        const netAfterDiscount = Math.max(0, grossTotal - discountAmt);
+        const vatAmt = job.vat || (job.vatPercentage ? (netAfterDiscount * job.vatPercentage) / 100 : 0);
+        const netTotal = Math.round((netAfterDiscount + vatAmt) * 100) / 100;
+        return netTotal > 0 ? netTotal : (job.finalCost || 0);
+    };
+
+    const handleJobPaymentStatusChange = (newStatus: PaymentStatus) => {
+        if (!editingJobOrder) return;
+        const netTotal = getEditingJobOrderNetTotal(editingJobOrder);
+        const defaultMethod = paymentTypes[0]?.name || 'Bank Transfer';
+
+        if (newStatus === 'Fully Paid') {
+            const fullPayment: Payment = {
+                id: uid(),
+                date: new Date().toISOString(),
+                amount: netTotal,
+                method: defaultMethod,
+            };
+            setEditingJobOrder(prev => ({
+                ...prev,
+                paymentStatus: 'Fully Paid',
+                payments: [fullPayment],
+            }));
+        } else if (newStatus === 'Partially Paid') {
+            const existingPayments = editingJobOrder.payments || [];
+            const existingTotal = existingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+            
+            if (existingPayments.length === 0 || existingTotal === 0 || (netTotal > 0 && existingTotal >= netTotal)) {
+                const partialPayment: Payment = {
+                    id: uid(),
+                    date: new Date().toISOString(),
+                    amount: 0,
+                    method: defaultMethod,
+                };
+                setEditingJobOrder(prev => ({
+                    ...prev,
+                    paymentStatus: 'Partially Paid',
+                    payments: [partialPayment],
+                }));
+            } else {
+                setEditingJobOrder(prev => ({
+                    ...prev,
+                    paymentStatus: 'Partially Paid',
+                }));
+            }
+        } else {
+            // Unpaid
+            setEditingJobOrder(prev => ({
+                ...prev,
+                paymentStatus: 'Unpaid',
+                payments: [],
+            }));
+        }
+    };
+
     const handleAddPayment = () => {
         if (!editingJobOrder) return;
-        const newPayments = [...(editingJobOrder.payments || []), { ...EMPTY_PAYMENT, id: uid() }];
-        setEditingJobOrder(prev => ({ ...prev, payments: newPayments }));
+        const netTotal = getEditingJobOrderNetTotal(editingJobOrder);
+        const defaultMethod = paymentTypes[0]?.name || 'Bank Transfer';
+        const newPayment: Payment = {
+            id: uid(),
+            date: new Date().toISOString(),
+            amount: 0,
+            method: defaultMethod,
+        };
+        const newPayments = [...(editingJobOrder.payments || []), newPayment];
+        const sum = newPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        let derivedStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Partially Paid';
+        if (netTotal > 0 && sum >= netTotal) {
+            derivedStatus = 'Fully Paid';
+        } else {
+            derivedStatus = 'Partially Paid';
+        }
+        setEditingJobOrder(prev => ({ ...prev, paymentStatus: derivedStatus, payments: newPayments }));
     };
 
     const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
@@ -2249,13 +2369,37 @@ export default function JobOrdersPage() {
             }
             return p;
         });
-        setEditingJobOrder(prev => ({ ...prev, payments: updatedPayments }));
+        const netTotal = getEditingJobOrderNetTotal(editingJobOrder);
+        const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        let derivedStatus: PaymentStatus = editingJobOrder.paymentStatus || 'Unpaid';
+        if (netTotal > 0 && totalPaid >= netTotal) {
+            derivedStatus = 'Fully Paid';
+        } else if (totalPaid > 0) {
+            derivedStatus = 'Partially Paid';
+        } else if (updatedPayments.length > 0) {
+            derivedStatus = 'Partially Paid';
+        } else {
+            derivedStatus = 'Unpaid';
+        }
+        setEditingJobOrder(prev => ({ ...prev, paymentStatus: derivedStatus, payments: updatedPayments }));
     };
 
     const handleRemovePayment = (paymentId: string) => {
         if (!editingJobOrder) return;
         const updatedPayments = (editingJobOrder.payments || []).filter(p => p.id !== paymentId);
-        setEditingJobOrder(prev => ({ ...prev, payments: updatedPayments }));
+        const netTotal = getEditingJobOrderNetTotal(editingJobOrder);
+        const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        let derivedStatus: PaymentStatus = 'Unpaid';
+        if (netTotal > 0 && totalPaid >= netTotal) {
+            derivedStatus = 'Fully Paid';
+        } else if (totalPaid > 0) {
+            derivedStatus = 'Partially Paid';
+        } else if (updatedPayments.length > 0) {
+            derivedStatus = 'Partially Paid';
+        } else {
+            derivedStatus = 'Unpaid';
+        }
+        setEditingJobOrder(prev => ({ ...prev, paymentStatus: derivedStatus, payments: updatedPayments }));
     };
 
     const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
@@ -4245,9 +4389,7 @@ export default function JobOrdersPage() {
                                             <Label htmlFor="payment-status">Payment Status</Label>
                                     <Select
                                         value={editingJobOrder.paymentStatus}
-                                        onValueChange={(value: PaymentStatus) =>
-                                            setEditingJobOrder((prev) => ({ ...prev, paymentStatus: value }))
-                                        }
+                                        onValueChange={(value: PaymentStatus) => handleJobPaymentStatusChange(value)}
                                     >
                                         <SelectTrigger id="payment-status">
                                             <SelectValue />
@@ -4272,7 +4414,7 @@ export default function JobOrdersPage() {
                                             (editingJobOrder.payments || []).map(p => (
                                                 <div key={p.id} className="flex items-center gap-2">
                                                     <Input type="date" value={format(new Date(p.date), 'yyyy-MM-dd')} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                    <Input type="number" placeholder="Enter partial amount..." value={p.amount === 0 ? '' : p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
                                                     <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}>
                                                         <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
                                                         <SelectContent>

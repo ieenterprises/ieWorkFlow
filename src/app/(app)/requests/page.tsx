@@ -433,15 +433,25 @@ export default function RequestsPage() {
         finalTotalCost = Math.max(0, calculatedItemsTotal - discountAmt);
     }
     
-    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + p.amount, 0);
-
+    const totalPaid = (editingRequisition.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
     let paymentStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
-    if (finalTotalCost > 0 && totalPaid >= finalTotalCost) {
+    let finalPayments = [...(editingRequisition.payments || [])];
+    
+    if (paymentStatus === 'Fully Paid') {
+        if (finalPayments.length === 0 || (finalPayments.length === 1 && finalPayments[0].amount !== finalTotalCost)) {
+            finalPayments = [{
+                id: finalPayments[0]?.id || uid(),
+                date: finalPayments[0]?.date || new Date().toISOString(),
+                amount: finalTotalCost,
+                method: finalPayments[0]?.method || (paymentTypes[0]?.name || 'Cash'),
+            }];
+        }
+    } else if (paymentStatus === 'Unpaid') {
+        finalPayments = [];
+    } else if (finalTotalCost > 0 && totalPaid >= finalTotalCost) {
         paymentStatus = 'Fully Paid';
     } else if (totalPaid > 0) {
         paymentStatus = 'Partially Paid';
-    } else {
-        paymentStatus = editingRequisition.paymentStatus || 'Unpaid';
     }
     
     const createdById = (editingRequisition.id && editingRequisition.createdBy) 
@@ -507,7 +517,7 @@ export default function RequestsPage() {
           }
         ] : [],
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
-        payments: isFromStock ? [] : (editingRequisition.payments || []),
+        payments: isFromStock ? [] : finalPayments,
         items: finalItems,
         totalCost: isFromStock ? 0 : finalTotalCost,
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
@@ -1043,27 +1053,123 @@ export default function RequestsPage() {
     }
   };
   
+  const getEditingRequisitionNetTotal = (req: Partial<Request> | null): number => {
+    if (!req) return 0;
+    const gross = calculateRequisitionGrossSubtotal(req);
+    const discountAmt = req.discount || (req.discountPercentage ? (gross * req.discountPercentage) / 100 : 0);
+    const net = Math.max(0, gross - discountAmt);
+    return net > 0 ? net : (req.totalCost || 0);
+  };
+
+  const handleRequestPaymentStatusChange = (newStatus: PaymentStatus) => {
+    if (!editingRequisition) return;
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const defaultMethod = paymentTypes[0]?.name || 'Cash';
+
+    if (newStatus === 'Fully Paid') {
+      const fullPayment: Payment = {
+        id: uid(),
+        date: new Date().toISOString(),
+        amount: netTotal,
+        method: defaultMethod,
+      };
+      setEditingRequisition(prev => ({
+        ...prev!,
+        paymentStatus: 'Fully Paid',
+        payments: [fullPayment],
+      }));
+    } else if (newStatus === 'Partially Paid') {
+      const existingPayments = editingRequisition.payments || [];
+      const existingTotal = existingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      
+      if (existingPayments.length === 0 || existingTotal === 0 || (netTotal > 0 && existingTotal >= netTotal)) {
+        const partialPayment: Payment = {
+          id: uid(),
+          date: new Date().toISOString(),
+          amount: 0,
+          method: defaultMethod,
+        };
+        setEditingRequisition(prev => ({
+          ...prev!,
+          paymentStatus: 'Partially Paid',
+          payments: [partialPayment],
+        }));
+      } else {
+        setEditingRequisition(prev => ({
+          ...prev!,
+          paymentStatus: 'Partially Paid',
+        }));
+      }
+    } else {
+      // Unpaid
+      setEditingRequisition(prev => ({
+        ...prev!,
+        paymentStatus: 'Unpaid',
+        payments: [],
+      }));
+    }
+  };
+
   const handleAddPayment = () => {
     if (!editingRequisition) return;
-    const newPayments = [...(editingRequisition.payments || []), { ...EMPTY_REQUISITION_ITEM, id: uid(), amount: 0, date: new Date().toISOString(), method: 'Cash' }];
-    setEditingRequisition(prev => ({ ...prev, payments: newPayments }));
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const defaultMethod = paymentTypes[0]?.name || 'Cash';
+    const newPayment: Payment = {
+      id: uid(),
+      date: new Date().toISOString(),
+      amount: 0,
+      method: defaultMethod,
+    };
+    const newPayments = [...(editingRequisition.payments || []), newPayment];
+    const sum = newPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = editingRequisition.paymentStatus || 'Partially Paid';
+    if (netTotal > 0 && sum >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else {
+      derivedStatus = 'Partially Paid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: newPayments }));
   };
 
   const handlePaymentChange = (paymentId: string, field: 'amount' | 'date' | 'method', value: string | number) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).map(p => {
-          if (p.id === paymentId) {
-              return { ...p, [field]: value };
-          }
-          return p;
-      });
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+    if (!editingRequisition) return;
+    const updatedPayments = (editingRequisition.payments || []).map(p => {
+      if (p.id === paymentId) {
+        return { ...p, [field]: value };
+      }
+      return p;
+    });
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = editingRequisition.paymentStatus || 'Unpaid';
+    if (netTotal > 0 && totalPaid >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+      derivedStatus = 'Partially Paid';
+    } else if (updatedPayments.length > 0) {
+      derivedStatus = 'Partially Paid';
+    } else {
+      derivedStatus = 'Unpaid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: updatedPayments }));
   };
 
   const handleRemovePayment = (paymentId: string) => {
-      if (!editingRequisition) return;
-      const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
-      setEditingRequisition(prev => ({ ...prev, payments: updatedPayments }));
+    if (!editingRequisition) return;
+    const updatedPayments = (editingRequisition.payments || []).filter(p => p.id !== paymentId);
+    const netTotal = getEditingRequisitionNetTotal(editingRequisition);
+    const totalPaid = updatedPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let derivedStatus: PaymentStatus = 'Unpaid';
+    if (netTotal > 0 && totalPaid >= netTotal) {
+      derivedStatus = 'Fully Paid';
+    } else if (totalPaid > 0) {
+      derivedStatus = 'Partially Paid';
+    } else if (updatedPayments.length > 0) {
+      derivedStatus = 'Partially Paid';
+    } else {
+      derivedStatus = 'Unpaid';
+    }
+    setEditingRequisition(prev => ({ ...prev!, paymentStatus: derivedStatus, payments: updatedPayments }));
   };
   
   const handlePreviewRequest = (request: Request) => {
@@ -1789,7 +1895,7 @@ export default function RequestsPage() {
                             <div className="space-y-4">
                                 <div className="space-y-2">
                                     <Label>Payment Status</Label>
-                                    <Select value={editingRequisition.paymentStatus || 'Unpaid'} onValueChange={(value) => setEditingRequisition(p => ({...p!, paymentStatus: value as PaymentStatus}))}>
+                                    <Select value={editingRequisition.paymentStatus || 'Unpaid'} onValueChange={(value) => handleRequestPaymentStatusChange(value as PaymentStatus)}>
                                         <SelectTrigger><SelectValue/></SelectTrigger>
                                         <SelectContent><SelectItem value="Unpaid">Unpaid</SelectItem><SelectItem value="Partially Paid">Partially Paid</SelectItem><SelectItem value="Fully Paid">Fully Paid</SelectItem></SelectContent>
                                     </Select>
@@ -1801,7 +1907,7 @@ export default function RequestsPage() {
                                             (editingRequisition.payments || []).map(p => (
                                                 <div key={p.id} className="flex items-center gap-2">
                                                     <Input type="date" value={p.date ? format(new Date(p.date), 'yyyy-MM-dd') : ''} onChange={(e) => handlePaymentChange(p.id, 'date', new Date(e.target.value).toISOString())} className="h-8" />
-                                                    <Input type="number" placeholder="Amount" value={p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
+                                                    <Input type="number" placeholder="Enter partial amount..." value={p.amount === 0 ? '' : p.amount} onChange={(e) => handlePaymentChange(p.id, 'amount', parseFloat(e.target.value) || 0)} className="h-8" />
                                                     <Select value={p.method} onValueChange={(value) => handlePaymentChange(p.id, 'method', value)}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent>{paymentTypes.map(pt => <SelectItem key={pt.id} value={pt.name}>{pt.name}</SelectItem>)}</SelectContent></Select>
                                                     <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemovePayment(p.id)}><XCircle className="h-4 w-4 text-destructive" /></Button>
                                                 </div>

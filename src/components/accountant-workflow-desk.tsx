@@ -547,27 +547,107 @@ export function AccountantWorkflowDesk() {
     setInvoiceNumber(nextNum);
   };
 
+  const getInvoiceTotal = (): number => {
+    const isRental = invoiceType === "Rental";
+    const orderRentalDays = invoiceRentalDays && invoiceRentalDays > 0 ? invoiceRentalDays : 1;
+    const calculatedEquipmentTotal = isRental
+      ? (invoiceItems || []).reduce((acc, item) => {
+          const days = item.rentalDays && item.rentalDays > 0 ? item.rentalDays : orderRentalDays;
+          return acc + (item.price || 0) * (item.quantity || 1) * days;
+        }, 0)
+      : (invoiceItems || []).reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0);
+    const rentalChargesTotal = isRental
+      ? (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)
+      : 0;
+    return invoiceIsDirectAmount
+      ? Number(invoiceFinalCost) || 0
+      : isRental
+      ? calculatedEquipmentTotal + rentalChargesTotal
+      : (invoiceItems || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+  };
+
+  const handleInvoicePaymentStatusChange = (newStatus: PaymentStatus) => {
+    const total = getInvoiceTotal();
+    const defaultMethod = paymentTypes[0]?.name || "Bank Transfer";
+    if (newStatus === "Fully Paid") {
+      setInvoicePaymentStatus("Fully Paid");
+      setInvoicePayments([
+        {
+          id: uid(),
+          date: new Date().toISOString(),
+          amount: total,
+          method: defaultMethod,
+        },
+      ]);
+    } else if (newStatus === "Partially Paid") {
+      setInvoicePaymentStatus("Partially Paid");
+      const existingTotal = invoicePayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      if (invoicePayments.length === 0 || existingTotal === 0 || (total > 0 && existingTotal >= total)) {
+        setInvoicePayments([
+          {
+            id: uid(),
+            date: new Date().toISOString(),
+            amount: 0,
+            method: defaultMethod,
+          },
+        ]);
+      }
+    } else {
+      setInvoicePaymentStatus("Unpaid");
+      setInvoicePayments([]);
+    }
+  };
+
   // Add Payment to Invoice Form
   const handleAddInvoicePayment = () => {
-    setInvoicePayments((prev) => [
-      ...prev,
-      {
-        id: uid(),
-        amount: typeof invoiceFinalCost === "number" ? invoiceFinalCost : 0,
-        date: new Date().toISOString(),
-        method: "Bank Transfer",
-      },
-    ]);
+    const total = getInvoiceTotal();
+    const defaultMethod = paymentTypes[0]?.name || "Bank Transfer";
+    const newPayment: Payment = {
+      id: uid(),
+      amount: 0,
+      date: new Date().toISOString(),
+      method: defaultMethod,
+    };
+    const updated = [...invoicePayments, newPayment];
+    setInvoicePayments(updated);
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setInvoicePaymentStatus("Fully Paid");
+    } else {
+      setInvoicePaymentStatus("Partially Paid");
+    }
   };
 
   const handleUpdateInvoicePayment = (id: string, field: keyof Payment, value: any) => {
-    setInvoicePayments((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p))
-    );
+    const updated = invoicePayments.map((p) => (p.id === id ? { ...p, [field]: value } : p));
+    setInvoicePayments(updated);
+    const total = getInvoiceTotal();
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setInvoicePaymentStatus("Fully Paid");
+    } else if (sum > 0) {
+      setInvoicePaymentStatus("Partially Paid");
+    } else if (updated.length > 0) {
+      setInvoicePaymentStatus("Partially Paid");
+    } else {
+      setInvoicePaymentStatus("Unpaid");
+    }
   };
 
   const handleRemoveInvoicePayment = (id: string) => {
-    setInvoicePayments((prev) => prev.filter((p) => p.id !== id));
+    const updated = invoicePayments.filter((p) => p.id !== id);
+    setInvoicePayments(updated);
+    const total = getInvoiceTotal();
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setInvoicePaymentStatus("Fully Paid");
+    } else if (sum > 0) {
+      setInvoicePaymentStatus("Partially Paid");
+    } else if (updated.length > 0) {
+      setInvoicePaymentStatus("Partially Paid");
+    } else {
+      setInvoicePaymentStatus("Unpaid");
+    }
   };
 
   // Fast Invoice Item Dialog States
@@ -934,29 +1014,93 @@ export function AccountantWorkflowDesk() {
   };
 
   // Payment History Handlers for Requisition Form
-  const handleAddExpensePayment = () => {
-    const totalAmount = expenseIsDirectAmount
+  const getExpenseTotal = (): number => {
+    return expenseIsDirectAmount
       ? Number(expenseTotalCost) || 0
-      : expenseItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-    setExpensePayments((prev) => [
-      ...prev,
-      {
-        id: uid(),
-        amount: prev.length === 0 ? totalAmount : 0,
-        date: new Date().toISOString(),
-        method: paymentTypes[0]?.name || "Bank Transfer",
-      },
-    ]);
+      : (expenseItems || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+  };
+
+  const handleExpensePaymentStatusChange = (newStatus: PaymentStatus) => {
+    const total = getExpenseTotal();
+    const defaultMethod = paymentTypes[0]?.name || "Bank Transfer";
+    if (newStatus === "Fully Paid") {
+      setExpensePaymentStatus("Fully Paid");
+      setExpensePayments([
+        {
+          id: uid(),
+          date: new Date().toISOString(),
+          amount: total,
+          method: defaultMethod,
+        },
+      ]);
+    } else if (newStatus === "Partially Paid") {
+      setExpensePaymentStatus("Partially Paid");
+      const existingTotal = expensePayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      if (expensePayments.length === 0 || existingTotal === 0 || (total > 0 && existingTotal >= total)) {
+        setExpensePayments([
+          {
+            id: uid(),
+            date: new Date().toISOString(),
+            amount: 0,
+            method: defaultMethod,
+          },
+        ]);
+      }
+    } else {
+      setExpensePaymentStatus("Unpaid");
+      setExpensePayments([]);
+    }
+  };
+
+  const handleAddExpensePayment = () => {
+    const total = getExpenseTotal();
+    const defaultMethod = paymentTypes[0]?.name || "Bank Transfer";
+    const newPayment: Payment = {
+      id: uid(),
+      amount: 0,
+      date: new Date().toISOString(),
+      method: defaultMethod,
+    };
+    const updated = [...expensePayments, newPayment];
+    setExpensePayments(updated);
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setExpensePaymentStatus("Fully Paid");
+    } else {
+      setExpensePaymentStatus("Partially Paid");
+    }
   };
 
   const handleUpdateExpensePayment = (id: string, field: keyof Payment, val: any) => {
-    setExpensePayments((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: val } : p))
-    );
+    const updated = expensePayments.map((p) => (p.id === id ? { ...p, [field]: val } : p));
+    setExpensePayments(updated);
+    const total = getExpenseTotal();
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setExpensePaymentStatus("Fully Paid");
+    } else if (sum > 0) {
+      setExpensePaymentStatus("Partially Paid");
+    } else if (updated.length > 0) {
+      setExpensePaymentStatus("Partially Paid");
+    } else {
+      setExpensePaymentStatus("Unpaid");
+    }
   };
 
   const handleRemoveExpensePayment = (id: string) => {
-    setExpensePayments((prev) => prev.filter((p) => p.id !== id));
+    const updated = expensePayments.filter((p) => p.id !== id);
+    setExpensePayments(updated);
+    const total = getExpenseTotal();
+    const sum = updated.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    if (total > 0 && sum >= total) {
+      setExpensePaymentStatus("Fully Paid");
+    } else if (sum > 0) {
+      setExpensePaymentStatus("Partially Paid");
+    } else if (updated.length > 0) {
+      setExpensePaymentStatus("Partially Paid");
+    } else {
+      setExpensePaymentStatus("Unpaid");
+    }
   };
 
   // Open Verbal Expense Modal (Create New)
@@ -1659,6 +1803,26 @@ export function AccountantWorkflowDesk() {
         return clean as JobOrderItem;
       });
 
+      const totalPaid = invoicePayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      let finalInvoicePaymentStatus: PaymentStatus = invoicePaymentStatus || "Unpaid";
+      let finalInvoicePayments = [...invoicePayments];
+      if (finalInvoicePaymentStatus === "Fully Paid") {
+        if (finalInvoicePayments.length === 0 || (finalInvoicePayments.length === 1 && finalInvoicePayments[0].amount !== calculatedTotal)) {
+          finalInvoicePayments = [{
+            id: finalInvoicePayments[0]?.id || uid(),
+            date: finalInvoicePayments[0]?.date || new Date().toISOString(),
+            amount: calculatedTotal,
+            method: finalInvoicePayments[0]?.method || (paymentTypes[0]?.name || "Bank Transfer"),
+          }];
+        }
+      } else if (finalInvoicePaymentStatus === "Unpaid") {
+        finalInvoicePayments = [];
+      } else if (calculatedTotal > 0 && totalPaid >= calculatedTotal) {
+        finalInvoicePaymentStatus = "Fully Paid";
+      } else if (totalPaid > 0) {
+        finalInvoicePaymentStatus = "Partially Paid";
+      }
+
       if (editingInvoiceId) {
         await updateJobOrder(editingInvoiceId, {
           jobOrderNumber: finalJobNumber,
@@ -1671,8 +1835,8 @@ export function AccountantWorkflowDesk() {
           date: new Date(invoiceDate).toISOString(),
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
-          paymentStatus: invoicePaymentStatus,
-          payments: invoicePayments,
+          paymentStatus: finalInvoicePaymentStatus,
+          payments: finalInvoicePayments,
           items: cleanItems,
           finalCost: calculatedTotal,
           requestDocuments: invoiceDocuments,
@@ -1700,8 +1864,8 @@ export function AccountantWorkflowDesk() {
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
           status: invoiceType === "Rental" ? "Rented Out" : "Completed",
-          paymentStatus: invoicePaymentStatus,
-          payments: invoicePayments,
+          paymentStatus: finalInvoicePaymentStatus,
+          payments: finalInvoicePayments,
           items: cleanItems,
           finalCost: calculatedTotal,
           requestDocuments: invoiceDocuments,
@@ -1813,19 +1977,28 @@ export function AccountantWorkflowDesk() {
 
       const isAlreadyApproved = expenseApprovalMode === "ALREADY_APPROVED";
 
-      // Formulate payments: if user added payments, use them
-      const finalPayments: Payment[] = isFromStock
-        ? []
-        : expensePayments.filter((p) => (p.amount || 0) > 0);
-
-      const totalPaid = finalPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
       let calculatedPaymentStatus: PaymentStatus = expensePaymentStatus || "Unpaid";
-      if (totalAmount > 0 && totalPaid >= totalAmount) {
+      let finalPayments: Payment[] = isFromStock ? [] : [...expensePayments];
+      const totalPaid = finalPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
+      if (isFromStock) {
+        finalPayments = [];
+        calculatedPaymentStatus = "Unpaid";
+      } else if (calculatedPaymentStatus === "Fully Paid") {
+        if (finalPayments.length === 0 || (finalPayments.length === 1 && finalPayments[0].amount !== totalAmount)) {
+          finalPayments = [{
+            id: finalPayments[0]?.id || uid(),
+            date: finalPayments[0]?.date || new Date().toISOString(),
+            amount: totalAmount,
+            method: finalPayments[0]?.method || (paymentTypes[0]?.name || "Bank Transfer"),
+          }];
+        }
+      } else if (calculatedPaymentStatus === "Unpaid") {
+        finalPayments = [];
+      } else if (totalAmount > 0 && totalPaid >= totalAmount) {
         calculatedPaymentStatus = "Fully Paid";
       } else if (totalPaid > 0) {
         calculatedPaymentStatus = "Partially Paid";
-      } else {
-        calculatedPaymentStatus = expensePaymentStatus || "Unpaid";
       }
 
       // Resolve or auto-create Non-Current Asset Expense Category for CAPEX
@@ -2134,12 +2307,12 @@ export function AccountantWorkflowDesk() {
     }, 0) + (job.type === 'Rental' && job.rentalCharges ? job.rentalCharges.reduce((acc, c) => acc + (Number(c.amount) || 0), 0) : 0);
     const netBeforeTax = Math.max(0, itemsSubtotal - (job.discount || 0));
     const effectiveRate =
-      job.vatPercentage !== undefined && job.vatPercentage > 0
+      job.vatPercentage !== undefined && job.vatPercentage !== null && job.vatPercentage > 0
         ? job.vatPercentage
         : job.vat && job.vat > 0 && netBeforeTax > 0
         ? parseFloat(((job.vat / netBeforeTax) * 100).toFixed(2))
         : 0;
-    if (effectiveRate > 0 && taxes && taxes.length > 0) {
+    if (effectiveRate && effectiveRate > 0 && taxes && taxes.length > 0) {
       const matched = taxes.filter((t) => Math.abs(t.rate - effectiveRate) < 0.01);
       if (matched.length > 0) {
         setSelectedTaxIds(new Set([matched[0].id]));
@@ -2207,8 +2380,8 @@ export function AccountantWorkflowDesk() {
       documentNumber: customInvoiceNumber || selectedJobOrder.jobOrderNumber,
       items: sanitizedItems,
       totalItemsInJob: selectedJobOrder.items?.length || 0,
-      selectedTaxes: selectedTaxesList.map((t) => ({ id: t.id, name: t.name, rate: t.rate, type: t.type, description: t.description || '' })),
-      selectedBankAccounts: selectedBankAccounts.map((b) => ({ id: b.id, accountName: b.accountName, bankName: b.bankName, accountNumber: b.accountNumber, sortCode: b.sortCode || '' })),
+      selectedTaxes: selectedTaxesList as any,
+      selectedBankAccounts: selectedBankAccounts as any,
       action,
     };
 
@@ -5204,7 +5377,7 @@ export function AccountantWorkflowDesk() {
                   <Label htmlFor="invoice-payment-status">Payment Status</Label>
                   <Select
                     value={invoicePaymentStatus}
-                    onValueChange={(val: PaymentStatus) => setInvoicePaymentStatus(val)}
+                    onValueChange={(val: PaymentStatus) => handleInvoicePaymentStatusChange(val)}
                   >
                     <SelectTrigger id="invoice-payment-status">
                       <SelectValue />
@@ -5238,8 +5411,8 @@ export function AccountantWorkflowDesk() {
                           />
                           <Input
                             type="number"
-                            placeholder="Amount"
-                            value={p.amount}
+                            placeholder="Enter partial amount..."
+                            value={p.amount === 0 ? "" : p.amount}
                             onChange={(e) =>
                               handleUpdateInvoicePayment(p.id, "amount", parseFloat(e.target.value) || 0)
                             }
@@ -6077,7 +6250,7 @@ export function AccountantWorkflowDesk() {
                         <Select
                           value={expensePaymentStatus}
                           onValueChange={(value) =>
-                            setExpensePaymentStatus(value as PaymentStatus)
+                            handleExpensePaymentStatusChange(value as PaymentStatus)
                           }
                         >
                           <SelectTrigger>
@@ -6123,8 +6296,8 @@ export function AccountantWorkflowDesk() {
                                 />
                                 <Input
                                   type="number"
-                                  placeholder="Amount"
-                                  value={p.amount}
+                                  placeholder="Enter partial amount..."
+                                  value={p.amount === 0 ? "" : p.amount}
                                   onChange={(e) =>
                                     handleUpdateExpensePayment(
                                       p.id,

@@ -795,7 +795,14 @@ export function MergeJobOrdersDialog({
                     <span className="text-muted-foreground">Balance: </span>
                     <span className="font-bold text-rose-600">{currency} {Math.max(0, calculatedTotal - totalPaid).toLocaleString()}</span>
                   </div>
-                  <Select value={paymentStatus} onValueChange={(val: PaymentStatus) => setPaymentStatus(val)}>
+                  <Select value={paymentStatus} onValueChange={(val: PaymentStatus) => {
+                    setPaymentStatus(val);
+                    if (val === 'Fully Paid') {
+                      setPayments([{ id: uid(), date: new Date().toISOString(), amount: calculatedTotal, method: 'Bank Transfer' }]);
+                    } else if (val === 'Unpaid') {
+                      setPayments([]);
+                    }
+                  }}>
                     <SelectTrigger className="h-7 text-xs w-[130px]">
                       <SelectValue />
                     </SelectTrigger>
