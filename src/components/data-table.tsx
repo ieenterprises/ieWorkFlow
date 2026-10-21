@@ -33,6 +33,7 @@ interface DataTableProps<TData, TValue> {
   data: TData[]
   children: React.ReactNode
   onRowClick?: (row: any) => void;
+  onSelectionChange?: (selectedRows: TData[]) => void;
 }
 
 export function DataTable<TData, TValue>({
@@ -40,6 +41,7 @@ export function DataTable<TData, TValue>({
   data,
   children,
   onRowClick,
+  onSelectionChange,
 }: DataTableProps<TData, TValue>) {
   const [rowSelection, setRowSelection] = React.useState({})
   const [columnVisibility, setColumnVisibility] =
@@ -48,6 +50,9 @@ export function DataTable<TData, TValue>({
     []
   )
   const [sorting, setSorting] = React.useState<SortingState>([])
+
+  const onSelectionChangeRef = React.useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
 
   const table = useReactTable({
     data,
@@ -70,6 +75,13 @@ export function DataTable<TData, TValue>({
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
   })
+
+  React.useEffect(() => {
+    if (onSelectionChangeRef.current) {
+      const selected = table.getFilteredSelectedRowModel().rows.map(r => r.original);
+      onSelectionChangeRef.current(selected);
+    }
+  }, [rowSelection, table]);
 
   return (
     <div className="space-y-4">

@@ -219,6 +219,7 @@ export default function RequisitionsPage() {
 
   const [isMergeDialogOpen, setIsMergeDialogOpen] = useState(false);
   const [requestsToMerge, setRequestsToMerge] = useState<Request[]>([]);
+  const [selectedRequisitions, setSelectedRequisitions] = useState<Request[]>([]);
 
   const tableData = useMemo<RequisitionRow[]>(() => {
     return requests
@@ -1346,7 +1347,17 @@ export default function RequisitionsPage() {
 
     setIsGeneratingReport(true);
     try {
-      const activeRequisitions = requests.filter(req => !req.excludeFromRequisitions);
+      const baseList = selectedRequisitions.length > 0
+        ? selectedRequisitions
+        : requests.filter(req => !req.excludeFromRequisitions);
+
+      const activeRequisitions = [...baseList].sort((a, b) => {
+        const timeA = a.date ? new Date(a.date).getTime() : 0;
+        const timeB = b.date ? new Date(b.date).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return (b.purchaseOrderNumber || "").localeCompare(a.purchaseOrderNumber || "");
+      });
+
       if (activeRequisitions.length === 0) {
         toast({ title: "No Records", description: "There are no requisitions to export.", variant: "destructive" });
         return;
@@ -1532,8 +1543,11 @@ export default function RequisitionsPage() {
   };
 
   const activeDossierRequisitions = useMemo(() => {
-    return requests
-      .filter(req => !req.excludeFromRequisitions)
+    const baseList = selectedRequisitions.length > 0
+      ? selectedRequisitions
+      : requests.filter(req => !req.excludeFromRequisitions);
+
+    return baseList
       .map(req => {
         if (editingRequisition && editingRequisition.id === req.id) {
           return {
@@ -1543,8 +1557,14 @@ export default function RequisitionsPage() {
           };
         }
         return req;
+      })
+      .sort((a, b) => {
+        const timeA = a.date ? new Date(a.date).getTime() : 0;
+        const timeB = b.date ? new Date(b.date).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return (b.purchaseOrderNumber || "").localeCompare(a.purchaseOrderNumber || "");
       });
-  }, [requests, editingRequisition]);
+  }, [requests, editingRequisition, selectedRequisitions]);
 
   const dossierTotals = useMemo(() => {
     let gross = 0;
@@ -2167,7 +2187,11 @@ export default function RequisitionsPage() {
         )}
       </PageHeader>
       
-      <DataTable columns={columns} data={tableData}>
+      <DataTable 
+        columns={columns} 
+        data={tableData}
+        onSelectionChange={(selected) => setSelectedRequisitions(selected as Request[])}
+      >
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
@@ -2182,7 +2206,9 @@ export default function RequisitionsPage() {
                   variant="outline" 
                   onClick={handleGenerateRequisitionReport} 
                   disabled={isGeneratingReport || isGeneratingDossier}
-                  title="Generate Requisition Operational & Accounting Report (CSV)"
+                  title={selectedRequisitions.length > 0 
+                    ? `Generate CSV Report for ${selectedRequisitions.length} selected requisition(s)` 
+                    : "Generate Requisition Operational & Accounting Report (CSV)"}
                 >
                   {isGeneratingReport ? (
                     <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-emerald-600" />
@@ -2190,7 +2216,11 @@ export default function RequisitionsPage() {
                     <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
                   )}
                   <span className="hidden lg:inline">
-                    {isGeneratingReport ? "Generating CSV..." : "Generate CSV Report"}
+                    {isGeneratingReport 
+                      ? "Generating CSV..." 
+                      : selectedRequisitions.length > 0 
+                      ? `Generate CSV (${selectedRequisitions.length})` 
+                      : "Generate CSV Report"}
                   </span>
                 </Button>
                 <Button 
@@ -2198,7 +2228,9 @@ export default function RequisitionsPage() {
                   onClick={handleGenerateMasterPdfDossier} 
                   disabled={isGeneratingDossier || isGeneratingReport}
                   className="border-red-200 hover:bg-red-50 text-red-700 hover:text-red-800 dark:border-red-900/60 dark:hover:bg-red-950/40"
-                  title="Generate Master Multi-Page PDF Dossier (Executive Summary Table + Print Vouchers + Attached Invoices)"
+                  title={selectedRequisitions.length > 0 
+                    ? `Generate Master PDF Dossier for ${selectedRequisitions.length} selected requisition(s)` 
+                    : "Generate Master Multi-Page PDF Dossier (Executive Summary Table + Print Vouchers + Attached Invoices)"}
                 >
                   {isGeneratingDossier ? (
                     <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-red-600" />
@@ -2206,7 +2238,11 @@ export default function RequisitionsPage() {
                     <FileDown className="mr-0 lg:mr-2 h-4 w-4 text-red-600" />
                   )}
                   <span className="hidden lg:inline">
-                    {isGeneratingDossier ? "Compiling PDF..." : "Generate PDF Report"}
+                    {isGeneratingDossier 
+                      ? "Compiling PDF..." 
+                      : selectedRequisitions.length > 0 
+                      ? `Generate PDF (${selectedRequisitions.length})` 
+                      : "Generate PDF Report"}
                   </span>
                 </Button>
                 <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Requisition">

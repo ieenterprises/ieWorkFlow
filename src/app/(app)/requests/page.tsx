@@ -43,6 +43,7 @@ import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getColumns, type RequisitionRow } from "./columns";
 import jsPDF from 'jspdf';
+import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
@@ -127,7 +128,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function RequestsPage() {
-  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, exchangeRates, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory } = useSettings();
+  const { requests, setRequests, inventory, inventoryCategories, addInventoryCategory, setInventory, users, loggedInUser, currency, exchangeRates, jobOrders, paymentTypes, suppliers, addSupplier, deleteRequest, setRequests: setRequisitions, departments = [], requestsNotificationCount, expenseCategories = [], addExpenseCategory, businessProfile } = useSettings();
   
   const currentUserRole = useMemo(() => {
     return (departments || []).find((d: any) => d.name === loggedInUser?.department);
@@ -151,6 +152,21 @@ export default function RequestsPage() {
   const printRef = useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+
+  // Report & Master PDF Dossier state
+  const [selectedRequests, setSelectedRequests] = useState<Request[]>([]);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
+  const [dossierProgress, setDossierProgress] = useState<{
+    current: number;
+    total: number;
+    stepText: string;
+    percent: number;
+  }>({ current: 0, total: 0, stepText: '', percent: 0 });
+  const cancelDossierRef = useRef<boolean>(false);
+  const dossierPrintRef = useRef<HTMLDivElement>(null);
+  const dossierSummaryRef = useRef<HTMLDivElement>(null);
+  const [dossierActiveRequest, setDossierActiveRequest] = useState<Request | null>(null);
 
   const activeRequestCurrency = editingRequisition?.currency || currency || 'NGN';
   const activeRequestSymbol = getCurrencySymbol(activeRequestCurrency);
@@ -1341,6 +1357,616 @@ export default function RequestsPage() {
     }
   };
 
+  const handleGenerateRequestReport = async () => {
+    if (!loggedInUser?.businessId) {
+      toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
+      return;
+    }
+
+    setIsGeneratingReport(true);
+    try {
+      const baseList = selectedRequests.length > 0
+        ? selectedRequests
+        : requests.filter(req => !req.excludeFromRequisitions);
+
+      const activeRequests = [...baseList].sort((a, b) => {
+        const timeA = a.date ? new Date(a.date).getTime() : 0;
+        const timeB = b.date ? new Date(b.date).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return (b.purchaseOrderNumber || "").localeCompare(a.purchaseOrderNumber || "");
+      });
+
+      if (activeRequests.length === 0) {
+        toast({ title: "No Records", description: "There are no requests to export.", variant: "destructive" });
+        return;
+      }
+
+      // Pre-resolve URLs with a cache to avoid duplicate network calls
+      const urlCache = new Map<string, string>();
+      const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+        if (!pathOrUrl) return "";
+        if (
+          pathOrUrl.startsWith("http://") ||
+          pathOrUrl.startsWith("https://") ||
+          pathOrUrl.startsWith("data:") ||
+          pathOrUrl.startsWith("blob:")
+        ) {
+          return pathOrUrl;
+        }
+        if (urlCache.has(pathOrUrl)) {
+          return urlCache.get(pathOrUrl)!;
+        }
+        try {
+          const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+          urlCache.set(pathOrUrl, resolved);
+          return resolved;
+        } catch {
+          urlCache.set(pathOrUrl, pathOrUrl);
+          return pathOrUrl;
+        }
+      };
+
+      // Collect and resolve URLs for each request
+      const rows = await Promise.all(
+        activeRequests.map(async (req, index) => {
+          const isNonCurrentAsset =
+            req.requestAssociation === 'NON_CURRENT_ASSET' ||
+            req.expenditureType === 'CAPEX' ||
+            req.expenseCategoryId === 'MANUAL_ASSET' ||
+            req.expenseCategoryName?.toLowerCase().includes('non-current asset');
+          const isFromStock =
+            !isNonCurrentAsset && (
+              req.requestAssociation === 'FROM_STOCK' ||
+              req.jobOrderId === 'FROM_STOCK' ||
+              Boolean(req.isStockRequisition)
+            );
+          const isForStock =
+            !isNonCurrentAsset && !isFromStock && (
+              req.requestAssociation === 'FOR_STOCK' ||
+              req.jobOrderId === 'FOR_STOCK' ||
+              Boolean(req.isPurchaseForStock)
+            );
+          
+          let associationLabel = "General Expenses";
+          if (isNonCurrentAsset) associationLabel = "Non-Current Asset (CAPEX)";
+          else if (isFromStock) associationLabel = "From Stock (Store Issue)";
+          else if (isForStock) associationLabel = "For Stock (Restocking)";
+
+          let jobOrderRef = "—";
+          if (
+            !isNonCurrentAsset &&
+            !isForStock &&
+            req.jobOrderId &&
+            req.jobOrderId !== 'FROM_STOCK' &&
+            req.jobOrderId !== 'FOR_STOCK' &&
+            req.jobOrderId !== 'NON_CURRENT_ASSET' &&
+            req.jobOrderId !== 'GENERAL_EXPENSE'
+          ) {
+            const jo = jobOrders.find(j => j.id === req.jobOrderId);
+            jobOrderRef = jo ? `#${jo.jobOrderNumber} (${jo.customerName || ''})` : req.jobOrderId;
+          }
+
+          const reqCurrency = req.currency || currency || 'NGN';
+          const totalCost = Number(req.totalCost) || 0;
+          const discountVal = Number(req.discount) || 0;
+          const grossAmount = totalCost + discountVal;
+
+          const paymentsList = req.payments || [];
+          const paymentsSum = paymentsList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+          const totalPaid = paymentsSum > 0
+            ? paymentsSum
+            : typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0
+            ? (req as any).amountPaid
+            : req.paymentStatus === 'Fully Paid'
+            ? totalCost
+            : 0;
+          const balanceDue = isFromStock ? 0 : Math.max(0, totalCost - totalPaid);
+
+          // Format detailed items
+          const itemsSummary = (req.items || []).map((it, idx) => {
+            return `${idx + 1}. ${it.name} (Qty: ${it.quantity || 1} @ ${reqCurrency} ${(it.price || 0).toLocaleString()})`;
+          }).join(" | ");
+
+          // Format payment history
+          const paymentDetails = paymentsList.length > 0
+            ? paymentsList.map(p => {
+                const dStr = p.date ? (() => { try { return format(new Date(p.date), 'yyyy-MM-dd'); } catch { return p.date; } })() : '-';
+                return `${dStr}: ${reqCurrency} ${(Number(p.amount) || 0).toLocaleString()} via ${p.method || 'Cash'}`;
+              }).join(" | ")
+            : (totalPaid > 0 ? `${reqCurrency} ${totalPaid.toLocaleString()} (Direct/Full)` : "No payments recorded");
+
+          // Requested by & Approved by
+          const requester = req.requesterName || users.find(u => u.id === req.requestedById)?.name || req.requestedById || "—";
+          const approvalsStr = (req.approvals && req.approvals.length > 0)
+            ? req.approvals.map(a => `${a.userName} (${(() => { try { return format(new Date(a.date), 'yyyy-MM-dd'); } catch { return a.date; } })()})`).join(" | ")
+            : (req.approvedById ? (users.find(u => u.id === req.approvedById)?.name || req.approvedById) : "Pending Approval");
+
+          // Stock movement info
+          let stockMovement = "Operational Expense";
+          if (isFromStock) stockMovement = "Store Issue (Stock Deducted)";
+          else if (isForStock) stockMovement = "Restock Purchase (Added to Store)";
+          else if (isNonCurrentAsset) stockMovement = "Capitalized Fixed Asset";
+
+          // Generated Document History
+          const historyRecords = req.generatedHistory || [];
+          const historyLinks = await Promise.all(historyRecords.map(async (h) => {
+            const url = await resolveUrl(h.pdfUrl || h.pdfPath);
+            const dateStr = h.date ? (() => { try { return format(new Date(h.date), 'yyyy-MM-dd'); } catch { return h.date; } })() : '';
+            return url ? `${url} (${h.action || 'Saved'} ${dateStr})` : (h.pdfPath || `${h.type} ${dateStr}`);
+          }));
+          const generatedHistoryColumn = historyLinks.filter(Boolean).join(" | ");
+
+          // Attached Files
+          const docRefs = (req.requestDocuments || []) as (DocumentReference | string)[];
+          const attachedLinks = await Promise.all(docRefs.map(async (d) => {
+            const pathOrUrl = typeof d === 'string' ? d : (d.url || d.path);
+            return await resolveUrl(pathOrUrl);
+          }));
+          if (req.invoicePath) {
+            const invUrl = await resolveUrl(req.invoicePath);
+            if (invUrl && !attachedLinks.includes(invUrl)) attachedLinks.push(invUrl);
+          }
+          const attachedFilesColumn = attachedLinks.filter(Boolean).join(" | ");
+
+          return {
+            "S/N": index + 1,
+            "Requisition / PO No.": req.purchaseOrderNumber || `REQ-${req.id.substring(0, 8).toUpperCase()}`,
+            "Date": req.date ? (() => { try { return format(new Date(req.date), 'yyyy-MM-dd'); } catch { return req.date; } })() : "—",
+            "Association": associationLabel,
+            "Job Order Association": jobOrderRef,
+            "Category / Department": req.expenseCategoryName || "Operations",
+            "Vendor / Supplier": req.vendorName || "—",
+            "Description": req.description || "—",
+            "Items Summary": itemsSummary || "—",
+            "Currency": reqCurrency,
+            "Gross Amount": grossAmount.toFixed(2),
+            "Discount": discountVal.toFixed(2),
+            "Net Total Cost": totalCost.toFixed(2),
+            "Total Paid": totalPaid.toFixed(2),
+            "Balance Due": balanceDue.toFixed(2),
+            "Payment Status": isFromStock ? "Store Issue" : (req.paymentStatus || "Unpaid"),
+            "Payment History": paymentDetails,
+            "Approval Status": req.status || "Pending",
+            "Requested By": requester,
+            "Approved By": approvalsStr,
+            "Stock / Asset Movement": stockMovement,
+            "Generated Document History": generatedHistoryColumn || "—",
+            "Attached File": attachedFilesColumn || "—",
+          };
+        })
+      );
+
+      const csvString = Papa.unparse(rows);
+      const blob = new Blob(["\uFEFF" + csvString], { type: "text/csv;charset=utf-8;" });
+      const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+      const fileName = `Request_Operations_Report_${nowFormatted}.csv`;
+      const filePath = `generated_documents/${fileName}`;
+
+      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+      const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+
+      sessionStorage.setItem('pdfUrl', publicUrl);
+      sessionStorage.setItem('returnPath', pathname);
+      router.push('/pdf-viewer');
+    } catch (err: any) {
+      console.error("Error generating request report:", err);
+      toast({
+        title: "Report Generation Failed",
+        description: err.message || "An error occurred while generating the CSV report.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
+
+  const activeDossierRequests = useMemo(() => {
+    const baseList = selectedRequests.length > 0
+      ? selectedRequests
+      : requests.filter(req => !req.excludeFromRequisitions);
+
+    return baseList
+      .map(req => {
+        if (editingRequisition && editingRequisition.id === req.id) {
+          return {
+            ...req,
+            ...editingRequisition,
+            requestDocuments: editingRequisition.requestDocuments || req.requestDocuments || [],
+          };
+        }
+        return req;
+      })
+      .sort((a, b) => {
+        const timeA = a.date ? new Date(a.date).getTime() : 0;
+        const timeB = b.date ? new Date(b.date).getTime() : 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return (b.purchaseOrderNumber || "").localeCompare(a.purchaseOrderNumber || "");
+      });
+  }, [requests, editingRequisition, selectedRequests]);
+
+  const dossierTotals = useMemo(() => {
+    let gross = 0;
+    let discount = 0;
+    let net = 0;
+    let paid = 0;
+    let balance = 0;
+
+    activeDossierRequests.forEach(req => {
+      const totalCost = Number(req.totalCost) || 0;
+      const discountVal = Number(req.discount) || 0;
+      const grossAmount = totalCost + discountVal;
+      const pSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
+      const balDue = Math.max(0, totalCost - totalPaid);
+
+      gross += grossAmount;
+      discount += discountVal;
+      net += totalCost;
+      paid += totalPaid;
+      balance += balDue;
+    });
+
+    return { gross, discount, net, paid, balance };
+  }, [activeDossierRequests]);
+
+  const handleGenerateMasterPdfDossier = async () => {
+    if (!loggedInUser?.businessId) {
+      toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
+      return;
+    }
+
+    if (activeDossierRequests.length === 0) {
+      toast({ title: "No Records", description: "There are no active requests to compile.", variant: "destructive" });
+      return;
+    }
+
+    setIsGeneratingDossier(true);
+    cancelDossierRef.current = false;
+    setDossierProgress({
+      current: 0,
+      total: activeDossierRequests.length,
+      stepText: "Initializing audit dossier...",
+      percent: 2,
+    });
+
+    const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
+      const canvas = await html2canvas(element, { scale: 1.5, useCORS: true, logging: false });
+      const imgData = canvas.toDataURL('image/png');
+      const tempPdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = tempPdf.internal.pageSize.getWidth();
+      const pdfHeight = tempPdf.internal.pageSize.getHeight();
+      const margin = 10;
+      const usableWidth = pdfWidth - (margin * 2);
+      const usableHeight = pdfHeight - (margin * 2);
+      const imgProps = tempPdf.getImageProperties(imgData);
+      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+
+      let heightLeft = imgHeight;
+      let position = margin;
+      let page = 1;
+
+      tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+      tempPdf.setFillColor(255, 255, 255);
+      tempPdf.rect(0, 0, pdfWidth, margin, 'F');
+      tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+      tempPdf.rect(0, 0, margin, pdfHeight, 'F');
+      tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+      heightLeft -= usableHeight;
+      while (heightLeft > 0) {
+        position = margin - (page * usableHeight);
+        tempPdf.addPage();
+        tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+        tempPdf.setFillColor(255, 255, 255);
+        tempPdf.rect(0, 0, pdfWidth, margin, 'F');
+        tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+        tempPdf.rect(0, 0, margin, pdfHeight, 'F');
+        tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+        heightLeft -= usableHeight;
+        page++;
+      }
+
+      return tempPdf.output('arraybuffer');
+    };
+
+    const embedImageIntoPdfDoc = async (doc: PDFDocument, buffer: ArrayBuffer) => {
+      let embeddedImg: any = null;
+      try {
+        embeddedImg = await doc.embedJpg(buffer);
+      } catch {
+        try {
+          embeddedImg = await doc.embedPng(buffer);
+        } catch {
+          try {
+            const blob = new Blob([buffer]);
+            if (typeof createImageBitmap === "function") {
+              const imgBitmap = await createImageBitmap(blob);
+              const canvas = document.createElement("canvas");
+              canvas.width = imgBitmap.width;
+              canvas.height = imgBitmap.height;
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(imgBitmap, 0, 0);
+              const dataUrl = canvas.toDataURL("image/png");
+              const b64 = dataUrl.split(",")[1];
+              const binaryStr = atob(b64);
+              const bytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i++) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              embeddedImg = await doc.embedPng(bytes);
+            } else {
+              const imgUrl = URL.createObjectURL(blob);
+              const img = new window.Image();
+              await new Promise((resolve, reject) => {
+                img.onload = resolve;
+                img.onerror = reject;
+                img.src = imgUrl;
+              });
+              const canvas = document.createElement("canvas");
+              canvas.width = img.naturalWidth || img.width;
+              canvas.height = img.naturalHeight || img.height;
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(img, 0, 0);
+              URL.revokeObjectURL(imgUrl);
+              const dataUrl = canvas.toDataURL("image/png");
+              const b64 = dataUrl.split(",")[1];
+              const binaryStr = atob(b64);
+              const bytes = new Uint8Array(binaryStr.length);
+              for (let i = 0; i < binaryStr.length; i++) {
+                bytes[i] = binaryStr.charCodeAt(i);
+              }
+              embeddedImg = await doc.embedPng(bytes);
+            }
+          } catch (e) {
+            console.warn("Could not decode image fallback:", e);
+          }
+        }
+      }
+
+      if (embeddedImg) {
+        const a4Width = 595.28;
+        const a4Height = 841.89;
+        const margin = 28.35; // 10mm
+        const usableW = a4Width - (margin * 2);
+        const usableH = a4Height - (margin * 2);
+        const dims = embeddedImg.scaleToFit(usableW, usableH);
+
+        const page = doc.addPage([a4Width, a4Height]);
+        const x = margin + (usableW - dims.width) / 2;
+        const y = margin + (usableH - dims.height) / 2;
+        page.drawImage(embeddedImg, {
+          x,
+          y,
+          width: dims.width,
+          height: dims.height,
+        });
+      }
+    };
+
+    const urlCache = new Map<string, string>();
+    const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+      if (!pathOrUrl) return "";
+      if (
+        pathOrUrl.startsWith("http://") ||
+        pathOrUrl.startsWith("https://") ||
+        pathOrUrl.startsWith("data:") ||
+        pathOrUrl.startsWith("blob:")
+      ) {
+        return pathOrUrl;
+      }
+      if (urlCache.has(pathOrUrl)) {
+        return urlCache.get(pathOrUrl)!;
+      }
+      try {
+        const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+        urlCache.set(pathOrUrl, resolved);
+        return resolved;
+      } catch {
+        urlCache.set(pathOrUrl, pathOrUrl);
+        return pathOrUrl;
+      }
+    };
+
+    try {
+      const masterPdf = await PDFDocument.create();
+
+      // 1. Render & Append Executive Summary Table (Page 1+)
+      setDossierProgress({
+        current: 0,
+        total: activeDossierRequests.length,
+        stepText: "Rendering Master Executive Summary Table...",
+        percent: 5,
+      });
+      await new Promise(r => setTimeout(r, 120));
+
+      if (dossierSummaryRef.current) {
+        try {
+          const summaryBuffer = await sliceHtmlToJsPdfBuffer(dossierSummaryRef.current);
+          const summaryPdf = await PDFDocument.load(summaryBuffer);
+          const summaryPages = await masterPdf.copyPages(summaryPdf, summaryPdf.getPageIndices());
+          summaryPages.forEach(p => masterPdf.addPage(p));
+        } catch (e) {
+          console.warn("Could not capture executive summary table:", e);
+        }
+      }
+
+      // 2. Loop sequentially through each request
+      for (let i = 0; i < activeDossierRequests.length; i++) {
+        if (cancelDossierRef.current) {
+          toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+          return;
+        }
+
+        const req = activeDossierRequests[i];
+        const reqPoOrId = req.purchaseOrderNumber || req.id.slice(0, 7).toUpperCase();
+        const basePercent = 5 + Math.round(((i) / activeDossierRequests.length) * 90);
+
+        // 2a. Render Printable Voucher
+        setDossierProgress({
+          current: i + 1,
+          total: activeDossierRequests.length,
+          stepText: `Request ${i + 1} of ${activeDossierRequests.length} (#${reqPoOrId}): Rendering printable voucher...`,
+          percent: basePercent,
+        });
+
+        setDossierActiveRequest(req);
+        // Give React time to render the offscreen voucher
+        await new Promise(r => setTimeout(r, 90));
+
+        if (dossierPrintRef.current) {
+          try {
+            const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
+            const voucherPdf = await PDFDocument.load(voucherBuffer);
+            const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
+            voucherPages.forEach(p => masterPdf.addPage(p));
+          } catch (err) {
+            console.warn(`Failed to render voucher for request ${reqPoOrId}:`, err);
+          }
+        }
+
+        if (cancelDossierRef.current) {
+          toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+          return;
+        }
+
+        // 2b. Attached Invoice / Supporting Receipt Documents
+        const rawDocs = [...(req.requestDocuments || [])];
+        if (req.invoicePath && !rawDocs.some(d => (typeof d === 'string' ? d : d.path) === req.invoicePath)) {
+          rawDocs.push({ path: req.invoicePath, name: 'Invoice' } as DocumentReference);
+        }
+
+        if (rawDocs.length > 0) {
+          setDossierProgress({
+            current: i + 1,
+            total: activeDossierRequests.length,
+            stepText: `Request ${i + 1} of ${activeDossierRequests.length} (#${reqPoOrId}): Fetching attached invoice/receipt...`,
+            percent: Math.min(95, basePercent + Math.round(90 / activeDossierRequests.length / 2)),
+          });
+
+          for (const docItem of rawDocs) {
+            if (cancelDossierRef.current) break;
+            const docPath = typeof docItem === 'string' ? docItem : docItem.path;
+            const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
+            const targetUrl = docUrl || await resolveUrl(docPath);
+            if (!targetUrl) continue;
+
+            try {
+              let buffer: ArrayBuffer | null = null;
+
+              // 1. Try direct fetch
+              try {
+                const directRes = await fetch(targetUrl);
+                if (directRes.ok) {
+                  buffer = await directRes.arrayBuffer();
+                }
+              } catch (directErr) {
+                console.warn("Direct attachment fetch failed (likely browser CORS), trying server proxy...", directErr);
+              }
+
+              // 2. Fallback to /api/download-proxy to bypass browser CORS
+              if (!buffer) {
+                try {
+                  const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                  const proxyRes = await fetch(proxyUrl);
+                  if (proxyRes.ok) {
+                    buffer = await proxyRes.arrayBuffer();
+                  }
+                } catch (proxyErr) {
+                  console.warn("Proxy fetch failed:", proxyErr);
+                }
+              }
+
+              // 3. If targetUrl failed and docPath exists, re-resolve fresh URL and fetch via proxy
+              if (!buffer && docPath) {
+                try {
+                  const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
+                  if (freshUrl && freshUrl !== targetUrl) {
+                    const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
+                    const freshRes = await fetch(freshProxyUrl);
+                    if (freshRes.ok) {
+                      buffer = await freshRes.arrayBuffer();
+                    }
+                  }
+                } catch (freshErr) {
+                  console.warn("Re-resolving fresh attachment URL failed:", freshErr);
+                }
+              }
+
+              if (!buffer) {
+                console.warn(`Could not retrieve file bytes for attachment on request ${reqPoOrId}:`, targetUrl);
+                continue;
+              }
+
+              const header = new Uint8Array(buffer.slice(0, 4));
+              const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
+
+              if (isPdf) {
+                try {
+                  const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                  const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
+                  attachedPages.forEach(p => masterPdf.addPage(p));
+                } catch (pdfErr) {
+                  console.warn("Could not load attached PDF:", pdfErr);
+                }
+              } else {
+                // Image (JPEG, PNG, WebP)
+                try {
+                  await embedImageIntoPdfDoc(masterPdf, buffer);
+                } catch (imgErr) {
+                  console.warn("Could not embed attached image:", imgErr);
+                }
+              }
+            } catch (fetchErr) {
+              console.warn(`Could not fetch attachment for ${reqPoOrId}:`, fetchErr);
+            }
+          }
+        }
+      }
+
+      if (cancelDossierRef.current) {
+        toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+        return;
+      }
+
+      // 3. Finalize and trigger download
+      setDossierProgress({
+        current: activeDossierRequests.length,
+        total: activeDossierRequests.length,
+        stepText: "Finalizing master PDF document...",
+        percent: 98,
+      });
+
+      const mergedPdfBytes = await masterPdf.save();
+      const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
+      const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+      const fileName = `Requests_Master_Audit_Dossier_${nowFormatted}.pdf`;
+
+      const link = document.createElement("a");
+      const dlUrl = URL.createObjectURL(blob);
+      link.href = dlUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(dlUrl);
+
+      toast({
+        title: "Master PDF Dossier Generated!",
+        description: `Successfully compiled summary schedule, printable vouchers, and attached invoices for ${activeDossierRequests.length} requests.`,
+      });
+    } catch (error: any) {
+      console.error("Error generating master PDF dossier:", error);
+      toast({
+        title: "Generation Failed",
+        description: error.message || "An error occurred while compiling the master PDF report.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGeneratingDossier(false);
+      setDossierActiveRequest(null);
+    }
+  };
+
 
   const handleMoveToInventory = async (requisitionId: string) => {
     try {
@@ -1568,7 +2194,11 @@ export default function RequestsPage() {
         )}
       </PageHeader>
       
-      <DataTable columns={columns} data={tableData}>
+      <DataTable 
+        columns={columns} 
+        data={tableData}
+        onSelectionChange={(selected) => setSelectedRequests(selected as Request[])}
+      >
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
@@ -1579,6 +2209,38 @@ export default function RequestsPage() {
           } : undefined}
         >
             <div className="flex items-center gap-2">
+                <Button 
+                  variant="outline" 
+                  onClick={handleGenerateRequestReport} 
+                  disabled={isGeneratingReport || isGeneratingDossier}
+                  title="Generate Comprehensive Operational Requests Audit CSV Report"
+                  className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                >
+                  <FileSpreadsheet className={`mr-0 lg:mr-2 h-4 w-4 text-emerald-600 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                  <span className="hidden lg:inline">
+                    {isGeneratingReport 
+                      ? 'Generating...' 
+                      : selectedRequests.length > 0 
+                      ? `Generate CSV (${selectedRequests.length})` 
+                      : 'Generate CSV Report'}
+                  </span>
+                </Button>
+                <Button 
+                  variant="outline" 
+                  onClick={handleGenerateMasterPdfDossier} 
+                  disabled={isGeneratingDossier || isGeneratingReport}
+                  title="Compile All Requests, Printable Vouchers & Invoices into a Single Master PDF Dossier"
+                  className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                >
+                  <FileDown className={`mr-0 lg:mr-2 h-4 w-4 text-red-600 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                  <span className="hidden lg:inline">
+                    {isGeneratingDossier 
+                      ? 'Compiling...' 
+                      : selectedRequests.length > 0 
+                      ? `Generate PDF (${selectedRequests.length})` 
+                      : 'Generate PDF Report'}
+                  </span>
+                </Button>
                 <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Request">
                   <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
                   <span className="hidden lg:inline">New Request</span>
@@ -3070,6 +3732,222 @@ export default function RequestsPage() {
             }
             initialItems={editingRequisition?.items || []}
         />
+
+        {/* Master PDF Dossier Compilation Progress Dialog */}
+        <Dialog open={isGeneratingDossier} onOpenChange={(open) => {
+          if (!open && isGeneratingDossier) {
+            cancelDossierRef.current = true;
+          }
+        }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <FileDown className="h-5 w-5 text-red-600 animate-pulse" />
+                <span>Generating Master PDF Audit Dossier</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Compiling executive summary table, printable vouchers, and attached vendor invoices into a unified multi-page document.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="py-4 space-y-4">
+              <div className="flex justify-between items-center text-xs text-muted-foreground font-medium">
+                <span>Progress ({dossierProgress.current} of {dossierProgress.total})</span>
+                <span className="font-mono font-bold text-foreground">{dossierProgress.percent}%</span>
+              </div>
+              <Progress value={dossierProgress.percent} className="h-2.5" />
+              <p className="text-xs text-muted-foreground italic truncate">
+                {dossierProgress.stepText}
+              </p>
+            </div>
+
+            <DialogFooter className="flex justify-between sm:justify-between items-center">
+              <span className="text-[11px] text-muted-foreground">Please keep this window open</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  cancelDossierRef.current = true;
+                  toast({ title: "Cancelling...", description: "Stopping dossier compilation." });
+                }}
+              >
+                Cancel
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Hidden Container for rendering Master Executive Summary Table & Individual Vouchers */}
+        <div 
+          aria-hidden="true" 
+          style={{ 
+            position: 'fixed', 
+            left: '-9999px', 
+            top: 0, 
+            width: '210mm', 
+            opacity: 0, 
+            pointerEvents: 'none', 
+            zIndex: -999 
+          }}
+        >
+          {/* 1. Master Executive Summary Table */}
+          <div 
+            ref={dossierSummaryRef} 
+            className="bg-white text-slate-900 p-6 font-sans" 
+            style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
+          >
+            {/* Header */}
+            <div className="border-b-2 border-slate-900 pb-3 mb-5">
+              <div className="flex justify-between items-start">
+                <div>
+                  <h1 className="text-xl font-bold tracking-tight text-slate-900 uppercase">
+                    {businessProfile?.name || "Organization Workflow"}
+                  </h1>
+                  {businessProfile?.address && <p className="text-xs text-slate-600 mt-0.5">{businessProfile.address}</p>}
+                  <p className="text-xs text-slate-500">
+                    {[businessProfile?.email, businessProfile?.phone].filter(Boolean).join(" • ")}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-block px-2.5 py-1 text-[11px] font-bold tracking-wide uppercase bg-slate-900 text-white rounded">
+                    Audit Dossier
+                  </span>
+                  <p className="text-xs font-semibold text-slate-700 mt-1">
+                    Date: {format(new Date(), 'dd MMMM yyyy, HH:mm')}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Prepared By: {loggedInUser?.name || "Authorized Officer"}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  Requests & Operational Expenditure Master Schedule
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Executive summary table followed by official printable vouchers and attached vendor invoices/receipts.
+                </p>
+              </div>
+            </div>
+
+            {/* Financial KPI Summary Cards */}
+            <div className="grid grid-cols-4 gap-2.5 mb-5">
+              <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Requests</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierRequests.length}</p>
+              </div>
+              <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">
+                  {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
+                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid</p>
+                <p className="text-base font-bold text-emerald-800 mt-0.5">
+                  {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
+                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                <p className="text-base font-bold text-amber-900 mt-0.5">
+                  {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+              </div>
+            </div>
+
+            {/* Table */}
+            <div className="border border-slate-300 rounded overflow-hidden">
+              <table className="w-full text-left text-[10px] border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-300 font-bold text-[9.5px] uppercase">
+                    <th className="px-1.5 py-2 w-6 text-center">#</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">Ref / PO No.</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">Date</th>
+                    <th className="px-1.5 py-2">Vendor / Payee</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">Association</th>
+                    <th className="px-1.5 py-2">Description</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Net Total</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Paid</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Balance</th>
+                    <th className="px-1.5 py-2 text-center whitespace-nowrap">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {activeDossierRequests.map((req, idx) => {
+                    const totalCost = Number(req.totalCost) || 0;
+                    const pSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+                    const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
+                    const balDue = Math.max(0, totalCost - totalPaid);
+                    const reqCurr = req.currency || currency || 'NGN';
+
+                    let assoc = "General Exp.";
+                    if (req.requestAssociation === 'NON_CURRENT_ASSET' || req.expenditureType === 'CAPEX') assoc = "CAPEX / Asset";
+                    else if (req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK') assoc = "From Stock";
+                    else if (req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK') assoc = "For Stock";
+
+                    return (
+                      <tr key={req.id} className={idx % 2 === 1 ? "bg-slate-50/50" : "bg-white"}>
+                        <td className="px-1.5 py-1.5 text-center font-mono text-slate-400 text-[9px]">{idx + 1}</td>
+                        <td className="px-1.5 py-1.5 font-mono font-bold text-slate-900 whitespace-nowrap">{req.purchaseOrderNumber || req.id.slice(0, 7).toUpperCase()}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{req.date ? (() => { try { return format(new Date(req.date), 'dd/MM/yyyy'); } catch { return req.date; } })() : '—'}</td>
+                        <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[85px] truncate">{req.vendorName || '—'}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{assoc}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 max-w-[130px] truncate">{req.description || '—'}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                          <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
+                            req.paymentStatus === 'Fully Paid' ? 'bg-emerald-100 text-emerald-800' :
+                            req.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800' :
+                            'bg-slate-100 text-slate-700'
+                          }`}>
+                            {req.paymentStatus || 'Unpaid'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-[10px]">
+                    <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals:</td>
+                    <td className="px-1.5 py-2 text-right font-mono whitespace-nowrap">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-1.5 py-2 text-right font-mono text-emerald-800 whitespace-nowrap">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-1.5 py-2 text-right font-mono text-amber-900 whitespace-nowrap">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {/* Footer signature notice */}
+            <div className="mt-8 pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-500">
+              <div>
+                <p className="font-semibold text-slate-700">Financial Audit & Internal Control Notice</p>
+                <p className="text-[10px] text-slate-500">This document is generated automatically from active organizational records.</p>
+              </div>
+              <div className="text-right">
+                <p className="border-b border-slate-400 w-40 mb-1 inline-block"></p>
+                <p className="text-[10px] text-slate-600">Authorized Signature & Stamp</p>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Active Voucher for Request currently being processed */}
+          <div style={{ width: '210mm', backgroundColor: '#ffffff' }}>
+            {dossierActiveRequest && (
+              <PrintableRequest
+                ref={dossierPrintRef}
+                data={dossierActiveRequest}
+                type="Requisition"
+                originalCurrency={dossierActiveRequest.currency || currency || 'NGN'}
+                splitPercentage={100}
+              />
+            )}
+          </div>
+        </div>
     </div>
   );
 }
