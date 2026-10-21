@@ -24,6 +24,8 @@ import {
   Building,
   RotateCcw,
   Sparkles,
+  Banknote,
+  History,
 } from "lucide-react";
 import type { Request } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -110,6 +112,13 @@ export function RequestHoverInsight({
     // 7. Payment Status
     const isPaid = request.paymentStatus === "Fully Paid";
     const isPartiallyPaid = request.paymentStatus === "Partially Paid";
+
+    // 8. Operations Account Status
+    const isMovedToOpsAccount = request.operationsAccountStatus === "Added";
+
+    // 9. Generated Document History
+    const totalGeneratedDocs = request.generatedHistory?.length || 0;
+    const hasGeneratedDocs = totalGeneratedDocs > 0;
 
     // Build Tailored Steps & Alerts based on Request Association
     let typeTitle = "Material Requisition";
@@ -199,6 +208,28 @@ export function RequestHoverInsight({
           urgency: "neutral",
           optional: !isJobLinked,
         },
+        {
+          id: "operations-account",
+          title: "Moving to Operations Account",
+          done: isMovedToOpsAccount,
+          icon: Banknote,
+          detail: isMovedToOpsAccount
+            ? "Moved to Operations Account"
+            : "Store requisition (Internal warehouse draw - Not moved to operations float)",
+          urgency: "neutral",
+          optional: true,
+        },
+        {
+          id: "generated-history",
+          title: "Generated Document History",
+          done: hasGeneratedDocs,
+          icon: History,
+          detail: hasGeneratedDocs
+            ? `${totalGeneratedDocs} document(s) generated in history`
+            : "No generated documents recorded yet",
+          urgency: "neutral",
+          optional: false,
+        },
       ];
 
       if (isApproved && !isIssuedOrMoved) {
@@ -275,6 +306,28 @@ export function RequestHoverInsight({
             ? "Received & Added into Inventory Catalog"
             : "Pending delivery arrival & warehouse stock-in",
           urgency: isApproved && isPaid && !isIssuedOrMoved ? "high" : "neutral",
+        },
+        {
+          id: "operations-account",
+          title: "Moving to Operations Account",
+          done: isMovedToOpsAccount,
+          icon: Banknote,
+          detail: isMovedToOpsAccount
+            ? "Moved to Operations Account"
+            : "Not moved to Operations Account (Optional based on request type)",
+          urgency: "neutral",
+          optional: true,
+        },
+        {
+          id: "generated-history",
+          title: "Generated Document History",
+          done: hasGeneratedDocs,
+          icon: History,
+          detail: hasGeneratedDocs
+            ? `${totalGeneratedDocs} document(s) generated in history`
+            : "No generated documents recorded yet",
+          urgency: "neutral",
+          optional: false,
         },
       ];
 
@@ -357,6 +410,28 @@ export function RequestHoverInsight({
           urgency: "neutral",
           optional: true,
         },
+        {
+          id: "operations-account",
+          title: "Moving to Operations Account",
+          done: isMovedToOpsAccount,
+          icon: Banknote,
+          detail: isMovedToOpsAccount
+            ? "Moved to Operations Account"
+            : "Not moved to Operations Account (Optional based on request type)",
+          urgency: "neutral",
+          optional: true,
+        },
+        {
+          id: "generated-history",
+          title: "Generated Document History",
+          done: hasGeneratedDocs,
+          icon: History,
+          detail: hasGeneratedDocs
+            ? `${totalGeneratedDocs} document(s) generated in history`
+            : "No generated documents recorded yet",
+          urgency: "neutral",
+          optional: false,
+        },
       ];
 
     } else {
@@ -425,6 +500,28 @@ export function RequestHoverInsight({
           urgency: "neutral",
           optional: !isJobLinked,
         },
+        {
+          id: "operations-account",
+          title: "Moving to Operations Account",
+          done: isMovedToOpsAccount,
+          icon: Banknote,
+          detail: isMovedToOpsAccount
+            ? "Moved to Operations Account"
+            : "Not moved to Operations Account (Optional based on request type)",
+          urgency: "neutral",
+          optional: true,
+        },
+        {
+          id: "generated-history",
+          title: "Generated Document History",
+          done: hasGeneratedDocs,
+          icon: History,
+          detail: hasGeneratedDocs
+            ? `${totalGeneratedDocs} document(s) generated in history`
+            : "No generated documents recorded yet",
+          urgency: "neutral",
+          optional: false,
+        },
       ];
 
       if (!hasDocuments) {
@@ -464,7 +561,7 @@ export function RequestHoverInsight({
       completedCount,
       totalSteps: steps.length,
       alerts,
-      isFullyFulfilled: completedCount >= steps.length - (steps.some(s => s.optional) ? 1 : 0),
+      isFullyFulfilled: steps.filter(s => !s.optional).every(s => s.done),
     };
   }, [request, currency]);
 

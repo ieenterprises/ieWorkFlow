@@ -24,6 +24,7 @@ import {
   Share2,
   PackageCheck,
   FileSignature,
+  History,
 } from "lucide-react";
 import type { JobOrder } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -131,6 +132,10 @@ export function JobOrderHoverInsight({
     // 9. Payment Status
     const isPaid = jobOrder.paymentStatus === "Fully Paid";
     const isPartiallyPaid = jobOrder.paymentStatus === "Partially Paid";
+
+    // 10. Generated Document History
+    const totalGeneratedDocs = jobOrder.generatedHistory?.length || 0;
+    const hasGeneratedDocs = totalGeneratedDocs > 0;
 
     // Itemized Checklist
     const steps = [
@@ -247,6 +252,17 @@ export function JobOrderHoverInsight({
         urgency: "neutral",
         optional: false,
       },
+      {
+        id: "generated-history",
+        title: "Generated Document History",
+        done: hasGeneratedDocs,
+        icon: History,
+        detail: hasGeneratedDocs
+          ? `${totalGeneratedDocs} document(s) recorded in history`
+          : "No generated documents recorded yet",
+        urgency: "neutral",
+        optional: false,
+      },
     ];
 
     const completedCount = steps.filter(s => s.done).length;
@@ -292,7 +308,7 @@ export function JobOrderHoverInsight({
       completedCount,
       totalSteps: steps.length,
       alerts,
-      isFullyFulfilled: completedCount >= steps.length - 1, // partner waybill is optional
+      isFullyFulfilled: steps.filter(s => !s.optional).every(s => s.done),
     };
   }, [jobOrder]);
 
