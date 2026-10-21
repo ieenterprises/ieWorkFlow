@@ -1780,6 +1780,8 @@ export default function JobOrdersPage() {
               setCustomInvoiceNumber(selectedJobOrder.jobOrderNumber);
           } else if (type === 'Proforma Invoice') {
               setCustomInvoiceNumber(`PI-${selectedJobOrder.jobOrderNumber}`);
+          } else if (type === 'Quote') {
+              setCustomInvoiceNumber(`QUOTE-${selectedJobOrder.jobOrderNumber}`);
           } else {
               setCustomInvoiceNumber('');
           }
@@ -1793,7 +1795,7 @@ export default function JobOrdersPage() {
         if (!selectedJobOrder) return;
         setActiveHistoryRecord(record);
         setSessionHistoryId(record.id);
-        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
+        setCustomInvoiceNumber(record.documentNumber || (record.type === 'Proforma Invoice' ? `PI-${selectedJobOrder.jobOrderNumber}` : record.type === 'Quote' ? `QUOTE-${selectedJobOrder.jobOrderNumber}` : selectedJobOrder.jobOrderNumber));
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
@@ -1863,6 +1865,8 @@ export default function JobOrdersPage() {
             ? (customInvoiceNumber || latestJob.jobOrderNumber)
             : documentToPrint.type === 'Proforma Invoice'
             ? (customInvoiceNumber || `PI-${latestJob.jobOrderNumber}`)
+            : documentToPrint.type === 'Quote'
+            ? (customInvoiceNumber || `QUOTE-${latestJob.jobOrderNumber}`)
             : `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`;
 
         const sanitizedSnapshotItems: JobOrderItem[] = (documentToPrint.items || []).map(it => {
@@ -5864,9 +5868,9 @@ export default function JobOrdersPage() {
             </Dialog>
 
             <Dialog open={isPrintDialogOpen} onOpenChange={setIsPrintDialogOpen}>
-                <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 flex-wrap">
+                <DialogContent className="max-w-4xl h-[90vh] flex flex-col p-4 sm:p-6 overflow-hidden">
+                    <DialogHeader className="shrink-0 pb-1">
+                        <DialogTitle className="flex items-center gap-2 flex-wrap text-base">
                             <span>Print Preview: {documentToPrint?.type}</span>
                             {activeHistoryRecord && (
                                 <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-xs font-medium">
@@ -5874,299 +5878,303 @@ export default function JobOrdersPage() {
                                 </Badge>
                             )}
                         </DialogTitle>
-                        <DialogDescription>
+                        <DialogDescription className="text-xs">
                             {activeHistoryRecord
                                 ? `Viewing saved ${activeHistoryRecord.type} snapshot generated on ${format(new Date(activeHistoryRecord.date), "MMMM d, yyyy 'at' h:mm a")} (${activeHistoryRecord.items.length} of ${activeHistoryRecord.totalItemsInJob || (documentToPrint?.jobOrder?.items || []).length} items). You can re-download it as PDF or Excel.`
                                 : "Review the document before saving to Generated History, printing, or downloading."}
                         </DialogDescription>
                     </DialogHeader>
                     
-                    <div className="flex flex-col gap-4 py-2 border-b pb-4">
-                        {documentToPrint?.type !== 'Waybill' && (
-                            <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-muted/40">
-                                <div className="flex items-center gap-2">
-                                    <DollarSign className="h-4 w-4 text-primary" />
-                                    <Label htmlFor="print-currency-switcher" className="font-semibold text-xs whitespace-nowrap">
-                                        Document Currency:
-                                    </Label>
-                                </div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <Select 
-                                        value={selectedPrintCurrency || documentToPrint?.jobOrder?.currency || currency || 'NGN'} 
-                                        onValueChange={(val) => setSelectedPrintCurrency(val)}
-                                    >
-                                        <SelectTrigger id="print-currency-switcher" className="h-8 text-xs w-[220px] bg-background">
-                                            <SelectValue placeholder="Select display currency" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {SUPPORTED_CURRENCIES.map(c => (
-                                                <SelectItem key={c.code} value={c.code}>
-                                                    {c.code} ({c.symbol}) - {c.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    {printConversionRate !== 1 && (
-                                        <Badge variant="secondary" className="text-[11px] font-normal">
-                                            Exchange: 1 {documentToPrint?.jobOrder?.currency || currency} = {printConversionRate < 1 ? printConversionRate.toFixed(4) : printConversionRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {selectedPrintCurrency}
-                                        </Badge>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {documentToPrint?.type === 'Invoice' && (() => {
-                            const jobOrderPOs = getJobOrderPOs(documentToPrint?.jobOrder);
-                            if (jobOrderPOs.length === 0) return null;
-                            return (
-                                <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 border-blue-200">
+                    <div className="flex-1 min-h-0 flex flex-col gap-3">
+                        {/* Top 50%: Scrollable Configuration Options (Document Currency down through Select Items) */}
+                        <div className="h-1/2 min-h-0 overflow-y-auto pr-2 border rounded-md p-3.5 bg-muted/10 space-y-3.5">
+                            {documentToPrint?.type !== 'Waybill' && (
+                                <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-muted/40">
                                     <div className="flex items-center gap-2">
-                                        <Badge variant="outline" className="bg-blue-100 text-blue-900 border-blue-300 font-bold text-xs">
-                                            Client PO
-                                        </Badge>
-                                        <Label className="font-semibold text-xs whitespace-nowrap">
-                                            Select Client PO to Generate / Print:
+                                        <DollarSign className="h-4 w-4 text-primary" />
+                                        <Label htmlFor="print-currency-switcher" className="font-semibold text-xs whitespace-nowrap">
+                                            Document Currency:
                                         </Label>
                                     </div>
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                        {jobOrderPOs.map((po, idx) => {
-                                            const isSelected = selectedPoIndex === idx;
-                                            const suffix = po.suffix || String.fromCharCode(65 + idx);
-                                            return (
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <Select 
+                                            value={selectedPrintCurrency || documentToPrint?.jobOrder?.currency || currency || 'NGN'} 
+                                            onValueChange={(val) => setSelectedPrintCurrency(val)}
+                                        >
+                                            <SelectTrigger id="print-currency-switcher" className="h-8 text-xs w-[220px] bg-background">
+                                                <SelectValue placeholder="Select display currency" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {SUPPORTED_CURRENCIES.map(c => (
+                                                    <SelectItem key={c.code} value={c.code}>
+                                                        {c.code} ({c.symbol}) - {c.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        {printConversionRate !== 1 && (
+                                            <Badge variant="secondary" className="text-[11px] font-normal">
+                                                Exchange: 1 {documentToPrint?.jobOrder?.currency || currency} = {printConversionRate < 1 ? printConversionRate.toFixed(4) : printConversionRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {selectedPrintCurrency}
+                                            </Badge>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {documentToPrint?.type === 'Invoice' && (() => {
+                                const jobOrderPOs = getJobOrderPOs(documentToPrint?.jobOrder);
+                                if (jobOrderPOs.length === 0) return null;
+                                return (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 border-blue-200">
+                                        <div className="flex items-center gap-2">
+                                            <Badge variant="outline" className="bg-blue-100 text-blue-900 border-blue-300 font-bold text-xs">
+                                                Client PO
+                                            </Badge>
+                                            <Label className="font-semibold text-xs whitespace-nowrap">
+                                                Select Client PO to Generate / Print:
+                                            </Label>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            {jobOrderPOs.map((po, idx) => {
+                                                const isSelected = selectedPoIndex === idx;
+                                                const suffix = po.suffix || String.fromCharCode(65 + idx);
+                                                return (
+                                                    <Button
+                                                        key={po.id || idx}
+                                                        type="button"
+                                                        size="sm"
+                                                        variant={isSelected ? "default" : "outline"}
+                                                        className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-blue-700 hover:bg-blue-800 text-white font-bold' : ''}`}
+                                                        onClick={() => {
+                                                            setSelectedPoIndex(idx);
+                                                            setSelectedPoSuffix(suffix);
+                                                            setActivePoNumber(po.poNumber);
+                                                            const base = documentToPrint?.jobOrder.jobOrderNumber;
+                                                            if (base) {
+                                                                setCustomInvoiceNumber(`${base}-${suffix}`);
+                                                            }
+                                                        }}
+                                                    >
+                                                        PO {idx + 1} ({po.poNumber}): Suffix -{suffix}
+                                                    </Button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
+                            {documentToPrint?.type !== 'Waybill' && (
+                                <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
+                                    <div className="flex items-center gap-1.5">
+                                        <Percent className="h-4 w-4 text-amber-600" />
+                                        <Label htmlFor="split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
+                                            Split Rate & Total (%):
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <div className="flex items-center gap-1">
+                                            <Input
+                                                id="split-percentage-input"
+                                                type="number"
+                                                min={1}
+                                                max={100}
+                                                value={splitPercentage}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    setSplitPercentage(isNaN(val) ? 100 : val);
+                                                }}
+                                                className="h-8 text-xs w-20 bg-background font-bold text-center"
+                                            />
+                                            <span className="text-xs font-bold">%</span>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            {[100, 60, 50, 40].map((pct) => (
                                                 <Button
-                                                    key={po.id || idx}
+                                                    key={pct}
                                                     type="button"
                                                     size="sm"
-                                                    variant={isSelected ? "default" : "outline"}
-                                                    className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-blue-700 hover:bg-blue-800 text-white font-bold' : ''}`}
-                                                    onClick={() => {
-                                                        setSelectedPoIndex(idx);
-                                                        setSelectedPoSuffix(suffix);
-                                                        setActivePoNumber(po.poNumber);
-                                                        const base = documentToPrint?.jobOrder.jobOrderNumber;
-                                                        if (base) {
-                                                            setCustomInvoiceNumber(`${base}-${suffix}`);
-                                                        }
-                                                    }}
+                                                    variant={splitPercentage === pct ? "default" : "outline"}
+                                                    className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
+                                                    onClick={() => setSplitPercentage(pct)}
                                                 >
-                                                    PO {idx + 1} ({po.poNumber}): Suffix -{suffix}
+                                                    {pct}%
                                                 </Button>
+                                            ))}
+                                        </div>
+                                        {splitPercentage !== 100 && (
+                                            <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
+                                                Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
+                                            </Badge>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Quote') && (
+                                <div className="flex items-center gap-4">
+                                    <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold text-xs">
+                                        {documentToPrint?.type === 'Quote' ? 'Quote Number:' : documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice Number:'}
+                                    </Label>
+                                    <Input 
+                                        id="edit-invoice-number"
+                                        value={customInvoiceNumber}
+                                        onChange={(e) => setCustomInvoiceNumber(e.target.value)}
+                                        className="max-w-xs font-mono h-8 text-xs bg-background"
+                                    />
+                                </div>
+                            )}
+
+                            {documentToPrint?.type === 'Quote' && (
+                                <div className="flex items-center space-x-2">
+                                    <Switch 
+                                        id="hide-prices-toggle" 
+                                        checked={hidePricesInQuote} 
+                                        onCheckedChange={setHidePricesInQuote} 
+                                    />
+                                    <Label htmlFor="hide-prices-toggle" className="font-semibold text-xs">Hide Unit and Total Prices (Show only Quantity)</Label>
+                                </div>
+                            )}
+
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
+                                <div className="space-y-2">
+                                    <Label className="font-semibold text-xs">Select Tax(es) to apply:</Label>
+                                    <div className="flex flex-wrap gap-4">
+                                        {availablePrintTaxes.map(tax => {
+                                            const taxLabel = tax.name.includes(`${tax.rate}%`) ? tax.name : `${tax.name} (${tax.rate}%)`;
+                                            return (
+                                                <div key={tax.id} className="flex items-center space-x-2">
+                                                    <Checkbox 
+                                                        id={`tax-${tax.id}`}
+                                                        checked={selectedTaxIds.has(tax.id)}
+                                                        onCheckedChange={(checked) => handleTogglePrintTax(tax.id, Boolean(checked))}
+                                                    />
+                                                    <Label htmlFor={`tax-${tax.id}`} className="text-xs font-normal cursor-pointer">
+                                                        {taxLabel}
+                                                    </Label>
+                                                </div>
                                             );
                                         })}
                                     </div>
                                 </div>
-                            );
-                        })()}
+                            )}
 
-                        {documentToPrint?.type !== 'Waybill' && (
-                            <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
-                                <div className="flex items-center gap-1.5">
-                                    <Percent className="h-4 w-4 text-amber-600" />
-                                    <Label htmlFor="split-percentage-input" className="font-semibold text-xs whitespace-nowrap">
-                                        Split Rate & Total (%):
+                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
+                                <div className="space-y-2">
+                                    <Label className="font-semibold text-xs">
+                                        {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
                                     </Label>
-                                </div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <div className="flex items-center gap-1">
-                                        <Input
-                                            id="split-percentage-input"
-                                            type="number"
-                                            min={1}
-                                            max={100}
-                                            value={splitPercentage}
-                                            onChange={(e) => {
-                                                const val = parseFloat(e.target.value);
-                                                setSplitPercentage(isNaN(val) ? 100 : val);
-                                            }}
-                                            className="h-8 text-xs w-20 bg-background font-bold text-center"
-                                        />
-                                        <span className="text-xs font-bold">%</span>
-                                    </div>
-                                    <div className="flex items-center gap-1">
-                                        {[100, 60, 50, 40].map((pct) => (
-                                            <Button
-                                                key={pct}
-                                                type="button"
-                                                size="sm"
-                                                variant={splitPercentage === pct ? "default" : "outline"}
-                                                className={`h-7 px-2 text-[11px] ${splitPercentage === pct ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
-                                                onClick={() => setSplitPercentage(pct)}
-                                            >
-                                                {pct}%
-                                            </Button>
-                                        ))}
-                                    </div>
-                                    {splitPercentage !== 100 && (
-                                        <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300 text-[11px] font-medium">
-                                            Document will show RATE {splitPercentage}% & TOTAL {splitPercentage}%
-                                        </Badge>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && (
-                            <div className="flex items-center gap-4">
-                                <Label htmlFor="edit-invoice-number" className="whitespace-nowrap font-semibold">
-                                    {documentToPrint?.type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice Number:'}
-                                </Label>
-                                <Input 
-                                    id="edit-invoice-number"
-                                    value={customInvoiceNumber}
-                                    onChange={(e) => setCustomInvoiceNumber(e.target.value)}
-                                    className="max-w-xs font-mono"
-                                />
-                            </div>
-                        )}
-
-                        {documentToPrint?.type === 'Quote' && (
-                            <div className="flex items-center space-x-2">
-                                <Switch 
-                                    id="hide-prices-toggle" 
-                                    checked={hidePricesInQuote} 
-                                    onCheckedChange={setHidePricesInQuote} 
-                                />
-                                <Label htmlFor="hide-prices-toggle" className="font-semibold">Hide Unit and Total Prices (Show only Quantity)</Label>
-                            </div>
-                        )}
-
-                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
-                            <div className="space-y-2">
-                                <Label className="font-semibold">Select Tax(es) to apply:</Label>
-                                <div className="flex flex-wrap gap-4">
-                                    {availablePrintTaxes.map(tax => {
-                                        const taxLabel = tax.name.includes(`${tax.rate}%`) ? tax.name : `${tax.name} (${tax.rate}%)`;
-                                        return (
-                                            <div key={tax.id} className="flex items-center space-x-2">
+                                    <div className="flex flex-wrap gap-4">
+                                        {businessProfile.bankAccounts.map(acc => (
+                                            <div key={acc.id} className="flex items-center space-x-2">
                                                 <Checkbox 
-                                                    id={`tax-${tax.id}`}
-                                                    checked={selectedTaxIds.has(tax.id)}
-                                                    onCheckedChange={(checked) => handleTogglePrintTax(tax.id, Boolean(checked))}
+                                                    id={`bank-${acc.id}`}
+                                                    checked={selectedBankIds.has(acc.id)}
+                                                    onCheckedChange={(checked) => {
+                                                        const newSet = new Set(selectedBankIds);
+                                                        if (checked) newSet.add(acc.id);
+                                                        else newSet.delete(acc.id);
+                                                        setSelectedBankIds(newSet);
+                                                    }}
                                                 />
-                                                <Label htmlFor={`tax-${tax.id}`} className="text-sm font-normal cursor-pointer">
-                                                    {taxLabel}
+                                                <Label htmlFor={`bank-${acc.id}`} className="text-xs font-normal cursor-pointer">
+                                                    {acc.bankName} ({acc.accountNumber})
                                                 </Label>
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-
-                        {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
-                            <div className="space-y-2">
-                                <Label className="font-semibold">
-                                    {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
-                                </Label>
-                                <div className="flex flex-wrap gap-4">
-                                    {businessProfile.bankAccounts.map(acc => (
-                                        <div key={acc.id} className="flex items-center space-x-2">
-                                            <Checkbox 
-                                                id={`bank-${acc.id}`}
-                                                checked={selectedBankIds.has(acc.id)}
-                                                onCheckedChange={(checked) => {
-                                                    const newSet = new Set(selectedBankIds);
-                                                    if (checked) newSet.add(acc.id);
-                                                    else newSet.delete(acc.id);
-                                                    setSelectedBankIds(newSet);
-                                                }}
-                                            />
-                                            <Label htmlFor={`bank-${acc.id}`} className="text-sm font-normal cursor-pointer">
-                                                {acc.bankName} ({acc.accountNumber})
-                                            </Label>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {(documentToPrint?.jobOrder?.items || []).length > 0 && (
-                            <div className="space-y-2 border rounded-md p-3 bg-muted/20">
-                                <div className="flex items-center justify-between">
-                                    <Label className="font-semibold text-xs flex items-center gap-1.5">
-                                        <CheckSquare className="h-3.5 w-3.5 text-primary" />
-                                        Select Items to include in {documentToPrint?.type} ({selectedPrintItemIds.size}/{(documentToPrint?.jobOrder?.items || []).length} selected):
-                                    </Label>
-                                    <div className="flex items-center gap-2">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-6 px-2 text-[11px]"
-                                            onClick={handleSelectAllPrintItems}
-                                        >
-                                            Select All
-                                        </Button>
-                                        <span className="text-muted-foreground text-xs">•</span>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-6 px-2 text-[11px]"
-                                            onClick={handleDeselectAllPrintItems}
-                                        >
-                                            Deselect All
-                                        </Button>
+                                        ))}
                                     </div>
                                 </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
-                                    {(documentToPrint?.jobOrder?.items || []).map((item) => (
-                                        <div
-                                            key={item.id}
-                                            className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
-                                            onClick={() => handleTogglePrintItem(item.id)}
-                                        >
-                                            <Checkbox
-                                                id={`print-item-${item.id}`}
-                                                checked={selectedPrintItemIds.has(item.id)}
-                                                onCheckedChange={() => handleTogglePrintItem(item.id)}
-                                                onClick={(e) => e.stopPropagation()}
-                                            />
-                                            <label
-                                                htmlFor={`print-item-${item.id}`}
-                                                className="flex-1 truncate cursor-pointer text-xs"
-                                            >
-                                                <span className="font-medium">{item.description}</span>
-                                                <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
-                                            </label>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                            )}
 
-                    <div className="flex-1 min-h-0">
-                        <ScrollArea className="h-full bg-secondary rounded-md p-4">
-                            <div className="flex justify-center">
-                                {documentToPrint && (
-                                    <PrintableDocument 
-                                        ref={printRef} 
-                                        data={documentToPrint.jobOrder} 
-                                        type={documentToPrint.type} 
-                                        items={documentToPrint.items} 
-                                        customInvoiceNumber={customInvoiceNumber}
-                                        selectedBankAccounts={selectedBankAccounts}
-                                        selectedTaxes={selectedTaxesList}
-                                        hidePrices={hidePricesInQuote}
-                                        recipientName={documentToPrint.recipientName}
-                                        recipientAddress={documentToPrint.recipientAddress}
-                                        recipientType={documentToPrint.recipientType}
-                                        waybillRemark={documentToPrint.remark}
-                                        generatedDate={documentToPrint.generatedDate}
-                                        displayCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency}
-                                        conversionRate={printConversionRate}
-                                        originalCurrency={documentToPrint.jobOrder.currency || currency}
-                                        splitPercentage={splitPercentage}
-                                        selectedPoIndex={selectedPoIndex}
-                                        selectedPoSuffix={selectedPoSuffix}
-                                        activePoNumber={activePoNumber}
-                                    />
-                                )}
-                            </div>
-                        </ScrollArea>
+                            {(documentToPrint?.jobOrder?.items || []).length > 0 && (
+                                <div className="space-y-2 border rounded-md p-3 bg-muted/20">
+                                    <div className="flex items-center justify-between">
+                                        <Label className="font-semibold text-xs flex items-center gap-1.5">
+                                            <CheckSquare className="h-3.5 w-3.5 text-primary" />
+                                            Select Items to include in {documentToPrint?.type} ({selectedPrintItemIds.size}/{(documentToPrint?.jobOrder?.items || []).length} selected):
+                                        </Label>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-6 px-2 text-[11px]"
+                                                onClick={handleSelectAllPrintItems}
+                                            >
+                                                Select All
+                                            </Button>
+                                            <span className="text-muted-foreground text-xs">•</span>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-6 px-2 text-[11px]"
+                                                onClick={handleDeselectAllPrintItems}
+                                            >
+                                                Deselect All
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                                        {(documentToPrint?.jobOrder?.items || []).map((item) => (
+                                            <div
+                                                key={item.id}
+                                                className="flex items-center space-x-2 text-xs p-1.5 rounded border bg-background hover:bg-muted/50 cursor-pointer"
+                                                onClick={() => handleTogglePrintItem(item.id)}
+                                            >
+                                                <Checkbox
+                                                    id={`print-item-${item.id}`}
+                                                    checked={selectedPrintItemIds.has(item.id)}
+                                                    onCheckedChange={() => handleTogglePrintItem(item.id)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                />
+                                                <label
+                                                    htmlFor={`print-item-${item.id}`}
+                                                    className="flex-1 truncate cursor-pointer text-xs"
+                                                >
+                                                    <span className="font-medium">{item.description}</span>
+                                                    <span className="text-muted-foreground ml-1">(Qty: {item.quantity})</span>
+                                                </label>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Bottom 50%: Scrollable Document Preview */}
+                        <div className="h-1/2 min-h-0 rounded-md border overflow-hidden bg-secondary">
+                            <ScrollArea className="h-full p-4">
+                                <div className="flex justify-center">
+                                    {documentToPrint && (
+                                        <PrintableDocument 
+                                            ref={printRef} 
+                                            data={documentToPrint.jobOrder} 
+                                            type={documentToPrint.type} 
+                                            items={documentToPrint.items} 
+                                            customInvoiceNumber={customInvoiceNumber}
+                                            selectedBankAccounts={selectedBankAccounts}
+                                            selectedTaxes={selectedTaxesList}
+                                            hidePrices={hidePricesInQuote}
+                                            recipientName={documentToPrint.recipientName}
+                                            recipientAddress={documentToPrint.recipientAddress}
+                                            recipientType={documentToPrint.recipientType}
+                                            waybillRemark={documentToPrint.remark}
+                                            generatedDate={documentToPrint.generatedDate}
+                                            displayCurrency={selectedPrintCurrency || documentToPrint.jobOrder.currency || currency}
+                                            conversionRate={printConversionRate}
+                                            originalCurrency={documentToPrint.jobOrder.currency || currency}
+                                            splitPercentage={splitPercentage}
+                                            selectedPoIndex={selectedPoIndex}
+                                            selectedPoSuffix={selectedPoSuffix}
+                                            activePoNumber={activePoNumber}
+                                        />
+                                    )}
+                                </div>
+                            </ScrollArea>
+                        </div>
                     </div>
-                    <DialogFooter className="flex-col sm:flex-row gap-2">
+                    <DialogFooter className="shrink-0 pt-2 flex-col sm:flex-row gap-2">
                         <div className="flex flex-wrap gap-2">
                             <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
                             <Button
