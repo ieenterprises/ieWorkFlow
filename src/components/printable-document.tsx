@@ -497,7 +497,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
 
     return (
-      <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col relative overflow-hidden">
+      <div ref={ref} className="bg-white text-black px-7 py-5 font-sans w-[210mm] min-h-[297mm] flex flex-col relative overflow-hidden box-border">
         {/* Invoice Payment Status Watermark */}
         {type === 'Invoice' && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden" aria-hidden="true">
@@ -515,7 +515,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
         )}
 
-        <header className="flex justify-between items-start pb-4 border-b relative z-10">
+        <header className="flex justify-between items-start pb-3 border-b relative z-10">
           <div className="flex items-center gap-4">
             {businessProfile?.logoUrl && (
                 <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
@@ -624,10 +624,10 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
         )}
 
-        <section className="my-6 grid grid-cols-2 gap-8 text-sm relative z-10">
+        <section className="my-3 grid grid-cols-2 gap-6 text-xs relative z-10">
             <div>
-                <div className="flex items-center gap-2 mb-2">
-                    <h3 className="font-semibold text-base text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
+                <div className="flex items-center gap-2 mb-1.5">
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-gray-500">{type === 'Waybill' ? 'DELIVER TO:' : 'BILLED TO:'}</h3>
                     {type === 'Waybill' && (
                         effectiveRecipientType === 'Partner' ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-400">
@@ -686,51 +686,51 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         </section>
 
         {(waybillRemark || jobOrder.generalRemark) && (
-          <section className="my-4 text-sm space-y-2">
+          <section className="my-2 text-xs space-y-1.5">
               {type === 'Waybill' && waybillRemark && (
                 <div>
-                  <h3 className="font-semibold mb-1 text-base">Movement / Delivery Remark:</h3>
-                  <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{waybillRemark}</p>
+                  <h3 className="font-bold mb-1 text-xs uppercase tracking-wider text-gray-500">Movement / Delivery Remark:</h3>
+                  <p className="text-gray-700 p-2 border rounded bg-gray-50/70 whitespace-pre-line">{waybillRemark}</p>
                 </div>
               )}
               {jobOrder.generalRemark && (
                 <div>
-                  <h3 className="font-semibold mb-1 text-base">Remarks:</h3>
-                  <p className="text-gray-700 p-3 border rounded-md bg-gray-50 whitespace-pre-line">{jobOrder.generalRemark}</p>
+                  <h3 className="font-bold mb-1 text-xs uppercase tracking-wider text-gray-500">Remarks:</h3>
+                  <p className="text-gray-700 p-2 border rounded bg-gray-50/70 whitespace-pre-line">{jobOrder.generalRemark}</p>
                 </div>
               )}
           </section>
         )}
 
         {isSplit && (
-            <div className="my-3 p-2.5 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
+            <div className="my-2 p-2 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
                 <span className="font-bold flex items-center gap-1.5">
                     <span className="inline-block w-2 h-2 rounded-full bg-amber-600"></span>
                     Split Valuation Notice: Generated at {splitPercentage}% of original order rate.
                 </span>
-                <span className="font-medium text-amber-900">
+                <span className="font-medium text-amber-900 font-mono">
                     (Original 100% Net Total: {currencySymbol}{formatNumber(conv(finalGrandTotal / splitFactor))})
                 </span>
             </div>
         )}
 
-        <section className="my-6 flex-1">
-          <Table className="border border-black border-collapse">
+        <section className="my-2.5 flex-1">
+          <Table className="border border-black border-collapse text-xs">
             <TableHeader>
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
-                <TableHead className="border-r border-black text-black">{type === 'Waybill' ? 'Equipment / Item Description' : (isRental ? 'Equipment Description' : 'Item / Service Description')}</TableHead>
-                <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                {isRental && <TableHead className="text-center w-20 border-r border-black text-black">Days</TableHead>}
+                <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
+                <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">{type === 'Waybill' ? 'Equipment / Item Description' : (isRental ? 'Equipment Description' : 'Item / Service Description')}</TableHead>
+                <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Quantity</TableHead>
+                {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Days</TableHead>}
                 {type !== 'Waybill' && !effectiveHidePrices && (
-                  <TableHead className="text-right w-36 border-r border-black text-black">
+                  <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                     {isSplit 
                       ? `RATE ${splitPercentage}% (${activeCurrency})` 
                       : (isRental ? 'Rate / Day' : 'Unit Price')}
                   </TableHead>
                 )}
                 {type !== 'Waybill' && !effectiveHidePrices && (
-                  <TableHead className="text-right w-36 border-r border-black text-black">
+                  <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                     {isSplit 
                       ? `TOTAL ${splitPercentage}% (${activeCurrency})` 
                       : 'Total Price'}
@@ -749,15 +749,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
                 return (
                   <TableRow key={index} className="border-b border-black">
-                    <TableCell className="border-r border-black">{index + 1}</TableCell>
-                    <TableCell className="border-r border-black">
+                    <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
+                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">
                       <p className="font-medium">{item.description}</p>
-                      {item.remark && item.remark !== 'Pending' && <p className="text-xs text-gray-500 italic pl-2">- {item.remark}</p>}
+                      {item.remark && item.remark !== 'Pending' && <p className="text-[11px] text-gray-500 italic pl-2">- {item.remark}</p>}
                     </TableCell>
-                    <TableCell className="text-center border-r border-black">{item.quantity}</TableCell>
-                    {isRental && <TableCell className="text-center border-r border-black font-semibold">{itemDays > 0 ? itemDays : '—'}</TableCell>}
-                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(scaledPrice))}</TableCell>}
-                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
+                    <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                    {isRental && <TableCell className="text-center border-r border-black font-semibold py-1.5 px-2 text-xs">{itemDays > 0 ? itemDays : '—'}</TableCell>}
+                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(scaledPrice))}</TableCell>}
+                    {type !== 'Waybill' && !effectiveHidePrices && <TableCell className="text-right border-r border-black font-semibold py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
                   </TableRow>
                 );
               })}
@@ -770,14 +770,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           </Table>
 
           {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && type !== 'Waybill' && !effectiveHidePrices && (
-            <div className="mt-4">
-              <h4 className="font-semibold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
-              <Table className="border border-black border-collapse">
+            <div className="mt-2.5">
+              <h4 className="font-bold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
+              <Table className="border border-black border-collapse text-xs">
                 <TableHeader>
                   <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                    <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
-                    <TableHead className="border-r border-black text-black">Charge Description</TableHead>
-                    <TableHead className="text-right w-36 border-r border-black text-black">
+                    <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
+                    <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Charge Description</TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `Amount ${splitPercentage}%` : 'Amount'}
                     </TableHead>
                   </TableRow>
@@ -785,9 +785,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 <TableBody>
                   {jobOrder.rentalCharges!.map((ch, idx) => (
                     <TableRow key={ch.id || idx} className="border-b border-black">
-                      <TableCell className="border-r border-black">{idx + 1}</TableCell>
-                      <TableCell className="border-r border-black font-medium">{ch.name}</TableCell>
-                      <TableCell className="text-right border-r border-black">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</TableCell>
+                      <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{idx + 1}</TableCell>
+                      <TableCell className="border-r border-black py-1.5 px-2 font-medium text-xs">{ch.name}</TableCell>
+                      <TableCell className="text-right border-r border-black py-1.5 px-2 font-mono text-xs">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -796,49 +796,49 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
           )}
 
           {type !== 'Waybill' && !effectiveHidePrices && (
-            <div className="flex justify-end mt-6">
-                <div className="w-1/2 space-y-3 text-sm">
+            <div className="flex justify-end mt-2.5">
+                <div className="w-1/2 space-y-1.5 text-xs">
                     {isRental && (
-                      <div className="space-y-1 pb-1 border-b text-xs">
+                      <div className="space-y-0.5 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-600">
                           <span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'} {isSplit ? `(${splitPercentage}%)` : ''}:</span>
-                          <span className="font-semibold">{currencySymbol}{formatNumber(conv(equipmentRentalSubtotal))}</span>
+                          <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(equipmentRentalSubtotal))}</span>
                         </div>
                         {(jobOrder.rentalCharges || []).map((ch, idx) => (
                           <div key={ch.id || idx} className="flex justify-between text-gray-600">
                             <span>• {ch.name || 'Other Charge'} {isSplit ? `(${splitPercentage}%)` : ''}:</span>
-                            <span className="font-semibold">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</span>
+                            <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv((ch.amount || 0) * splitFactor))}</span>
                           </div>
                         ))}
                       </div>
                     )}
                     {/* Gross Total and Discount */}
-                    <div className="space-y-1 pb-1 border-b text-xs">
+                    <div className="space-y-0.5 pb-1 border-b text-xs">
                         <div className="flex justify-between text-gray-700">
                           <span>Gross Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
-                          <span className="font-semibold">{currencySymbol}{formatNumber(conv(subtotalBeforeDiscount))}</span>
+                          <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(subtotalBeforeDiscount))}</span>
                         </div>
                         {discountAmount > 0 && (
                           <div className="flex justify-between text-emerald-700 font-medium">
                             <span>Less: Discount {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
-                            <span>-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
+                            <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                           </div>
                         )}
                         {(discountAmount > 0 && taxCalcs.length > 0) && (
                           <div className="flex justify-between text-gray-600 pt-0.5">
                             <span>Subtotal (Excl. Tax):</span>
-                            <span className="font-semibold">{currencySymbol}{formatNumber(conv(totalCost))}</span>
+                            <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(totalCost))}</span>
                           </div>
                         )}
                     </div>
 
                     {/* Taxes (e.g. VAT) */}
                     {taxCalcs.length > 0 && (
-                        <div className="space-y-1 pb-1 border-b text-xs">
+                        <div className="space-y-0.5 pb-1 border-b text-xs">
                             {taxCalcs.map(tax => (
                                  <div key={tax.id} className="flex justify-between text-gray-600">
                                      <span>Add: {formatTaxDisplayName(tax)}</span>
-                                     <span className="font-semibold">{currencySymbol}{formatNumber(conv(tax.calculatedAmount))}</span>
+                                     <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(tax.calculatedAmount))}</span>
                                  </div>
                             ))}
                         </div>
@@ -851,26 +851,26 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         backgroundColor: type === 'Quote' ? quoteTotalBg : (type === 'Proforma Invoice' ? '#e0f2fe' : invoiceTotalBg) 
                       }}
                     >
-                        <span className="font-bold text-sm">Net Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
-                        <span className="font-bold text-sm">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
+                        <span className="font-bold text-xs uppercase tracking-wide">Net Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
+                        <span className="font-bold font-mono text-sm">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
                     </div>
                     {type === 'Invoice' && (
                         <>
-                            <Separator />
+                            <Separator className="my-1" />
                             {(jobOrder.payments || []).map(p => (
-                                <div key={p.id} className="flex justify-between text-gray-600">
+                                <div key={p.id} className="flex justify-between text-gray-600 text-xs">
                                     <span>Payment ({format(new Date(p.date), 'MMM d, yyyy')}) - {p.method}</span>
-                                    <span>({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
+                                    <span className="font-mono">({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
                                 </div>
                             ))}
-                            <div className="flex justify-between font-semibold">
-                                <span >Total Paid{isSplit ? ` (${splitPercentage}%):` : ':'}</span>
-                                <span className="font-semibold">{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
+                            <div className="flex justify-between font-semibold text-xs">
+                                <span>Total Paid{isSplit ? ` (${splitPercentage}%):` : ':'}</span>
+                                <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
                             </div>
-                            <Separator />
-                            <div className="flex justify-between font-bold text-lg">
+                            <Separator className="my-1" />
+                            <div className="flex justify-between font-bold text-sm">
                                 <span>Balance Due:</span>
-                                <span>{currencySymbol}{formatNumber(conv(balanceDue))}</span>
+                                <span className="font-mono text-base">{currencySymbol}{formatNumber(conv(balanceDue))}</span>
                             </div>
                         </>
                     )}
@@ -879,27 +879,27 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
            )}
 
            {type !== 'Waybill' && !effectiveHidePrices && (
-               <div className="mt-4 text-sm italic">
-                   <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(finalGrandTotal), activeCurrency)}</p>
+               <div className="mt-1.5 text-xs italic">
+                   <p><span className="font-bold not-italic">Amount in words:</span> {numberToWords(conv(finalGrandTotal), activeCurrency)}</p>
                </div>
            )}
 
            {isConverted && type !== 'Waybill' && (
-               <div className="mt-2 text-xs text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-2">
+               <div className="mt-1.5 text-[11px] text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-1.5">
                    <span className="font-semibold not-italic">Currency Exchange Note: </span>
                    Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Net Total: {getCurrencySymbol(origCurrency)}{formatNumber(finalGrandTotal)})
                </div>
            )}
 
            {(type === 'Invoice' || type === 'Proforma Invoice') && selectedBankAccounts && selectedBankAccounts.length > 0 && (
-               <section className="my-8 text-sm">
-                   <h3 className="font-semibold mb-2 text-base text-gray-500">{type === 'Proforma Invoice' ? 'PAYMENT / BANK TRANSFER DETAILS:' : 'PAYMENT INFORMATION:'}</h3>
-                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+               <section className="my-3 text-xs">
+                   <h3 className="font-bold mb-1.5 text-xs uppercase tracking-wider text-gray-500">{type === 'Proforma Invoice' ? 'PAYMENT / BANK TRANSFER DETAILS:' : 'PAYMENT INFORMATION:'}</h3>
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                        {selectedBankAccounts.map(acc => (
-                           <div key={acc.id} className="p-3 border rounded-md bg-gray-50 space-y-1">
-                               <p><span className="font-bold">Bank:</span> {acc.bankName}</p>
-                               <p><span className="font-bold">Account Name:</span> {acc.accountName}</p>
-                               <p><span className="font-bold">Account Number:</span> {acc.accountNumber}</p>
+                           <div key={acc.id} className="p-2 border rounded bg-gray-50 space-y-0.5">
+                               <p><span className="font-semibold">Bank:</span> {acc.bankName}</p>
+                               <p><span className="font-semibold">Account Name:</span> {acc.accountName}</p>
+                               <p><span className="font-semibold">Account Number:</span> <span className="font-mono">{acc.accountNumber}</span></p>
                            </div>
                        ))}
                    </div>
@@ -907,25 +907,25 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
            )}
 
            {type === 'Proforma Invoice' && (
-               <div className="mt-4 p-3 rounded-md bg-sky-50 border border-sky-200 text-xs text-sky-900">
+               <div className="mt-2 p-2 rounded bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
                    <p><span className="font-semibold">Notice:</span> This is a Proforma Invoice issued for preview, internal approvals, advance payment, or bank transfer purposes. It is not a commercial tax invoice or legal demand for payment.</p>
                </div>
            )}
 
         </section>
 
-        <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
-            <div className="grid grid-cols-2 gap-16">
+        <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
+            <div className="grid grid-cols-2 gap-12">
                 <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p>Authorized Signature</p>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="text-[11px]">Authorized Signature</p>
                 </div>
                  <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p>Customer Signature</p>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="text-[11px]">Customer Signature</p>
                 </div>
             </div>
-          <p className="text-center">Thank you for your business!</p>
+          <p className="text-center text-[11px]">Thank you for your business!</p>
         </footer>
       </div>
     );

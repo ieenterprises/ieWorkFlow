@@ -126,143 +126,143 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const showCreatedBy = creator && creator.id !== requester?.id;
 
     return (
-      <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm] flex flex-col">
-        <header className="flex justify-between items-start pb-4 border-b">
-          <div className="flex items-center gap-4">
+      <div ref={ref} className="bg-white text-black px-7 py-5 font-sans w-[210mm] min-h-[297mm] flex flex-col box-border">
+        <header className="flex justify-between items-start pb-3 border-b">
+          <div className="flex items-center gap-3">
             {businessProfile?.logoUrl && (
-                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                <div className="relative h-14 w-auto shrink-0 flex items-center justify-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                         src={businessProfile.logoUrl}
                         alt={`${businessProfile.name || 'Company'} Logo`}
-                        className="max-h-16 max-w-[140px] object-contain shrink-0"
+                        className="max-h-14 max-w-[130px] object-contain shrink-0"
                         crossOrigin="anonymous"
                         referrerPolicy="no-referrer"
                     />
                 </div>
             )}
             <div>
-              <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
-              {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
-                <div className="text-xs space-y-px mt-1">
+              <h1 className="text-xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
+              {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
+                <div className="text-[11px] space-y-0.5 mt-0.5 text-gray-600">
                     {businessProfile?.address && <p>{businessProfile.address}</p>}
-                    <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
-                    <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
-                    {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
+                    <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
+                    <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+                    {businessProfile?.phone && <p><span className="font-semibold text-gray-700">Phone:</span> {businessProfile.phone}</p>}
                 </div>
             </div>
           </div>
           <div className="text-right">
-            <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-sm">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
-            <p className="text-sm">Date: {format(new Date(data.date), "PPP")}</p>
+            <h2 className="text-2xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+            <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
+            <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
             <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
           </div>
         </header>
 
-        <section className="my-6 grid grid-cols-2 gap-8 text-sm">
+        <section className="my-3 grid grid-cols-2 gap-6 text-xs">
             <div>
-                <h3 className="font-semibold mb-2 text-base text-gray-500">Details:</h3>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Details:</h3>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                     <span className="font-medium text-gray-600">Request For:</span>
-                    <span>{requester?.name || 'N/A'}</span>
+                    <span className="text-gray-900 font-medium">{requester?.name || 'N/A'}</span>
                     
                     {showCreatedBy && (
                         <>
                             <span className="font-medium text-gray-600">Created By:</span>
-                            <span>{creator?.name || 'N/A'}</span>
+                            <span className="text-gray-900">{creator?.name || 'N/A'}</span>
                         </>
                     )}
 
                     <span className="font-medium text-gray-600">Assigned To:</span>
-                    <span className="whitespace-pre-wrap">{fullAssigneeName || 'Unassigned'}</span>
+                    <span className="whitespace-pre-wrap text-gray-900">{fullAssigneeName || 'Unassigned'}</span>
                      <span className="font-medium text-gray-600">Status:</span>
-                    <span>{data.status}</span>
+                    <span className="text-gray-900 font-semibold">{data.status}</span>
                     {type === 'Requisition' && !isFromStock && data.vendorName && data.vendorName !== '—' && (
                         <>
                             <span className="font-medium text-gray-600">Vendor:</span>
                             <div className="flex flex-col">
-                                <span>{data.vendorName}</span>
-                                {data.vendorAddress && <span className="text-xs text-gray-500">{data.vendorAddress}</span>}
+                                <span className="text-gray-900 font-medium">{data.vendorName}</span>
+                                {data.vendorAddress && <span className="text-[11px] text-gray-500">{data.vendorAddress}</span>}
                             </div>
                         </>
                     )}
                 </div>
             </div>
              <div>
-                <h3 className="font-semibold mb-2 text-base text-gray-500">Request & Job Association:</h3>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Request & Job Association:</h3>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
                     <span className="font-medium text-gray-600">Request Type:</span>
                     <span className="font-semibold text-gray-800">{reqAssocLabel}</span>
                     <span className="font-medium text-gray-600">Job Order:</span>
-                    <span>{jobOrder ? `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName}` : 'None (No Job Linked)'}</span>
+                    <span className="text-gray-900">{jobOrder ? `#${jobOrder.jobOrderNumber} - ${jobOrder.customerName}` : 'None (No Job Linked)'}</span>
                 </div>
             </div>
         </section>
 
         {data.description && (
-            <section className="my-4 text-sm">
-                <h3 className="font-semibold mb-2 text-base text-gray-500">Description:</h3>
-                <p className="text-gray-700 p-3 border rounded-md bg-gray-50">{data.description}</p>
+            <section className="my-2 text-xs">
+                <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Description:</h3>
+                <p className="text-gray-700 p-2 border rounded bg-gray-50/70">{data.description}</p>
             </section>
         )}
 
         {isSplit && !isFromStock && (
-            <div className="my-3 p-2.5 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
+            <div className="my-2 p-2 rounded bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center justify-between print:border-amber-400">
                 <span className="font-bold flex items-center gap-1.5">
                     <span className="inline-block w-2 h-2 rounded-full bg-amber-600"></span>
                     Split Valuation Notice: Generated at {splitPercentage}% of original requisition amount.
                 </span>
-                <span className="font-medium text-amber-900">
+                <span className="font-medium text-amber-900 font-mono">
                     (Original 100% Total Cost: {currencySymbol}{formatNumber(conv(data.totalCost))})
                 </span>
             </div>
         )}
 
-        <section className="my-6 flex-1">
-          <Table className="border border-black border-collapse">
+        <section className="my-2.5 flex-1">
+          <Table className="border border-black border-collapse text-xs">
             <TableHeader>
               <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                <TableHead className="w-12 border-r border-black text-black">S/N</TableHead>
-                <TableHead className="border-r border-black text-black">Item Description</TableHead>
+                <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
+                <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Item Description</TableHead>
                 {!canViewFinancials ? (
                   <>
-                    <TableHead className="text-center w-24 border-r border-black text-black">
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isForStock || isFromStock ? "Qty Requested" : "Quantity"}
                     </TableHead>
                     {isForStock && (
-                      <TableHead className="text-center w-24 border-r border-black text-black">Qty Stocked In</TableHead>
+                      <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Stocked In</TableHead>
                     )}
                     {isFromStock && (
-                      <TableHead className="text-center w-24 border-r border-black text-black">Qty Issued</TableHead>
+                      <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Issued</TableHead>
                     )}
-                    <TableHead className="text-center w-28 border-r border-black text-black">Status</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Status</TableHead>
                   </>
                 ) : isForStock ? (
                   <>
-                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Requested</TableHead>
-                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Stocked In</TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Requested</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Stocked In</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
                     </TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">
+                    <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `TOTAL ${splitPercentage}% (${activeCurrency})` : 'Total Price'}
                     </TableHead>
                   </>
                 ) : isFromStock ? (
                   <>
-                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Requested</TableHead>
-                    <TableHead className="text-center w-24 border-r border-black text-black">Qty Issued</TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">Issue Mode</TableHead>
-                    <TableHead className="text-right w-28 border-r border-black text-black">Cost</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Requested</TableHead>
+                    <TableHead className="text-center w-24 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty Issued</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Issue Mode</TableHead>
+                    <TableHead className="text-right w-28 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Cost</TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead className="text-center w-20 border-r border-black text-black">Quantity</TableHead>
-                    <TableHead className="text-right w-32 border-r border-black text-black">
+                    <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Quantity</TableHead>
+                    <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `RATE ${splitPercentage}% (${activeCurrency})` : 'Unit Price'}
                     </TableHead>
-                    <TableHead className="text-right w-32 border-r border-black text-black">
+                    <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">
                       {isSplit ? `TOTAL ${splitPercentage}% (${activeCurrency})` : 'Total Price'}
                     </TableHead>
                   </>
@@ -280,22 +280,22 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
                 return (
                   <TableRow key={item.id} className="border-b border-black">
-                    <TableCell className="border-r border-black">{index + 1}</TableCell>
-                    <TableCell className="border-r border-black font-medium">{item.name}</TableCell>
+                    <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
+                    <TableCell className="border-r border-black py-1.5 px-2 font-medium text-xs">{item.name}</TableCell>
                     {!canViewFinancials ? (
                       <>
-                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
+                        <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
                         {isForStock && (
-                          <TableCell className="text-center border-r border-black font-semibold text-emerald-800">
+                          <TableCell className="text-center border-r border-black font-semibold text-emerald-800 py-1.5 px-2 text-xs">
                             {isStockedIn ? qtyStockedIn : "0 (Pending)"}
                           </TableCell>
                         )}
                         {isFromStock && (
-                          <TableCell className="text-center border-r border-black font-semibold text-blue-800">
+                          <TableCell className="text-center border-r border-black font-semibold text-blue-800 py-1.5 px-2 text-xs">
                             {isIssued ? qtyIssued : "0 (Pending)"}
                           </TableCell>
                         )}
-                        <TableCell className="text-center border-r border-black font-medium">
+                        <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">
                           {isFromStock ? (
                             <div className="flex items-center justify-center gap-1 flex-wrap">
                               <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-900 border border-blue-300">
@@ -314,24 +314,24 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                       </>
                     ) : isForStock ? (
                       <>
-                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
-                        <TableCell className="text-center border-r border-black font-semibold text-emerald-800">
+                        <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                        <TableCell className="text-center border-r border-black font-semibold text-emerald-800 py-1.5 px-2 text-xs">
                           {isStockedIn ? qtyStockedIn : "0 (Pending)"}
                         </TableCell>
-                        <TableCell className="text-right border-r border-black">
+                        <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
-                        <TableCell className="text-right border-r border-black font-semibold">
+                        <TableCell className="text-right border-r border-black font-semibold py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(lineTotal))}
                         </TableCell>
                       </>
                     ) : isFromStock ? (
                       <>
-                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
-                        <TableCell className="text-center border-r border-black font-semibold text-blue-800">
+                        <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                        <TableCell className="text-center border-r border-black font-semibold text-blue-800 py-1.5 px-2 text-xs">
                           {isIssued ? qtyIssued : "0 (Pending)"}
                         </TableCell>
-                        <TableCell className="text-center border-r border-black">
+                        <TableCell className="text-center border-r border-black py-1.5 px-2 text-xs">
                           <div className="flex items-center justify-center gap-1 flex-wrap">
                             <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-900 border border-blue-300">
                               Utilized
@@ -343,15 +343,15 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="text-right border-r border-black">No Cost</TableCell>
+                        <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">No Cost</TableCell>
                       </>
                     ) : (
                       <>
-                        <TableCell className="text-center border-r border-black font-medium">{item.quantity}</TableCell>
-                        <TableCell className="text-right border-r border-black">
+                        <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
+                        <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(scaledPrice))}
                         </TableCell>
-                        <TableCell className="text-right border-r border-black font-semibold">
+                        <TableCell className="text-right border-r border-black font-semibold py-1.5 px-2 text-xs font-mono">
                           {currencySymbol}{formatNumber(conv(lineTotal))}
                         </TableCell>
                       </>
@@ -364,67 +364,67 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
           {canViewFinancials ? (
             <>
-              <div className="flex justify-end mt-6">
-                <div className="w-1/2 space-y-3 text-sm">
+              <div className="flex justify-end mt-2.5">
+                <div className="w-1/2 space-y-1.5 text-xs">
                     {discountAmount > 0 && !isFromStock && (
-                      <div className="space-y-1 pb-1 border-b text-xs">
+                      <div className="space-y-0.5 pb-1 border-b text-[11px]">
                         <div className="flex justify-between text-gray-700">
                           <span>Subtotal {isSplit ? `(${splitPercentage}%):` : ':'}</span>
-                          <span className="font-semibold">{currencySymbol}{formatNumber(conv(requestSubtotal))}</span>
+                          <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(requestSubtotal))}</span>
                         </div>
                         <div className="flex justify-between text-emerald-700 font-medium">
                           <span>Discount Received {data.discountPercentage ? `(${data.discountPercentage}%)` : ''}:</span>
-                          <span>-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
+                          <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                         </div>
                       </div>
                     )}
-                    <div className="flex justify-between p-1 rounded" style={{ backgroundColor: totalBg }}>
+                    <div className="flex justify-between p-1.5 rounded" style={{ backgroundColor: totalBg }}>
                         <span className="font-bold">{discountAmount > 0 ? `Net Total Cost ${isSplit ? `(${splitPercentage}%):` : ':'}` : `Total Cost ${isSplit ? `(${splitPercentage}%):` : ':'}`}</span>
-                        <span className="font-bold">
+                        <span className="font-bold font-mono">
                           {isFromStock ? 'From Stock (No Cost)' : `${currencySymbol}${formatNumber(conv(scaledTotalCost))}`}
                         </span>
                     </div>
-                    {!isFromStock && (data.payments || []).length > 0 && <Separator />}
+                    {!isFromStock && (data.payments || []).length > 0 && <Separator className="my-1" />}
                     {!isFromStock && (data.payments || []).map(p => (
-                        <div key={p.id} className="flex justify-between text-gray-600">
+                        <div key={p.id} className="flex justify-between text-gray-600 text-xs">
                             <span>Payment on {format(new Date(p.date), 'MMM d, yyyy')}</span>
-                            <span>({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
+                            <span className="font-mono">({currencySymbol}{formatNumber(conv(p.amount * (isSplit ? splitFactor : 1)))})</span>
                         </div>
                     ))}
                     {!isFromStock && (data.payments || []).length > 0 && (
                       <>
-                        <div className="flex justify-between font-semibold">
+                        <div className="flex justify-between font-semibold text-xs">
                             <span>Total Paid {isSplit ? `(${splitPercentage}%):` : ':'}</span>
-                            <span>{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
+                            <span className="font-mono">{currencySymbol}{formatNumber(conv(effectiveTotalPaid))}</span>
                         </div>
-                        <Separator />
+                        <Separator className="my-1" />
                       </>
                     )}
                     {!isFromStock && (
-                      <div className="flex justify-between font-bold text-lg">
+                      <div className="flex justify-between font-bold text-sm">
                           <span>Balance Due:</span>
-                          <span>{currencySymbol}{formatNumber(conv(balanceDue))}</span>
+                          <span className="font-mono text-base">{currencySymbol}{formatNumber(conv(balanceDue))}</span>
                       </div>
                     )}
                 </div>
               </div>
               
               {!isFromStock && (
-                <div className="mt-4 text-sm italic">
-                    <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(scaledTotalCost), activeCurrency)}</p>
+                <div className="mt-1.5 text-xs italic">
+                    <p><span className="font-bold not-italic">Amount in words:</span> {numberToWords(conv(scaledTotalCost), activeCurrency)}</p>
                 </div>
               )}
 
               {isConverted && !isFromStock && (
-                <div className="mt-2 text-xs text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-2">
+                <div className="mt-1.5 text-[11px] text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-1.5">
                     <span className="font-semibold not-italic">Currency Exchange Note: </span>
                     Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Total: {getCurrencySymbol(origCurrency)}{formatNumber(data.totalCost)})
                 </div>
               )}
             </>
           ) : (
-            <div className="flex justify-end mt-6">
-              <div className="w-1/2 p-2 rounded border bg-gray-50 text-right text-sm">
+            <div className="flex justify-end mt-2.5">
+              <div className="w-1/2 p-1.5 rounded border bg-gray-50 text-right text-xs">
                 <span className="font-bold">Total Items: </span>
                 <span className="font-bold">{data.items.reduce((acc, it) => acc + it.quantity, 0)} units</span>
               </div>
@@ -432,30 +432,30 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
           )}
         </section>
 
-        <footer className="mt-auto pt-8 text-xs text-gray-500 space-y-8">
-            <div className="grid grid-cols-3 gap-8">
+        <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
+            <div className="grid grid-cols-3 gap-6">
                  <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{requester?.name || creator?.name || '____________________'}</p>
-                    <p>Requested By</p>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="font-semibold text-xs text-black">{requester?.name || creator?.name || '____________________'}</p>
+                    <p className="text-[11px]">Requested By</p>
                     {showCreatedBy && (
                         <p className="text-[10px] text-gray-500 mt-0.5">(Entered by {creator?.name})</p>
                     )}
                 </div>
                 
                 <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{approvedByName !== 'N/A' ? approvedByName : '____________________'}</p>
-                    <p>Approved By</p>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="font-semibold text-xs text-black">{approvedByName !== 'N/A' ? approvedByName : '____________________'}</p>
+                    <p className="text-[11px]">Approved By</p>
                 </div>
 
                  <div className="text-center">
-                    <Separator className="bg-black h-[1px] mb-2"/>
-                    <p className="font-semibold text-sm text-black">{receivedByName || '____________________'}</p>
-                    <p>Received By</p>
+                    <Separator className="bg-black h-[1px] mb-1.5"/>
+                    <p className="font-semibold text-xs text-black">{receivedByName || '____________________'}</p>
+                    <p className="text-[11px]">Received By</p>
                 </div>
             </div>
-          <p className="text-center">Thank you for your business!</p>
+          <p className="text-center text-[11px]">Thank you for your business!</p>
         </footer>
       </div>
     );
