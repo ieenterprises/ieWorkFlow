@@ -28,7 +28,7 @@ import { FileManagerPickerModal, SelectedFileReference } from "@/components/file
 import { AddMultipleInventoryItemsDialog } from "@/components/add-multiple-inventory-items-dialog";
 import { StockInAndIssueDialog } from "@/components/stock-in-and-issue-dialog";
 import { MonthlyStockUsageAuditModal } from "@/components/monthly-stock-usage-audit-modal";
-import { InventoryImportModal, downloadInventoryTemplate, exportInventoryToCSV } from "@/components/inventory-import-modal";
+import { downloadInventoryTemplate, exportInventoryToCSV } from "@/components/inventory-import-modal";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { hasActionPermission } from "@/lib/permissions";
 import {
@@ -730,7 +730,6 @@ export default function InventoryPage() {
 
   const [isStockInAndIssueOpen, setIsStockInAndIssueOpen] = useState(false);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const handleExportAllInventory = () => {
     if (inventory.length === 0) {
@@ -2201,17 +2200,6 @@ export default function InventoryPage() {
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    {/* Import Stock Button */}
-                    <Button
-                      onClick={() => setIsImportModalOpen(true)}
-                      variant="outline"
-                      size="sm"
-                      className="text-xs h-9 gap-0 lg:gap-1.5"
-                      title="Import & Update Stock (CSV)"
-                    >
-                      <Upload className="h-4 w-4 text-blue-600" />
-                      <span className="hidden lg:inline">Import Stock</span>
-                    </Button>
                     {selectedItems.size > 0 && (
                         <Button onClick={() => handleOpenCreateRequisition()} variant="default" size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold" title={`Create a Requisition (${selectedItems.size})`}>
                             <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
@@ -4165,14 +4153,6 @@ export default function InventoryPage() {
             onClose={() => setIsAddMultipleItemsOpen(false)}
             defaultCategoryId={activeTab || undefined}
             existingRequests={requests}
-        />
-
-        <InventoryImportModal
-            isOpen={isImportModalOpen}
-            onClose={() => setIsImportModalOpen(false)}
-            existingInventory={inventory}
-            categories={inventoryCategories}
-            currency={currency}
         />
     </div>
   );

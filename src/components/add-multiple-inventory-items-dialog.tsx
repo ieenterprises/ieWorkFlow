@@ -14,7 +14,9 @@ import { useSettings } from "@/hooks/use-settings";
 import { useToast } from "@/hooks/use-toast";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { db } from "@/lib/firebase";
-import { collection, doc, setDoc, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, setDoc, getDocs, query, where, addDoc } from "firebase/firestore";
+import Papa from "papaparse";
+import { downloadInventoryTemplate } from "@/components/inventory-import-modal";
 import { InventoryItem, Request } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { cn } from "@/lib/utils";
@@ -27,6 +29,8 @@ import {
   Copy,
   Camera,
   Upload,
+  Download,
+  FileSpreadsheet,
   FileText,
   Loader2,
   Package,
@@ -113,6 +117,27 @@ export function AddMultipleInventoryItemsDialog({
   const [progressStatus, setProgressStatus] = useState("");
 
   const singleInvoiceInputRef = useRef<HTMLInputElement>(null);
+  const importFileInputRef = useRef<HTMLInputElement>(null);
+  const [isImportingCSV, setIsImportingCSV] = useState(false);
+
+  // Clean numerical values (removes currency symbols, commas, spaces)
+  const cleanNumber = (val: any): number => {
+    if (typeof val === "number") return isNaN(val) ? 0 : val;
+    if (!val) return 0;
+    const str = String(val).replace(/[^0-9.-]/g, "").trim();
+    const num = parseFloat(str);
+    return isNaN(num) ? 0 : num;
+  };
+
+  // Find column value in row case-insensitively using regexes
+  const findValueByKeys = (row: Record<string, any>, regexPatterns: RegExp[]): any => {
+    const keys = Object.keys(row);
+    for (const pattern of regexPatterns) {
+      const match = keys.find((k) => pattern.test(k.trim()));
+      if (match !== undefined) return row[match];
+    }
+    return undefined;
+  };
 
   // Reset state when closed
   const handleDialogClose = () => {
@@ -128,7 +153,185 @@ export function AddMultipleInventoryItemsDialog({
     setPaymentMethod("Bank Transfer");
     setUploadProgress(0);
     setProgressStatus("");
+    if (importFileInputRef.current) {
+      importFileInputRef.current.value = "";
+    }
     onClose();
+  };
+
+  // Clear all item rows
+  const handleClearAllRows = () => {
+    setItems([createInitialRow()]);
+    if (importFileInputRef.current) {
+      importFileInputRef.current.value = "";
+    }
+    toast({
+      title: "Stock List Reset",
+      description: "Item list reset to 1 blank row.",
+    });
+  };
+
+  // Import Stock Items from CSV File
+  const handleImportCSV = (file: File) => {
+    if (!file) return;
+    setIsImportingCSV(true);
+
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      dynamicTyping: false,
+      complete: async (results) => {
+        setIsImportingCSV(false);
+        const rows = (results.data as Record<string, any>[]).filter(
+          (r) => r && Object.values(r).some((v) => String(v ?? "").trim() !== "")
+        );
+
+        if (!rows || rows.length === 0) {
+          toast({
+            title: "Empty File",
+            description: "No data rows could be found in the uploaded CSV file.",
+            variant: "destructive",
+          });
+          return;
+        }
+
+        // Build category lookup map (lowercase name -> id)
+        const catMap = new Map<string, string>();
+        inventoryCategories.forEach((cat) => {
+          catMap.set(cat.name.trim().toLowerCase(), cat.id);
+        });
+
+        // Identify any new categories that need to be created
+        const newCategoriesToCreate = new Set<string>();
+        rows.forEach((row) => {
+          const catVal = findValueByKeys(row, [
+            /^category\s*name/i,
+            /^category/i,
+            /^inventory\s*category/i,
+            /^department/i,
+            /^group/i,
+          ]);
+          const catName = catVal ? String(catVal).trim() : "";
+          if (catName && !catMap.has(catName.toLowerCase())) {
+            newCategoriesToCreate.add(catName);
+          }
+        });
+
+        // Auto-create missing categories in Firestore if user is authorized
+        if (newCategoriesToCreate.size > 0 && loggedInUser?.businessId) {
+          for (const newCatName of Array.from(newCategoriesToCreate)) {
+            try {
+              const docRef = await addDoc(collection(db, "inventory_categories"), {
+                name: newCatName,
+                businessId: loggedInUser.businessId,
+              });
+              catMap.set(newCatName.toLowerCase(), docRef.id);
+            } catch (err) {
+              console.warn("Could not auto-create category from CSV:", newCatName, err);
+            }
+          }
+        }
+
+        const fallbackCatId = defaultCategoryId || (inventoryCategories[0]?.id ?? "");
+        const newRows: NewStockItemRow[] = [];
+        let skippedCount = 0;
+
+        rows.forEach((row, idx) => {
+          // Extract Name
+          const nameVal = findValueByKeys(row, [
+            /^item\s*name/i,
+            /^product\s*name/i,
+            /^item/i,
+            /^title/i,
+            /^description/i,
+            /^name/i,
+          ]);
+          const name = nameVal !== undefined ? String(nameVal).trim() : "";
+          if (!name) {
+            skippedCount++;
+            return;
+          }
+
+          // Extract Category
+          const catVal = findValueByKeys(row, [
+            /^category\s*name/i,
+            /^category/i,
+            /^inventory\s*category/i,
+            /^department/i,
+            /^group/i,
+          ]);
+          const catName = catVal ? String(catVal).trim().toLowerCase() : "";
+          const assignedCategoryId = catMap.get(catName) || fallbackCatId;
+
+          // Extract Quantity
+          const qtyVal = findValueByKeys(row, [
+            /^quantity/i,
+            /^qty/i,
+            /^stock/i,
+            /^units/i,
+            /^count/i,
+            /^amount/i,
+          ]);
+          const quantity = qtyVal !== undefined ? cleanNumber(qtyVal) : 1;
+
+          // Extract Price
+          const priceVal = findValueByKeys(row, [
+            /^unit\s*price/i,
+            /^unit\s*cost/i,
+            /^price/i,
+            /^cost/i,
+            /^rate/i,
+          ]);
+          const price = priceVal !== undefined ? cleanNumber(priceVal) : 0;
+
+          newRows.push({
+            localId: `row_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+            name,
+            inventoryCategoryId: assignedCategoryId,
+            quantity: quantity >= 0 ? quantity : 0,
+            price: price >= 0 ? price : 0,
+            imageFile: null,
+            imagePreviewUrl: null,
+            invoiceFile: null,
+          });
+        });
+
+        if (newRows.length === 0) {
+          toast({
+            title: "No Valid Items Found",
+            description: "Please check your CSV format (Item Name, Category, Quantity, Unit Price).",
+            variant: "destructive",
+          });
+          return;
+        }
+
+        // If the current list only has 1 blank item, replace it; otherwise append
+        const isCurrentListEmpty = items.length === 1 && !items[0].name.trim();
+
+        if (isCurrentListEmpty) {
+          setItems(newRows);
+        } else {
+          setItems((prev) => [...prev, ...newRows]);
+        }
+
+        toast({
+          title: "CSV Stock Items Loaded",
+          description: `Loaded ${newRows.length} item(s) into your stock list${skippedCount > 0 ? ` (${skippedCount} blank rows skipped)` : ""}. Select your Accounting Source & Funding Treatment and click Save.`,
+        });
+
+        if (importFileInputRef.current) {
+          importFileInputRef.current.value = "";
+        }
+      },
+      error: (err) => {
+        setIsImportingCSV(false);
+        toast({
+          title: "CSV Import Error",
+          description: `Could not parse file: ${err.message}`,
+          variant: "destructive",
+        });
+      },
+    });
   };
 
   // Add another item row
@@ -924,21 +1127,76 @@ export function AddMultipleInventoryItemsDialog({
 
             {/* List of Item Entries */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-emerald-600" />
                   Stock Item List ({items.length} {items.length === 1 ? "Item" : "Items"})
                 </Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddRow}
-                  className="h-8 text-xs gap-1.5 border-dashed border-emerald-400 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Another Item
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="file"
+                    ref={importFileInputRef}
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleImportCSV(file);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isImportingCSV || isSaving}
+                    onClick={() => importFileInputRef.current?.click()}
+                    className="h-8 text-xs gap-1.5 font-medium border-blue-300 text-blue-700 bg-blue-50/70 hover:bg-blue-100 hover:text-blue-800 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                    title="Import items from CSV file"
+                  >
+                    {isImportingCSV ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5 text-blue-600" />
+                    )}
+                    Import Stock (CSV)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={downloadInventoryTemplate}
+                    disabled={isSaving}
+                    className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                    title="Download blank CSV import template"
+                  >
+                    <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                    Template
+                  </Button>
+                  {items.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleClearAllRows}
+                      disabled={isSaving}
+                      className="h-8 text-xs gap-1 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      title="Clear all rows and reset to 1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Clear
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSaving}
+                    onClick={handleAddRow}
+                    className="h-8 text-xs gap-1.5 border-dashed border-emerald-400 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Another Item
+                  </Button>
+                </div>
               </div>
 
               {items.map((row, index) => {
