@@ -268,7 +268,25 @@ export default function JobOrdersPage() {
     const cancelDossierRef = useRef<boolean>(false);
     const dossierPrintRef = useRef<HTMLDivElement>(null);
     const dossierSummaryRef = useRef<HTMLDivElement>(null);
-    const [dossierActiveJobOrder, setDossierActiveJobOrder] = useState<JobOrder | null>(null);
+    const [dossierActiveDocument, setDossierActiveDocument] = useState<{
+        jobOrder: JobOrder;
+        type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+        items: JobOrderItem[];
+        customInvoiceNumber?: string;
+        selectedBankAccounts?: BankAccount[];
+        selectedTaxes?: Tax[];
+        hidePrices?: boolean;
+        recipientType?: 'Customer' | 'Partner' | null;
+        recipientName?: string;
+        recipientAddress?: string;
+        waybillRemark?: string;
+        generatedDate?: string;
+        displayCurrency?: string;
+        conversionRate?: number;
+        splitPercentage?: number;
+        activePoNumber?: string;
+        selectedPoSuffix?: string;
+    } | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
     const [bypassTargetJobOrder, setBypassTargetJobOrder] = useState<JobOrder | null>(null);
@@ -3193,25 +3211,232 @@ export default function JobOrdersPage() {
                 const joNumber = jo.jobOrderNumber || jo.id.slice(0, 7).toUpperCase();
                 const basePercent = 5 + Math.round(((i) / activeDossierJobOrders.length) * 90);
 
-                // 2a. Render Printable Document
-                setDossierProgress({
-                    current: i + 1,
-                    total: activeDossierJobOrders.length,
-                    stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Rendering printable document...`,
-                    percent: basePercent,
+                // Build the list of key generated documents to compile for this job order:
+                // Key document types: Quote, Waybill to original client, Invoice (including split invoices), Full Report
+                interface JobDocSpec {
+                    type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+                    title: string;
+                    pdfUrl?: string | null;
+                    pdfPath?: string | null;
+                    items?: JobOrderItem[];
+                    customInvoiceNumber?: string;
+                    selectedBankAccounts?: BankAccount[];
+                    selectedTaxes?: Tax[];
+                    hidePrices?: boolean;
+                    recipientType?: 'Customer' | 'Partner' | null;
+                    recipientName?: string;
+                    recipientAddress?: string;
+                    remark?: string;
+                    generatedDate?: string;
+                    displayCurrency?: string;
+                    conversionRate?: number;
+                    splitPercentage?: number;
+                    poNumber?: string;
+                    poSuffix?: string;
+                }
+
+                const docsToCompile: JobDocSpec[] = [];
+                const historyRecords = (jo.generatedHistory || []) as GeneratedDocumentRecord[];
+
+                // Filter valid key documents from generatedHistory
+                const validHistory = historyRecords.filter(h => {
+                    if (!h.type) return false;
+                    if (h.type === 'Waybill') {
+                        // Only include waybill to original client
+                        return !h.recipientType || h.recipientType === 'Customer' || h.recipientName === jo.customerName;
+                    }
+                    return ['Quote', 'Invoice', 'Proforma Invoice', 'Full Report'].includes(h.type);
                 });
 
-                setDossierActiveJobOrder(jo);
-                await new Promise(r => setTimeout(r, 90));
+                // Order sequence: Quote (1), Waybill to client (2), Proforma/Invoice (3), Full Report (4)
+                const typePriority: Record<string, number> = {
+                    'Quote': 1,
+                    'Waybill': 2,
+                    'Proforma Invoice': 3,
+                    'Invoice': 4,
+                    'Full Report': 5,
+                };
 
-                if (dossierPrintRef.current) {
-                    try {
-                        const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
-                        const voucherPdf = await PDFDocument.load(voucherBuffer);
-                        const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
-                        voucherPages.forEach(p => masterPdf.addPage(p));
-                    } catch (err) {
-                        console.warn(`Failed to render printable document for job order ${joNumber}:`, err);
+                validHistory.sort((a, b) => {
+                    const pA = typePriority[a.type] || 99;
+                    const pB = typePriority[b.type] || 99;
+                    if (pA !== pB) return pA - pB;
+                    const dateA = a.date ? new Date(a.date).getTime() : 0;
+                    const dateB = b.date ? new Date(b.date).getTime() : 0;
+                    return dateA - dateB;
+                });
+
+                if (validHistory.length > 0) {
+                    validHistory.forEach(h => {
+                        const splitText = h.splitPercentage ? ` (${h.splitPercentage}% Split)` : '';
+                        docsToCompile.push({
+                            type: h.type as any,
+                            title: `${h.type}${splitText} #${h.documentNumber || jo.jobOrderNumber}`,
+                            pdfUrl: h.pdfUrl,
+                            pdfPath: h.pdfPath,
+                            items: h.items && h.items.length > 0 ? h.items : (jo.items || []),
+                            customInvoiceNumber: h.documentNumber,
+                            selectedBankAccounts: h.selectedBankAccounts,
+                            selectedTaxes: h.selectedTaxes,
+                            hidePrices: h.hidePrices,
+                            recipientType: h.recipientType,
+                            recipientName: h.recipientName || jo.customerName,
+                            recipientAddress: h.recipientAddress || jo.customerAddress || undefined,
+                            remark: h.remark,
+                            generatedDate: h.date,
+                            displayCurrency: h.displayCurrency || jo.currency || currency || 'NGN',
+                            conversionRate: h.conversionRate,
+                            splitPercentage: h.splitPercentage || undefined,
+                            poNumber: h.poNumber,
+                            poSuffix: h.poSuffix,
+                        });
+                    });
+
+                    // If history doesn't have a Quote and job is Quote or has items, include it
+                    const hasQuote = validHistory.some(h => h.type === 'Quote');
+                    if (!hasQuote && (jo.type === 'Quote' || (jo.items && jo.items.length > 0))) {
+                        docsToCompile.unshift({
+                            type: 'Quote',
+                            title: `Quote #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+
+                    // If history doesn't have an Invoice and job is Order/Rental, include it
+                    const hasInvoice = validHistory.some(h => h.type === 'Invoice' || h.type === 'Proforma Invoice');
+                    if (!hasInvoice && jo.type !== 'Quote') {
+                        docsToCompile.push({
+                            type: 'Invoice',
+                            title: `Invoice #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+
+                    // If history doesn't have a Full Report, include it
+                    const hasFullReport = validHistory.some(h => h.type === 'Full Report');
+                    if (!hasFullReport) {
+                        docsToCompile.push({
+                            type: 'Full Report',
+                            title: `Full Report #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                } else {
+                    // History is empty: generate standard suite of official documents
+                    if (jo.type === 'Quote' || (jo.items && jo.items.length > 0)) {
+                        docsToCompile.push({
+                            type: 'Quote',
+                            title: `Quote #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                    if ((jo.items || []).some(i => i.waybilled || i.isCompleted)) {
+                        docsToCompile.push({
+                            type: 'Waybill',
+                            title: `Waybill #${jo.jobOrderNumber}`,
+                            items: (jo.items || []).filter(i => i.waybilled || i.isCompleted),
+                            recipientType: 'Customer',
+                            recipientName: jo.customerName,
+                            recipientAddress: jo.customerAddress || undefined,
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                    if (jo.type !== 'Quote') {
+                        docsToCompile.push({
+                            type: 'Invoice',
+                            title: `Invoice #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                    docsToCompile.push({
+                        type: 'Full Report',
+                        title: `Full Report #${jo.jobOrderNumber}`,
+                        items: jo.items || [],
+                        displayCurrency: jo.currency || currency || 'NGN',
+                    });
+                }
+
+                // 2a. Compile each key document
+                for (let dIdx = 0; dIdx < docsToCompile.length; dIdx++) {
+                    if (cancelDossierRef.current) break;
+                    const docSpec = docsToCompile[dIdx];
+
+                    setDossierProgress({
+                        current: i + 1,
+                        total: activeDossierJobOrders.length,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Compiling ${docSpec.title}...`,
+                        percent: basePercent,
+                    });
+
+                    let fetchedBuffer: ArrayBuffer | null = null;
+                    const targetUrl = docSpec.pdfUrl || await resolveUrl(docSpec.pdfPath);
+
+                    if (targetUrl) {
+                        try {
+                            const res = await fetch(targetUrl);
+                            if (res.ok) fetchedBuffer = await res.arrayBuffer();
+                        } catch {}
+                        if (!fetchedBuffer) {
+                            try {
+                                const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                                const res = await fetch(proxyUrl);
+                                if (res.ok) fetchedBuffer = await res.arrayBuffer();
+                            } catch {}
+                        }
+                    }
+
+                    if (fetchedBuffer) {
+                        const header = new Uint8Array(fetchedBuffer.slice(0, 4));
+                        const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46;
+                        if (isPdf) {
+                            try {
+                                const loadedPdf = await PDFDocument.load(fetchedBuffer, { ignoreEncryption: true });
+                                const pages = await masterPdf.copyPages(loadedPdf, loadedPdf.getPageIndices());
+                                pages.forEach(p => masterPdf.addPage(p));
+                                continue;
+                            } catch (e) {
+                                console.warn(`Could not load pre-generated PDF for ${docSpec.title}, rendering offscreen fallback:`, e);
+                            }
+                        }
+                    }
+
+                    // Offscreen render fallback
+                    setDossierActiveDocument({
+                        jobOrder: jo,
+                        type: docSpec.type,
+                        items: docSpec.items || jo.items || [],
+                        customInvoiceNumber: docSpec.customInvoiceNumber,
+                        selectedBankAccounts: docSpec.selectedBankAccounts,
+                        selectedTaxes: docSpec.selectedTaxes,
+                        hidePrices: docSpec.hidePrices,
+                        recipientType: docSpec.recipientType,
+                        recipientName: docSpec.recipientName,
+                        recipientAddress: docSpec.recipientAddress,
+                        waybillRemark: docSpec.remark,
+                        generatedDate: docSpec.generatedDate,
+                        displayCurrency: docSpec.displayCurrency,
+                        conversionRate: docSpec.conversionRate,
+                        splitPercentage: docSpec.splitPercentage,
+                        activePoNumber: docSpec.poNumber,
+                        selectedPoSuffix: docSpec.poSuffix,
+                    });
+
+                    await new Promise(r => setTimeout(r, 90));
+
+                    if (dossierPrintRef.current) {
+                        try {
+                            const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
+                            const voucherPdf = await PDFDocument.load(voucherBuffer);
+                            const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
+                            voucherPages.forEach(p => masterPdf.addPage(p));
+                        } catch (err) {
+                            console.warn(`Failed to render offscreen ${docSpec.title}:`, err);
+                        }
                     }
                 }
 
@@ -3220,10 +3445,10 @@ export default function JobOrdersPage() {
                     return;
                 }
 
-                // 2b. Attached Documents (requestDocuments, poDocuments, returnDocuments)
+                // 2b. Attached/uploaded client PO documents, request documents, and return waybills
                 const rawDocs: (DocumentReference | string)[] = [
-                    ...(jo.requestDocuments || []),
                     ...(jo.poDocuments || []),
+                    ...(jo.requestDocuments || []),
                 ];
                 (jo.items || []).forEach(it => {
                     if (it.returnDocumentPath) {
@@ -3235,7 +3460,7 @@ export default function JobOrdersPage() {
                     setDossierProgress({
                         current: i + 1,
                         total: activeDossierJobOrders.length,
-                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Fetching attached files...`,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Fetching attached client POs & files...`,
                         percent: Math.min(95, basePercent + Math.round(90 / activeDossierJobOrders.length / 2)),
                     });
 
@@ -3256,7 +3481,7 @@ export default function JobOrdersPage() {
                                     buffer = await directRes.arrayBuffer();
                                 }
                             } catch (directErr) {
-                                console.warn("Direct attachment fetch failed (likely browser CORS), trying server proxy...", directErr);
+                                console.warn("Direct attachment fetch failed, trying server proxy...", directErr);
                             }
 
                             // 2. Fallback to /api/download-proxy to bypass browser CORS
@@ -3272,7 +3497,7 @@ export default function JobOrdersPage() {
                                 }
                             }
 
-                            // 3. If targetUrl failed and docPath exists, re-resolve fresh URL
+                            // 3. Re-resolve fresh URL if needed
                             if (!buffer && docPath) {
                                 try {
                                     const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
@@ -3348,7 +3573,7 @@ export default function JobOrdersPage() {
 
             toast({
                 title: "Master PDF Dossier Generated!",
-                description: `Successfully compiled summary schedule, printable documents, and attached files for ${activeDossierJobOrders.length} job orders.`,
+                description: `Successfully compiled summary schedule, printable documents (Quotes, Invoices, Waybills, Full Reports), and attached files for ${activeDossierJobOrders.length} job orders.`,
             });
         } catch (error: any) {
             console.error("Error generating master PDF dossier:", error);
@@ -3359,7 +3584,7 @@ export default function JobOrdersPage() {
             });
         } finally {
             setIsGeneratingDossier(false);
-            setDossierActiveJobOrder(null);
+            setDossierActiveDocument(null);
         }
     };
     
@@ -3489,37 +3714,56 @@ export default function JobOrdersPage() {
             >
                 <ResizablePanel defaultSize={30} minSize={25}>
                     <div className="flex h-full flex-col">
-                        <CardHeader className="flex flex-col sm:flex-row items-start justify-between gap-4">
-                            <div className="flex-1">
-                                <CardTitle className="flex items-center gap-2">
-                                    <span>Job Orders</span>
-                                    {jobOrdersNotificationCount > 0 && (
-                                        <Badge variant="secondary" className="text-xs font-semibold bg-blue-100 text-blue-800">
-                                            {jobOrdersNotificationCount} Active
-                                        </Badge>
+                        <CardHeader className="p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <span>Job Orders</span>
+                                        {jobOrdersNotificationCount > 0 && (
+                                            <Badge variant="secondary" className="text-xs font-semibold bg-blue-100 text-blue-800">
+                                                {jobOrdersNotificationCount} Active
+                                            </Badge>
+                                        )}
+                                    </CardTitle>
+                                    <CardDescription className="text-xs truncate">All jobs for your company.</CardDescription>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                                    {isAdmin && selectedJobOrderIds.size >= 2 && (
+                                        <Button
+                                            onClick={handleOpenMergeDialog}
+                                            size="sm"
+                                            className="h-8 px-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
+                                            title={`Merge Selected (${selectedJobOrderIds.size})`}
+                                        >
+                                            <GitMerge className="mr-1 h-3.5 w-3.5" /> <span>Merge ({selectedJobOrderIds.size})</span>
+                                        </Button>
                                     )}
-                                </CardTitle>
-                                <CardDescription>All jobs for your company.</CardDescription>
+                                    {canBulkDelete && selectedJobOrderIds.size > 0 && (
+                                        <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="h-8 px-2 text-xs" title={`Delete (${selectedJobOrderIds.size})`}>
+                                            <Trash2 className="mr-1 h-3.5 w-3.5" /> <span>Delete ({selectedJobOrderIds.size})</span>
+                                        </Button>
+                                    )}
+                                    <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="h-8 px-2.5 text-xs shrink-0" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
+                                        <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> <span>New Job</span>
+                                    </Button>
+                                </div>
                             </div>
-                            <div className="flex flex-col sm:flex-row items-end gap-2">
-                                <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="shrink-0 w-full sm:w-auto" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
-                                    <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">New Job</span>
-                                </Button>
+                            <div className="flex flex-col sm:flex-row gap-2 w-full pt-1">
                                 <Button 
                                     variant="outline" 
                                     size="sm"
                                     onClick={handleGenerateJobOrderReport} 
                                     disabled={isGeneratingReport || isGeneratingDossier}
                                     title="Generate Comprehensive Job Orders Audit CSV Report"
-                                    className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:w-auto"
+                                    className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
                                 >
-                                    <FileSpreadsheet className={`mr-0 lg:mr-2 h-4 w-4 text-emerald-600 ${isGeneratingReport ? 'animate-spin' : ''}`} />
-                                    <span className="hidden lg:inline">
+                                    <FileSpreadsheet className={`mr-1.5 h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                                    <span className="truncate">
                                         {isGeneratingReport 
                                             ? 'Generating...' 
                                             : selectedJobOrderIds.size > 0 
                                             ? `Generate CSV (${selectedJobOrderIds.size})` 
-                                            : 'Generate CSV Report'}
+                                            : 'Generate CSV'}
                                     </span>
                                 </Button>
                                 <Button 
@@ -3528,35 +3772,20 @@ export default function JobOrdersPage() {
                                     onClick={handleGenerateMasterPdfDossier} 
                                     disabled={isGeneratingDossier || isGeneratingReport}
                                     title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
-                                    className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:w-auto"
+                                    className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
                                 >
-                                    <FileDown className={`mr-0 lg:mr-2 h-4 w-4 text-red-600 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
-                                    <span className="hidden lg:inline">
+                                    <FileDown className={`mr-1.5 h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                                    <span className="truncate">
                                         {isGeneratingDossier 
                                             ? 'Compiling...' 
                                             : selectedJobOrderIds.size > 0 
                                             ? `Generate PDF (${selectedJobOrderIds.size})` 
-                                            : 'Generate PDF Report'}
+                                            : 'Generate PDF'}
                                     </span>
                                 </Button>
-                                {isAdmin && selectedJobOrderIds.size >= 2 && (
-                                    <Button
-                                        onClick={handleOpenMergeDialog}
-                                        size="sm"
-                                        className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
-                                        title={`Merge Selected (${selectedJobOrderIds.size})`}
-                                    >
-                                        <GitMerge className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Merge ({selectedJobOrderIds.size})</span>
-                                    </Button>
-                                )}
-                                {canBulkDelete && selectedJobOrderIds.size > 0 && (
-                                    <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="w-full sm:w-auto" title={`Delete (${selectedJobOrderIds.size})`}>
-                                        <Trash2 className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Delete ({selectedJobOrderIds.size})</span>
-                                    </Button>
-                                )}
                             </div>
                         </CardHeader>
-                        <div className="px-6 pb-4 space-y-4">
+                        <div className="px-4 pb-3 space-y-3">
                             <Popover>
                                 <PopoverTrigger asChild>
                                 <Button
@@ -3601,6 +3830,35 @@ export default function JobOrdersPage() {
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     className="pl-9"
                                 />
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-muted-foreground pt-0.5 px-1">
+                                <div className="flex items-center gap-2">
+                                    <Checkbox
+                                        id="select-all-jobs"
+                                        checked={sortedJobOrders.length > 0 && sortedJobOrders.every(j => selectedJobOrderIds.has(j.id))}
+                                        onCheckedChange={(checked) => {
+                                            if (checked) {
+                                                setSelectedJobOrderIds(new Set(sortedJobOrders.map(j => j.id)));
+                                            } else {
+                                                setSelectedJobOrderIds(new Set());
+                                            }
+                                        }}
+                                        aria-label="Select all filtered job orders"
+                                    />
+                                    <label htmlFor="select-all-jobs" className="cursor-pointer select-none font-medium text-slate-700 dark:text-slate-300">
+                                        Select All ({sortedJobOrders.length})
+                                    </label>
+                                </div>
+                                {selectedJobOrderIds.size > 0 && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setSelectedJobOrderIds(new Set())}
+                                        className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                                    >
+                                        Clear ({selectedJobOrderIds.size})
+                                    </Button>
+                                )}
                             </div>
                         </div>
                         <CardContent className="flex-1 overflow-auto p-0">
@@ -6796,16 +7054,28 @@ export default function JobOrdersPage() {
                 </div>
               </div>
 
-              {/* 2. Active Voucher for Job Order currently being processed */}
+              {/* 2. Active Voucher for Job Order document currently being processed */}
               <div style={{ width: '210mm', backgroundColor: '#ffffff' }}>
-                {dossierActiveJobOrder && (
+                {dossierActiveDocument && (
                   <PrintableDocument
                     ref={dossierPrintRef}
-                    data={dossierActiveJobOrder}
-                    type={dossierActiveJobOrder.type === 'Quote' ? 'Quote' : 'Invoice'}
-                    items={dossierActiveJobOrder.items || []}
-                    originalCurrency={dossierActiveJobOrder.currency || currency || 'NGN'}
-                    splitPercentage={100}
+                    data={dossierActiveDocument.jobOrder}
+                    type={dossierActiveDocument.type}
+                    items={dossierActiveDocument.items}
+                    customInvoiceNumber={dossierActiveDocument.customInvoiceNumber}
+                    selectedBankAccounts={dossierActiveDocument.selectedBankAccounts}
+                    selectedTaxes={dossierActiveDocument.selectedTaxes}
+                    hidePrices={dossierActiveDocument.hidePrices}
+                    recipientType={dossierActiveDocument.recipientType}
+                    recipientName={dossierActiveDocument.recipientName}
+                    recipientAddress={dossierActiveDocument.recipientAddress}
+                    waybillRemark={dossierActiveDocument.waybillRemark}
+                    generatedDate={dossierActiveDocument.generatedDate}
+                    displayCurrency={dossierActiveDocument.displayCurrency}
+                    conversionRate={dossierActiveDocument.conversionRate}
+                    splitPercentage={dossierActiveDocument.splitPercentage}
+                    activePoNumber={dossierActiveDocument.activePoNumber}
+                    selectedPoSuffix={dossierActiveDocument.selectedPoSuffix}
                   />
                 )}
               </div>
