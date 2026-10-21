@@ -3728,17 +3728,17 @@ export default function RequisitionsPage() {
           {/* 1. Master Executive Summary Table */}
           <div 
             ref={dossierSummaryRef} 
-            className="bg-white text-slate-900 p-8 font-sans" 
+            className="bg-white text-slate-900 p-6 font-sans" 
             style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
           >
             {/* Header */}
-            <div className="border-b-2 border-slate-900 pb-4 mb-6">
+            <div className="border-b-2 border-slate-900 pb-3 mb-5">
               <div className="flex justify-between items-start">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 uppercase">
+                  <h1 className="text-xl font-bold tracking-tight text-slate-900 uppercase">
                     {businessProfile?.name || "Organization Workflow"}
                   </h1>
-                  {businessProfile?.address && <p className="text-xs text-slate-600 mt-1">{businessProfile.address}</p>}
+                  {businessProfile?.address && <p className="text-xs text-slate-600 mt-0.5">{businessProfile.address}</p>}
                   <p className="text-xs text-slate-500">
                     {[businessProfile?.email, businessProfile?.phone].filter(Boolean).join(" • ")}
                   </p>
@@ -3747,7 +3747,7 @@ export default function RequisitionsPage() {
                   <span className="inline-block px-2.5 py-1 text-[11px] font-bold tracking-wide uppercase bg-slate-900 text-white rounded">
                     Audit Dossier
                   </span>
-                  <p className="text-xs font-semibold text-slate-700 mt-1.5">
+                  <p className="text-xs font-semibold text-slate-700 mt-1">
                     Date: {format(new Date(), 'dd MMMM yyyy, HH:mm')}
                   </p>
                   <p className="text-[11px] text-slate-500">
@@ -3755,37 +3755,37 @@ export default function RequisitionsPage() {
                   </p>
                 </div>
               </div>
-              <div className="mt-3">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+              <div className="mt-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                   Requisition & Operational Expenditure Master Schedule
                 </h2>
-                <p className="text-xs text-slate-600">
+                <p className="text-[11px] text-slate-500">
                   Executive summary table followed by official printable vouchers and attached vendor invoices/receipts.
                 </p>
               </div>
             </div>
 
             {/* Financial KPI Summary Cards */}
-            <div className="grid grid-cols-4 gap-3 mb-6">
-              <div className="border border-slate-200 rounded p-3 bg-slate-50">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase">Total Requisitions</p>
-                <p className="text-lg font-bold text-slate-900 mt-0.5">{activeDossierRequisitions.length}</p>
+            <div className="grid grid-cols-4 gap-2.5 mb-5">
+              <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Requisitions</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierRequisitions.length}</p>
               </div>
-              <div className="border border-slate-200 rounded p-3 bg-slate-50">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase">Total Net Expenditure</p>
-                <p className="text-lg font-bold text-slate-900 mt-0.5">
+              <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure</p>
+                <p className="text-base font-bold text-slate-900 mt-0.5">
                   {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
-              <div className="border border-emerald-200 rounded p-3 bg-emerald-50/50">
-                <p className="text-[10px] font-semibold text-emerald-700 uppercase">Total Paid</p>
-                <p className="text-lg font-bold text-emerald-800 mt-0.5">
+              <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
+                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid</p>
+                <p className="text-base font-bold text-emerald-800 mt-0.5">
                   {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
-              <div className="border border-amber-200 rounded p-3 bg-amber-50/50">
-                <p className="text-[10px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
-                <p className="text-lg font-bold text-amber-900 mt-0.5">
+              <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
+                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                <p className="text-base font-bold text-amber-900 mt-0.5">
                   {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
@@ -3793,19 +3793,19 @@ export default function RequisitionsPage() {
 
             {/* Table */}
             <div className="border border-slate-300 rounded overflow-hidden">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full text-left text-[10px] border-collapse">
                 <thead>
-                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-300 font-semibold text-[11px]">
-                    <th className="p-2 w-8 text-center">#</th>
-                    <th className="p-2">PO / Ref No.</th>
-                    <th className="p-2">Date</th>
-                    <th className="p-2">Vendor / Payee</th>
-                    <th className="p-2">Association</th>
-                    <th className="p-2">Description</th>
-                    <th className="p-2 text-right">Net Total</th>
-                    <th className="p-2 text-right">Paid</th>
-                    <th className="p-2 text-right">Balance</th>
-                    <th className="p-2 text-center">Payment Status</th>
+                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-300 font-bold text-[9.5px] uppercase">
+                    <th className="px-1.5 py-2 w-6 text-center">#</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">PO / Ref No.</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">Date</th>
+                    <th className="px-1.5 py-2">Vendor / Payee</th>
+                    <th className="px-1.5 py-2 whitespace-nowrap">Association</th>
+                    <th className="px-1.5 py-2">Description</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Net Total</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Paid</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">Balance</th>
+                    <th className="px-1.5 py-2 text-center whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -3816,24 +3816,24 @@ export default function RequisitionsPage() {
                     const balDue = Math.max(0, totalCost - totalPaid);
                     const reqCurr = req.currency || currency || 'NGN';
 
-                    let assoc = "General Expense";
+                    let assoc = "General Exp.";
                     if (req.requestAssociation === 'NON_CURRENT_ASSET' || req.expenditureType === 'CAPEX') assoc = "CAPEX / Asset";
                     else if (req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK') assoc = "From Stock";
                     else if (req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK') assoc = "For Stock";
 
                     return (
-                      <tr key={req.id} className={idx % 2 === 1 ? "bg-slate-50/60" : "bg-white"}>
-                        <td className="p-2 text-center font-mono text-slate-500">{idx + 1}</td>
-                        <td className="p-2 font-mono font-semibold text-slate-900">{req.purchaseOrderNumber || req.id.slice(0, 7).toUpperCase()}</td>
-                        <td className="p-2 text-slate-600">{req.date ? (() => { try { return format(new Date(req.date), 'dd/MM/yyyy'); } catch { return req.date; } })() : '—'}</td>
-                        <td className="p-2 font-medium text-slate-800">{req.vendorName || '—'}</td>
-                        <td className="p-2 text-slate-600">{assoc}</td>
-                        <td className="p-2 text-slate-600 max-w-[140px] truncate">{req.description || '—'}</td>
-                        <td className="p-2 text-right font-mono font-medium text-slate-900">{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="p-2 text-right font-mono text-emerald-700">{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="p-2 text-right font-mono text-amber-700">{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="p-2 text-center">
-                          <span className={`inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded ${
+                      <tr key={req.id} className={idx % 2 === 1 ? "bg-slate-50/50" : "bg-white"}>
+                        <td className="px-1.5 py-1.5 text-center font-mono text-slate-400 text-[9px]">{idx + 1}</td>
+                        <td className="px-1.5 py-1.5 font-mono font-bold text-slate-900 whitespace-nowrap">{req.purchaseOrderNumber || req.id.slice(0, 7).toUpperCase()}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{req.date ? (() => { try { return format(new Date(req.date), 'dd/MM/yyyy'); } catch { return req.date; } })() : '—'}</td>
+                        <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[85px] truncate">{req.vendorName || '—'}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{assoc}</td>
+                        <td className="px-1.5 py-1.5 text-slate-600 max-w-[130px] truncate">{req.description || '—'}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                          <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
                             req.paymentStatus === 'Fully Paid' ? 'bg-emerald-100 text-emerald-800' :
                             req.paymentStatus === 'Partially Paid' ? 'bg-amber-100 text-amber-800' :
                             'bg-slate-100 text-slate-700'
@@ -3846,11 +3846,11 @@ export default function RequisitionsPage() {
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-xs">
-                    <td colSpan={6} className="p-2.5 text-right uppercase">Grand Totals:</td>
-                    <td className="p-2.5 text-right font-mono">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="p-2.5 text-right font-mono text-emerald-800">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="p-2.5 text-right font-mono text-amber-900">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                  <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-[10px]">
+                    <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals:</td>
+                    <td className="px-1.5 py-2 text-right font-mono whitespace-nowrap">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-1.5 py-2 text-right font-mono text-emerald-800 whitespace-nowrap">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-1.5 py-2 text-right font-mono text-amber-900 whitespace-nowrap">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td></td>
                   </tr>
                 </tfoot>
