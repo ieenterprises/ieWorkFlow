@@ -1511,20 +1511,14 @@ export default function RequisitionsPage() {
       const blob = new Blob(["\uFEFF" + csvString], { type: "text/csv;charset=utf-8;" });
       const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
       const fileName = `Requisition_Operations_Report_${nowFormatted}.csv`;
+      const filePath = `generated_documents/${fileName}`;
 
-      const link = document.createElement("a");
-      const url = URL.createObjectURL(blob);
-      link.setAttribute("href", url);
-      link.setAttribute("download", fileName);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+      const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
 
-      toast({
-        title: "Report Generated Successfully",
-        description: `Exported ${rows.length} requisition records with payment history, generated document history, and attached file links.`,
-      });
+      sessionStorage.setItem('pdfUrl', publicUrl);
+      sessionStorage.setItem('returnPath', pathname);
+      router.push('/pdf-viewer');
     } catch (err: any) {
       console.error("Error generating requisition report:", err);
       toast({
@@ -2177,6 +2171,7 @@ export default function RequisitionsPage() {
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
+          hideExport={true}
           onMerge={isAdmin ? (selectedRows) => {
             setRequestsToMerge(selectedRows as Request[]);
             setIsMergeDialogOpen(true);

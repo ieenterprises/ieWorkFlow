@@ -30,6 +30,7 @@ interface DataTableToolbarProps<TData> {
   deleteActionLabel?: string;
   onMerge?: (selectedRows: TData[]) => void;
   mergeActionLabel?: string;
+  hideExport?: boolean;
   children?: React.ReactNode
 }
 
@@ -42,6 +43,7 @@ export function DataTableToolbar<TData extends {id: string}>({
   deleteActionLabel = "Delete",
   onMerge,
   mergeActionLabel = "Merge Selected",
+  hideExport = false,
   children,
 }: DataTableToolbarProps<TData>) {
   const { loggedInUser } = useSettings();
@@ -238,10 +240,12 @@ export function DataTableToolbar<TData extends {id: string}>({
             </Button>
         )}
         {children}
-        <Button onClick={handleExport} variant="outline" size="sm" className="h-8" disabled={isExporting} title="Export">
-            {isExporting ? <Loader2 className="h-4 w-4 animate-spin mr-0 lg:mr-2" /> : <Download className="h-4 w-4 mr-0 lg:mr-2" />}
-            <span className="hidden lg:inline">Export</span>
-        </Button>
+        {!hideExport && (
+          <Button onClick={handleExport} variant="outline" size="sm" className="h-8" disabled={isExporting} title="Export">
+              {isExporting ? <Loader2 className="h-4 w-4 animate-spin mr-0 lg:mr-2" /> : <Download className="h-4 w-4 mr-0 lg:mr-2" />}
+              <span className="hidden lg:inline">Export</span>
+          </Button>
+        )}
         <DataTableViewOptions table={table} />
       </div>
     </div>

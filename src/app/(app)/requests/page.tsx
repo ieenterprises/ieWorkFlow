@@ -1572,6 +1572,7 @@ export default function RequestsPage() {
         <DataTableToolbar 
           filterColumn="description"
           onDelete={handleBulkDelete}
+          hideExport={true}
           onMerge={isAdmin ? (selectedRows) => {
             setRequestsToMerge(selectedRows as Request[]);
             setIsMergeDialogOpen(true);
