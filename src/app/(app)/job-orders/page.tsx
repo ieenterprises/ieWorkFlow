@@ -41,6 +41,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import jsPDF from 'jspdf';
+import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import {
   ResizableHandle,
@@ -256,6 +257,18 @@ export default function JobOrdersPage() {
     const router = useRouter();
     const pathname = usePathname();
     const [isExporting, setIsExporting] = useState(false);
+    const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+    const [isGeneratingDossier, setIsGeneratingDossier] = useState(false);
+    const [dossierProgress, setDossierProgress] = useState<{
+        current: number;
+        total: number;
+        stepText: string;
+        percent: number;
+    }>({ current: 0, total: 0, stepText: '', percent: 0 });
+    const cancelDossierRef = useRef<boolean>(false);
+    const dossierPrintRef = useRef<HTMLDivElement>(null);
+    const dossierSummaryRef = useRef<HTMLDivElement>(null);
+    const [dossierActiveJobOrder, setDossierActiveJobOrder] = useState<JobOrder | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
     const [bypassTargetJobOrder, setBypassTargetJobOrder] = useState<JobOrder | null>(null);
@@ -2768,41 +2781,587 @@ export default function JobOrdersPage() {
         }
     };
 
-    const handleExport = async () => {
+    const getJobOrderFinancials = useCallback((jo: JobOrder) => {
+        const equipSub = (jo.items || []).reduce((acc, it) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
+        const chargesSub = (jo.rentalCharges || []).reduce((acc, c) => acc + (Number(c.total) || ((Number(c.days) || 1) * (Number(c.rate) || 0))), 0);
+        let gross = equipSub + chargesSub;
+        if (gross === 0 && jo.finalCost && jo.finalCost > 0) {
+            gross = (jo.finalCost || 0) + (jo.discount || 0) - (jo.vat || 0);
+        }
+
+        let discount = 0;
+        if (jo.discountPercentage && jo.discountPercentage > 0) {
+            discount = Math.round(((gross * jo.discountPercentage) / 100) * 100) / 100;
+        } else if (jo.discount && jo.discount > 0) {
+            discount = Math.min(gross, jo.discount);
+        }
+
+        const netAfterDisc = Math.max(0, gross - discount);
+
+        let vat = 0;
+        if (jo.vatPercentage && jo.vatPercentage > 0) {
+            vat = Math.round(((netAfterDisc * jo.vatPercentage) / 100) * 100) / 100;
+        } else if (jo.vat && jo.vat > 0) {
+            vat = jo.vat;
+        }
+
+        let net = jo.finalCost && jo.finalCost > 0 ? jo.finalCost : (netAfterDisc + vat);
+        if (discount > 0 || vat > 0 || jo.discountPercentage || jo.vatPercentage) {
+            net = Math.round((netAfterDisc + vat) * 100) / 100;
+        }
+
+        const paymentsList = jo.payments || [];
+        const paid = paymentsList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+        const balance = Math.max(0, net - paid);
+
+        return {
+            gross,
+            discount,
+            vat,
+            net,
+            paid,
+            balance,
+        };
+    }, []);
+
+    const activeDossierJobOrders = useMemo(() => {
+        const baseList = selectedJobOrderIds.size > 0
+            ? jobOrders.filter(jo => selectedJobOrderIds.has(jo.id))
+            : sortedJobOrders;
+
+        return [...baseList].sort((a, b) => {
+            const timeA = a.date ? new Date(a.date).getTime() : 0;
+            const timeB = b.date ? new Date(b.date).getTime() : 0;
+            if (timeB !== timeA) return timeB - timeA;
+            return (b.jobOrderNumber || "").localeCompare(a.jobOrderNumber || "");
+        });
+    }, [jobOrders, selectedJobOrderIds, sortedJobOrders]);
+
+    const dossierTotals = useMemo(() => {
+        let gross = 0;
+        let discount = 0;
+        let vat = 0;
+        let net = 0;
+        let paid = 0;
+        let balance = 0;
+
+        activeDossierJobOrders.forEach(jo => {
+            const f = getJobOrderFinancials(jo);
+            gross += f.gross;
+            discount += f.discount;
+            vat += f.vat;
+            net += f.net;
+            paid += f.paid;
+            balance += f.balance;
+        });
+
+        return { gross, discount, vat, net, paid, balance };
+    }, [activeDossierJobOrders, getJobOrderFinancials]);
+
+    const handleGenerateJobOrderReport = async () => {
         if (!loggedInUser?.businessId) {
             toast({ title: "Error", description: "Could not identify business to save the export.", variant: "destructive" });
             return;
         }
-        setIsExporting(true);
-
-        const dataToExport = sortedJobOrders.map(jo => ({
-            "Date": format(new Date(jo.date), 'yyyy-MM-dd'),
-            "Job Number": jo.jobOrderNumber,
-            "Customer": jo.customerName,
-            "Type": jo.type,
-            "Status": jo.status,
-        }));
-
-        const csv = Papa.unparse(dataToExport);
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const fileName = `job_orders_export_${new Date().toISOString().split('T')[0]}.csv`;
-        const filePath = `generated_documents/${fileName}`;
-
+        setIsGeneratingReport(true);
         try {
-            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
-            const url = await getPublicUrl(loggedInUser.businessId, filePath);
+            const baseList = selectedJobOrderIds.size > 0
+                ? jobOrders.filter(jo => selectedJobOrderIds.has(jo.id))
+                : sortedJobOrders;
 
-            sessionStorage.setItem('pdfUrl', url);
+            const activeJobs = [...baseList].sort((a, b) => {
+                const timeA = a.date ? new Date(a.date).getTime() : 0;
+                const timeB = b.date ? new Date(b.date).getTime() : 0;
+                if (timeB !== timeA) return timeB - timeA;
+                return (b.jobOrderNumber || "").localeCompare(a.jobOrderNumber || "");
+            });
+
+            if (activeJobs.length === 0) {
+                toast({ title: "No Records", description: "There are no job orders to export.", variant: "destructive" });
+                return;
+            }
+
+            // Pre-resolve URLs with cache
+            const urlCache = new Map<string, string>();
+            const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+                if (!pathOrUrl) return "";
+                if (
+                    pathOrUrl.startsWith("http://") ||
+                    pathOrUrl.startsWith("https://") ||
+                    pathOrUrl.startsWith("data:") ||
+                    pathOrUrl.startsWith("blob:")
+                ) {
+                    return pathOrUrl;
+                }
+                if (urlCache.has(pathOrUrl)) {
+                    return urlCache.get(pathOrUrl)!;
+                }
+                try {
+                    const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+                    urlCache.set(pathOrUrl, resolved);
+                    return resolved;
+                } catch {
+                    urlCache.set(pathOrUrl, pathOrUrl);
+                    return pathOrUrl;
+                }
+            };
+
+            const rows = await Promise.all(
+                activeJobs.map(async (jo, index) => {
+                    const f = getJobOrderFinancials(jo);
+                    const joCurrency = jo.currency || currency || 'NGN';
+
+                    // Detailed items summary
+                    const itemsSummary = (jo.items || []).map((it, idx) => {
+                        return `${idx + 1}. ${it.description} (Qty: ${it.quantity || 1} @ ${joCurrency} ${(it.price || 0).toLocaleString()}${it.serialNumber ? ` | S/N: ${it.serialNumber}` : ''})`;
+                    }).join(" | ");
+
+                    // Payment details
+                    const paymentsList = jo.payments || [];
+                    const paymentDetails = paymentsList.length > 0
+                        ? paymentsList.map(p => {
+                            const dStr = p.date ? (() => { try { return format(new Date(p.date), 'yyyy-MM-dd'); } catch { return p.date; } })() : '-';
+                            return `${dStr}: ${joCurrency} ${(Number(p.amount) || 0).toLocaleString()} via ${p.method || 'Cash'}`;
+                        }).join(" | ")
+                        : (f.paid > 0 ? `${joCurrency} ${f.paid.toLocaleString()} (Paid)` : "No payments recorded");
+
+                    // Generated Document History
+                    const historyRecords = jo.generatedHistory || [];
+                    const historyLinks = await Promise.all(historyRecords.map(async (h) => {
+                        const url = await resolveUrl(h.pdfUrl || h.pdfPath);
+                        const dateStr = h.date ? (() => { try { return format(new Date(h.date), 'yyyy-MM-dd'); } catch { return h.date; } })() : '';
+                        return url ? `${url} (${h.action || 'Saved'} ${dateStr})` : (h.pdfPath || `${h.type} ${dateStr}`);
+                    }));
+                    const generatedHistoryColumn = historyLinks.filter(Boolean).join(" | ");
+
+                    // Attached Files
+                    const rawDocRefs: (DocumentReference | string)[] = [
+                        ...(jo.requestDocuments || []),
+                        ...(jo.poDocuments || []),
+                    ];
+                    (jo.items || []).forEach(it => {
+                        if (it.returnDocumentPath) {
+                            rawDocRefs.push(it.returnDocumentPath);
+                        }
+                    });
+                    const attachedLinks = await Promise.all(rawDocRefs.map(async (d) => {
+                        const pathOrUrl = typeof d === 'string' ? d : (d.url || d.path);
+                        return await resolveUrl(pathOrUrl);
+                    }));
+                    const attachedFilesColumn = attachedLinks.filter(Boolean).join(" | ");
+
+                    const poStr = jo.poNumber || (jo.poNumbers?.map(p => p.poNumber).filter(Boolean).join(', ')) || "—";
+
+                    return {
+                        "S/N": index + 1,
+                        "Job Order No.": jo.jobOrderNumber,
+                        "Date": jo.date ? (() => { try { return format(new Date(jo.date), 'yyyy-MM-dd'); } catch { return jo.date; } })() : "—",
+                        "Customer": jo.customerName || "—",
+                        "Customer Address": jo.customerAddress || "—",
+                        "Type": jo.type,
+                        "Status": jo.status,
+                        "PO Number": poStr,
+                        "Contact Person": jo.contactPerson || "—",
+                        "Description": jo.description || "—",
+                        "Items Summary": itemsSummary || "—",
+                        "Currency": joCurrency,
+                        "Gross Amount": f.gross.toFixed(2),
+                        "Discount": f.discount.toFixed(2),
+                        "VAT": f.vat.toFixed(2),
+                        "Net Total Cost": f.net.toFixed(2),
+                        "Total Paid": f.paid.toFixed(2),
+                        "Balance Due": f.balance.toFixed(2),
+                        "Payment Status": jo.paymentStatus || "Unpaid",
+                        "Payment History": paymentDetails,
+                        "Generated Document History": generatedHistoryColumn || "—",
+                        "Attached Files": attachedFilesColumn || "—",
+                    };
+                })
+            );
+
+            const csvString = Papa.unparse(rows);
+            const blob = new Blob(["\uFEFF" + csvString], { type: "text/csv;charset=utf-8;" });
+            const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+            const fileName = `Job_Orders_Operations_Report_${nowFormatted}.csv`;
+            const filePath = `generated_documents/${fileName}`;
+
+            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'text/csv' }), () => {});
+            const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+
+            sessionStorage.setItem('pdfUrl', publicUrl);
             sessionStorage.setItem('returnPath', pathname);
             router.push('/pdf-viewer');
-
         } catch (error: any) {
-              console.error("Application error:", error);
-            toast({ title: "Export Failed", description: error.message, variant: "destructive" });
+            console.error("Job Order Report Generation Error: ", error);
+            toast({ title: "Report Generation Failed", description: error.message || "An error occurred while generating the CSV report.", variant: "destructive" });
         } finally {
-            setIsExporting(false);
+            setIsGeneratingReport(false);
         }
-    }
+    };
+
+    const handleExport = handleGenerateJobOrderReport;
+
+    const handleGenerateMasterPdfDossier = async () => {
+        if (!loggedInUser?.businessId) {
+            toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
+            return;
+        }
+
+        if (activeDossierJobOrders.length === 0) {
+            toast({ title: "No Records", description: "There are no active job orders to compile.", variant: "destructive" });
+            return;
+        }
+
+        setIsGeneratingDossier(true);
+        cancelDossierRef.current = false;
+        setDossierProgress({
+            current: 0,
+            total: activeDossierJobOrders.length,
+            stepText: "Initializing audit dossier...",
+            percent: 2,
+        });
+
+        const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
+            const canvas = await html2canvas(element, { scale: 1.5, useCORS: true, logging: false });
+            const imgData = canvas.toDataURL('image/png');
+            const tempPdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = tempPdf.internal.pageSize.getWidth();
+            const pdfHeight = tempPdf.internal.pageSize.getHeight();
+            const margin = 10;
+            const usableWidth = pdfWidth - (margin * 2);
+            const usableHeight = pdfHeight - (margin * 2);
+            const imgProps = tempPdf.getImageProperties(imgData);
+            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
+
+            let heightLeft = imgHeight;
+            let position = margin;
+            let page = 1;
+
+            tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+            tempPdf.setFillColor(255, 255, 255);
+            tempPdf.rect(0, 0, pdfWidth, margin, 'F');
+            tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+            tempPdf.rect(0, 0, margin, pdfHeight, 'F');
+            tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+
+            heightLeft -= usableHeight;
+            while (heightLeft > 0) {
+                position = margin - (page * usableHeight);
+                tempPdf.addPage();
+                tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
+                tempPdf.setFillColor(255, 255, 255);
+                tempPdf.rect(0, 0, pdfWidth, margin, 'F');
+                tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
+                tempPdf.rect(0, 0, margin, pdfHeight, 'F');
+                tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
+                heightLeft -= usableHeight;
+                page++;
+            }
+
+            return tempPdf.output('arraybuffer');
+        };
+
+        const embedImageIntoPdfDoc = async (doc: PDFDocument, buffer: ArrayBuffer) => {
+            let embeddedImg: any = null;
+            try {
+                embeddedImg = await doc.embedJpg(buffer);
+            } catch {
+                try {
+                    embeddedImg = await doc.embedPng(buffer);
+                } catch {
+                    try {
+                        const blob = new Blob([buffer]);
+                        if (typeof createImageBitmap === "function") {
+                            const imgBitmap = await createImageBitmap(blob);
+                            const canvas = document.createElement("canvas");
+                            canvas.width = imgBitmap.width;
+                            canvas.height = imgBitmap.height;
+                            const ctx = canvas.getContext("2d");
+                            ctx?.drawImage(imgBitmap, 0, 0);
+                            const dataUrl = canvas.toDataURL("image/png");
+                            const b64 = dataUrl.split(",")[1];
+                            const binaryStr = atob(b64);
+                            const bytes = new Uint8Array(binaryStr.length);
+                            for (let i = 0; i < binaryStr.length; i++) {
+                                bytes[i] = binaryStr.charCodeAt(i);
+                            }
+                            embeddedImg = await doc.embedPng(bytes);
+                        } else {
+                            const imgUrl = URL.createObjectURL(blob);
+                            const img = new window.Image();
+                            await new Promise((resolve, reject) => {
+                                img.onload = resolve;
+                                img.onerror = reject;
+                                img.src = imgUrl;
+                            });
+                            const canvas = document.createElement("canvas");
+                            canvas.width = img.naturalWidth || img.width;
+                            canvas.height = img.naturalHeight || img.height;
+                            const ctx = canvas.getContext("2d");
+                            ctx?.drawImage(img, 0, 0);
+                            URL.revokeObjectURL(imgUrl);
+                            const dataUrl = canvas.toDataURL("image/png");
+                            const b64 = dataUrl.split(",")[1];
+                            const binaryStr = atob(b64);
+                            const bytes = new Uint8Array(binaryStr.length);
+                            for (let i = 0; i < binaryStr.length; i++) {
+                                bytes[i] = binaryStr.charCodeAt(i);
+                            }
+                            embeddedImg = await doc.embedPng(bytes);
+                        }
+                    } catch (e) {
+                        console.warn("Could not decode image fallback:", e);
+                    }
+                }
+            }
+
+            if (embeddedImg) {
+                const a4Width = 595.28;
+                const a4Height = 841.89;
+                const margin = 28.35; // 10mm
+                const usableW = a4Width - (margin * 2);
+                const usableH = a4Height - (margin * 2);
+                const dims = embeddedImg.scaleToFit(usableW, usableH);
+
+                const page = doc.addPage([a4Width, a4Height]);
+                const x = margin + (usableW - dims.width) / 2;
+                const y = margin + (usableH - dims.height) / 2;
+                page.drawImage(embeddedImg, {
+                    x,
+                    y,
+                    width: dims.width,
+                    height: dims.height,
+                });
+            }
+        };
+
+        const urlCache = new Map<string, string>();
+        const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+            if (!pathOrUrl) return "";
+            if (
+                pathOrUrl.startsWith("http://") ||
+                pathOrUrl.startsWith("https://") ||
+                pathOrUrl.startsWith("data:") ||
+                pathOrUrl.startsWith("blob:")
+            ) {
+                return pathOrUrl;
+            }
+            if (urlCache.has(pathOrUrl)) {
+                return urlCache.get(pathOrUrl)!;
+            }
+            try {
+                const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+                urlCache.set(pathOrUrl, resolved);
+                return resolved;
+            } catch {
+                urlCache.set(pathOrUrl, pathOrUrl);
+                return pathOrUrl;
+            }
+        };
+
+        try {
+            const masterPdf = await PDFDocument.create();
+
+            // 1. Render & Append Executive Summary Table (Page 1+)
+            setDossierProgress({
+                current: 0,
+                total: activeDossierJobOrders.length,
+                stepText: "Rendering Master Executive Summary Table...",
+                percent: 5,
+            });
+            await new Promise(r => setTimeout(r, 120));
+
+            if (dossierSummaryRef.current) {
+                try {
+                    const summaryBuffer = await sliceHtmlToJsPdfBuffer(dossierSummaryRef.current);
+                    const summaryPdf = await PDFDocument.load(summaryBuffer);
+                    const summaryPages = await masterPdf.copyPages(summaryPdf, summaryPdf.getPageIndices());
+                    summaryPages.forEach(p => masterPdf.addPage(p));
+                } catch (e) {
+                    console.warn("Could not capture executive summary table:", e);
+                }
+            }
+
+            // 2. Loop sequentially through each job order
+            for (let i = 0; i < activeDossierJobOrders.length; i++) {
+                if (cancelDossierRef.current) {
+                    toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                    return;
+                }
+
+                const jo = activeDossierJobOrders[i];
+                const joNumber = jo.jobOrderNumber || jo.id.slice(0, 7).toUpperCase();
+                const basePercent = 5 + Math.round(((i) / activeDossierJobOrders.length) * 90);
+
+                // 2a. Render Printable Document
+                setDossierProgress({
+                    current: i + 1,
+                    total: activeDossierJobOrders.length,
+                    stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Rendering printable document...`,
+                    percent: basePercent,
+                });
+
+                setDossierActiveJobOrder(jo);
+                await new Promise(r => setTimeout(r, 90));
+
+                if (dossierPrintRef.current) {
+                    try {
+                        const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
+                        const voucherPdf = await PDFDocument.load(voucherBuffer);
+                        const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
+                        voucherPages.forEach(p => masterPdf.addPage(p));
+                    } catch (err) {
+                        console.warn(`Failed to render printable document for job order ${joNumber}:`, err);
+                    }
+                }
+
+                if (cancelDossierRef.current) {
+                    toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                    return;
+                }
+
+                // 2b. Attached Documents (requestDocuments, poDocuments, returnDocuments)
+                const rawDocs: (DocumentReference | string)[] = [
+                    ...(jo.requestDocuments || []),
+                    ...(jo.poDocuments || []),
+                ];
+                (jo.items || []).forEach(it => {
+                    if (it.returnDocumentPath) {
+                        rawDocs.push({ path: it.returnDocumentPath, name: `Return Waybill - ${it.description || it.serialNumber}` } as DocumentReference);
+                    }
+                });
+
+                if (rawDocs.length > 0) {
+                    setDossierProgress({
+                        current: i + 1,
+                        total: activeDossierJobOrders.length,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Fetching attached files...`,
+                        percent: Math.min(95, basePercent + Math.round(90 / activeDossierJobOrders.length / 2)),
+                    });
+
+                    for (const docItem of rawDocs) {
+                        if (cancelDossierRef.current) break;
+                        const docPath = typeof docItem === 'string' ? docItem : docItem.path;
+                        const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
+                        const targetUrl = docUrl || await resolveUrl(docPath);
+                        if (!targetUrl) continue;
+
+                        try {
+                            let buffer: ArrayBuffer | null = null;
+
+                            // 1. Try direct fetch
+                            try {
+                                const directRes = await fetch(targetUrl);
+                                if (directRes.ok) {
+                                    buffer = await directRes.arrayBuffer();
+                                }
+                            } catch (directErr) {
+                                console.warn("Direct attachment fetch failed (likely browser CORS), trying server proxy...", directErr);
+                            }
+
+                            // 2. Fallback to /api/download-proxy to bypass browser CORS
+                            if (!buffer) {
+                                try {
+                                    const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                                    const proxyRes = await fetch(proxyUrl);
+                                    if (proxyRes.ok) {
+                                        buffer = await proxyRes.arrayBuffer();
+                                    }
+                                } catch (proxyErr) {
+                                    console.warn("Proxy fetch failed:", proxyErr);
+                                }
+                            }
+
+                            // 3. If targetUrl failed and docPath exists, re-resolve fresh URL
+                            if (!buffer && docPath) {
+                                try {
+                                    const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
+                                    if (freshUrl && freshUrl !== targetUrl) {
+                                        const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
+                                        const freshRes = await fetch(freshProxyUrl);
+                                        if (freshRes.ok) {
+                                            buffer = await freshRes.arrayBuffer();
+                                        }
+                                    }
+                                } catch (freshErr) {
+                                    console.warn("Re-resolving fresh attachment URL failed:", freshErr);
+                                }
+                            }
+
+                            if (!buffer) {
+                                console.warn(`Could not retrieve file bytes for attachment on job order ${joNumber}:`, targetUrl);
+                                continue;
+                            }
+
+                            const header = new Uint8Array(buffer.slice(0, 4));
+                            const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
+
+                            if (isPdf) {
+                                try {
+                                    const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                                    const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
+                                    attachedPages.forEach(p => masterPdf.addPage(p));
+                                } catch (pdfErr) {
+                                    console.warn("Could not load attached PDF:", pdfErr);
+                                }
+                            } else {
+                                // Image
+                                try {
+                                    await embedImageIntoPdfDoc(masterPdf, buffer);
+                                } catch (imgErr) {
+                                    console.warn("Could not embed attached image:", imgErr);
+                                }
+                            }
+                        } catch (fetchErr) {
+                            console.warn(`Could not fetch attachment for ${joNumber}:`, fetchErr);
+                        }
+                    }
+                }
+            }
+
+            if (cancelDossierRef.current) {
+                toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                return;
+            }
+
+            // 3. Finalize and trigger download
+            setDossierProgress({
+                current: activeDossierJobOrders.length,
+                total: activeDossierJobOrders.length,
+                stepText: "Finalizing master PDF document...",
+                percent: 98,
+            });
+
+            const mergedPdfBytes = await masterPdf.save();
+            const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
+            const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
+            const fileName = `Job_Orders_Master_Audit_Dossier_${nowFormatted}.pdf`;
+
+            const link = document.createElement("a");
+            const dlUrl = URL.createObjectURL(blob);
+            link.href = dlUrl;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(dlUrl);
+
+            toast({
+                title: "Master PDF Dossier Generated!",
+                description: `Successfully compiled summary schedule, printable documents, and attached files for ${activeDossierJobOrders.length} job orders.`,
+            });
+        } catch (error: any) {
+            console.error("Error generating master PDF dossier:", error);
+            toast({
+                title: "Generation Failed",
+                description: error.message || "An error occurred while compiling the master PDF report.",
+                variant: "destructive",
+            });
+        } finally {
+            setIsGeneratingDossier(false);
+            setDossierActiveJobOrder(null);
+        }
+    };
     
     const handleOpenTaskDialog = (job: JobOrder) => {
         if (!canManageTasks) {
@@ -2946,8 +3505,39 @@ export default function JobOrdersPage() {
                                 <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="shrink-0 w-full sm:w-auto" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
                                     <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">New Job</span>
                                 </Button>
-                                <Button onClick={handleExport} variant="outline" size="sm" className="w-full sm:w-auto" disabled={isExporting} title="Export">
-                                    {isExporting ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <Download className="mr-0 lg:mr-2 h-4 w-4" />} <span className="hidden lg:inline">Export</span>
+                                <Button 
+                                    variant="outline" 
+                                    size="sm"
+                                    onClick={handleGenerateJobOrderReport} 
+                                    disabled={isGeneratingReport || isGeneratingDossier}
+                                    title="Generate Comprehensive Job Orders Audit CSV Report"
+                                    className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:w-auto"
+                                >
+                                    <FileSpreadsheet className={`mr-0 lg:mr-2 h-4 w-4 text-emerald-600 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                                    <span className="hidden lg:inline">
+                                        {isGeneratingReport 
+                                            ? 'Generating...' 
+                                            : selectedJobOrderIds.size > 0 
+                                            ? `Generate CSV (${selectedJobOrderIds.size})` 
+                                            : 'Generate CSV Report'}
+                                    </span>
+                                </Button>
+                                <Button 
+                                    variant="outline" 
+                                    size="sm"
+                                    onClick={handleGenerateMasterPdfDossier} 
+                                    disabled={isGeneratingDossier || isGeneratingReport}
+                                    title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
+                                    className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:w-auto"
+                                >
+                                    <FileDown className={`mr-0 lg:mr-2 h-4 w-4 text-red-600 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                                    <span className="hidden lg:inline">
+                                        {isGeneratingDossier 
+                                            ? 'Compiling...' 
+                                            : selectedJobOrderIds.size > 0 
+                                            ? `Generate PDF (${selectedJobOrderIds.size})` 
+                                            : 'Generate PDF Report'}
+                                    </span>
                                 </Button>
                                 {isAdmin && selectedJobOrderIds.size >= 2 && (
                                     <Button
@@ -6009,6 +6599,217 @@ export default function JobOrdersPage() {
                     setSelectedJobOrderIds(new Set());
                 }}
             />
+
+            {/* Master PDF Dossier Compilation Progress Dialog */}
+            <Dialog open={isGeneratingDossier} onOpenChange={(open) => {
+              if (!open && isGeneratingDossier) {
+                cancelDossierRef.current = true;
+              }
+            }}>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-base">
+                    <FileDown className="h-5 w-5 text-red-600 animate-pulse" />
+                    <span>Generating Master PDF Audit Dossier</span>
+                  </DialogTitle>
+                  <DialogDescription className="text-xs">
+                    Compiling executive summary table, printable order documents, and attached files into a unified multi-page document.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="py-4 space-y-4">
+                  <div className="flex justify-between items-center text-xs text-muted-foreground font-medium">
+                    <span>Progress ({dossierProgress.current} of {dossierProgress.total})</span>
+                    <span className="font-mono font-bold text-foreground">{dossierProgress.percent}%</span>
+                  </div>
+                  <Progress value={dossierProgress.percent} className="h-2.5" />
+                  <p className="text-xs text-muted-foreground italic truncate">
+                    {dossierProgress.stepText}
+                  </p>
+                </div>
+
+                <DialogFooter className="flex justify-between sm:justify-between items-center">
+                  <span className="text-[11px] text-muted-foreground">Please keep this window open</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      cancelDossierRef.current = true;
+                      toast({ title: "Cancelling...", description: "Stopping dossier compilation." });
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
+            {/* Hidden Container for rendering Master Executive Summary Table & Individual Vouchers */}
+            <div 
+              aria-hidden="true" 
+              style={{ 
+                position: 'fixed', 
+                left: '-9999px', 
+                top: 0, 
+                width: '210mm', 
+                opacity: 0, 
+                pointerEvents: 'none', 
+                zIndex: -999 
+              }}
+            >
+              {/* 1. Master Executive Summary Table */}
+              <div 
+                ref={dossierSummaryRef} 
+                className="bg-white text-slate-900 p-6 font-sans" 
+                style={{ width: '210mm', minHeight: '297mm', boxSizing: 'border-box' }}
+              >
+                {/* Header */}
+                <div className="border-b-2 border-slate-900 pb-3 mb-5">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h1 className="text-xl font-bold tracking-tight text-slate-900 uppercase">
+                        {businessProfile?.name || "Organization Workflow"}
+                      </h1>
+                      {businessProfile?.address && <p className="text-xs text-slate-600 mt-0.5">{businessProfile.address}</p>}
+                      <p className="text-xs text-slate-500">
+                        {[businessProfile?.email, businessProfile?.phone].filter(Boolean).join(" • ")}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="inline-block px-2.5 py-1 text-[11px] font-bold tracking-wide uppercase bg-slate-900 text-white rounded">
+                        Audit Dossier
+                      </span>
+                      <p className="text-xs font-semibold text-slate-700 mt-1">
+                        Date: {format(new Date(), 'dd MMMM yyyy, HH:mm')}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Prepared By: {loggedInUser?.name || "Authorized Officer"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      Job Orders & Commercial Operations Master Schedule
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Executive summary table followed by official printable job orders and attached documentation.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Financial KPI Summary Cards */}
+                <div className="grid grid-cols-4 gap-2.5 mb-5">
+                  <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                    <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Job Orders</p>
+                    <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierJobOrders.length}</p>
+                  </div>
+                  <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
+                    <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Revenue</p>
+                    <p className="text-base font-bold text-slate-900 mt-0.5">
+                      {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
+                    <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid / Received</p>
+                    <p className="text-base font-bold text-emerald-800 mt-0.5">
+                      {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
+                    <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                    <p className="text-base font-bold text-amber-900 mt-0.5">
+                      {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Table */}
+                <div className="border border-slate-300 rounded overflow-hidden">
+                  <table className="w-full text-left text-[10px] border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 border-b border-slate-300 font-bold text-[9.5px] uppercase">
+                        <th className="px-1.5 py-2 w-6 text-center">#</th>
+                        <th className="px-1.5 py-2 whitespace-nowrap">Job Order #</th>
+                        <th className="px-1.5 py-2 whitespace-nowrap">Date</th>
+                        <th className="px-1.5 py-2">Customer / Client</th>
+                        <th className="px-1.5 py-2 whitespace-nowrap">Type</th>
+                        <th className="px-1.5 py-2">PO Ref</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Net Total</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Paid</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Balance</th>
+                        <th className="px-1.5 py-2 text-center whitespace-nowrap">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {activeDossierJobOrders.map((jo, idx) => {
+                        const f = getJobOrderFinancials(jo);
+                        const joCurr = jo.currency || currency || 'NGN';
+                        const poStr = jo.poNumber || (jo.poNumbers?.map(p => p.poNumber).filter(Boolean).join(', ')) || '—';
+
+                        return (
+                          <tr key={jo.id} className={idx % 2 === 1 ? "bg-slate-50/50" : "bg-white"}>
+                            <td className="px-1.5 py-1.5 text-center font-mono text-slate-400 text-[9px]">{idx + 1}</td>
+                            <td className="px-1.5 py-1.5 font-mono font-bold text-slate-900 whitespace-nowrap">{jo.jobOrderNumber}</td>
+                            <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{jo.date ? (() => { try { return format(new Date(jo.date), 'dd/MM/yyyy'); } catch { return jo.date; } })() : '—'}</td>
+                            <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[95px] truncate">{jo.customerName || '—'}</td>
+                            <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{jo.type}</td>
+                            <td className="px-1.5 py-1.5 text-slate-600 max-w-[75px] truncate">{poStr}</td>
+                            <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{joCurr}{f.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{joCurr}{f.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{joCurr}{f.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
+                              <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
+                                jo.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' :
+                                jo.status === 'In Progress' ? 'bg-blue-100 text-blue-800' :
+                                jo.status === 'Billed' ? 'bg-purple-100 text-purple-800' :
+                                'bg-slate-100 text-slate-700'
+                              }`}>
+                                {jo.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-[10px]">
+                        <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals:</td>
+                        <td className="px-1.5 py-2 text-right font-mono whitespace-nowrap">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-2 text-right font-mono text-emerald-800 whitespace-nowrap">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-2 text-right font-mono text-amber-900 whitespace-nowrap">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Footer signature notice */}
+                <div className="mt-8 pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-500">
+                  <div>
+                    <p className="font-semibold text-slate-700">Financial Audit & Internal Control Notice</p>
+                    <p className="text-[10px] text-slate-500">This document is generated automatically from active organizational records.</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="border-b border-slate-400 w-40 mb-1 inline-block"></p>
+                    <p className="text-[10px] text-slate-600">Authorized Signature & Stamp</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Active Voucher for Job Order currently being processed */}
+              <div style={{ width: '210mm', backgroundColor: '#ffffff' }}>
+                {dossierActiveJobOrder && (
+                  <PrintableDocument
+                    ref={dossierPrintRef}
+                    data={dossierActiveJobOrder}
+                    type={dossierActiveJobOrder.type === 'Quote' ? 'Quote' : 'Invoice'}
+                    items={dossierActiveJobOrder.items || []}
+                    originalCurrency={dossierActiveJobOrder.currency || currency || 'NGN'}
+                    splitPercentage={100}
+                  />
+                )}
+              </div>
+            </div>
         </div>
     );
 }
