@@ -3074,6 +3074,29 @@ export default function InventoryPage() {
                     </div>
 
                     <div className="space-y-2">
+                        <Label htmlFor="inv-req-date">Date</Label>
+                        <Input
+                            id="inv-req-date"
+                            type="date"
+                            value={requisitionFormData.date ? (() => {
+                                try {
+                                    return format(new Date(requisitionFormData.date), 'yyyy-MM-dd');
+                                } catch {
+                                    return '';
+                                }
+                            })() : ''}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) return;
+                                const [y, m, d] = val.split('-').map(Number);
+                                const existingDate = requisitionFormData.date ? new Date(requisitionFormData.date) : new Date();
+                                existingDate.setFullYear(y, m - 1, d);
+                                setRequisitionFormData(prev => prev ? ({ ...prev, date: existingDate.toISOString() }) : null);
+                            }}
+                        />
+                    </div>
+
+                    <div className="space-y-2">
                         <Label htmlFor="inv-req-association">Request Association</Label>
                         <Select
                             value={requisitionFormData.requestAssociation || "FOR_STOCK"}

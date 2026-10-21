@@ -2251,6 +2251,28 @@ export default function RequisitionsPage() {
                         </div>
                     </div>
                     <div className="space-y-2">
+                        <Label htmlFor="req-date">Date</Label>
+                        <Input
+                            id="req-date"
+                            type="date"
+                            value={editingRequisition.date ? (() => {
+                                try {
+                                    return format(new Date(editingRequisition.date), 'yyyy-MM-dd');
+                                } catch {
+                                    return '';
+                                }
+                            })() : ''}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) return;
+                                const [y, m, d] = val.split('-').map(Number);
+                                const existingDate = editingRequisition.date ? new Date(editingRequisition.date) : new Date();
+                                existingDate.setFullYear(y, m - 1, d);
+                                setEditingRequisition(prev => prev ? ({ ...prev, date: existingDate.toISOString() }) : null);
+                            }}
+                        />
+                    </div>
+                    <div className="space-y-2">
                         <Label htmlFor="req-currency">Currency</Label>
                         <Select
                             value={editingRequisition.currency || currency || 'NGN'}

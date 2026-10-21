@@ -986,6 +986,30 @@ export default function AssetInspectionPage() {
                     </div>
                   </div>
 
+                  {/* Date */}
+                  <div className="space-y-2">
+                    <Label htmlFor="asset-req-date">Date</Label>
+                    <Input
+                      id="asset-req-date"
+                      type="date"
+                      value={editingRequisition.date ? (() => {
+                        try {
+                          return format(new Date(editingRequisition.date), 'yyyy-MM-dd');
+                        } catch {
+                          return '';
+                        }
+                      })() : ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        const [y, m, d] = val.split('-').map(Number);
+                        const existingDate = editingRequisition.date ? new Date(editingRequisition.date) : new Date();
+                        existingDate.setFullYear(y, m - 1, d);
+                        setEditingRequisition(prev => ({ ...prev, date: existingDate.toISOString() }));
+                      }}
+                    />
+                  </div>
+
                   {/* Request Association */}
                   <div className="space-y-2">
                     <Label htmlFor="request-association">Request Association</Label>
