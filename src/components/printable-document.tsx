@@ -280,7 +280,9 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
                         <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
                         <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
-                        <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                        {!effectiveHidePrices && (
+                            <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                        )}
                     </div>
                 </header>
 
@@ -321,8 +323,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Description</TableHead>
                                 <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty</TableHead>
                                 {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Days</TableHead>}
-                                <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>
-                                <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Total</TableHead>
+                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>}
+                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Total</TableHead>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -343,14 +345,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     </TableCell>
                                     <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
                                     {isRental && <TableCell className="text-center border-r border-black font-semibold py-1.5 px-2 text-xs">{itemDays > 0 ? itemDays : '—'}</TableCell>}
-                                    <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(item.price || 0))}</TableCell>
-                                    <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-semibold font-mono">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(item.price || 0))}</TableCell>}
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-semibold font-mono">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
                                 </TableRow>
                             );})}
                         </TableBody>
                     </Table>
 
-                    {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && (
+                    {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && !effectiveHidePrices && (
                         <div className="mt-3">
                             <h4 className="font-semibold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
                             <Table className="border border-black border-collapse text-xs">
@@ -375,7 +377,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     )}
                 </section>
 
-                <section className="my-3">
+                {!effectiveHidePrices && (
+                  <section className="my-3">
                     <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Financial Summary</h3>
                     <div className="flex justify-end mt-2">
                         <div className="w-1/2 space-y-1.5 text-xs">
@@ -440,7 +443,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Net Total: {getCurrencySymbol(origCurrency)}{formatNumber(finalGrandTotal)})
                         </div>
                     )}
-                </section>
+                  </section>
+                )}
 
                 <section className="my-3">
                     <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Movement Log</h3>
@@ -467,7 +471,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
                                     <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Date</TableHead>
                                     <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Description</TableHead>
-                                    <TableHead className="text-right border-r border-black text-black py-1.5 px-2 text-xs font-bold">Cost</TableHead>
+                                    {!effectiveHidePrices && <TableHead className="text-right border-r border-black text-black py-1.5 px-2 text-xs font-bold">Cost</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -476,7 +480,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
                                     <TableCell className="border-r border-black py-1.5 px-2 text-xs">{format(new Date(req.date), "PPP")}</TableCell>
                                     <TableCell className="border-r border-black py-1.5 px-2 text-xs">{req.description}</TableCell>
-                                    <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(req.totalCost))}</TableCell>
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(req.totalCost))}</TableCell>}
                                 </TableRow>
                             ))}
                             </TableBody>

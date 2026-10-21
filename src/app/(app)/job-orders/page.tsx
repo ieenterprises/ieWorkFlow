@@ -6155,7 +6155,7 @@ export default function JobOrdersPage() {
                                             customInvoiceNumber={customInvoiceNumber}
                                             selectedBankAccounts={selectedBankAccounts}
                                             selectedTaxes={selectedTaxesList}
-                                            hidePrices={hidePricesInQuote}
+                                            hidePrices={!canViewFinancials || hidePricesInQuote}
                                             recipientName={documentToPrint.recipientName}
                                             recipientAddress={documentToPrint.recipientAddress}
                                             recipientType={documentToPrint.recipientType}
@@ -7073,7 +7073,7 @@ export default function JobOrdersPage() {
                     customInvoiceNumber={dossierActiveDocument.customInvoiceNumber}
                     selectedBankAccounts={dossierActiveDocument.selectedBankAccounts}
                     selectedTaxes={dossierActiveDocument.selectedTaxes}
-                    hidePrices={dossierActiveDocument.hidePrices}
+                    hidePrices={!canViewFinancials || Boolean(dossierActiveDocument.hidePrices)}
                     recipientType={dossierActiveDocument.recipientType}
                     recipientName={dossierActiveDocument.recipientName}
                     recipientAddress={dossierActiveDocument.recipientAddress}

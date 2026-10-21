@@ -1927,7 +1927,7 @@ export default function WorkFlowPage() {
                                                 ? []
                                                 : (activeHistoryRecord?.selectedTaxes as any)
                                         }
-                                        hidePrices={activeHistoryRecord?.hidePrices || undefined}
+                                        hidePrices={!canViewFinancials || Boolean(activeHistoryRecord?.hidePrices)}
                                         recipientName={documentToPrint.recipientName}
                                         recipientAddress={documentToPrint.recipientAddress}
                                         waybillRemark={documentToPrint.remark}
