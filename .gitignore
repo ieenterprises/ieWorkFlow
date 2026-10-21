@@ -23,6 +23,9 @@ node_storage.json*
 .remote-browser-data/
 scratch/
 public/downloads/*.pdf
+public/sw.js*
+public/workbox-*.js*
+public/swe-worker-*.js*
 
 # debug
 npm-debug.log*

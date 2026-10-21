@@ -1,5 +1,13 @@
+import bufferMod from "node:buffer";
+if (bufferMod && !(bufferMod as any).SlowBuffer) {
+  (bufferMod as any).SlowBuffer = bufferMod.Buffer;
+}
+
 import { GoogleGenAI, Type, FunctionDeclaration } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const createJobOrderDeclaration: FunctionDeclaration = {
   name: "createJobOrder",

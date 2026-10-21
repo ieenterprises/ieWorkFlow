@@ -11,6 +11,16 @@ if (typeof globalThis !== 'undefined' && globalThis.localStorage && typeof (glob
   };
 }
 
+// Polyfill SlowBuffer for legacy packages (jwa/buffer-equal-constant-time) in modern Node.js
+try {
+  const bufferMod = require('node:buffer');
+  if (bufferMod && !bufferMod.SlowBuffer) {
+    bufferMod.SlowBuffer = bufferMod.Buffer;
+  }
+} catch {
+  // Ignore in non-node environments
+}
+
 import type {NextConfig} from 'next';
 import withPWAInit from "@ducanh2912/next-pwa";
 
@@ -24,13 +34,13 @@ const withPWA = withPWAInit({
   },
   cacheOnFrontEndNav: true,
   reloadOnOnline: true,
-  swcMinify: true,
   register: true,
   skipWaiting: true,
 });
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  serverExternalPackages: ["@google/genai", "firebase-admin"],
   /* config options here */
   typescript: {
     ignoreBuildErrors: true,
