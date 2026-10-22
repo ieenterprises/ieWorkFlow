@@ -1118,6 +1118,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                 const updateData: Partial<InventoryItem> = { 
                     quantity: newQuantity,
                     price: item.price,
+                    currency: requisition.currency || existingItem.currency || 'NGN',
+                    exchangeRate: requisition.exchangeRate || existingItem.exchangeRate || 1,
                     invoicePath: finalInvoicePath || existingItem.invoicePath,
                     imageUrl: finalImageUrl || existingItem.imageUrl
                 };
@@ -1139,6 +1141,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
                     name: item.name,
                     quantity: quantityToAdd,
                     price: item.price,
+                    currency: requisition.currency || 'NGN',
+                    exchangeRate: requisition.exchangeRate || 1,
                     inventoryCategoryId: categoryId,
                     businessId: businessId,
                     invoicePath: finalInvoicePath,

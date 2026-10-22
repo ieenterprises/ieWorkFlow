@@ -417,6 +417,8 @@ export type InventoryItem = {
     purchaseRequestId?: string | null;
     purchaseOrderNumber?: string | null;
     vendorName?: string | null;
+    currency?: string;
+    exchangeRate?: number;
 }
 
 export type RequestItem = {

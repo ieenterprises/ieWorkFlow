@@ -63,6 +63,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { InventoryItem, InventoryCategory, Request, RequestItem, DocumentReference, PaymentStatus, Payment, Supplier } from "@/lib/types";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
@@ -85,6 +86,7 @@ const EMPTY_INVENTORY_ITEM: Partial<InventoryItem> = {
   name: "",
   quantity: 1,
   price: 0,
+  currency: "NGN",
   inventoryCategoryId: "",
   imageUrl: null,
   invoicePath: null,
@@ -100,6 +102,7 @@ type MovingItem = RequestItem & {
 const InventoryTable = ({ 
     items, 
     currency, 
+    exchangeRates,
     selectedItems,
     onSelectionChange,
     onEdit, 
@@ -116,6 +119,7 @@ const InventoryTable = ({
 }: { 
     items: InventoryItem[], 
     currency: string, 
+    exchangeRates?: Record<string, number>,
     selectedItems: Set<string>,
     onSelectionChange: (id: string, isSelected: boolean) => void,
     onEdit: (item: InventoryItem, mode: 'edit' | 'add-stock') => void, 
@@ -185,7 +189,14 @@ const InventoryTable = ({
                             )}
                         </div>
                     </TableCell>
-                    <TableCell className="text-right">{currency}{item.price.toFixed(2)}</TableCell>
+                    <TableCell className="text-right">
+                        <div>{getCurrencySymbol(item.currency || currency)}{(item.price || 0).toFixed(2)}</div>
+                        {item.currency && item.currency !== currency && (
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                                ≈ {currency}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                            </div>
+                        )}
+                    </TableCell>
                     <TableCell className="text-right">
                         {item.quantity < 0 ? (
                             <Badge variant="destructive" className="bg-rose-600 text-white font-mono font-bold text-xs">
@@ -209,9 +220,14 @@ const InventoryTable = ({
                         )}
                     </TableCell>
                     <TableCell className="text-right">
-                        <span className={cn(item.quantity < 0 && "text-rose-600 font-semibold")}>
-                            {currency}{(item.price * item.quantity).toFixed(2)}
-                        </span>
+                        <div className={cn(item.quantity < 0 && "text-rose-600 font-semibold")}>
+                            {getCurrencySymbol(item.currency || currency)}{((item.price || 0) * (item.quantity || 0)).toFixed(2)}
+                        </div>
+                        {item.currency && item.currency !== currency && (
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                                ≈ {currency}{convertToBaseCurrency((item.price || 0) * (item.quantity || 0), item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                            </div>
+                        )}
                     </TableCell>
                     <TableCell className="text-right">
                     <DropdownMenu>
@@ -260,6 +276,7 @@ const InventoryTable = ({
 const InventoryGrid = ({ 
     items, 
     currency, 
+    exchangeRates,
     categories = [],
     selectedItems,
     onSelectionChange,
@@ -277,6 +294,7 @@ const InventoryGrid = ({
 }: { 
     items: InventoryItem[], 
     currency: string, 
+    exchangeRates?: Record<string, number>,
     categories?: InventoryCategory[],
     selectedItems: Set<string>,
     onSelectionChange: (id: string, isSelected: boolean) => void,
@@ -420,9 +438,16 @@ const InventoryGrid = ({
                                 <div className="mt-2.5 pt-2 border-t space-y-1.5 text-xs">
                                     <div className="flex justify-between items-center text-muted-foreground">
                                         <span>Unit Price:</span>
-                                        <span className="font-bold text-foreground">
-                                            {currency}{item.price.toFixed(2)}
-                                        </span>
+                                        <div className="text-right">
+                                            <span className="font-bold text-foreground">
+                                                {getCurrencySymbol(item.currency || currency)}{(item.price || 0).toFixed(2)}
+                                            </span>
+                                            {item.currency && item.currency !== currency && (
+                                                <div className="text-[10px] text-muted-foreground font-mono">
+                                                    ≈ {currency}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                     <div className="flex justify-between items-center text-muted-foreground">
                                         <span>Quantity:</span>
@@ -435,9 +460,16 @@ const InventoryGrid = ({
                                     </div>
                                     <div className="flex justify-between items-center text-muted-foreground">
                                         <span>Total Value:</span>
-                                        <span className="font-bold text-primary">
-                                            {currency}{totalVal.toFixed(2)}
-                                        </span>
+                                        <div className="text-right">
+                                            <span className="font-bold text-primary">
+                                                {getCurrencySymbol(item.currency || currency)}{totalVal.toFixed(2)}
+                                            </span>
+                                            {item.currency && item.currency !== currency && (
+                                                <div className="text-[10px] text-muted-foreground font-mono">
+                                                    ≈ {currency}{convertToBaseCurrency(totalVal, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                     {item.invoicePath && (
                                         <div className="flex justify-between items-center pt-1 border-t text-muted-foreground">
@@ -590,7 +622,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 };
 
 export default function InventoryPage() {
-  const { inventory, inventoryCategories, loggedInUser, currency, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem, jobOrders, users, suppliers, expenseCategories, paymentTypes, addSupplier, departments } = useSettings();
+  const { inventory, inventoryCategories, loggedInUser, currency, exchangeRates, addInventoryCategory, updateInventoryCategory, deleteInventoryCategory, requests, moveRequisitionToInventory, addRequest, updateInventoryItem, jobOrders, users, suppliers, expenseCategories, paymentTypes, addSupplier, departments } = useSettings();
   const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
   const [isAddMultipleItemsOpen, setIsAddMultipleItemsOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<'new' | 'edit' | 'add-stock'>('new');
@@ -1170,6 +1202,8 @@ export default function InventoryPage() {
         setUploadProgress(100);
 
         const isFixed = Boolean(editingItem.isNonCurrentAsset);
+        const itemCurrency = editingItem.currency || originalItem?.currency || currency || "NGN";
+        const itemExchangeRate = editingItem.exchangeRate || originalItem?.exchangeRate || (exchangeRates && exchangeRates[itemCurrency]) || 1;
         let categoryIdToSave = editingItem.inventoryCategoryId || "";
         if (isFixed) {
             categoryIdToSave = await ensureNonCurrentCategoryId();
@@ -1185,6 +1219,8 @@ export default function InventoryPage() {
             finalItemData = {
                 ...originalItem,
                 price: editingItem.price || originalItem.price,
+                currency: itemCurrency,
+                exchangeRate: itemExchangeRate,
                 imageUrl,
                 invoicePath,
                 quantity: finalQuantity,
@@ -1196,6 +1232,8 @@ export default function InventoryPage() {
                 name: editingItem.name || "",
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
+                currency: itemCurrency,
+                exchangeRate: itemExchangeRate,
                 inventoryCategoryId: categoryIdToSave,
                 imageUrl,
                 invoicePath,
@@ -1207,6 +1245,8 @@ export default function InventoryPage() {
                 name: editingItem.name || "",
                 quantity: editingItem.quantity || 0,
                 price: editingItem.price || 0,
+                currency: itemCurrency,
+                exchangeRate: itemExchangeRate,
                 inventoryCategoryId: categoryIdToSave,
                 imageUrl,
                 invoicePath,
@@ -1233,6 +1273,8 @@ export default function InventoryPage() {
 
                 await addDoc(collection(db, 'requests'), {
                     purchaseOrderNumber: nextPo,
+                    currency: itemCurrency,
+                    exchangeRate: itemExchangeRate,
                     requestAssociation: 'FOR_STOCK',
                     description: `Direct Store Purchase: ${(editingItem.name || originalItem?.name || 'Store Item').trim()}`,
                     totalCost: costToRecord,
@@ -1251,7 +1293,7 @@ export default function InventoryPage() {
                     status: 'Approved',
                     paymentStatus: isPaid ? 'Fully Paid' : 'Unpaid',
                     payments: isPaid
-                        ? [{ id: `pmt_${Date.now()}`, amount: costToRecord, date: new Date().toISOString(), method: singlePaymentMethod || 'Bank Transfer' }]
+                        ? [{ id: `pmt_${Date.now()}`, amount: costToRecord, currency: itemCurrency, exchangeRate: itemExchangeRate, date: new Date().toISOString(), method: singlePaymentMethod || 'Bank Transfer' }]
                         : [],
                     isMovedToInventory: true,
                     businessId: loggedInUser.businessId,
@@ -1263,6 +1305,9 @@ export default function InventoryPage() {
                         date: new Date().toISOString(),
                         description: `Opening Stock Equity: ${(editingItem.name || originalItem?.name || 'Store Item').trim()} (${dialogMode === 'add-stock' ? quantityToAdd : editingItem.quantity} units @ ${editingItem.price})`,
                         totalCost: costToRecord,
+                        currency: itemCurrency,
+                        exchangeRate: itemExchangeRate,
+                        baseTotalCost: convertToBaseCurrency(costToRecord, itemCurrency, currency, exchangeRates, itemExchangeRate).baseAmount,
                         items: [{
                             id: itemId,
                             name: (editingItem.name || originalItem?.name || 'Store Item').trim(),
@@ -2033,13 +2078,31 @@ export default function InventoryPage() {
 
 
   const totalStoreStockValue = useMemo(
-    () => storeInventory.reduce((sum, item) => sum + (item.price || 0) * Math.max(0, item.quantity || 0), 0),
-    [storeInventory]
+    () => storeInventory.reduce((sum, item) => {
+      const conv = convertToBaseCurrency(
+        (item.price || 0) * Math.max(0, item.quantity || 0),
+        item.currency || currency,
+        currency,
+        exchangeRates,
+        item.exchangeRate
+      );
+      return sum + conv.baseAmount;
+    }, 0),
+    [storeInventory, currency, exchangeRates]
   );
 
   const totalFixedAssetsValue = useMemo(
-    () => fixedAssetsInventory.reduce((sum, item) => sum + (item.price || 0) * Math.max(0, item.quantity || 0), 0),
-    [fixedAssetsInventory]
+    () => fixedAssetsInventory.reduce((sum, item) => {
+      const conv = convertToBaseCurrency(
+        (item.price || 0) * Math.max(0, item.quantity || 0),
+        item.currency || currency,
+        currency,
+        exchangeRates,
+        item.exchangeRate
+      );
+      return sum + conv.baseAmount;
+    }, 0),
+    [fixedAssetsInventory, currency, exchangeRates]
   );
 
   return (
@@ -2305,6 +2368,7 @@ export default function InventoryPage() {
                                     <InventoryGrid 
                                         items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                         currency={currency}
+                                        exchangeRates={exchangeRates}
                                         categories={storeCategories}
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
@@ -2323,6 +2387,7 @@ export default function InventoryPage() {
                                     <InventoryTable 
                                         items={filteredInStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                         currency={currency}
+                                        exchangeRates={exchangeRates}
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
                                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
@@ -2417,6 +2482,7 @@ export default function InventoryPage() {
                                     <InventoryGrid 
                                         items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                         currency={currency}
+                                        exchangeRates={exchangeRates}
                                         categories={storeCategories}
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
@@ -2436,6 +2502,7 @@ export default function InventoryPage() {
                                     <InventoryTable 
                                         items={filteredOutOfStockItems.filter(item => item.inventoryCategoryId === cat.id)} 
                                         currency={currency}
+                                        exchangeRates={exchangeRates}
                                         selectedItems={selectedItems}
                                         onSelectionChange={handleSelectionChange} 
                                         onEdit={(item, mode) => handleOpenItemDialog(item, mode)} 
@@ -2598,6 +2665,7 @@ export default function InventoryPage() {
                 <InventoryGrid
                   items={filteredFixedAssetsItems}
                   currency={currency}
+                  exchangeRates={exchangeRates}
                   categories={inventoryCategories}
                   selectedItems={selectedItems}
                   onSelectionChange={handleSelectionChange}
@@ -2616,6 +2684,7 @@ export default function InventoryPage() {
                 <InventoryTable
                   items={filteredFixedAssetsItems}
                   currency={currency}
+                  exchangeRates={exchangeRates}
                   selectedItems={selectedItems}
                   onSelectionChange={handleSelectionChange}
                   onEdit={(item, mode) => handleOpenItemDialog(item, mode)}
@@ -2849,6 +2918,28 @@ export default function InventoryPage() {
                 </div>
               )}
               <div className="space-y-2">
+                <Label htmlFor="item-currency">Currency</Label>
+                <Select
+                  value={editingItem?.currency || currency || "NGN"}
+                  onValueChange={(val) => {
+                    const rate = exchangeRates[val] || 1;
+                    setEditingItem((prev) => ({ ...prev!, currency: val, exchangeRate: rate }));
+                  }}
+                  disabled={dialogMode === 'add-stock'}
+                >
+                  <SelectTrigger id="item-currency">
+                    <SelectValue placeholder="Select currency..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_CURRENCIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.code} ({c.symbol}) - {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="item-name">Name</Label>
                 <Input id="item-name" name="name" value={editingItem?.name || ''} onChange={e => setEditingItem(prev => ({...prev!, name: e.target.value}))} required disabled={dialogMode === 'add-stock'} />
               </div>
@@ -2858,13 +2949,21 @@ export default function InventoryPage() {
                     <Input id="item-quantity" name="quantity" type="number" value={editingItem?.quantity || ''} onChange={handleQuantityChange} required placeholder="0" />
                 </div>
                 <div className="space-y-2">
-                    <Label htmlFor="item-price">Unit Price</Label>
+                    <Label htmlFor="item-price">Unit Price ({getCurrencySymbol(editingItem?.currency || currency)})</Label>
                     <Input id="item-price" name="price" type="number" step="0.01" value={editingItem?.price || 0} onChange={handleUnitPriceChange} required />
                 </div>
               </div>
                <div className="space-y-2">
-                    <Label htmlFor="item-total-price">Total Price</Label>
+                    <Label htmlFor="item-total-price">Total Price ({getCurrencySymbol(editingItem?.currency || currency)})</Label>
                     <Input id="item-total-price" name="total-price" type="number" step="0.01" value={totalPrice} onChange={handleTotalPriceChange} />
+                    {editingItem?.currency && editingItem.currency !== currency && totalPrice > 0 && (
+                      <div className="text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
+                        <span>Base Currency Equivalent:</span>{" "}
+                        <span className="font-bold font-mono">
+                          ≈ {currency} {convertToBaseCurrency(totalPrice, editingItem.currency, currency, exchangeRates, editingItem.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    )}
                 </div>
               {!editingItem?.isNonCurrentAsset && (
                 <div className="space-y-2">
@@ -3041,6 +3140,28 @@ export default function InventoryPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 py-2">
                 {/* LEFT COLUMN */}
                 <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="inv-req-currency">Currency</Label>
+                        <Select
+                            value={requisitionFormData.currency || currency || 'NGN'}
+                            onValueChange={(val) => {
+                                const rate = exchangeRates[val] || 1;
+                                setRequisitionFormData(prev => prev ? ({ ...prev, currency: val, exchangeRate: rate }) : null);
+                            }}
+                        >
+                            <SelectTrigger id="inv-req-currency">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {SUPPORTED_CURRENCIES.map(c => (
+                                    <SelectItem key={c.code} value={c.code}>
+                                        {c.code} ({c.symbol}) - {c.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+
                     <div className="space-y-2">
                         <Label htmlFor="inv-req-po-no">Purchase No.</Label>
                         <div className="flex items-center gap-2">
@@ -3404,7 +3525,7 @@ export default function InventoryPage() {
 
                     {reqIsDirectAmount ? (
                         <div className="space-y-2 pt-2">
-                            <Label htmlFor="inv-direct-amount">Amount</Label>
+                            <Label htmlFor="inv-direct-amount">Amount ({getCurrencySymbol(requisitionFormData.currency || currency || 'NGN')})</Label>
                             <Input
                                 id="inv-direct-amount"
                                 type="number"
@@ -3413,6 +3534,14 @@ export default function InventoryPage() {
                                 value={requisitionFormData.totalCost || ''}
                                 onChange={(e) => setRequisitionFormData(prev => ({...prev!, totalCost: parseFloat(e.target.value) || 0}))}
                             />
+                            {((requisitionFormData.currency || currency || 'NGN') !== currency) && Number(requisitionFormData.totalCost) > 0 && (
+                                <div className="text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
+                                    <span>Base Currency Equivalent:</span>{" "}
+                                    <span className="font-bold font-mono">
+                                        ≈ {currency} {convertToBaseCurrency(Number(requisitionFormData.totalCost), requisitionFormData.currency || currency || 'NGN', currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                </div>
+                            )}
                         </div>
                     ) : (
                         <>
@@ -3420,6 +3549,8 @@ export default function InventoryPage() {
                             {(requisitionFormData.items || []).map(item => {
                                 const isFromStock = requisitionFormData.requestAssociation === 'FROM_STOCK';
                                 const isForStock = requisitionFormData.requestAssociation === 'FOR_STOCK';
+                                const reqCurr = requisitionFormData.currency || currency || 'NGN';
+                                const reqSym = getCurrencySymbol(reqCurr);
                                 return (
                                 <div key={item.id} className="flex items-center justify-between text-sm p-2 bg-muted/50 rounded-md">
                                     <div>
@@ -3436,7 +3567,7 @@ export default function InventoryPage() {
                                                 Quantity: {item.quantity} units <span className="text-emerald-600 font-semibold">(From Stock)</span>
                                             </p>
                                         ) : (
-                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{(item.price || 0).toFixed(2)} = {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}</p>
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {reqSym}{(item.price || 0).toFixed(2)} = {reqSym}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}</p>
                                         )}
                                     </div>
                                     <div className="flex items-center gap-1">
@@ -3460,14 +3591,26 @@ export default function InventoryPage() {
                                     </span>
                                 </div>
                             ) : (
-                                <div className="text-right">
-                                    <span>Total: {currency}{(requisitionFormData.items?.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0) || 0).toFixed(2)}</span>
-                                    {requisitionFormData.requestAssociation === 'FOR_STOCK' && (
-                                        <span className="text-xs block font-normal text-muted-foreground">
-                                            ({requisitionFormData.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} restock units)
-                                        </span>
-                                    )}
-                                </div>
+                                (() => {
+                                    const reqCurr = requisitionFormData.currency || currency || 'NGN';
+                                    const reqSym = getCurrencySymbol(reqCurr);
+                                    const totalCalc = requisitionFormData.items?.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0) || 0;
+                                    return (
+                                        <div className="text-right">
+                                            <span>Total: {reqSym}{totalCalc.toFixed(2)}</span>
+                                            {reqCurr !== currency && (
+                                                <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
+                                                    ≈ {currency} {convertToBaseCurrency(totalCalc, reqCurr, currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </div>
+                                            )}
+                                            {requisitionFormData.requestAssociation === 'FOR_STOCK' && (
+                                                <span className="text-xs block font-normal text-muted-foreground">
+                                                    ({requisitionFormData.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} restock units)
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })()
                             )}
                         </div>
                         </>
@@ -3719,7 +3862,7 @@ export default function InventoryPage() {
                                 }}
                               >
                                 <Check className={cn("mr-2 h-4 w-4", editingReqItem.inventoryItemId === item.id ? "opacity-100" : "opacity-0")} />
-                                {item.name} - {currency}{(item.price || 0).toFixed(2)} ({item.quantity} in stock)
+                                {item.name} - {getCurrencySymbol(item.currency || currency)}{(item.price || 0).toFixed(2)} ({item.quantity} in stock)
                               </CommandItem>
                             ))}
                           </CommandGroup>
@@ -3753,7 +3896,7 @@ export default function InventoryPage() {
                 </div>
                 {requisitionFormData?.requestAssociation !== 'FROM_STOCK' && (
                   <div className="space-y-2">
-                    <Label htmlFor="req-item-price">Unit Price ({currency})</Label>
+                    <Label htmlFor="req-item-price">Unit Price ({getCurrencySymbol(requisitionFormData?.currency || currency)})</Label>
                     <Input
                       id="req-item-price"
                       type="number"
@@ -4046,8 +4189,24 @@ export default function InventoryPage() {
                         <p><span className="font-semibold text-muted-foreground">Name:</span> {itemToPreview.name}</p>
                         <p><span className="font-semibold text-muted-foreground">Category:</span> {inventoryCategories.find(c => c.id === itemToPreview.inventoryCategoryId)?.name || 'N/A'}</p>
                         <p><span className="font-semibold text-muted-foreground">Quantity:</span> {itemToPreview.quantity}</p>
-                        <p><span className="font-semibold text-muted-foreground">Unit Price:</span> {currency}{itemToPreview.price.toFixed(2)}</p>
-                        <p><span className="font-semibold text-muted-foreground">Total Value:</span> {currency}{(itemToPreview.quantity * itemToPreview.price).toFixed(2)}</p>
+                        <p>
+                          <span className="font-semibold text-muted-foreground">Unit Price:</span>{" "}
+                          {getCurrencySymbol(itemToPreview.currency || currency)}{(itemToPreview.price || 0).toFixed(2)}
+                          {itemToPreview.currency && itemToPreview.currency !== currency && (
+                            <span className="text-xs text-muted-foreground font-mono ml-1.5">
+                              (≈ {currency}{convertToBaseCurrency(itemToPreview.price || 0, itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
+                            </span>
+                          )}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-muted-foreground">Total Value:</span>{" "}
+                          {getCurrencySymbol(itemToPreview.currency || currency)}{((itemToPreview.quantity || 0) * (itemToPreview.price || 0)).toFixed(2)}
+                          {itemToPreview.currency && itemToPreview.currency !== currency && (
+                            <span className="text-xs text-muted-foreground font-mono ml-1.5">
+                              (≈ {currency}{convertToBaseCurrency((itemToPreview.quantity || 0) * (itemToPreview.price || 0), itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
+                            </span>
+                          )}
+                        </p>
                     </div>
 
                     <Separator />

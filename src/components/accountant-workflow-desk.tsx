@@ -2857,7 +2857,8 @@ export function AccountantWorkflowDesk() {
         return isDeskRecord;
       })
       .map((r) => {
-        const reqCurrency = r.currency || currency;
+        const effectiveCurrency = r.currency || (r.jobOrderId ? jobOrders.find((j) => j.id === r.jobOrderId)?.currency : undefined) || currency || 'NGN';
+        const effectiveRate = r.exchangeRate || (r.jobOrderId ? jobOrders.find((j) => j.id === r.jobOrderId)?.exchangeRate : undefined) || (exchangeRates && exchangeRates[effectiveCurrency]) || 1;
         const total =
           r.totalCost || (r.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
         const amountPaid = (r.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
@@ -2877,12 +2878,14 @@ export function AccountantWorkflowDesk() {
         // Converted Base Amounts:
         const baseTotalConv = isFromStockReq
           ? { baseAmount: 0 }
-          : convertToBaseCurrency(total, reqCurrency, currency, exchangeRates, r.exchangeRate);
+          : convertToBaseCurrency(total, effectiveCurrency, currency, exchangeRates, effectiveRate);
         const baseTotal = baseTotalConv.baseAmount;
         const baseAmountPaid = isFromStockReq
           ? 0
           : (r.payments || []).reduce((acc, p) => {
-              const conv = convertToBaseCurrency(Number(p.amount) || 0, p.currency || reqCurrency, currency, exchangeRates, p.exchangeRate || r.exchangeRate);
+              const pCurr = p.currency || effectiveCurrency;
+              const pRate = p.exchangeRate || effectiveRate;
+              const conv = convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, pRate);
               return acc + conv.baseAmount;
             }, 0);
         const baseBalanceDue = isFromStockReq ? 0 : Math.max(0, baseTotal - baseAmountPaid);
@@ -2897,6 +2900,8 @@ export function AccountantWorkflowDesk() {
 
         return {
           ...r,
+          currency: effectiveCurrency,
+          exchangeRate: effectiveRate,
           computedTotal: total,
           amountPaid,
           balanceDue,
@@ -2912,7 +2917,7 @@ export function AccountantWorkflowDesk() {
         };
       })
       .filter((exp) => !exp.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
-  }, [requests, currency, exchangeRates]);
+  }, [requests, jobOrders, currency, exchangeRates]);
 
   const filteredExpenses = useMemo(() => {
     return allVerbalExpenses.filter((exp) => {
@@ -5464,7 +5469,7 @@ export function AccountantWorkflowDesk() {
 
                 {invoiceIsDirectAmount ? (
                   <div className="space-y-3 pt-2 p-4 border rounded-lg bg-muted/20">
-                    <Label htmlFor="direct-amount-input">Total Billed Cost ({currency}) *</Label>
+                    <Label htmlFor="direct-amount-input">Total Billed Cost ({activeInvoiceSymbol}) *</Label>
                     <Input
                       id="direct-amount-input"
                       type="number"
@@ -5474,6 +5479,17 @@ export function AccountantWorkflowDesk() {
                       onChange={(e) => setInvoiceFinalCost(e.target.value === "" ? "" : parseFloat(e.target.value))}
                       className="font-bold text-lg h-12"
                     />
+                    {invoiceCurrency && invoiceCurrency !== currency && Number(invoiceFinalCost) > 0 && (
+                      <div className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
+                        <span>Base Currency Equivalent:</span>
+                        <span className="font-bold font-mono">
+                          ≈ {currency} {convertToBaseCurrency(Number(invoiceFinalCost), invoiceCurrency, currency, exchangeRates, exchangeRates[invoiceCurrency] || 1).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          (@ 1 {invoiceCurrency} = {exchangeRates[invoiceCurrency] || 1} {currency})
+                        </span>
+                      </div>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       Use Direct Amount when the boss delivered the job as a single lump-sum quotation.
                     </p>
@@ -5615,14 +5631,38 @@ export function AccountantWorkflowDesk() {
                           <div className="font-bold text-base text-foreground">
                             Total: {activeInvoiceSymbol}{((invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)) + (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)).toFixed(2)}
                           </div>
+                          {invoiceCurrency && invoiceCurrency !== currency && (
+                            <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
+                              ≈ {currency} {convertToBaseCurrency(
+                                ((invoiceItems.length > 0 ? invoiceItems.reduce((acc, item) => acc + (item.price || 0) * item.quantity * ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((invoiceRentalDays && invoiceRentalDays > 0) ? invoiceRentalDays : 1)), 0) : (invoiceRentalRatePerDay || 0)) + (invoiceRentalCharges || []).reduce((acc, c) => acc + (c.amount || 0), 0)),
+                                invoiceCurrency,
+                                currency,
+                                exchangeRates,
+                                exchangeRates[invoiceCurrency] || 1
+                              ).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
                         </>
                       ) : (
-                        <div className="font-bold text-base text-foreground">
-                          Total: {activeInvoiceSymbol}{" "}
-                          {invoiceItems
-                            .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
-                            .toFixed(2)}
-                        </div>
+                        <>
+                          <div className="font-bold text-base text-foreground">
+                            Total: {activeInvoiceSymbol}{" "}
+                            {invoiceItems
+                              .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
+                              .toFixed(2)}
+                          </div>
+                          {invoiceCurrency && invoiceCurrency !== currency && (
+                            <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
+                              ≈ {currency} {convertToBaseCurrency(
+                                invoiceItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0),
+                                invoiceCurrency,
+                                currency,
+                                exchangeRates,
+                                exchangeRates[invoiceCurrency] || 1
+                              ).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -6463,7 +6503,7 @@ export function AccountantWorkflowDesk() {
 
                 {expenseIsDirectAmount ? (
                   <div className="space-y-2 pt-2">
-                    <Label htmlFor="direct-amount">Amount</Label>
+                    <Label htmlFor="direct-amount">Amount ({activeExpenseSymbol})</Label>
                     <Input
                       id="direct-amount"
                       type="number"
@@ -6476,6 +6516,17 @@ export function AccountantWorkflowDesk() {
                         )
                       }
                     />
+                    {expenseCurrency && expenseCurrency !== currency && Number(expenseTotalCost) > 0 && (
+                      <div className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
+                        <span>Base Currency Equivalent:</span>
+                        <span className="font-bold font-mono">
+                          ≈ {currency} {convertToBaseCurrency(Number(expenseTotalCost), expenseCurrency, currency, exchangeRates, exchangeRates[expenseCurrency] || 1).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          (@ 1 {expenseCurrency} = {exchangeRates[expenseCurrency] || 1} {currency})
+                        </span>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -6554,6 +6605,17 @@ export function AccountantWorkflowDesk() {
                               .reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0)
                               .toFixed(2)}
                           </span>
+                          {expenseCurrency && expenseCurrency !== currency && (
+                            <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
+                              ≈ {currency} {convertToBaseCurrency(
+                                expenseItems.reduce((acc, item) => acc + (item.price || 0) * (item.quantity || 1), 0),
+                                expenseCurrency,
+                                currency,
+                                exchangeRates,
+                                exchangeRates[expenseCurrency] || 1
+                              ).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
                           {expenseRequestAssociation === "FOR_STOCK" && (
                             <span className="text-xs block font-normal text-muted-foreground">
                               ({expenseItems.reduce((acc, item) => acc + (item.quantity || 1), 0)} restock units)
@@ -8690,14 +8752,20 @@ export function AccountantWorkflowDesk() {
                             {isFromStockReq ? (
                               "—"
                             ) : (
-                              <>
-                                <div>{getCurrencySymbol(req.currency || currency)} {total.toLocaleString()}</div>
-                                {req.currency && req.currency !== currency && (
-                                  <div className="text-[10px] text-muted-foreground font-mono">
-                                    ≈ {currency} {convertToBaseCurrency(total, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                  </div>
-                                )}
-                              </>
+                              (() => {
+                                const effectiveReqCurrency = req.currency || (req.jobOrderId ? jobOrders.find((j) => j.id === req.jobOrderId)?.currency : undefined) || currency || 'NGN';
+                                const effectiveReqRate = req.exchangeRate || (req.jobOrderId ? jobOrders.find((j) => j.id === req.jobOrderId)?.exchangeRate : undefined) || (exchangeRates && exchangeRates[effectiveReqCurrency]) || 1;
+                                return (
+                                  <>
+                                    <div>{getCurrencySymbol(effectiveReqCurrency)} {total.toLocaleString()}</div>
+                                    {effectiveReqCurrency !== currency && (
+                                      <div className="text-[10px] text-muted-foreground font-mono">
+                                        ≈ {currency} {convertToBaseCurrency(total, effectiveReqCurrency, currency, exchangeRates, effectiveReqRate).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()
                             )}
                           </div>
                         </div>
