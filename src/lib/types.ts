@@ -251,6 +251,9 @@ export type Payment = {
     amount: number;
     date: string;
     method: string;
+    currency?: string;
+    exchangeRate?: number;
+    originalAmount?: number;
 };
 
 export type PaymentStatus = 'Unpaid' | 'Partially Paid' | 'Fully Paid';
@@ -624,6 +627,9 @@ export type OperationsTransaction = {
   amount: number;
   type: 'Inflow' | 'Outflow';
   userId: string;
+  currency?: string;
+  exchangeRate?: number;
+  originalAmount?: number;
 };
 
 export type FileManagerTab = {

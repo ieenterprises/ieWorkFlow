@@ -95,3 +95,61 @@ export function convertCurrency(
 
   return { convertedAmount, rate };
 }
+
+export type BaseCurrencyConversionResult = {
+  baseAmount: number;
+  originalAmount: number;
+  originalCurrency: string;
+  rate: number;
+  isConverted: boolean;
+  formattedOriginal?: string;
+};
+
+/**
+ * Universal converter to the company's base currency.
+ * Converts any transaction amount from its source currency to the base currency
+ * using the business exchangeRates configured in Settings (or explicit rate if provided).
+ */
+export function convertToBaseCurrency(
+  amount: number,
+  itemCurrency?: string | null,
+  baseCurrency: string = 'NGN',
+  rates: Record<string, number> = DEFAULT_EXCHANGE_RATES,
+  explicitRate?: number | null
+): BaseCurrencyConversionResult {
+  const numAmount = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+  const from = getCurrencyCode(itemCurrency || baseCurrency);
+  const to = getCurrencyCode(baseCurrency);
+
+  if (from === to) {
+    return {
+      baseAmount: numAmount,
+      originalAmount: numAmount,
+      originalCurrency: from,
+      rate: 1,
+      isConverted: false,
+    };
+  }
+
+  if (explicitRate !== undefined && explicitRate !== null && explicitRate > 0) {
+    const baseAmount = Math.round((numAmount * explicitRate) * 100) / 100;
+    return {
+      baseAmount,
+      originalAmount: numAmount,
+      originalCurrency: from,
+      rate: explicitRate,
+      isConverted: true,
+      formattedOriginal: `${getCurrencySymbol(from)}${numAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${from}`,
+    };
+  }
+
+  const { convertedAmount, rate } = convertCurrency(numAmount, from, to, rates, baseCurrency);
+  return {
+    baseAmount: convertedAmount,
+    originalAmount: numAmount,
+    originalCurrency: from,
+    rate,
+    isConverted: true,
+    formattedOriginal: `${getCurrencySymbol(from)}${numAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${from}`,
+  };
+}

@@ -32,6 +32,7 @@ import { getFixedAssetsColumns } from '../financials/columns';
 import { ColumnDef } from "@tanstack/react-table";
 import { useRouter, usePathname } from 'next/navigation';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { convertToBaseCurrency, getCurrencySymbol } from '@/lib/currency';
 
 
 type ManualAdjustment = {
@@ -75,6 +76,7 @@ export default function AccountingPage() {
         inventory, 
         inventoryCategories,
         currency, 
+        exchangeRates,
         expenseCategories, 
         addRequest, 
         deleteRequest, 
@@ -382,23 +384,34 @@ export default function AccountingPage() {
         const fixedAssetsData = allRequests.filter(req => isCapexRequest(req) && !req.saleDetails);
 
         // --- INCOME STATEMENT (Period Specific) ---
-        const revenueData = filteredJobOrders.map(jo => ({
-            date: jo.date,
-            description: jo.description,
-            customerName: jo.customerName,
-            amount: jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0)
-        }));
+        const revenueData = filteredJobOrders.map(jo => {
+            const rawRev = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
+            const conv = convertToBaseCurrency(rawRev, jo.currency, currency, exchangeRates, jo.exchangeRate);
+            return {
+                date: jo.date,
+                description: jo.description,
+                customerName: jo.customerName,
+                amount: conv.baseAmount,
+                originalAmount: conv.originalAmount,
+                originalCurrency: conv.originalCurrency,
+                isConverted: conv.isConverted,
+            };
+        });
 
         const costOfSalesData = filteredRequests
             .filter(req => isCostOfSalesRequest(req))
             .map(req => {
                 const isFromStock = isFromStockIssue(req);
-                const costAmount = getRequestTotalCostOrValuation(req);
+                const rawCost = getRequestTotalCostOrValuation(req);
+                const conv = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
                 return {
                     date: req.date, 
                     description: isFromStock ? `Store Issue: ${req.description}` : req.description, 
                     vendorName: isFromStock ? 'Internal Store' : ((req as any).vendorName || 'N/A'),
-                    amount: costAmount, 
+                    amount: conv.baseAmount, 
+                    originalAmount: conv.originalAmount,
+                    originalCurrency: conv.originalCurrency,
+                    isConverted: conv.isConverted,
                     category: req.expenseCategoryName || (isFromStock ? 'Direct Materials (From Stock)' : 'Direct Job Costs'),
                     originalData: req
                 };
@@ -428,12 +441,16 @@ export default function AccountingPage() {
             .filter(req => isOperatingExpenseRequest(req))
             .map(req => {
                 const isFromStock = isFromStockIssue(req);
-                const costAmount = getRequestTotalCostOrValuation(req);
+                const rawCost = getRequestTotalCostOrValuation(req);
+                const conv = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
                 return {
                     date: req.date, 
                     description: isFromStock ? `Store Consumables: ${req.description}` : req.description, 
                     vendorName: isFromStock ? 'Internal Store' : ((req as any).vendorName || 'N/A'),
-                    amount: costAmount, 
+                    amount: conv.baseAmount, 
+                    originalAmount: conv.originalAmount,
+                    originalCurrency: conv.originalCurrency,
+                    isConverted: conv.isConverted,
                     category: req.expenseCategoryName || (isFromStock ? 'Store Supplies & Consumables (From Stock)' : (req.requestAssociation === 'FOR_STOCK' ? 'Inventory Restock Supplies' : 'General Operating Expenses')),
                     originalData: req
                 };
@@ -472,8 +489,10 @@ export default function AccountingPage() {
             .flatMap(req => ((req as any).depreciationEntries || []).filter((entry: any) => 
                 isWithinInterval(new Date(entry.date), periodInterval) &&
                 (!(req as any).saleDetails || new Date(entry.date) <= new Date((req as any).saleDetails.saleDate))
-            ))
-            .map((entry: any) => ({ description: `Depreciation`, amount: entry.amount, date: entry.date, vendorName: 'N/A' }));
+            ).map((entry: any) => {
+                const conv = convertToBaseCurrency(entry.amount, req.currency, currency, exchangeRates, req.exchangeRate);
+                return { description: `Depreciation`, amount: conv.baseAmount, date: entry.date, vendorName: 'N/A' };
+            }));
 
         const depreciationByCategory: Record<string, { total: number; items: any[] }> = {};
         if (depreciationData.length > 0) {
@@ -484,9 +503,14 @@ export default function AccountingPage() {
         const gainLossOnDisposal = allRequests
             .filter(req => (req as any).saleDetails && isWithinInterval(new Date((req as any).saleDetails.saleDate), periodInterval))
             .reduce((sum, req) => {
-                const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
-                const nbv = req.totalCost - accumulatedDepreciation;
-                const gainLoss = ((req as any).saleDetails?.salePrice || 0) - nbv;
+                const convCost = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+                const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => {
+                    return acc + convertToBaseCurrency(entry.amount, (entry as any).currency || req.currency, currency, exchangeRates).baseAmount;
+                }, 0);
+                const nbv = convCost.baseAmount - accumulatedDepreciation;
+                const salePriceRaw = (req as any).saleDetails?.salePrice || 0;
+                const convSale = convertToBaseCurrency(salePriceRaw, (req as any).saleDetails?.currency || req.currency, currency, exchangeRates, req.exchangeRate);
+                const gainLoss = convSale.baseAmount - nbv;
                 return sum + gainLoss;
             }, 0);
 
@@ -551,10 +575,21 @@ export default function AccountingPage() {
         // --- BALANCE SHEET (All Time) ---
         const allTimeProceedsFromSale = allRequests
             .filter(req => (req as any).saleDetails)
-            .reduce((sum, req) => sum + ((req as any).saleDetails?.salePrice || 0), 0);
+            .reduce((sum, req) => {
+                const rawSale = (req as any).saleDetails?.salePrice || 0;
+                const conv = convertToBaseCurrency(rawSale, (req as any).saleDetails?.currency || req.currency, currency, exchangeRates, req.exchangeRate);
+                return sum + conv.baseAmount;
+            }, 0);
 
-        const allTimeCashInFromOps = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
-        const allTimeCashOutFromReqs = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => acc + p.amount, 0);
+        const allTimeCashInFromOps = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => {
+            const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+            return acc + conv.baseAmount;
+        }, 0);
+
+        const allTimeCashOutFromReqs = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => {
+            const conv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+            return acc + conv.baseAmount;
+        }, 0);
         
         const allTimeManualCash = totalManualCash;
         const allTimeManualCapital = totalManualCapital;
@@ -574,12 +609,15 @@ export default function AccountingPage() {
         
         const manualAssetItems = allRequests
             .filter(req => isCapexRequest(req) && (req.description || '').startsWith('Manually Added Asset:'))
-            .map(req => ({
-                id: req.id,
-                description: (req.description || '').replace('Manually Added Asset: ', ''),
-                amount: req.totalCost,
-                date: req.date,
-            }));
+            .map(req => {
+                const conv = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+                return {
+                    id: req.id,
+                    description: (req.description || '').replace('Manually Added Asset: ', ''),
+                    amount: conv.baseAmount,
+                    date: req.date,
+                };
+            });
             
         const nonCurrentCategoryIds = new Set(
             (inventoryCategories || [])
@@ -601,10 +639,18 @@ export default function AccountingPage() {
         );
 
         const capexFromRequests = capexRequests.map(req => {
-            const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
+            const convCost = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+            const accumulatedDepreciationRaw = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
+            const convDep = convertToBaseCurrency(accumulatedDepreciationRaw, req.currency, currency, exchangeRates, req.exchangeRate);
             return {
-                cost: req.totalCost, netBookValue: req.totalCost - accumulatedDepreciation,
-                category: req.expenseCategoryName || 'Non-Current Assets', description: req.description, date: req.date,
+                cost: convCost.baseAmount,
+                netBookValue: convCost.baseAmount - convDep.baseAmount,
+                category: req.expenseCategoryName || 'Non-Current Assets',
+                description: req.description,
+                date: req.date,
+                originalAmount: convCost.originalAmount,
+                originalCurrency: convCost.originalCurrency,
+                isConverted: convCost.isConverted,
             };
         });
 
@@ -647,12 +693,24 @@ export default function AccountingPage() {
         const totalNonCurrentAssets = capexNBV + totalManualLeaseLiabilities;
 
         const accountsReceivableDetails = jobOrders.map(jo => {
-            const totalBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
-            const totalPaid = (jo.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
+            const rawBilled = jo.finalCost || jo.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
+            const convBilled = convertToBaseCurrency(rawBilled, jo.currency, currency, exchangeRates, jo.exchangeRate);
+            const totalPaid = (jo.payments || []).reduce((pAcc, p) => {
+                const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+                return pAcc + conv.baseAmount;
+            }, 0);
             return {
-                id: jo.id, date: jo.date, jobOrderNumber: jo.jobOrderNumber, customerName: jo.customerName,
-                totalBilled, totalPaid, balanceDue: totalBilled - totalPaid,
-            }
+                id: jo.id,
+                date: jo.date,
+                jobOrderNumber: jo.jobOrderNumber,
+                customerName: jo.customerName,
+                totalBilled: convBilled.baseAmount,
+                totalPaid,
+                balanceDue: convBilled.baseAmount - totalPaid,
+                originalBilled: convBilled.originalAmount,
+                originalCurrency: convBilled.originalCurrency,
+                isConverted: convBilled.isConverted,
+            };
         }).filter(item => item.balanceDue > 0);
         const accountsReceivable = accountsReceivableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
 
@@ -673,11 +731,23 @@ export default function AccountingPage() {
         const accountsPayableDetails = allRequests
             .filter(req => !req.isStockRequisition)
             .map(req => {
-                const totalPaid = ((req as any).payments || []).reduce((pAcc: number, p: any) => pAcc + p.amount, 0);
+                const convCost = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+                const totalPaid = ((req as any).payments || []).reduce((pAcc: number, p: any) => {
+                    const conv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+                    return pAcc + conv.baseAmount;
+                }, 0);
                 return {
-                    id: req.id, date: req.date, vendorName: (req as any).vendorName || 'N/A', description: req.description,
-                    totalCost: req.totalCost, totalPaid, balanceDue: req.totalCost - totalPaid,
-                }
+                    id: req.id,
+                    date: req.date,
+                    vendorName: (req as any).vendorName || 'N/A',
+                    description: req.description,
+                    totalCost: convCost.baseAmount,
+                    totalPaid,
+                    balanceDue: convCost.baseAmount - totalPaid,
+                    originalCost: convCost.originalAmount,
+                    originalCurrency: convCost.originalCurrency,
+                    isConverted: convCost.isConverted,
+                };
             }).filter(item => item.balanceDue > 0);
         const accountsPayable = accountsPayableDetails.reduce((acc, item) => acc + item.balanceDue, 0);
         
@@ -709,14 +779,28 @@ export default function AccountingPage() {
         const totalLiabilities = currentLiabilities + nonCurrentLiabilities;
         
         // --- All-time Retained Earnings Calculation ---
-        const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => acc + (jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0)), 0);
-        const allTimeCosTotal = allRequests.filter(req => isCostOfSalesRequest(req)).reduce((acc, req) => acc + req.totalCost, 0) + totalManualCostOfSales;
-        const allTimeOpExTotal = allRequests.filter(req => isOperatingExpenseRequest(req)).reduce((acc, req) => acc + req.totalCost, 0) + totalManualOperatingExpenses;
-        const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
+        const allTimeRevenueTotal = jobOrders.reduce((acc, jo) => {
+            const rawRev = jo.finalCost || jo.items.reduce((iAcc, i) => iAcc + (i.price || 0) * i.quantity, 0);
+            return acc + convertToBaseCurrency(rawRev, jo.currency, currency, exchangeRates, jo.exchangeRate).baseAmount;
+        }, 0);
+        const allTimeCosTotal = allRequests.filter(req => isCostOfSalesRequest(req)).reduce((acc, req) => {
+            return acc + convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
+        }, 0) + totalManualCostOfSales;
+        const allTimeOpExTotal = allRequests.filter(req => isOperatingExpenseRequest(req)).reduce((acc, req) => {
+            return acc + convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
+        }, 0) + totalManualOperatingExpenses;
+        const allTimeDepreciationTotal = allRequests.filter(req => isCapexRequest(req)).flatMap(req => (req as any).depreciationEntries || []).reduce((acc: number, entry: any) => {
+            return acc + convertToBaseCurrency(entry.amount, (entry as any).currency || currency, currency, exchangeRates).baseAmount;
+        }, 0);
         const allTimeGainLossOnDisposal = allRequests.filter(req => (req as any).saleDetails).reduce((sum, req) => {
-            const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
-            const nbv = req.totalCost - accumulatedDepreciation;
-            return sum + (((req as any).saleDetails?.salePrice || 0) - nbv);
+            const convCost = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+            const accumulatedDepreciation = ((req as any).depreciationEntries || []).reduce((acc: number, entry: any) => {
+                return acc + convertToBaseCurrency(entry.amount, (entry as any).currency || req.currency, currency, exchangeRates).baseAmount;
+            }, 0);
+            const nbv = convCost.baseAmount - accumulatedDepreciation;
+            const salePriceRaw = (req as any).saleDetails?.salePrice || 0;
+            const convSale = convertToBaseCurrency(salePriceRaw, (req as any).saleDetails?.currency || req.currency, currency, exchangeRates, req.exchangeRate);
+            return sum + (convSale.baseAmount - nbv);
         }, 0);
         const allTimeTaxExpense = totalManualTaxPayable + totalManualDeferredTaxes;
 
@@ -775,7 +859,17 @@ export default function AccountingPage() {
 
         
         // --- CASH FLOW STATEMENT (Period Specific) ---
-        const periodPaymentsIn = filteredJobOrders.flatMap(jo => jo.payments || []).filter(p => isWithinInterval(new Date(p.date), periodInterval));
+        const periodPaymentsIn = filteredJobOrders.flatMap(jo => (jo.payments || []).map(p => {
+            const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+            return {
+                ...p,
+                amount: conv.baseAmount,
+                originalAmount: conv.originalAmount,
+                originalCurrency: conv.originalCurrency,
+                isConverted: conv.isConverted,
+            };
+        })).filter(p => isWithinInterval(new Date(p.date), periodInterval));
+
         const cashInflowsByCategory = periodPaymentsIn.reduce((acc, p) => {
             if (!acc[p.method]) { acc[p.method] = 0; }
             acc[p.method] += p.amount;
@@ -794,20 +888,22 @@ export default function AccountingPage() {
             if (payments.length > 0) {
                 const paidInPeriod = payments.filter((p: any) => isWithinInterval(new Date(p.date), periodInterval));
                 paidInPeriod.forEach((p: any) => {
-                    periodForStockCashOut += p.amount;
+                    const conv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+                    periodForStockCashOut += conv.baseAmount;
                     periodForStockItems.push({
                         date: p.date,
                         description: `Stock Purchase: ${req.description || req.purchaseOrderNumber || 'Inventory Restock'}`,
-                        amount: p.amount,
+                        amount: conv.baseAmount,
                         vendorName: (req as any).vendorName || 'Supplier'
                     });
                 });
             } else if (req.paymentStatus === 'Fully Paid' && isWithinInterval(new Date(req.date), periodInterval)) {
-                periodForStockCashOut += req.totalCost;
+                const conv = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+                periodForStockCashOut += conv.baseAmount;
                 periodForStockItems.push({
                     date: req.date,
                     description: `Stock Purchase: ${req.description || req.purchaseOrderNumber || 'Inventory Restock'}`,
-                    amount: req.totalCost,
+                    amount: conv.baseAmount,
                     vendorName: (req as any).vendorName || 'Supplier'
                 });
             }
@@ -816,7 +912,7 @@ export default function AccountingPage() {
         const totalCashOutFromOps = 
             filteredRequests
                 .filter(req => !isFromStockIssue(req) && (isOperatingExpenseRequest(req) || isCostOfSalesRequest(req)))
-                .reduce((acc, item) => acc + item.totalCost, 0) +
+                .reduce((acc, item) => acc + convertToBaseCurrency(item.totalCost, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount, 0) +
             periodForStockCashOut +
             periodManualCostOfSales + 
             periodManualOpEx;
@@ -826,11 +922,15 @@ export default function AccountingPage() {
         // Cash Flow from Investing Activities
         const purchaseOfPPE = filteredRequests
             .filter(req => isCapexRequest(req) && !(req as any).saleDetails)
-            .reduce((sum, req) => sum + req.totalCost, 0);
+            .reduce((sum, req) => sum + convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount, 0);
             
         const proceedsFromSaleOfAssets = allRequests
             .filter(req => (req as any).saleDetails && isWithinInterval(new Date((req as any).saleDetails.saleDate), periodInterval))
-            .reduce((sum, req) => sum + ((req as any).saleDetails?.salePrice || 0), 0);
+            .reduce((sum, req) => {
+                const rawSale = (req as any).saleDetails?.salePrice || 0;
+                const conv = convertToBaseCurrency(rawSale, (req as any).saleDetails?.currency || req.currency, currency, exchangeRates, req.exchangeRate);
+                return sum + conv.baseAmount;
+            }, 0);
         
         const cashFlowInvesting = {
             outflows: { 'Purchase of Property, Plant & Equipment': purchaseOfPPE },
@@ -958,7 +1058,7 @@ export default function AccountingPage() {
             cashFlowData, manualAssetItems, fixedAssetsData
         };
 
-    }, [jobOrders, requests, inventory, inventoryCategories, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualInterestExpense, manualDividends]);
+    }, [jobOrders, requests, inventory, inventoryCategories, date, expenseCategories, manualCash, manualCapital, manualDrawings, manualOperatingExpenses, manualCostOfSales, manualAccruedExpenses, manualTaxPayable, manualShortTermLoans, manualLongTermLoans, manualLeaseLiabilities, manualDeferredTaxes, manualInvestmentIncome, manualInterestExpense, manualDividends, currency, exchangeRates]);
     
     const currencyFormatter = (amount: number) => {
         try {
@@ -1596,16 +1696,16 @@ export default function AccountingPage() {
                                 <TabsContent value="details" className="space-y-6" ref={incomeStatementDetailsRef}>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Revenue Details</h3>
-                                        <Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{revenueData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Revenue</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.totalRevenue)}</TableCell></TableRow></TableFooter></Table>
+                                        <Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{revenueData.map((item, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right"><div>{currencyFormatter(item.amount)}</div>{item.isConverted && item.originalAmount && (<div className="text-[10px] text-muted-foreground">{getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}</div>)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Revenue</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.totalRevenue)}</TableCell></TableRow></TableFooter></Table>
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Cost of Sales Details</h3>
-                                        {Object.entries(costOfSalesByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-6"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}
+                                        {Object.entries(costOfSalesByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-6"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right"><div>{currencyFormatter(item.amount)}</div>{item.isConverted && item.originalAmount && (<div className="text-[10px] text-muted-foreground">{getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}</div>)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}
                                          <div className="font-bold text-right pt-4 border-t-2">Total Cost of Sales: {currencyFormatter(financialSummary.costOfSales)}</div>
                                     </div>
                                     <div>
                                         <h3 className="text-lg font-semibold mb-2">Operating Expenses Details</h3>
-                                        {Object.entries(operatingExpensesByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-6"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}
+                                        {Object.entries(operatingExpensesByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-6"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index) => <TableRow key={index}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right"><div>{currencyFormatter(item.amount)}</div>{item.isConverted && item.originalAmount && (<div className="text-[10px] text-muted-foreground">{getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}</div>)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}
                                         <div className="font-bold text-right pt-4 border-t-2">Total Operating Expenses: {currencyFormatter(financialSummary.operatingExpenses)}</div>
                                     </div>
                                     <div>
@@ -1697,10 +1797,10 @@ export default function AccountingPage() {
                                     </Table>
                                 </TabsContent>
                                 <TabsContent value="details" className="space-y-6" ref={balanceSheetDetailsRef}>
-                                    <div><h3 className="text-lg font-semibold mb-2">Accounts Receivable Details</h3><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Job Order #</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader><TableBody>{accountsReceivableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.jobOrderNumber}</TableCell><TableCell className="text-right">{currencyFormatter(item.balanceDue)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Receivable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow></TableFooter></Table></div>
+                                    <div><h3 className="text-lg font-semibold mb-2">Accounts Receivable Details</h3><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Customer</TableHead><TableHead>Job Order #</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader><TableBody>{accountsReceivableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.customerName}</TableCell><TableCell>{item.jobOrderNumber}</TableCell><TableCell className="text-right"><div>{currencyFormatter(item.balanceDue)}</div>{item.isConverted && item.originalBilled && (<div className="text-[10px] text-muted-foreground">{getCurrencySymbol(item.originalCurrency)}{item.originalBilled.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}</div>)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Receivable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsReceivable)}</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Inventory Details</h3><Table><TableHeader><TableRow><TableHead>Item Name</TableHead><TableHead className="text-right">Quantity</TableHead><TableHead className="text-right">Unit Price</TableHead><TableHead className="text-right">Total Value</TableHead></TableRow></TableHeader><TableBody>{inventoryDetails.map(item => <TableRow key={item.id}><TableCell>{item.name}</TableCell><TableCell className="text-right">{item.quantity}</TableCell><TableCell className="text-right">{currencyFormatter(item.price)}</TableCell><TableCell className="text-right">{currencyFormatter(item.totalValue)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Inventory Value</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.inventoryValue)}</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Non-Current Asset Details</h3>{Object.entries(nonCurrentAssetsByCategory).map(([category, { items, total }]) => (<div key={category} className="mb-4"><h4 className="text-md font-semibold mb-2">{category}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Net Book Value</TableHead></TableRow></TableHeader><TableBody>{items.map((item: any, index: number) => <TableRow key={index}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.netBookValue || item.amount)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={2} className="text-right font-bold">Total</TableCell><TableCell className="text-right font-bold">{currencyFormatter(total)}</TableCell></TableRow></TableFooter></Table></div>))}</div>
-                                    <div><h3 className="text-lg font-semibold mb-2">Accounts Payable Details</h3><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader><TableBody>{accountsPayableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.balanceDue)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Payable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow></TableFooter></Table></div>
+                                    <div><h3 className="text-lg font-semibold mb-2">Accounts Payable Details</h3><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Vendor</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Balance Due</TableHead></TableRow></TableHeader><TableBody>{accountsPayableDetails.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), "PPP")}</TableCell><TableCell>{item.vendorName}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right"><div>{currencyFormatter(item.balanceDue)}</div>{item.isConverted && item.originalCost && (<div className="text-[10px] text-muted-foreground">{getCurrencySymbol(item.originalCurrency)}{item.originalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}</div>)}</TableCell></TableRow>)}</TableBody><TableFooter><TableRow><TableCell colSpan={3} className="text-right font-bold">Total Accounts Payable</TableCell><TableCell className="text-right font-bold">{currencyFormatter(financialSummary.accountsPayable)}</TableCell></TableRow></TableFooter></Table></div>
                                     <div><h3 className="text-lg font-semibold mb-2">Other Liability Details</h3>{Object.entries(otherCurrentLiabilitiesDetails).map(([key, items]) => items.length > 0 && <div key={key} className="mb-4"><h4 className="text-md font-semibold mb-2">{key}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody></Table></div>)}{Object.entries(nonCurrentLiabilitiesDetails).map(([key, items]) => items.length > 0 && <div key={key} className="mb-4"><h4 className="text-md font-semibold mb-2">{key}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody></Table></div>)}</div>
                                     <div><h3 className="text-lg font-semibold mb-2">Equity Movement Details</h3>{Object.entries(equityDetails).map(([key, items]) => items.length > 0 && <div key={key} className="mb-4"><h4 className="text-md font-semibold mb-2">{key}</h4><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader><TableBody>{items.map(item => <TableRow key={item.id}><TableCell>{format(new Date(item.date), 'PPP')}</TableCell><TableCell>{item.description}</TableCell><TableCell className="text-right">{currencyFormatter(item.amount)}</TableCell></TableRow>)}</TableBody></Table></div>)}</div>
                                 </TabsContent>

@@ -12,6 +12,8 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import type { Expenditure as ExpenditureType, JobOrderItem, JobOrder } from '@/lib/types';
 
 
+import { getCurrencySymbol } from "@/lib/currency";
+
 export type Income = {
     id: string;
     date: string;
@@ -19,11 +21,17 @@ export type Income = {
     customerName: string;
     method: string;
     amount: number;
+    originalAmount?: number;
+    originalCurrency?: string;
+    isConverted?: boolean;
 }
 
 export type Expenditure = ExpenditureType & {
     jobOrderNumber?: string;
     requesterName?: string;
+    originalAmount?: number;
+    originalCurrency?: string;
+    isConverted?: boolean;
 }
 
 export type ExpectedIncome = {
@@ -38,6 +46,9 @@ export type ExpectedIncome = {
     balanceDue: number;
     items: JobOrderItem[];
     type: JobOrder['type'];
+    originalAmount?: number;
+    originalCurrency?: string;
+    isConverted?: boolean;
 }
 
 const currencyFormatter = (amount: number, currency: string) => {
@@ -107,7 +118,17 @@ export const getIncomeColumns = (currency: string): ColumnDef<Income>[] => [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
     cell: ({ row }) => {
         const amount = parseFloat(row.getValue("amount"))
-        return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        const item = row.original;
+        return (
+          <div className="text-right font-medium">
+            <div>{currencyFormatter(amount, currency)}</div>
+            {item.isConverted && item.originalAmount && (
+              <div className="text-[10px] text-muted-foreground font-normal">
+                {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+              </div>
+            )}
+          </div>
+        );
     },
   },
 ]
@@ -182,7 +203,17 @@ export const getExpenditureColumns = (
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
     cell: ({ row }) => {
         const amount = parseFloat(row.getValue("totalCost"))
-        return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+        const item = row.original;
+        return (
+          <div className="text-right font-medium">
+            <div>{currencyFormatter(amount, currency)}</div>
+            {item.isConverted && item.originalAmount && (
+              <div className="text-[10px] text-muted-foreground font-normal">
+                {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+              </div>
+            )}
+          </div>
+        );
     },
   },
 ]
@@ -232,7 +263,17 @@ export const getFixedAssetsColumns = (currency: string, onUpdateDepreciation: (a
         header: ({ column }) => <DataTableColumnHeader column={column} title="Cost" />,
         cell: ({ row }) => {
             const amount = parseFloat(row.getValue("totalCost"))
-            return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>
+            const item = row.original;
+            return (
+              <div className="text-right font-medium">
+                <div>{currencyFormatter(amount, currency)}</div>
+                {item.isConverted && item.originalAmount && (
+                  <div className="text-[10px] text-muted-foreground font-normal">
+                    {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+                  </div>
+                )}
+              </div>
+            );
         },
     },
     {
@@ -486,7 +527,17 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Billed" />,
     cell: ({ row }) => {
       const amount = row.original.totalBilled;
-      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+      const item = row.original;
+      return (
+        <div className="text-right font-medium">
+          <div>{currencyFormatter(amount, currency)}</div>
+          {item.isConverted && item.originalAmount && (
+            <div className="text-[10px] text-muted-foreground font-normal">
+              {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {
@@ -560,7 +611,17 @@ export const getAccountsPayableColumns = (currency: string): ColumnDef<Expenditu
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
     cell: ({ row }) => {
       const amount = row.original.totalCost;
-      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+      const item = row.original;
+      return (
+        <div className="text-right font-medium">
+          <div>{currencyFormatter(amount, currency)}</div>
+          {item.isConverted && item.originalAmount && (
+            <div className="text-[10px] text-muted-foreground font-normal">
+              {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {

@@ -28,6 +28,8 @@ import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { DateRange } from "react-day-picker";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -37,6 +39,7 @@ export default function OperationsAccountPage() {
         operationsTransactions, 
         jobOrders,
         currency, 
+        exchangeRates,
         loggedInUser, 
         addOperationsTransaction, 
         deleteOperationsTransaction,
@@ -55,12 +58,21 @@ export default function OperationsAccountPage() {
     
     const [inflowDesc, setInflowDesc] = useState("");
     const [inflowAmount, setInflowAmount] = useState(0);
+    const [inflowCurrency, setInflowCurrency] = useState<string>(currency || 'NGN');
     const [inflowDate, setInflowDate] = useState(new Date().toISOString().split('T')[0]);
 
     const [outflowDesc, setOutflowDesc] = useState("");
     const [outflowAmount, setOutflowAmount] = useState(0);
+    const [outflowCurrency, setOutflowCurrency] = useState<string>(currency || 'NGN');
     const [outflowDate, setOutflowDate] = useState(new Date().toISOString().split('T')[0]);
     const [outflowVendor, setOutflowVendor] = useState("");
+
+    useEffect(() => {
+        if (currency) {
+            setInflowCurrency(currency);
+            setOutflowCurrency(currency);
+        }
+    }, [currency]);
 
     const [isPrintDialogOpen, setIsPrintDialogOpen] = useState(false);
     const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
@@ -92,7 +104,7 @@ export default function OperationsAccountPage() {
       );
     };
 
-    // 1. Compile all raw transactions
+    // 1. Compile all raw transactions with universal base-currency conversion
     const allTransactions = useMemo(() => {
         // A. Debits (Outflows) - ONLY (General Expenses and For Stock) where payments have been made
         // Exclude all From Stock store issuances (0 expenditure)
@@ -104,6 +116,10 @@ export default function OperationsAccountPage() {
             credit: number;
             type: 'Request';
             originalData: Request;
+            originalCurrency?: string;
+            originalAmount?: number;
+            isConverted?: boolean;
+            conversionRate?: number;
         }[] = [];
 
         (requests || []).forEach(r => {
@@ -140,6 +156,9 @@ export default function OperationsAccountPage() {
 
             // Only appear as Debit (Outflow) if company has fully or partly paid
             if (totalPaid > 0) {
+                const rCurrency = r.currency || currency || 'NGN';
+                const conv = convertToBaseCurrency(totalPaid, rCurrency, currency, exchangeRates, r.exchangeRate);
+
                 const latestPaymentDate = paymentsList.length > 0
                     ? paymentsList[paymentsList.length - 1].date
                     : r.date;
@@ -152,14 +171,22 @@ export default function OperationsAccountPage() {
                         ? 'For Stock Restock'
                         : 'General Expense';
 
+                const fxNote = conv.isConverted
+                    ? ` [${conv.formattedOriginal} @ 1 ${conv.originalCurrency} = ${currency}${conv.rate.toLocaleString()}]`
+                    : '';
+
                 expenditures.push({
                     id: r.id,
                     date: latestPaymentDate,
-                    description: `${r.description || associationBadge} (PO #${r.purchaseOrderNumber || r.id.slice(0, 6)}) - ${statusBadge}`,
-                    debit: totalPaid,
+                    description: `${r.description || associationBadge} (PO #${r.purchaseOrderNumber || r.id.slice(0, 6)}) - ${statusBadge}${fxNote}`,
+                    debit: conv.baseAmount,
                     credit: 0,
                     type: 'Request',
-                    originalData: r
+                    originalData: r,
+                    originalCurrency: conv.originalCurrency,
+                    originalAmount: conv.originalAmount,
+                    isConverted: conv.isConverted,
+                    conversionRate: conv.rate,
                 });
             }
         });
@@ -173,6 +200,10 @@ export default function OperationsAccountPage() {
             credit: number;
             type: 'Invoice';
             originalData: any;
+            originalCurrency?: string;
+            originalAmount?: number;
+            isConverted?: boolean;
+            conversionRate?: number;
         }[] = [];
 
         (jobOrders || []).forEach(jo => {
@@ -190,6 +221,9 @@ export default function OperationsAccountPage() {
 
             // Only include if confirmed money hit the account of the organization
             if (confirmedAmount > 0) {
+                const joCurrency = jo.currency || currency || 'NGN';
+                const conv = convertToBaseCurrency(confirmedAmount, joCurrency, currency, exchangeRates, jo.exchangeRate);
+
                 const latestPaymentDate = paymentsList.length > 0
                     ? paymentsList[paymentsList.length - 1].date
                     : (jo.treatedAt || jo.date);
@@ -197,14 +231,22 @@ export default function OperationsAccountPage() {
                 const isFull = (jo.paymentStatus === 'Fully Paid' || confirmedAmount >= joTotal) && joTotal > 0;
                 const statusLabel = isFull ? 'Fully Paid' : 'Part Payment';
 
+                const fxNote = conv.isConverted
+                    ? ` [${conv.formattedOriginal} @ 1 ${conv.originalCurrency} = ${currency}${conv.rate.toLocaleString()}]`
+                    : '';
+
                 invoiceInflows.push({
                     id: `inv_${jo.id}`,
                     date: latestPaymentDate,
-                    description: `Invoice #${jo.jobOrderNumber || jo.id.slice(0, 6)} - ${jo.customerName} (${statusLabel})`,
+                    description: `Invoice #${jo.jobOrderNumber || jo.id.slice(0, 6)} - ${jo.customerName} (${statusLabel})${fxNote}`,
                     debit: 0,
-                    credit: confirmedAmount,
+                    credit: conv.baseAmount,
                     type: 'Invoice',
                     originalData: jo,
+                    originalCurrency: conv.originalCurrency,
+                    originalAmount: conv.originalAmount,
+                    isConverted: conv.isConverted,
+                    conversionRate: conv.rate,
                 });
             }
         });
@@ -218,6 +260,10 @@ export default function OperationsAccountPage() {
             credit: number;
             type: 'Inflow' | 'Outflow';
             originalData: any;
+            originalCurrency?: string;
+            originalAmount?: number;
+            isConverted?: boolean;
+            conversionRate?: number;
         }[] = [];
 
         (operationsTransactions || []).forEach(t => {
@@ -238,19 +284,30 @@ export default function OperationsAccountPage() {
                 t.description?.toLowerCase().includes('disbursed (full)') || 
                 t.description?.toLowerCase().startsWith('outflow');
 
+            const tCurrency = (t as any).currency || currency || 'NGN';
+            const conv = convertToBaseCurrency(t.amount, tCurrency, currency, exchangeRates, (t as any).exchangeRate);
+
+            const fxNote = conv.isConverted && !t.description?.includes(conv.originalCurrency)
+                ? ` [${conv.formattedOriginal} @ 1 ${conv.originalCurrency} = ${currency}${conv.rate.toLocaleString()}]`
+                : '';
+
             manualOpsTransactions.push({
                 id: t.id,
                 date: t.date,
-                description: t.description,
-                debit: isOutflow ? t.amount : 0,
-                credit: isOutflow ? 0 : t.amount,
+                description: `${t.description}${fxNote}`,
+                debit: isOutflow ? conv.baseAmount : 0,
+                credit: isOutflow ? 0 : conv.baseAmount,
                 type: (isOutflow ? 'Outflow' : 'Inflow') as 'Inflow' | 'Outflow',
-                originalData: t
+                originalData: t,
+                originalCurrency: conv.originalCurrency,
+                originalAmount: conv.originalAmount,
+                isConverted: conv.isConverted,
+                conversionRate: conv.rate,
             });
         });
 
         return [...expenditures, ...invoiceInflows, ...manualOpsTransactions].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    }, [requests, jobOrders, operationsTransactions]);
+    }, [requests, jobOrders, operationsTransactions, currency, exchangeRates]);
 
     // Function to calculate the actual balance brought forward from history
     const handleBroughtForward = () => {
@@ -304,12 +361,16 @@ export default function OperationsAccountPage() {
         if (!inflowDesc || inflowAmount <= 0 || !loggedInUser) return;
         setIsSaving(true);
         try {
+            const conv = convertToBaseCurrency(inflowAmount, inflowCurrency, currency, exchangeRates);
             await addOperationsTransaction({
                 date: new Date(inflowDate).toISOString(),
                 description: inflowDesc,
                 amount: inflowAmount,
                 type: 'Inflow',
                 userId: loggedInUser.id,
+                currency: inflowCurrency,
+                exchangeRate: conv.rate,
+                originalAmount: inflowAmount,
             });
             toast({ title: "Inflow Recorded", description: "The funds have been added to the account." });
             setIsInflowDialogOpen(false);
@@ -326,12 +387,16 @@ export default function OperationsAccountPage() {
         if (!outflowDesc || outflowAmount <= 0 || !loggedInUser) return;
         setIsSaving(true);
         try {
+            const conv = convertToBaseCurrency(outflowAmount, outflowCurrency, currency, exchangeRates);
             await addOperationsTransaction({
                 date: new Date(outflowDate).toISOString(),
                 description: outflowVendor ? `${outflowDesc} (${outflowVendor})` : outflowDesc,
                 amount: outflowAmount,
                 type: 'Outflow',
                 userId: loggedInUser.id,
+                currency: outflowCurrency,
+                exchangeRate: conv.rate,
+                originalAmount: outflowAmount,
             });
             toast({ title: "Outflow Recorded", description: "The expenditure has been posted." });
             setIsOutflowDialogOpen(false);
@@ -574,9 +639,31 @@ export default function OperationsAccountPage() {
                                     <TableRow key={row.id}>
                                         <TableCell className="text-xs text-muted-foreground">{format(new Date(row.date), 'MMM d, yyyy')}</TableCell>
                                         <TableCell className="font-medium">{row.description}</TableCell>
-                                        <TableCell className="text-right text-red-600">{row.debit > 0 ? `(${currency}${row.debit.toFixed(2)})` : ""}</TableCell>
-                                        <TableCell className="text-right text-green-600">{row.credit > 0 ? `${currency}${row.credit.toFixed(2)}` : ""}</TableCell>
-                                        <TableCell className="text-right font-bold">{currency}{row.balance.toFixed(2)}</TableCell>
+                                        <TableCell className="text-right text-red-600">
+                                            {row.debit > 0 ? (
+                                                <div>
+                                                    <div>({currency}{row.debit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</div>
+                                                    {row.isConverted && row.originalAmount && (
+                                                        <div className="text-[10px] text-muted-foreground font-normal">
+                                                            {getCurrencySymbol(row.originalCurrency)}{row.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {row.originalCurrency}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : ""}
+                                        </TableCell>
+                                        <TableCell className="text-right text-green-600">
+                                            {row.credit > 0 ? (
+                                                <div>
+                                                    <div>{currency}{row.credit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                                                    {row.isConverted && row.originalAmount && (
+                                                        <div className="text-[10px] text-muted-foreground font-normal">
+                                                            {getCurrencySymbol(row.originalCurrency)}{row.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {row.originalCurrency}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : ""}
+                                        </TableCell>
+                                        <TableCell className="text-right font-bold">{currency}{row.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</TableCell>
                                         <TableCell className="text-right">
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
@@ -593,7 +680,7 @@ export default function OperationsAccountPage() {
                                                     )}
                                                     {row.type === 'Invoice' && (
                                                         <DropdownMenuItem onClick={() => router.push('/accountant-workflow-desk')}>
-                                                            <FileText className="mr-2 h-4 w-4" /> View in Accountant Desk
+                                                             <FileText className="mr-2 h-4 w-4" /> View in Accountant Desk
                                                         </DropdownMenuItem>
                                                     )}
                                                     {row.type !== 'Invoice' && (
@@ -633,10 +720,32 @@ export default function OperationsAccountPage() {
                             <Label htmlFor="inflow-desc">Description</Label>
                             <Input id="inflow-desc" placeholder="e.g., Fund transfer from MD" value={inflowDesc} onChange={(e) => setInflowDesc(e.target.value)} />
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="inflow-amount">Amount ({currency})</Label>
-                            <Input id="inflow-amount" type="number" step="0.01" value={inflowAmount || ""} onChange={(e) => setInflowAmount(parseFloat(e.target.value) || 0)} />
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="col-span-1 space-y-2">
+                                <Label htmlFor="inflow-currency">Currency</Label>
+                                <Select value={inflowCurrency} onValueChange={setInflowCurrency}>
+                                    <SelectTrigger id="inflow-currency">
+                                        <SelectValue placeholder="Currency" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {SUPPORTED_CURRENCIES.map(c => (
+                                            <SelectItem key={c.code} value={c.code}>
+                                                {c.code} ({c.symbol})
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="col-span-2 space-y-2">
+                                <Label htmlFor="inflow-amount">Amount ({getCurrencySymbol(inflowCurrency)})</Label>
+                                <Input id="inflow-amount" type="number" step="0.01" value={inflowAmount || ""} onChange={(e) => setInflowAmount(parseFloat(e.target.value) || 0)} />
+                            </div>
                         </div>
+                        {inflowCurrency !== currency && inflowAmount > 0 && (
+                            <div className="text-xs text-muted-foreground bg-muted/40 p-2 rounded">
+                                Converts to: <span className="font-semibold text-foreground">{currency}{convertToBaseCurrency(inflowAmount, inflowCurrency, currency, exchangeRates).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> (Rate: 1 {inflowCurrency} = {currency}{convertToBaseCurrency(1, inflowCurrency, currency, exchangeRates).baseAmount.toLocaleString()})
+                            </div>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsInflowDialogOpen(false)}>Cancel</Button>
@@ -668,10 +777,32 @@ export default function OperationsAccountPage() {
                             <Label htmlFor="outflow-vendor">Recipient / Vendor (Optional)</Label>
                             <Input id="outflow-vendor" placeholder="e.g., Total Filling Station" value={outflowVendor} onChange={(e) => setOutflowVendor(e.target.value)} />
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="outflow-amount">Amount ({currency})</Label>
-                            <Input id="outflow-amount" type="number" step="0.01" value={outflowAmount || ""} onChange={(e) => setOutflowAmount(parseFloat(e.target.value) || 0)} />
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="col-span-1 space-y-2">
+                                <Label htmlFor="outflow-currency">Currency</Label>
+                                <Select value={outflowCurrency} onValueChange={setOutflowCurrency}>
+                                    <SelectTrigger id="outflow-currency">
+                                        <SelectValue placeholder="Currency" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {SUPPORTED_CURRENCIES.map(c => (
+                                            <SelectItem key={c.code} value={c.code}>
+                                                {c.code} ({c.symbol})
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="col-span-2 space-y-2">
+                                <Label htmlFor="outflow-amount">Amount ({getCurrencySymbol(outflowCurrency)})</Label>
+                                <Input id="outflow-amount" type="number" step="0.01" value={outflowAmount || ""} onChange={(e) => setOutflowAmount(parseFloat(e.target.value) || 0)} />
+                            </div>
                         </div>
+                        {outflowCurrency !== currency && outflowAmount > 0 && (
+                            <div className="text-xs text-muted-foreground bg-muted/40 p-2 rounded">
+                                Converts to: <span className="font-semibold text-foreground">{currency}{convertToBaseCurrency(outflowAmount, outflowCurrency, currency, exchangeRates).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> (Rate: 1 {outflowCurrency} = {currency}{convertToBaseCurrency(1, outflowCurrency, currency, exchangeRates).baseAmount.toLocaleString()})
+                            </div>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsOutflowDialogOpen(false)}>Cancel</Button>

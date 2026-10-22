@@ -44,6 +44,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { PrintableDocument } from "@/components/printable-document";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { convertToBaseCurrency } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -62,6 +63,7 @@ export default function FinancialsPage() {
     requests, 
     users, 
     currency, 
+    exchangeRates,
     loggedInUser, 
     expenseCategories, 
     addExpenseCategory, 
@@ -173,14 +175,24 @@ export default function FinancialsPage() {
         } else if (req.jobOrderId) {
             jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
         }
+        const conv = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+        const convertedPayments = (req.payments || []).map(p => {
+            const pConv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+            return { ...p, amount: pConv.baseAmount };
+        });
         return {
           ...req,
+          totalCost: conv.baseAmount,
+          payments: convertedPayments,
+          originalAmount: conv.originalAmount,
+          originalCurrency: conv.originalCurrency,
+          isConverted: conv.isConverted,
           jobOrderNumber: jobAssociation,
           requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-        } as Expenditure
+        } as Expenditure;
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [requests, users, jobOrders])
+  }, [requests, users, jobOrders, currency, exchangeRates])
   
   const allExpensesForClassification = useMemo<Expenditure[]>(() => {
     return requests
@@ -192,35 +204,55 @@ export default function FinancialsPage() {
         } else if (req.jobOrderId) {
             jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || 'N/A';
         }
+        const conv = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+        const convertedPayments = (req.payments || []).map(p => {
+            const pConv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+            return { ...p, amount: pConv.baseAmount };
+        });
         return {
           ...req,
+          totalCost: conv.baseAmount,
+          payments: convertedPayments,
+          originalAmount: conv.originalAmount,
+          originalCurrency: conv.originalCurrency,
+          isConverted: conv.isConverted,
           jobOrderNumber: jobAssociation,
           requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
-        } as Expenditure
+        } as Expenditure;
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [requests, users, jobOrders])
+  }, [requests, users, jobOrders, currency, exchangeRates])
 
 
   const cashReceiptsData = useMemo<Income[]>(() => {
     return jobOrders.flatMap(jo => 
-      (jo.payments || []).map(p => ({
-        id: `${jo.id}-${p.id}`,
-        date: p.date,
-        jobOrderNumber: jo.jobOrderNumber,
-        customerName: jo.customerName,
-        method: p.method,
-        amount: p.amount,
-      }))
+      (jo.payments || []).map(p => {
+        const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+        return {
+          id: `${jo.id}-${p.id}`,
+          date: p.date,
+          jobOrderNumber: jo.jobOrderNumber,
+          customerName: jo.customerName,
+          method: p.method,
+          amount: conv.baseAmount,
+          originalAmount: conv.originalAmount,
+          originalCurrency: conv.originalCurrency,
+          isConverted: conv.isConverted,
+        };
+      })
     ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [jobOrders])
+  }, [jobOrders, currency, exchangeRates])
 
   const accountsReceivableData = useMemo<ExpectedIncome[]>(() => {
     return jobOrders
       .filter(jo => jo.paymentStatus === 'Unpaid' || jo.paymentStatus === 'Partially Paid')
       .map(jo => {
-        const totalBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
-        const amountPaid = (jo.payments || []).reduce((acc, p) => acc + p.amount, 0);
+        const rawBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        const convBilled = convertToBaseCurrency(rawBilled, jo.currency, currency, exchangeRates, jo.exchangeRate);
+        const amountPaid = (jo.payments || []).reduce((acc, p) => {
+            const pConv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+            return acc + pConv.baseAmount;
+        }, 0);
         return {
           id: jo.id,
           date: jo.date,
@@ -228,18 +260,21 @@ export default function FinancialsPage() {
           customerName: jo.customerName,
           jobStatus: jo.status,
           paymentStatus: jo.paymentStatus,
-          totalBilled: totalBilled,
+          totalBilled: convBilled.baseAmount,
           amountPaid: amountPaid,
-          balanceDue: totalBilled - amountPaid,
+          balanceDue: convBilled.baseAmount - amountPaid,
           items: jo.items,
-          type: jo.type
+          type: jo.type,
+          originalAmount: convBilled.originalAmount,
+          originalCurrency: convBilled.originalCurrency,
+          isConverted: convBilled.isConverted,
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [jobOrders]);
+  }, [jobOrders, currency, exchangeRates]);
 
   const accountsPayableData = useMemo<Expenditure[]>(() => {
-      // Use expenditureData which already filters out stock requisitions
+      // Use expenditureData which already filters out stock requisitions and has converted base amounts
       return expenditureData.filter(e => e.paymentStatus !== 'Fully Paid');
   }, [expenditureData]);
 
@@ -617,8 +652,12 @@ export default function FinancialsPage() {
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
 
   const totalAccrualRevenue = useMemo(() => {
-    return jobOrders.reduce((acc, job) => acc + (job.finalCost || job.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0)), 0);
-  }, [jobOrders]);
+    return jobOrders.reduce((acc, job) => {
+      const rawRevenue = job.finalCost || job.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
+      const conv = convertToBaseCurrency(rawRevenue, job.currency, currency, exchangeRates, job.exchangeRate);
+      return acc + conv.baseAmount;
+    }, 0);
+  }, [jobOrders, currency, exchangeRates]);
   
   const totalAccrualExpenditure = useMemo(() => {
     return expenditureData.reduce((acc, req) => acc + req.totalCost, 0);
@@ -631,8 +670,11 @@ export default function FinancialsPage() {
         const category = expenseCategories.find(c => c.id === req.expenseCategoryId);
         return category && expenseCategoryTypes.includes(category.type);
       })
-      .reduce((acc, req) => acc + req.totalCost, 0);
-  }, [requests, expenseCategories]);
+      .reduce((acc, req) => {
+        const conv = convertToBaseCurrency(req.totalCost, req.currency, currency, exchangeRates, req.exchangeRate);
+        return acc + conv.baseAmount;
+      }, 0);
+  }, [requests, expenseCategories, currency, exchangeRates]);
 
   const totalFilteredExpectedIncome = useMemo(() => {
     return accountsReceivableData.reduce((acc, row) => acc + row.balanceDue, 0);
