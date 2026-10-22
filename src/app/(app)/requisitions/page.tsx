@@ -1340,6 +1340,10 @@ export default function RequisitionsPage() {
   };
 
   const handleGenerateRequisitionReport = async () => {
+    if (!canViewFinancials) {
+      toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+      return;
+    }
     if (!loggedInUser?.businessId) {
       toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
       return;
@@ -1592,6 +1596,10 @@ export default function RequisitionsPage() {
   }, [activeDossierRequisitions]);
 
   const handleGenerateMasterPdfDossier = async () => {
+    if (!canViewFinancials) {
+      toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+      return;
+    }
     if (!loggedInUser?.businessId) {
       toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
       return;
@@ -2202,49 +2210,53 @@ export default function RequisitionsPage() {
           } : undefined}
         >
             <div className="flex items-center gap-2">
-                <Button 
-                  variant="outline" 
-                  onClick={handleGenerateRequisitionReport} 
-                  disabled={isGeneratingReport || isGeneratingDossier}
-                  title={selectedRequisitions.length > 0 
-                    ? `Generate CSV Report for ${selectedRequisitions.length} selected requisition(s)` 
-                    : "Generate Requisition Operational & Accounting Report (CSV)"}
-                >
-                  {isGeneratingReport ? (
-                    <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-emerald-600" />
-                  ) : (
-                    <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
-                  )}
-                  <span className="hidden lg:inline">
-                    {isGeneratingReport 
-                      ? "Generating CSV..." 
-                      : selectedRequisitions.length > 0 
-                      ? `Generate CSV (${selectedRequisitions.length})` 
-                      : "Generate CSV Report"}
-                  </span>
-                </Button>
-                <Button 
-                  variant="outline" 
-                  onClick={handleGenerateMasterPdfDossier} 
-                  disabled={isGeneratingDossier || isGeneratingReport}
-                  className="border-red-200 hover:bg-red-50 text-red-700 hover:text-red-800 dark:border-red-900/60 dark:hover:bg-red-950/40"
-                  title={selectedRequisitions.length > 0 
-                    ? `Generate Master PDF Dossier for ${selectedRequisitions.length} selected requisition(s)` 
-                    : "Generate Master Multi-Page PDF Dossier (Executive Summary Table + Print Vouchers + Attached Invoices)"}
-                >
-                  {isGeneratingDossier ? (
-                    <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-red-600" />
-                  ) : (
-                    <FileDown className="mr-0 lg:mr-2 h-4 w-4 text-red-600" />
-                  )}
-                  <span className="hidden lg:inline">
-                    {isGeneratingDossier 
-                      ? "Compiling PDF..." 
-                      : selectedRequisitions.length > 0 
-                      ? `Generate PDF (${selectedRequisitions.length})` 
-                      : "Generate PDF Report"}
-                  </span>
-                </Button>
+                {canViewFinancials && (
+                  <>
+                    <Button 
+                      variant="outline" 
+                      onClick={handleGenerateRequisitionReport} 
+                      disabled={isGeneratingReport || isGeneratingDossier}
+                      title={selectedRequisitions.length > 0 
+                        ? `Generate CSV Report for ${selectedRequisitions.length} selected requisition(s)` 
+                        : "Generate Requisition Operational & Accounting Report (CSV)"}
+                    >
+                      {isGeneratingReport ? (
+                        <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-emerald-600" />
+                      ) : (
+                        <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                      )}
+                      <span className="hidden lg:inline">
+                        {isGeneratingReport 
+                          ? "Generating CSV..." 
+                          : selectedRequisitions.length > 0 
+                          ? `Generate CSV (${selectedRequisitions.length})` 
+                          : "Generate CSV Report"}
+                      </span>
+                    </Button>
+                    <Button 
+                      variant="outline" 
+                      onClick={handleGenerateMasterPdfDossier} 
+                      disabled={isGeneratingDossier || isGeneratingReport}
+                      className="border-red-200 hover:bg-red-50 text-red-700 hover:text-red-800 dark:border-red-900/60 dark:hover:bg-red-950/40"
+                      title={selectedRequisitions.length > 0 
+                        ? `Generate Master PDF Dossier for ${selectedRequisitions.length} selected requisition(s)` 
+                        : "Generate Master Multi-Page PDF Dossier (Executive Summary Table + Print Vouchers + Attached Invoices)"}
+                    >
+                      {isGeneratingDossier ? (
+                        <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin text-red-600" />
+                      ) : (
+                        <FileDown className="mr-0 lg:mr-2 h-4 w-4 text-red-600" />
+                      )}
+                      <span className="hidden lg:inline">
+                        {isGeneratingDossier 
+                          ? "Compiling PDF..." 
+                          : selectedRequisitions.length > 0 
+                          ? `Generate PDF (${selectedRequisitions.length})` 
+                          : "Generate PDF Report"}
+                      </span>
+                    </Button>
+                  </>
+                )}
                 <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Requisition">
                   <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
                   <span className="hidden lg:inline">New Requisition</span>

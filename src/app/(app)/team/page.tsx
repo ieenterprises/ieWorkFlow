@@ -200,7 +200,7 @@ export default function TeamPage() {
     const needsAutoRepair =
       (accountantRole && (accountantRole.allowedPages?.length ?? 0) < APP_PAGE_DEFINITIONS.length) ||
       (managerRole && (managerRole.allowedPages?.length ?? 0) > 14) ||
-      (staffRole && (staffRole.allowedPages?.length ?? 0) > 8);
+      (staffRole && ((staffRole.allowedPages?.length ?? 0) > 7 || staffRole.allowedPages?.includes("/stockmovement")));
 
     if (needsAutoRepair) {
       handleSyncDefaultRoles();

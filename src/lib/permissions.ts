@@ -554,7 +554,7 @@ export const APP_PAGE_DEFINITIONS: AppPageDef[] = [
     { href: "/usage-inspection", label: "Usage Inspection", category: "Operations", description: "Verify material usage on jobs", icon: ClipboardCheck, featureFlag: 'usage-inspection', permission: "PERFORM_USAGE_INSPECTION" },
 
     // Inventory & Stock
-    { href: "/stockmovement", label: "Stock In & Out", category: "Inventory & Stock", description: "Warehouse restocking intake and store issuance", icon: ArrowLeftRight, featureFlag: 'issuance' },
+    { href: "/stockmovement", label: "Stock In & Out", category: "Inventory & Stock", description: "Warehouse restocking intake and store issuance", icon: ArrowLeftRight, featureFlag: 'issuance', permission: "PROCESS_STOCK_MOVEMENT" },
     { href: "/requests", label: "Requests", category: "Inventory & Stock", description: "Requisitions from stock and for stock", icon: FileText, featureFlag: 'requests' },
     { href: "/inventory", label: "Inventory", category: "Inventory & Stock", description: "Full inventory stock management", icon: Warehouse, featureFlag: 'inventory', permission: "MANAGE_INVENTORY" },
     { href: "/quick-inventory", label: "Daily Logs", category: "Inventory & Stock", description: "Log workshop waybills, deliveries, material intake, and daily records", icon: FileText, featureFlag: 'quick-inventory' },
@@ -677,7 +677,6 @@ export const DEFAULT_BUSINESS_ROLES: DefaultRoleConfig[] = [
             "/workshop",
             "/tasks",
             "/requests",
-            "/stockmovement",
             "/complaints",
             "/quick-inventory",
         ],
@@ -727,7 +726,6 @@ export const DEFAULT_ROLE_PAGES: Record<string, string[]> = {
         "/workshop",
         "/tasks",
         "/requests",
-        "/stockmovement",
         "/complaints",
         "/quick-inventory",
     ],
@@ -873,14 +871,22 @@ export function isPageAllowedForUser(
         return true;
     }
 
+    const roleName = (role?.name || user.department || "").trim().toLowerCase();
+    const isStaff = userDept === "staff" || roleName === "staff";
+
+    // Frontline staff are strictly forbidden from viewing or accessing stock movement, restocking, and full inventory
+    if (isStaff && (pageHref === "/stockmovement" || pageHref === "/issuance" || pageHref === "/stock-movement" || pageHref === "/inventory")) {
+        return false;
+    }
+
     // Role-Level Access (Role is the single source of truth)
     if (role?.allowedPages && role.allowedPages.length > 0) {
         return role.allowedPages.includes(pageHref);
     }
 
     // Role Defaults fallback
-    const roleName = user.department || "Staff";
-    const defaultRolePages = DEFAULT_ROLE_PAGES[roleName];
+    const defaultRoleName = user.department || "Staff";
+    const defaultRolePages = DEFAULT_ROLE_PAGES[defaultRoleName];
     if (defaultRolePages) {
         return defaultRolePages.includes(pageHref);
     }
@@ -904,6 +910,14 @@ export function hasActionPermission(
     const userDept = (user.department || "").trim().toLowerCase();
     if (user.isSuperAdmin || userDept === "owner" || userDept === "administrator" || userDept === "accountant" || user.temp_access_given) {
         return true;
+    }
+
+    const resolvedRoleName = (role?.name || user.department || "").trim().toLowerCase();
+    const isStaff = userDept === "staff" || resolvedRoleName === "staff";
+
+    // Staff cannot process stock in/out or manage stock catalog
+    if (isStaff && (permission === "PROCESS_STOCK_MOVEMENT" || permission === "MANAGE_INVENTORY")) {
+        return false;
     }
 
     if (permission === "CAN_VIEW_AMOUNTS") {

@@ -1358,6 +1358,10 @@ export default function RequestsPage() {
   };
 
   const handleGenerateRequestReport = async () => {
+    if (!canViewFinancials) {
+      toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+      return;
+    }
     if (!loggedInUser?.businessId) {
       toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
       return;
@@ -1610,6 +1614,10 @@ export default function RequestsPage() {
   }, [activeDossierRequests]);
 
   const handleGenerateMasterPdfDossier = async () => {
+    if (!canViewFinancials) {
+      toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+      return;
+    }
     if (!loggedInUser?.businessId) {
       toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
       return;
@@ -2209,38 +2217,42 @@ export default function RequestsPage() {
           } : undefined}
         >
             <div className="flex items-center gap-2">
-                <Button 
-                  variant="outline" 
-                  onClick={handleGenerateRequestReport} 
-                  disabled={isGeneratingReport || isGeneratingDossier}
-                  title="Generate Comprehensive Operational Requests Audit CSV Report"
-                  className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                >
-                  <FileSpreadsheet className={`mr-0 lg:mr-2 h-4 w-4 text-emerald-600 ${isGeneratingReport ? 'animate-spin' : ''}`} />
-                  <span className="hidden lg:inline">
-                    {isGeneratingReport 
-                      ? 'Generating...' 
-                      : selectedRequests.length > 0 
-                      ? `Generate CSV (${selectedRequests.length})` 
-                      : 'Generate CSV Report'}
-                  </span>
-                </Button>
-                <Button 
-                  variant="outline" 
-                  onClick={handleGenerateMasterPdfDossier} 
-                  disabled={isGeneratingDossier || isGeneratingReport}
-                  title="Compile All Requests, Printable Vouchers & Invoices into a Single Master PDF Dossier"
-                  className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
-                >
-                  <FileDown className={`mr-0 lg:mr-2 h-4 w-4 text-red-600 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
-                  <span className="hidden lg:inline">
-                    {isGeneratingDossier 
-                      ? 'Compiling...' 
-                      : selectedRequests.length > 0 
-                      ? `Generate PDF (${selectedRequests.length})` 
-                      : 'Generate PDF Report'}
-                  </span>
-                </Button>
+                {canViewFinancials && (
+                  <>
+                    <Button 
+                      variant="outline" 
+                      onClick={handleGenerateRequestReport} 
+                      disabled={isGeneratingReport || isGeneratingDossier}
+                      title="Generate Comprehensive Operational Requests Audit CSV Report"
+                      className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                    >
+                      <FileSpreadsheet className={`mr-0 lg:mr-2 h-4 w-4 text-emerald-600 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                      <span className="hidden lg:inline">
+                        {isGeneratingReport 
+                          ? 'Generating...' 
+                          : selectedRequests.length > 0 
+                          ? `Generate CSV (${selectedRequests.length})` 
+                          : 'Generate CSV Report'}
+                      </span>
+                    </Button>
+                    <Button 
+                      variant="outline" 
+                      onClick={handleGenerateMasterPdfDossier} 
+                      disabled={isGeneratingDossier || isGeneratingReport}
+                      title="Compile All Requests, Printable Vouchers & Invoices into a Single Master PDF Dossier"
+                      className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    >
+                      <FileDown className={`mr-0 lg:mr-2 h-4 w-4 text-red-600 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                      <span className="hidden lg:inline">
+                        {isGeneratingDossier 
+                          ? 'Compiling...' 
+                          : selectedRequests.length > 0 
+                          ? `Generate PDF (${selectedRequests.length})` 
+                          : 'Generate PDF Report'}
+                      </span>
+                    </Button>
+                  </>
+                )}
                 <Button onClick={() => handleOpenRequisitionDialog(null)} title="New Request">
                   <ShoppingCart className="mr-0 lg:mr-2 h-4 w-4" />
                   <span className="hidden lg:inline">New Request</span>

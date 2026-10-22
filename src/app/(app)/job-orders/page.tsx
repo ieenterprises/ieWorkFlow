@@ -2881,6 +2881,10 @@ export default function JobOrdersPage() {
     }, [activeDossierJobOrders, getJobOrderFinancials]);
 
     const handleGenerateJobOrderReport = async () => {
+        if (!canViewFinancials) {
+            toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+            return;
+        }
         if (!loggedInUser?.businessId) {
             toast({ title: "Error", description: "Could not identify business to save the export.", variant: "destructive" });
             return;
@@ -3024,6 +3028,10 @@ export default function JobOrdersPage() {
     const handleExport = handleGenerateJobOrderReport;
 
     const handleGenerateMasterPdfDossier = async () => {
+        if (!canViewFinancials) {
+            toast({ title: "Access Restricted", description: "You do not have permission to generate reports.", variant: "destructive" });
+            return;
+        }
         if (!loggedInUser?.businessId) {
             toast({ title: "Error", description: "Business not identified.", variant: "destructive" });
             return;
@@ -3752,42 +3760,44 @@ export default function JobOrdersPage() {
                                     </Button>
                                 </div>
                             </div>
-                            <div className="flex flex-col sm:flex-row gap-2 w-full pt-1">
-                                <Button 
-                                    variant="outline" 
-                                    size="sm"
-                                    onClick={handleGenerateJobOrderReport} 
-                                    disabled={isGeneratingReport || isGeneratingDossier}
-                                    title="Generate Comprehensive Job Orders Audit CSV Report"
-                                    className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
-                                >
-                                    <FileSpreadsheet className={`mr-1.5 h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
-                                    <span className="truncate">
-                                        {isGeneratingReport 
-                                            ? 'Generating...' 
-                                            : selectedJobOrderIds.size > 0 
-                                            ? `Generate CSV (${selectedJobOrderIds.size})` 
-                                            : 'Generate CSV'}
-                                    </span>
-                                </Button>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm"
-                                    onClick={handleGenerateMasterPdfDossier} 
-                                    disabled={isGeneratingDossier || isGeneratingReport}
-                                    title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
-                                    className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
-                                >
-                                    <FileDown className={`mr-1.5 h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
-                                    <span className="truncate">
-                                        {isGeneratingDossier 
-                                            ? 'Compiling...' 
-                                            : selectedJobOrderIds.size > 0 
-                                            ? `Generate PDF (${selectedJobOrderIds.size})` 
-                                            : 'Generate PDF'}
-                                    </span>
-                                </Button>
-                            </div>
+                            {canViewFinancials && (
+                                <div className="flex flex-col sm:flex-row gap-2 w-full pt-1">
+                                    <Button 
+                                        variant="outline" 
+                                        size="sm"
+                                        onClick={handleGenerateJobOrderReport} 
+                                        disabled={isGeneratingReport || isGeneratingDossier}
+                                        title="Generate Comprehensive Job Orders Audit CSV Report"
+                                        className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
+                                    >
+                                        <FileSpreadsheet className={`mr-1.5 h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                                        <span className="truncate">
+                                            {isGeneratingReport 
+                                                ? 'Generating...' 
+                                                : selectedJobOrderIds.size > 0 
+                                                ? `Generate CSV (${selectedJobOrderIds.size})` 
+                                                : 'Generate CSV'}
+                                        </span>
+                                    </Button>
+                                    <Button 
+                                        variant="outline" 
+                                        size="sm"
+                                        onClick={handleGenerateMasterPdfDossier} 
+                                        disabled={isGeneratingDossier || isGeneratingReport}
+                                        title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
+                                        className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
+                                    >
+                                        <FileDown className={`mr-1.5 h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                                        <span className="truncate">
+                                            {isGeneratingDossier 
+                                                ? 'Compiling...' 
+                                                : selectedJobOrderIds.size > 0 
+                                                ? `Generate PDF (${selectedJobOrderIds.size})` 
+                                                : 'Generate PDF'}
+                                        </span>
+                                    </Button>
+                                </div>
+                            )}
                         </CardHeader>
                         <div className="px-4 pb-3 space-y-3">
                             <Popover>

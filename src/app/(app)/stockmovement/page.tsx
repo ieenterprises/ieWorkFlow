@@ -77,11 +77,13 @@ import { Switch } from "@/components/ui/switch";
 
 import { StockInAndIssueDialog } from "@/components/stock-in-and-issue-dialog";
 import { MonthlyStockUsageAuditModal } from "@/components/monthly-stock-usage-audit-modal";
-import { hasActionPermission } from "@/lib/permissions";
+import { hasActionPermission, isPageAllowedForUser } from "@/lib/permissions";
+import { useRouter } from "next/navigation";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
 export default function StockInAndStockOutPage() {
+  const router = useRouter();
   const {
     requests,
     setRequests,
@@ -102,6 +104,7 @@ export default function StockInAndStockOutPage() {
 
   const userRole = useMemo(() => (departments || []).find(d => d.name === loggedInUser?.department), [departments, loggedInUser?.department]);
   const canProcessStockMovement = useMemo(() => hasActionPermission(loggedInUser, 'PROCESS_STOCK_MOVEMENT', userRole), [loggedInUser, userRole]);
+  const isAllowedPage = useMemo(() => isPageAllowedForUser('/stockmovement', loggedInUser, userRole), [loggedInUser, userRole]);
 
   // Main Tabs State
   const [activeMainTab, setActiveMainTab] = useState<"stock-in" | "stock-out">("stock-in");
@@ -1044,6 +1047,23 @@ export default function StockInAndStockOutPage() {
     setPreviewRequest(req);
     setIsPreviewDialogOpen(true);
   };
+
+  if (loggedInUser && !isAllowedPage) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6 space-y-4">
+        <div className="p-3 bg-amber-100 dark:bg-amber-950/40 rounded-full text-amber-600 dark:text-amber-400">
+          <AlertTriangle className="h-10 w-10" />
+        </div>
+        <h2 className="text-2xl font-bold tracking-tight">Access Restricted</h2>
+        <p className="text-muted-foreground max-w-md">
+          You do not have permission to view or manage warehouse stock movement and store issuance.
+        </p>
+        <Button onClick={() => router.push('/dashboard')}>
+          Return to Dashboard
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
