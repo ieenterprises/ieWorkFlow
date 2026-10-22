@@ -35,7 +35,7 @@ import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, updateDoc, doc } from "firebase/firestore";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
-import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency, convertToBaseCurrency, getJobOrderTrueFinancials } from "@/lib/currency";
 
 import {
   Card,
@@ -1898,6 +1898,7 @@ export function AccountantWorkflowDesk() {
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
           currency: invoiceCurrency,
+          exchangeRate: (exchangeRates as any)?.[invoiceCurrency] || 1,
           paymentStatus: finalInvoicePaymentStatus,
           payments: finalInvoicePayments,
           items: cleanItems,
@@ -1928,6 +1929,7 @@ export function AccountantWorkflowDesk() {
           deadline: new Date(invoiceDeadline).toISOString(),
           type: invoiceType,
           currency: invoiceCurrency,
+          exchangeRate: (exchangeRates as any)?.[invoiceCurrency] || 1,
           status: invoiceType === "Rental" ? "Rented Out" : "Completed",
           paymentStatus: finalInvoicePaymentStatus,
           payments: finalInvoicePayments,
@@ -2105,6 +2107,7 @@ export function AccountantWorkflowDesk() {
         vendorAddress: isFromStock ? null : (expenseVendorAddress.trim() || null),
         date: new Date(expenseDate).toISOString(),
         currency: expenseCurrency,
+        exchangeRate: (exchangeRates as any)?.[expenseCurrency] || 1,
         status: isAlreadyApproved ? "Approved" : "Pending",
         paymentStatus: isFromStock ? "—" : calculatedPaymentStatus,
         payments: finalPayments,
@@ -2226,6 +2229,8 @@ export function AccountantWorkflowDesk() {
             date: new Date(expenseDate).toISOString(),
             status: "Completed",
             paymentStatus: "Fully Paid",
+            currency: expenseCurrency,
+            exchangeRate: (exchangeRates as any)?.[expenseCurrency] || 1,
             payments: finalPayments,
             items: formattedItems,
             totalCost: totalAmount,
@@ -2768,6 +2773,7 @@ export function AccountantWorkflowDesk() {
     return (jobOrders || [])
       .filter((jo) => Boolean(jo.isDeskItem) === true)
       .map((jo) => {
+        const joCurrency = jo.currency || currency;
         const total =
           jo.finalCost && jo.finalCost > 0
             ? jo.finalCost
@@ -2779,6 +2785,15 @@ export function AccountantWorkflowDesk() {
         // CRUCIAL: An invoice is only treated and can only vanish if it is FULLY PAID with 0 balance due!
         const isTreated = (jo.isTreated === true || isPaid) && balanceDue <= 0;
         const daysSinceJob = differenceInDays(new Date(), new Date(jo.date || new Date()));
+
+        // Converted Base Amounts:
+        const baseTotalConv = convertToBaseCurrency(total, joCurrency, currency, exchangeRates, jo.exchangeRate);
+        const baseTotal = baseTotalConv.baseAmount;
+        const baseAmountPaid = (jo.payments || []).reduce((acc, p) => {
+          const conv = convertToBaseCurrency(Number(p.amount) || 0, p.currency || joCurrency, currency, exchangeRates, p.exchangeRate || jo.exchangeRate);
+          return acc + conv.baseAmount;
+        }, 0);
+        const baseBalanceDue = Math.max(0, baseTotal - baseAmountPaid);
 
         // 48-Hour Auto-Vanish Calculation
         const closedTime = jo.treatedAt
@@ -2793,6 +2808,9 @@ export function AccountantWorkflowDesk() {
           computedTotal: total,
           amountPaid,
           balanceDue,
+          baseTotal,
+          baseAmountPaid,
+          baseBalanceDue,
           isPaid,
           isPartiallyPaid,
           isTreated,
@@ -2803,7 +2821,7 @@ export function AccountantWorkflowDesk() {
         };
       })
       .filter((inv) => !inv.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
-  }, [jobOrders]);
+  }, [jobOrders, currency, exchangeRates]);
 
   const filteredInvoices = useMemo(() => {
     return allInvoices.filter((inv) => {
@@ -2839,6 +2857,7 @@ export function AccountantWorkflowDesk() {
         return isDeskRecord;
       })
       .map((r) => {
+        const reqCurrency = r.currency || currency;
         const total =
           r.totalCost || (r.items || []).reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
         const amountPaid = (r.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
@@ -2855,6 +2874,19 @@ export function AccountantWorkflowDesk() {
           ? isFullyApproved
           : (isFullyApproved && isFullyPaid && balanceDue <= 0);
 
+        // Converted Base Amounts:
+        const baseTotalConv = isFromStockReq
+          ? { baseAmount: 0 }
+          : convertToBaseCurrency(total, reqCurrency, currency, exchangeRates, r.exchangeRate);
+        const baseTotal = baseTotalConv.baseAmount;
+        const baseAmountPaid = isFromStockReq
+          ? 0
+          : (r.payments || []).reduce((acc, p) => {
+              const conv = convertToBaseCurrency(Number(p.amount) || 0, p.currency || reqCurrency, currency, exchangeRates, p.exchangeRate || r.exchangeRate);
+              return acc + conv.baseAmount;
+            }, 0);
+        const baseBalanceDue = isFromStockReq ? 0 : Math.max(0, baseTotal - baseAmountPaid);
+
         // 48-Hour Auto-Vanish Calculation
         const closedTime = r.treatedAt
           ? new Date(r.treatedAt).getTime()
@@ -2868,6 +2900,9 @@ export function AccountantWorkflowDesk() {
           computedTotal: total,
           amountPaid,
           balanceDue,
+          baseTotal,
+          baseAmountPaid,
+          baseBalanceDue,
           isFullyPaid,
           isPartiallyPaid,
           isTreated,
@@ -2877,7 +2912,7 @@ export function AccountantWorkflowDesk() {
         };
       })
       .filter((exp) => !exp.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
-  }, [requests]);
+  }, [requests, currency, exchangeRates]);
 
   const filteredExpenses = useMemo(() => {
     return allVerbalExpenses.filter((exp) => {
@@ -2991,30 +3026,30 @@ export function AccountantWorkflowDesk() {
 
     const pendingInvoices = allInvoices.filter((i) => !i.isPaid && !i.isTreated);
     const pendingInvoicesCount = pendingInvoices.length;
-    const pendingInvoicesValue = pendingInvoices.reduce((acc, i) => acc + i.computedTotal, 0);
+    const pendingInvoicesValue = pendingInvoices.reduce((acc, i) => acc + (i.baseBalanceDue !== undefined ? i.baseBalanceDue : (i.baseTotal || 0)), 0);
 
     const pendingRequests = allVerbalExpenses
       .filter((r) => (r.status === "Pending" || r.status === "For Review") && !r.isTreated);
     const pendingRequestsCount = pendingRequests.length;
-    const pendingRequestsValue = pendingRequests.reduce((acc, r) => acc + r.computedTotal, 0);
+    const pendingRequestsValue = pendingRequests.reduce((acc, r) => acc + (r.baseTotal || 0), 0);
 
     const totalAlertsFollowUpCount = pendingInvoicesCount + pendingRequestsCount;
     const totalAlertsFollowUpValue = pendingInvoicesValue + pendingRequestsValue;
 
     const paidInvoices = allInvoices.filter((i) => i.isPaid);
-    const paidRevenue = paidInvoices.reduce((acc, i) => acc + i.computedTotal, 0);
+    const paidRevenue = paidInvoices.reduce((acc, i) => acc + (i.baseTotal || 0), 0);
 
-    const totalVerbalExpensesValue = activeExpenses.reduce((acc, e) => acc + e.computedTotal, 0);
+    const totalVerbalExpensesValue = activeExpenses.reduce((acc, e) => acc + (e.baseTotal || 0), 0);
 
     // Confirmed Paid Expenses calculation
     const paidExpenses = allVerbalExpenses.filter(
-      (e) => e.isTreated || e.isFullyPaid || (e.amountPaid && e.amountPaid > 0)
+      (e) => e.isTreated || e.isFullyPaid || ((e.amountPaid && e.amountPaid > 0) || (e.baseAmountPaid && e.baseAmountPaid > 0))
     );
     const paidExpensesCount = paidExpenses.length;
     const paidExpensesValue = allVerbalExpenses.reduce((acc, e) => {
-      if (e.amountPaid > 0) return acc + e.amountPaid;
+      if ((e.baseAmountPaid || 0) > 0) return acc + (e.baseAmountPaid || 0);
       if (e.isTreated || e.isFullyPaid || (e.status === "Approved" && e.paymentStatus === "Fully Paid")) {
-        return acc + e.computedTotal;
+        return acc + (e.baseTotal || 0);
       }
       return acc;
     }, 0);
@@ -3027,8 +3062,8 @@ export function AccountantWorkflowDesk() {
       activeExpensesCount: activeExpenses.length,
       recentClosedExpensesCount: recentClosedExpenses.length,
       treatedExpensesCount: recentClosedExpenses.length,
-      totalInvoicesValue: allInvoices.reduce((acc, i) => acc + i.computedTotal, 0),
-      activeInvoicesValue: activeInvoices.reduce((acc, i) => acc + i.computedTotal, 0),
+      totalInvoicesValue: allInvoices.reduce((acc, i) => acc + (i.baseTotal || 0), 0),
+      activeInvoicesValue: activeInvoices.reduce((acc, i) => acc + (i.baseTotal || 0), 0),
       pendingAlertsCount: totalAlertsFollowUpCount,
       pendingInvoicesCount,
       pendingInvoicesValue,
@@ -3058,16 +3093,18 @@ export function AccountantWorkflowDesk() {
     const balanceDue = Math.max(0, total - amountPaid);
     const isPaid = selectedJobOrder.paymentStatus === "Fully Paid" || (selectedJobOrder as any).isTreated === true || (amountPaid >= total && total > 0);
     const isPartial = !isPaid && amountPaid > 0;
+    const joCurr = selectedJobOrder.currency || currency;
+    const joSym = getCurrencySymbol(joCurr);
 
     if (isPaid) {
-      return `Good day Admin / Boss. This is to inform you that payment for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${currency} ${total.toLocaleString()} has been confirmed received and the invoice has now been successfully reconciled with our accounting records. Thank you!`;
+      return `Good day Admin / Boss. This is to inform you that payment for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${joSym} ${total.toLocaleString()} has been confirmed received and the invoice has now been successfully reconciled with our accounting records. Thank you!`;
     }
 
     if (isPartial) {
-      return `Good day Boss. Following up on Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} for ${selectedJobOrder.customerName}: Total Billed: ${currency} ${total.toLocaleString()}, Part Payment Received: ${currency} ${amountPaid.toLocaleString()}, Outstanding Balance: ${currency} ${balanceDue.toLocaleString()}. Please kindly verify when you receive the bank credit alert for the balance so I can balance the accounts. Thank you!`;
+      return `Good day Boss. Following up on Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} for ${selectedJobOrder.customerName}: Total Billed: ${joSym} ${total.toLocaleString()}, Part Payment Received: ${joSym} ${amountPaid.toLocaleString()}, Outstanding Balance: ${joSym} ${balanceDue.toLocaleString()}. Please kindly verify when you receive the bank credit alert for the balance so I can balance the accounts. Thank you!`;
     }
 
-    return `Good day Boss. Please kindly verify if you received the bank credit alert for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${currency} ${total.toLocaleString()}. The job was delivered on ${dateFormatted}. Please confirm so I can issue their receipt and balance the accounts. Thank you!`;
+    return `Good day Boss. Please kindly verify if you received the bank credit alert for Invoice #${selectedJobOrder.jobOrderNumber || selectedJobOrder.id} from ${selectedJobOrder.customerName} in the sum of ${joSym} ${total.toLocaleString()}. The job was delivered on ${dateFormatted}. Please confirm so I can issue their receipt and balance the accounts. Thank you!`;
   }, [selectedJobOrder, currency]);
 
   // Fast Invoice Share Prompt (WhatsApp / Internal Chat / Copy)
@@ -3085,12 +3122,14 @@ export function AccountantWorkflowDesk() {
     const balanceDue = Math.max(0, total - amountPaid);
     const isPaid = inv.paymentStatus === "Fully Paid" || (inv as any).isTreated === true || (amountPaid >= total && total > 0);
     const isPartial = !isPaid && amountPaid > 0;
+    const invCurr = inv.currency || currency;
+    const invSym = getCurrencySymbol(invCurr);
 
     if (isPaid) {
       return (
         `*INVOICE PAYMENT RECONCILIATION NOTIFICATION*\n` +
         `Hello Admin / Boss,\n\n` +
-        `This is to inform you that payment for Invoice *#${inv.jobOrderNumber || inv.id}* from *${inv.customerName}* in the sum of *${currency} ${total.toLocaleString()}* has been confirmed received.\n\n` +
+        `This is to inform you that payment for Invoice *#${inv.jobOrderNumber || inv.id}* from *${inv.customerName}* in the sum of *${invSym} ${total.toLocaleString()}* has been confirmed received.\n\n` +
         `The invoice has now been successfully reconciled with our accounting records and closed out.\n\n` +
         `Thank you!`
       );
@@ -3099,9 +3138,9 @@ export function AccountantWorkflowDesk() {
         `*INVOICE PART PAYMENT NOTIFICATION*\n` +
         `Hello Admin / Boss,\n\n` +
         `Invoice *#${inv.jobOrderNumber || inv.id}* for *${inv.customerName}* has received a part payment installment:\n` +
-        `*Total Billed:* ${currency} ${total.toLocaleString()}\n` +
-        `*Amount Paid to Date:* ${currency} ${amountPaid.toLocaleString()}\n` +
-        `*Remaining Balance Due:* ${currency} ${balanceDue.toLocaleString()}\n` +
+        `*Total Billed:* ${invSym} ${total.toLocaleString()}\n` +
+        `*Amount Paid to Date:* ${invSym} ${amountPaid.toLocaleString()}\n` +
+        `*Remaining Balance Due:* ${invSym} ${balanceDue.toLocaleString()}\n` +
         `*Scope / Description:* ${(inv as any).description || inv.generalRemark || (inv.items && inv.items[0]?.description) || "Delivered Workshop Job"}\n` +
         `*Date:* ${dateFormatted}\n\n` +
         `Kindly verify when you receive the bank credit alert for the outstanding balance so I can reconcile the payment in our records.\n\n` +
@@ -3112,7 +3151,7 @@ export function AccountantWorkflowDesk() {
         `*INVOICE & JOB ORDER NOTIFICATION*\n` +
         `Hello Admin / Boss,\n\n` +
         `Invoice *#${inv.jobOrderNumber || inv.id}* has been issued for *${inv.customerName}*.\n` +
-        `*Amount:* ${currency} ${total.toLocaleString()}\n` +
+        `*Amount:* ${invSym} ${total.toLocaleString()}\n` +
         `*Description:* ${(inv as any).description || inv.generalRemark || (inv.items && inv.items[0]?.description) || "Delivered Workshop Job"}\n` +
         `*Date:* ${dateFormatted}\n\n` +
         `Kindly verify when you receive the bank credit alert so I can reconcile the payment in our records.\n\n` +
@@ -3145,6 +3184,9 @@ export function AccountantWorkflowDesk() {
       ?.replace(/\[FAST REQUEST FULFILLED\]/gi, "")
       ?.replace(/\[FAST REQUEST PARTIALLY FULFILLED\]/gi, "")
       ?.trim();
+
+    const expCurr = exp.currency || currency;
+    const expSym = getCurrencySymbol(expCurr);
 
     // Determine who is requesting for (the actual requester)
     const requesterUser = users.find((u) => u.id === exp.requestedById);
@@ -3211,7 +3253,7 @@ export function AccountantWorkflowDesk() {
           .map((it) => {
             const isStockedIn = Boolean(exp.isMovedToInventory || exp.status === "Completed");
             const qtyStockedIn = isStockedIn ? (it.inspectedQuantity ?? it.utilizedQuantity ?? it.quantity ?? 1) : 0;
-            return `  • ${it.name} (Qty Requested: ${it.quantity || 1}, Qty Stocked In: ${isStockedIn ? qtyStockedIn : "0 (Pending)"} @ ${currency} ${(it.price || 0).toLocaleString()})`;
+            return `  • ${it.name} (Qty Requested: ${it.quantity || 1}, Qty Stocked In: ${isStockedIn ? qtyStockedIn : "0 (Pending)"} @ ${expSym} ${(it.price || 0).toLocaleString()})`;
           })
           .join("\n")
       : "";
@@ -3264,7 +3306,7 @@ export function AccountantWorkflowDesk() {
         requesterLines +
         assocBlock +
         `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
-        `*Amount:* ${currency} ${total.toLocaleString()}\n` +
+        `*Amount:* ${expSym} ${total.toLocaleString()}\n` +
         itemsBlock +
         `*Purpose / Description:* ${cleanDesc || (isForStock ? "Restock Warehouse Stock" : "Fast Verbal Request")}\n` +
         `*Date:* ${dateFormatted}\n\n` +
@@ -3280,9 +3322,9 @@ export function AccountantWorkflowDesk() {
         requesterLines +
         assocBlock +
         `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
-        `*Total Requested:* ${currency} ${total.toLocaleString()}\n` +
-        `*Disbursed to Date:* ${currency} ${amountPaid.toLocaleString()}\n` +
-        `*Remaining Balance Undisbursed:* ${currency} ${balanceDue.toLocaleString()}\n` +
+        `*Total Requested:* ${expSym} ${total.toLocaleString()}\n` +
+        `*Disbursed to Date:* ${expSym} ${amountPaid.toLocaleString()}\n` +
+        `*Remaining Balance Undisbursed:* ${expSym} ${balanceDue.toLocaleString()}\n` +
         `*Payment Method:* ${(exp.payments && exp.payments[exp.payments.length - 1]?.method) || "Bank Transfer"}\n` +
         `*Details:* ${cleanDesc || "Part Payment Disbursed"}\n` +
         `*Date:* ${dateFormatted}\n\n` +
@@ -3298,7 +3340,7 @@ export function AccountantWorkflowDesk() {
         requesterLines +
         assocBlock +
         `*Payee / Vendor:* ${exp.vendorName || "Various"}\n` +
-        `*Amount Settled:* ${currency} ${total.toLocaleString()}\n` +
+        `*Amount Settled:* ${expSym} ${total.toLocaleString()}\n` +
         `*Payment Method:* ${(exp.payments && exp.payments[0]?.method) || "Bank Transfer"}\n` +
         `*Details:* ${cleanDesc || "Request Fulfilled"}\n` +
         `*Date Fulfilled:* ${dateFormatted}\n\n` +
@@ -3724,10 +3766,29 @@ export function AccountantWorkflowDesk() {
 
                           <TableCell className="whitespace-nowrap">
                             <div className="font-bold">{getCurrencySymbol(inv.currency || currency)} {inv.computedTotal.toLocaleString()}</div>
+                            {inv.currency && inv.currency !== currency && (
+                              <div className="text-[10px] text-muted-foreground font-mono">
+                                ≈ {currency} {inv.baseTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </div>
+                            )}
                             {inv.isPartiallyPaid && (
                               <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
-                                <div className="text-emerald-600 font-semibold">Paid: {getCurrencySymbol(inv.currency || currency)} {inv.amountPaid.toLocaleString()}</div>
-                                <div className="text-rose-600 font-semibold">Bal: {getCurrencySymbol(inv.currency || currency)} {inv.balanceDue.toLocaleString()}</div>
+                                <div className="text-emerald-600 font-semibold">
+                                  Paid: {getCurrencySymbol(inv.currency || currency)} {inv.amountPaid.toLocaleString()}
+                                  {inv.currency && inv.currency !== currency && (
+                                    <span className="text-[10px] text-muted-foreground ml-1">
+                                      (≈ {currency} {inv.baseAmountPaid.toLocaleString()})
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-rose-600 font-semibold">
+                                  Bal: {getCurrencySymbol(inv.currency || currency)} {inv.balanceDue.toLocaleString()}
+                                  {inv.currency && inv.currency !== currency && (
+                                    <span className="text-[10px] text-muted-foreground ml-1">
+                                      (≈ {currency} {inv.baseBalanceDue.toLocaleString()})
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             )}
                           </TableCell>
@@ -4224,10 +4285,29 @@ export function AccountantWorkflowDesk() {
                                 <div className="font-bold text-rose-600 dark:text-rose-400">
                                   {getCurrencySymbol(exp.currency || currency)} {exp.computedTotal.toLocaleString()}
                                 </div>
+                                {exp.currency && exp.currency !== currency && (
+                                  <div className="text-[10px] text-muted-foreground font-mono">
+                                    ≈ {currency} {exp.baseTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </div>
+                                )}
                                 {exp.isPartiallyPaid && (
                                   <div className="text-[11px] space-y-0.5 mt-0.5 font-mono">
-                                    <div className="text-emerald-600 font-semibold">Disbursed: {getCurrencySymbol(exp.currency || currency)} {exp.amountPaid.toLocaleString()}</div>
-                                    <div className="text-rose-600 font-semibold">Bal: {getCurrencySymbol(exp.currency || currency)} {exp.balanceDue.toLocaleString()}</div>
+                                    <div className="text-emerald-600 font-semibold">
+                                      Disbursed: {getCurrencySymbol(exp.currency || currency)} {exp.amountPaid.toLocaleString()}
+                                      {exp.currency && exp.currency !== currency && (
+                                        <span className="text-[10px] text-muted-foreground ml-1">
+                                          (≈ {currency} {exp.baseAmountPaid.toLocaleString()})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-rose-600 font-semibold">
+                                      Bal: {getCurrencySymbol(exp.currency || currency)} {exp.balanceDue.toLocaleString()}
+                                      {exp.currency && exp.currency !== currency && (
+                                        <span className="text-[10px] text-muted-foreground ml-1">
+                                          (≈ {currency} {exp.baseBalanceDue.toLocaleString()})
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                 )}
                               </>
@@ -4596,7 +4676,7 @@ export function AccountantWorkflowDesk() {
                   <div className="text-right">
                     <span className="text-xs text-muted-foreground">Pending Value: </span>
                     <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
-                      {currency} {filteredPendingRequests.reduce((acc, r) => acc + r.computedTotal, 0).toLocaleString()}
+                      {currency} {filteredPendingRequests.reduce((acc, r) => acc + (r.baseTotal || 0), 0).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -4746,11 +4826,30 @@ export function AccountantWorkflowDesk() {
                                 <div className="font-semibold text-muted-foreground">—</div>
                               ) : (
                                 <>
-                                  <div className="font-bold">{currency} {req.computedTotal.toLocaleString()}</div>
+                                  <div className="font-bold">{getCurrencySymbol(req.currency || currency)} {req.computedTotal.toLocaleString()}</div>
+                                  {req.currency && req.currency !== currency && (
+                                    <div className="text-[10px] text-muted-foreground font-mono">
+                                      ≈ {currency} {req.baseTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </div>
+                                  )}
                                   {req.isPartiallyPaid && (
                                     <div className="text-[10px] space-y-0.5 mt-0.5 font-mono">
-                                      <div className="text-emerald-600 font-semibold">Disbursed: {currency} {req.amountPaid.toLocaleString()}</div>
-                                      <div className="text-rose-600 font-semibold">Bal: {currency} {req.balanceDue.toLocaleString()}</div>
+                                      <div className="text-emerald-600 font-semibold">
+                                        Disbursed: {getCurrencySymbol(req.currency || currency)} {req.amountPaid.toLocaleString()}
+                                        {req.currency && req.currency !== currency && (
+                                          <span className="text-[9px] text-muted-foreground ml-1">
+                                            (≈ {currency} {req.baseAmountPaid.toLocaleString()})
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-rose-600 font-semibold">
+                                        Bal: {getCurrencySymbol(req.currency || currency)} {req.balanceDue.toLocaleString()}
+                                        {req.currency && req.currency !== currency && (
+                                          <span className="text-[9px] text-muted-foreground ml-1">
+                                            (≈ {currency} {req.baseBalanceDue.toLocaleString()})
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   )}
                                 </>
@@ -4824,7 +4923,7 @@ export function AccountantWorkflowDesk() {
                   <div className="text-right">
                     <span className="text-xs text-muted-foreground">Pending Value: </span>
                     <span className="text-sm font-bold text-amber-800 dark:text-amber-300">
-                      {currency} {filteredPendingInvoices.reduce((acc, i) => acc + i.computedTotal, 0).toLocaleString()}
+                      {currency} {filteredPendingInvoices.reduce((acc, i) => acc + (i.baseTotal || 0), 0).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -4867,11 +4966,30 @@ export function AccountantWorkflowDesk() {
                               </Badge>
                             </TableCell>
                             <TableCell className="text-xs">
-                              <div className="font-bold">{currency} {inv.computedTotal.toLocaleString()}</div>
+                              <div className="font-bold">{getCurrencySymbol(inv.currency || currency)} {inv.computedTotal.toLocaleString()}</div>
+                              {inv.currency && inv.currency !== currency && (
+                                <div className="text-[10px] text-muted-foreground font-mono">
+                                  ≈ {currency} {inv.baseTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                              )}
                               {inv.isPartiallyPaid && (
                                 <div className="text-[10px] space-y-0.5 mt-0.5 font-mono">
-                                  <div className="text-emerald-600 font-semibold">Paid: {currency} {inv.amountPaid.toLocaleString()}</div>
-                                  <div className="text-rose-600 font-semibold">Bal: {currency} {inv.balanceDue.toLocaleString()}</div>
+                                  <div className="text-emerald-600 font-semibold">
+                                    Paid: {getCurrencySymbol(inv.currency || currency)} {inv.amountPaid.toLocaleString()}
+                                    {inv.currency && inv.currency !== currency && (
+                                      <span className="text-[9px] text-muted-foreground ml-1">
+                                        (≈ {currency} {inv.baseAmountPaid.toLocaleString()})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-rose-600 font-semibold">
+                                    Bal: {getCurrencySymbol(inv.currency || currency)} {inv.balanceDue.toLocaleString()}
+                                    {inv.currency && inv.currency !== currency && (
+                                      <span className="text-[9px] text-muted-foreground ml-1">
+                                        (≈ {currency} {inv.baseBalanceDue.toLocaleString()})
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               )}
                             </TableCell>
@@ -8380,8 +8498,13 @@ export function AccountantWorkflowDesk() {
                         <div className="text-right">
                           <div className="text-xs text-muted-foreground">Total Value</div>
                           <div className="font-bold text-sm text-blue-700 dark:text-blue-400">
-                            {currency} {total.toLocaleString()}
+                            {getCurrencySymbol(job.currency || currency)} {total.toLocaleString()}
                           </div>
+                          {job.currency && job.currency !== currency && (
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                              ≈ {currency} {convertToBaseCurrency(total, job.currency, currency, exchangeRates, job.exchangeRate).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
                         </div>
                         <Button
                           size="sm"
@@ -8564,7 +8687,18 @@ export function AccountantWorkflowDesk() {
                         <div className="text-right">
                           <div className="text-xs text-muted-foreground">Amount</div>
                           <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">
-                            {isFromStockReq ? "—" : `${currency} ${total.toLocaleString()}`}
+                            {isFromStockReq ? (
+                              "—"
+                            ) : (
+                              <>
+                                <div>{getCurrencySymbol(req.currency || currency)} {total.toLocaleString()}</div>
+                                {req.currency && req.currency !== currency && (
+                                  <div className="text-[10px] text-muted-foreground font-mono">
+                                    ≈ {currency} {convertToBaseCurrency(total, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </div>
+                                )}
+                              </>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">

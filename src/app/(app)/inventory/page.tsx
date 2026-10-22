@@ -3915,8 +3915,11 @@ export default function InventoryPage() {
 
 
       {/* Preview Invoice Dialog */}
-       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
-            <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col">
+       <Dialog open={isPreviewDialogOpen} onOpenChange={(open) => {
+           setIsPreviewDialogOpen(open);
+           if (!open) setPreviewFile(null);
+       }}>
+            <DialogContent className="max-w-4xl w-full h-[90vh] flex flex-col z-[80]">
                 {previewFile && (
                     <>
                         <DialogHeader>
@@ -3926,7 +3929,10 @@ export default function InventoryPage() {
                             <PreviewContent fileUrl={previewFile.url} fileType={previewFile.type} />
                         </div>
                         <DialogFooter className="mt-4 flex-shrink-0">
-                            <Button variant="outline" onClick={() => setIsPreviewDialogOpen(false)}>Close</Button>
+                            <Button variant="outline" onClick={() => {
+                                setIsPreviewDialogOpen(false);
+                                setPreviewFile(null);
+                            }}>Close</Button>
                         </DialogFooter>
                     </>
                 )}
@@ -3984,7 +3990,7 @@ export default function InventoryPage() {
                                     <SelectTrigger><SelectValue placeholder="Select category..." /></SelectTrigger>
                                     <SelectContent>
                                         {inventoryCategories.map(cat => (
-                                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                                             <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
@@ -4029,7 +4035,7 @@ export default function InventoryPage() {
         
       {/* Item Preview Dialog */}
       <Dialog open={isItemPreviewDialogOpen} onOpenChange={setIsItemPreviewDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg w-full overflow-hidden z-[60]">
             <DialogHeader>
                 <DialogTitle>Item Details</DialogTitle>
                 <DialogDescription>Preview and manage files for {itemToPreview?.name}</DialogDescription>
@@ -4057,8 +4063,8 @@ export default function InventoryPage() {
                                     <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, imageUrl: null} : null)}>Remove</Button>
                                 </div>
                             ) : (
-                                <div className="flex items-center gap-2">
-                                  <Input type="file" accept="image/*" onChange={(e) => setPreviewImageFile(e.target.files?.[0] || null)} />
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Input type="file" accept="image/*" className="min-w-0 flex-1 text-xs cursor-pointer" onChange={(e) => setPreviewImageFile(e.target.files?.[0] || null)} />
                                   <Button
                                     type="button"
                                     variant="outline"
@@ -4084,8 +4090,8 @@ export default function InventoryPage() {
                                     <Button variant="destructive" size="sm" onClick={() => setItemToPreview(prev => prev ? {...prev, invoicePath: null} : null)}>Remove</Button>
                                 </div>
                             ) : (
-                                <div className="flex items-center gap-2">
-                                  <Input type="file" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Input type="file" className="min-w-0 flex-1 text-xs cursor-pointer" onChange={(e) => setPreviewInvoiceFile(e.target.files?.[0] || null)} />
                                   <Button
                                     type="button"
                                     variant="outline"
