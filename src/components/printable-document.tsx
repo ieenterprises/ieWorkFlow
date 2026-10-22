@@ -286,18 +286,18 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     </div>
                 </header>
 
-                <section className="my-3 text-xs">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Job Details</h3>
-                    <div className="grid grid-cols-2 gap-6 text-xs">
+                <section className="my-2 text-xs break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Job Details</h3>
+                    <div className="grid grid-cols-2 gap-4 text-xs">
                         <div>
                             <p><span className="font-medium text-gray-600">Customer:</span> <span className="font-semibold">{jobOrder.customerName}</span></p>
                             {jobOrder.customerAddress && (
-                                <div className="text-gray-600 whitespace-pre-line pl-3 text-[11px] italic my-0.5">
+                                <div className="text-gray-600 whitespace-pre-line pl-2 text-[11px] italic my-0.5">
                                     <p className="font-semibold not-italic">Address:</p>
                                     <p>{jobOrder.customerAddress}</p>
                                 </div>
                             )}
-                            <p><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
+                            <p className="mt-0.5"><span className="font-medium text-gray-600">Job Date:</span> {format(new Date(jobOrder.date), "PPP")}</p>
                         </div>
                         <div className="text-right">
                              <p><span className="font-medium text-gray-600">Order Type:</span> <span className="font-bold">{isRental ? 'Rental Order' : 'Non-Rental Order'}</span></p>
@@ -308,23 +308,23 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 </section>
                 
                 {jobOrder.generalRemark && (
-                  <section className="my-2.5 text-xs">
-                      <h3 className="font-semibold text-sm mb-1 border-b pb-0.5">General Remarks:</h3>
-                      <p className="text-gray-700 p-2 border rounded-md bg-gray-50 whitespace-pre-line text-xs">{jobOrder.generalRemark}</p>
+                  <section className="my-2 text-xs break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                      <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">General Remarks:</h3>
+                      <p className="text-gray-700 p-1.5 border rounded-md bg-gray-50 whitespace-pre-line text-xs">{jobOrder.generalRemark}</p>
                   </section>
                 )}
                 
-                <section className="my-3">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Items & Services</h3>
+                <section className="my-2.5">
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Items & Services</h3>
                     <Table className="border border-black border-collapse text-xs">
                         <TableHeader>
-                            <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                                <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
-                                <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Description</TableHead>
-                                <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Qty</TableHead>
-                                {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Days</TableHead>}
-                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>}
-                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Total</TableHead>}
+                            <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
+                                <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Description</TableHead>
+                                <TableHead className="text-center w-20 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Qty</TableHead>
+                                {isRental && <TableHead className="text-center w-20 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Days</TableHead>}
+                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1 px-2 text-[11px] font-bold">{isRental ? 'Rate / Day' : 'Unit Price'}</TableHead>}
+                                {!effectiveHidePrices && <TableHead className="text-right w-32 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Total</TableHead>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -335,40 +335,40 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                     ? (item.price || 0) * item.quantity * daysMultiplier
                                     : (item.price || 0) * item.quantity;
                                 return (
-                                <TableRow key={item.id} className="border-b border-black">
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">
+                                <TableRow key={item.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                    <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">
                                         <div>
-                                            <p className="font-medium">{item.description}</p>
-                                            {item.remark && item.remark !== 'Pending' && <p className="text-[11px] text-gray-500 italic pl-2">- {item.remark}</p>}
+                                            <p className="font-medium text-[11px] leading-tight">{item.description}</p>
+                                            {item.remark && item.remark !== 'Pending' && <p className="text-[10px] text-gray-500 italic pl-1.5 mt-0.5">- {item.remark}</p>}
                                         </div>
                                     </TableCell>
-                                    <TableCell className="text-center border-r border-black font-medium py-1.5 px-2 text-xs">{item.quantity}</TableCell>
-                                    {isRental && <TableCell className="text-center border-r border-black font-semibold py-1.5 px-2 text-xs">{itemDays > 0 ? itemDays : '—'}</TableCell>}
-                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(item.price || 0))}</TableCell>}
-                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-semibold font-mono">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
+                                    <TableCell className="text-center border-r border-black font-medium py-1 px-2 text-[11px]">{item.quantity}</TableCell>
+                                    {isRental && <TableCell className="text-center border-r border-black font-semibold py-1 px-2 text-[11px]">{itemDays > 0 ? itemDays : '—'}</TableCell>}
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1 px-2 text-[11px] font-mono">{currencySymbol}{formatNumber(conv(item.price || 0))}</TableCell>}
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1 px-2 text-[11px] font-semibold font-mono">{currencySymbol}{formatNumber(conv(lineTotal))}</TableCell>}
                                 </TableRow>
                             );})}
                         </TableBody>
                     </Table>
 
                     {isRental && (jobOrder.rentalCharges?.length || 0) > 0 && !effectiveHidePrices && (
-                        <div className="mt-3">
+                        <div className="mt-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                             <h4 className="font-semibold text-xs uppercase tracking-wider text-gray-700 mb-1">Additional Rental Charges</h4>
                             <Table className="border border-black border-collapse text-xs">
                                 <TableHeader>
-                                    <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                                        <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
-                                        <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Charge Description</TableHead>
-                                        <TableHead className="text-right w-36 border-r border-black text-black py-1.5 px-2 text-xs font-bold">Amount</TableHead>
+                                    <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                        <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
+                                        <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Charge Description</TableHead>
+                                        <TableHead className="text-right w-36 border-r border-black text-black py-1 px-2 text-[11px] font-bold">Amount</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {jobOrder.rentalCharges!.map((ch, idx) => (
-                                        <TableRow key={ch.id || idx} className="border-b border-black">
-                                            <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{idx + 1}</TableCell>
-                                            <TableCell className="border-r border-black py-1.5 px-2 text-xs font-medium">{ch.name}</TableCell>
-                                            <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono font-semibold">{currencySymbol}{formatNumber(conv(ch.amount))}</TableCell>
+                                        <TableRow key={ch.id || idx} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                            <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{idx + 1}</TableCell>
+                                            <TableCell className="border-r border-black py-1 px-2 text-[11px] font-medium">{ch.name}</TableCell>
+                                            <TableCell className="text-right border-r border-black py-1 px-2 text-[11px] font-mono font-semibold">{currencySymbol}{formatNumber(conv(ch.amount))}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>
@@ -378,67 +378,67 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 </section>
 
                 {!effectiveHidePrices && (
-                  <section className="my-3">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Financial Summary</h3>
-                    <div className="flex justify-end mt-2">
-                        <div className="w-1/2 space-y-1.5 text-xs">
-                            <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span>{currencySymbol}{formatNumber(conv(associatedCost))}</span></div>
-                            <Separator />
+                  <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Financial Summary</h3>
+                    <div className="flex justify-end mt-1.5">
+                        <div className="w-1/2 space-y-1 text-xs">
+                            <div className="flex justify-between"><span className="text-gray-600">Associated Internal Cost:</span><span className="font-mono">{currencySymbol}{formatNumber(conv(associatedCost))}</span></div>
+                            <Separator className="my-1" />
                             {isRental && (
-                                <div className="space-y-1 pb-1 border-b text-xs">
-                                    <div className="flex justify-between text-gray-600"><span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'}:</span><span>{currencySymbol}{formatNumber(conv(equipmentRentalSubtotal))}</span></div>
+                                <div className="space-y-0.5 pb-1 border-b text-xs">
+                                    <div className="flex justify-between text-gray-600"><span>Equipment Rental {(jobOrder.rentalDays && jobOrder.rentalDays > 0) ? `(${jobOrder.rentalDays} day(s))` : '(Daily Rate)'}:</span><span className="font-mono">{currencySymbol}{formatNumber(conv(equipmentRentalSubtotal))}</span></div>
                                     {(jobOrder.rentalCharges || []).map((ch, idx) => (
-                                        <div key={ch.id || idx} className="flex justify-between text-gray-600"><span>• {ch.name || 'Additional Charge'}:</span><span>{currencySymbol}{formatNumber(conv(ch.amount || 0))}</span></div>
+                                        <div key={ch.id || idx} className="flex justify-between text-gray-600"><span>• {ch.name || 'Additional Charge'}:</span><span className="font-mono">{currencySymbol}{formatNumber(conv(ch.amount || 0))}</span></div>
                                     ))}
                                 </div>
                             )}
-                            <div className="space-y-1 pb-1 border-b text-xs">
+                            <div className="space-y-0.5 pb-1 border-b text-xs">
                                 <div className="flex justify-between text-gray-700">
                                     <span>Gross Total:</span>
-                                    <span className="font-semibold">{currencySymbol}{formatNumber(conv(subtotalBeforeDiscount))}</span>
+                                    <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(subtotalBeforeDiscount))}</span>
                                 </div>
                                 {discountAmount > 0 && (
                                     <div className="flex justify-between text-emerald-700 font-medium">
                                         <span>Less: Discount {jobOrder.discountPercentage ? `(${jobOrder.discountPercentage}%)` : ''}:</span>
-                                        <span>-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
+                                        <span className="font-mono">-{currencySymbol}{formatNumber(conv(discountAmount))}</span>
                                     </div>
                                 )}
                                 {(discountAmount > 0 && taxCalcs.length > 0) && (
                                     <div className="flex justify-between text-gray-600 pt-0.5">
                                         <span>Subtotal (Excl. Tax):</span>
-                                        <span className="font-semibold">{currencySymbol}{formatNumber(conv(totalCost))}</span>
+                                        <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(totalCost))}</span>
                                     </div>
                                 )}
                             </div>
                             
                             {taxCalcs.length > 0 && (
-                                <div className="space-y-1 pb-1 border-b text-xs">
+                                <div className="space-y-0.5 pb-1 border-b text-xs">
                                     {taxCalcs.map(tax => (
                                         <div key={tax.id} className="flex justify-between text-gray-600">
                                             <span>Add: {formatTaxDisplayName(tax)}</span>
-                                            <span className="font-semibold">{currencySymbol}{formatNumber(conv(tax.calculatedAmount))}</span>
+                                            <span className="font-semibold font-mono">{currencySymbol}{formatNumber(conv(tax.calculatedAmount))}</span>
                                         </div>
                                     ))}
                                 </div>
                             )}
 
-                            <div className="flex justify-between p-1.5 rounded font-bold" style={{ backgroundColor: invoiceTotalBg }}>
+                            <div className="flex justify-between p-1 rounded font-bold" style={{ backgroundColor: invoiceTotalBg }}>
                                 <span>Net Total:</span>
-                                <span className="font-bold">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
+                                <span className="font-bold font-mono">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
                             </div>
                             
-                            <Separator />
-                            {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span>({currencySymbol}{formatNumber(conv(p.amount))})</span></div>))}
-                            <div className="flex justify-between font-semibold"><span>Total Paid:</span><span>{currencySymbol}{formatNumber(conv(totalPaid))}</span></div>
-                            <Separator />
-                            <div className="flex justify-between font-bold text-sm"><span>Balance Due:</span><span>{currencySymbol}{formatNumber(conv(balanceDue))}</span></div>
+                            <Separator className="my-1" />
+                            {(jobOrder.payments || []).map(p => (<div key={p.id} className="flex justify-between text-gray-600"><span>Payment ({format(new Date(p.date), 'MMM d, yyyy')})</span><span className="font-mono">({currencySymbol}{formatNumber(conv(p.amount))})</span></div>))}
+                            <div className="flex justify-between font-semibold"><span>Total Paid:</span><span className="font-mono">{currencySymbol}{formatNumber(conv(totalPaid))}</span></div>
+                            <Separator className="my-1" />
+                            <div className="flex justify-between font-bold text-sm"><span>Balance Due:</span><span className="font-mono">{currencySymbol}{formatNumber(conv(balanceDue))}</span></div>
                         </div>
                     </div>
-                    <div className="mt-3 text-xs italic">
-                        <p><span className="font-bold">Amount in words:</span> {numberToWords(conv(finalGrandTotal), activeCurrency)}</p>
+                    <div className="mt-2 text-xs italic">
+                        <p><span className="font-bold not-italic">Amount in words:</span> {numberToWords(conv(finalGrandTotal), activeCurrency)}</p>
                     </div>
                     {isConverted && (
-                        <div className="mt-2 text-xs text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-2">
+                        <div className="mt-1.5 text-[11px] text-gray-600 italic bg-gray-50 border border-gray-200 rounded p-1.5">
                             <span className="font-semibold not-italic">Currency Exchange Note: </span>
                             Converted from {origCurrency} to {activeCurrency} at exchange rate 1 {origCurrency} = {convRate < 1 ? convRate.toFixed(4) : convRate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {activeCurrency}. (Original Net Total: {getCurrencySymbol(origCurrency)}{formatNumber(finalGrandTotal)})
                         </div>
@@ -446,12 +446,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                   </section>
                 )}
 
-                <section className="my-3">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Movement Log</h3>
+                <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Movement Log</h3>
                     {jobOrder.movements && jobOrder.movements.length > 0 ? (
-                        <div className="space-y-2.5 pt-1">
+                        <div className="space-y-1.5 pt-0.5">
                             {jobOrder.movements.map((mv, i) => (
-                                <div key={mv.id} className="text-xs border p-2 rounded bg-gray-50/50">
+                                <div key={mv.id} className="text-xs border p-1.5 rounded bg-gray-50/50 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                                     <p className="font-bold text-blue-700">{mv.type.toUpperCase()} MOVEMENT - {format(new Date(mv.date), "MMM d, yyyy h:mm a")}</p>
                                     <p className="mt-0.5"><span className="font-semibold">Recipient:</span> {mv.recipientName}</p>
                                     <p className="text-gray-500 italic">"{mv.details}"</p>
@@ -462,25 +462,25 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No physical movements recorded.</p>}
                 </section>
 
-                 <section className="my-3">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Associated Requests</h3>
+                 <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Associated Requests</h3>
                      {jobOrderRequests.length > 0 ? (
                         <Table className="border border-black border-collapse text-xs">
                             <TableHeader>
-                                <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                                    <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
-                                    <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Date</TableHead>
-                                    <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Description</TableHead>
-                                    {!effectiveHidePrices && <TableHead className="text-right border-r border-black text-black py-1.5 px-2 text-xs font-bold">Cost</TableHead>}
+                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                    <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
+                                    <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Date</TableHead>
+                                    <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Description</TableHead>
+                                    {!effectiveHidePrices && <TableHead className="text-right border-r border-black text-black py-1 px-2 text-[11px] font-bold">Cost</TableHead>}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                             {jobOrderRequests.map((req, index) => (
-                                <TableRow key={req.id} className="border-b border-black">
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">{format(new Date(req.date), "PPP")}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">{req.description}</TableCell>
-                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1.5 px-2 text-xs font-mono">{currencySymbol}{formatNumber(conv(req.totalCost))}</TableCell>}
+                                <TableRow key={req.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                    <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">{format(new Date(req.date), "PPP")}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">{req.description}</TableCell>
+                                    {!effectiveHidePrices && <TableCell className="text-right border-r border-black py-1 px-2 text-[11px] font-mono">{currencySymbol}{formatNumber(conv(req.totalCost))}</TableCell>}
                                 </TableRow>
                             ))}
                             </TableBody>
@@ -488,25 +488,25 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No requests for this job.</p>}
                 </section>
 
-                <section className="my-3">
-                    <h3 className="font-semibold text-sm mb-1.5 border-b pb-0.5">Complaint History</h3>
+                <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Complaint History</h3>
                      {jobComplaints.length > 0 ? (
                         <Table className="border border-black border-collapse text-xs">
                             <TableHeader>
-                                <TableRow style={{ backgroundColor: tableHeaderBg }} className="border-b border-black">
-                                    <TableHead className="w-10 border-r border-black text-black py-1.5 px-2 text-xs font-bold text-center">S/N</TableHead>
-                                    <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Date</TableHead>
-                                    <TableHead className="border-r border-black text-black py-1.5 px-2 text-xs font-bold">Subject</TableHead>
-                                    <TableHead className="text-black border-r border-black py-1.5 px-2 text-xs font-bold">Status</TableHead>
+                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                    <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
+                                    <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Date</TableHead>
+                                    <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Subject</TableHead>
+                                    <TableHead className="text-black border-r border-black py-1 px-2 text-[11px] font-bold">Status</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                             {jobComplaints.map((complaint, index) => (
-                                <TableRow key={complaint.id} className="border-b border-black">
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-center font-mono text-xs">{index + 1}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">{format(new Date(complaint.date), "PPP")}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">{complaint.subject}</TableCell>
-                                    <TableCell className="border-r border-black py-1.5 px-2 text-xs">{complaint.status}</TableCell>
+                                <TableRow key={complaint.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                    <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">{format(new Date(complaint.date), "PPP")}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">{complaint.subject}</TableCell>
+                                    <TableCell className="border-r border-black py-1 px-2 text-[11px]">{complaint.status}</TableCell>
                                 </TableRow>
                             ))}
                             </TableBody>
@@ -514,8 +514,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No complaints logged for this job.</p>}
                 </section>
 
-                 <footer className="mt-auto pt-6 text-xs text-gray-500 space-y-4">
-                    <p className="text-center">This is a system-generated report.</p>
+                 <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-2 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <p className="text-center text-[11px]">This is a system-generated report.</p>
                 </footer>
             </div>
         );

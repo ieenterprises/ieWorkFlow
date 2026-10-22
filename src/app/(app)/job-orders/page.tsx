@@ -2032,57 +2032,106 @@ export default function JobOrdersPage() {
         setDocumentToPrint({ ...documentToPrint, items: [] });
     };
 
+    const renderElementToSmartJsPdf = async (element: HTMLElement, margin = 10, scale = 2): Promise<jsPDF> => {
+        const canvas = await html2canvas(element, { scale, useCORS: true, logging: false });
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+        const usableWidth = pdfWidth - (margin * 2);
+        const usableHeight = pdfHeight - (margin * 2);
+
+        const elementRect = element.getBoundingClientRect();
+        const totalHeightPx = element.offsetHeight || elementRect.height;
+        const totalWidthPx = element.offsetWidth || elementRect.width;
+        const mmPerPx = usableWidth / (totalWidthPx || 1);
+        const maxPageHeightPx = usableHeight / (mmPerPx || 1);
+
+        // Find all indivisible elements to avoid slicing through them
+        const candidateElements = Array.from(element.querySelectorAll<HTMLElement>(
+            'tr, section, h1, h2, h3, h4, h5, h6, p, .break-inside-avoid, [style*="break-inside: avoid"], [style*="page-break-inside: avoid"], .border, .rounded'
+        ));
+
+        const pageSlices: { yStart: number; yEnd: number }[] = [];
+        let currentY = 0;
+
+        while (currentY < totalHeightPx) {
+            let tentativeEnd = currentY + maxPageHeightPx;
+
+            if (tentativeEnd >= totalHeightPx - 5) {
+                pageSlices.push({ yStart: currentY, yEnd: totalHeightPx });
+                break;
+            }
+
+            let bestCutY = tentativeEnd;
+            let cutFound = false;
+            const minAdvance = currentY + (maxPageHeightPx * 0.25);
+
+            for (const el of candidateElements) {
+                const rect = el.getBoundingClientRect();
+                const top = rect.top - elementRect.top;
+                const bottom = rect.bottom - elementRect.top;
+                const h = bottom - top;
+
+                if (top < tentativeEnd && bottom > tentativeEnd && h < maxPageHeightPx * 0.95) {
+                    if (top > minAdvance) {
+                        if (!cutFound || top < bestCutY) {
+                            bestCutY = top;
+                            cutFound = true;
+                        }
+                    }
+                }
+            }
+
+            const finalEnd = cutFound ? bestCutY : tentativeEnd;
+            pageSlices.push({ yStart: currentY, yEnd: finalEnd });
+            currentY = finalEnd;
+        }
+
+        for (let pIdx = 0; pIdx < pageSlices.length; pIdx++) {
+            const { yStart, yEnd } = pageSlices[pIdx];
+            const sliceHeightPx = yEnd - yStart;
+            if (sliceHeightPx <= 0) continue;
+
+            const scaleRatioY = canvas.height / totalHeightPx;
+            const canvasYStart = Math.round(yStart * scaleRatioY);
+            const canvasSliceHeight = Math.min(canvas.height - canvasYStart, Math.round(sliceHeightPx * scaleRatioY));
+
+            if (canvasSliceHeight <= 0) continue;
+
+            const sliceCanvas = document.createElement('canvas');
+            sliceCanvas.width = canvas.width;
+            sliceCanvas.height = canvasSliceHeight;
+            const sliceCtx = sliceCanvas.getContext('2d');
+            if (sliceCtx) {
+                sliceCtx.fillStyle = '#ffffff';
+                sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+                sliceCtx.drawImage(
+                    canvas,
+                    0, canvasYStart, canvas.width, canvasSliceHeight,
+                    0, 0, canvas.width, canvasSliceHeight
+                );
+            }
+
+            const sliceImgData = sliceCanvas.toDataURL('image/png');
+            const sliceMmHeight = (canvasSliceHeight * usableWidth) / canvas.width;
+
+            if (pIdx > 0) {
+                pdf.addPage();
+            }
+
+            pdf.addImage(sliceImgData, 'PNG', margin, margin, usableWidth, sliceMmHeight);
+        }
+
+        return pdf;
+    };
+
     const handleGeneratePdf = async () => {
         if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
       
         setIsGeneratingPdf(true);
         try {
             const content = printRef.current;
-            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-            const imgData = canvas.toDataURL('image/png');
-            
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-            
-            const margin = 12.7; // 0.5 inch
-            const usableWidth = pdfWidth - (margin * 2);
-            const usableHeight = pdfHeight - (margin * 2);
-            
-            const imgProps = pdf.getImageProperties(imgData);
-            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-            
-            let heightLeft = imgHeight;
-            let position = margin;
-            let page = 1;
-
-            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-            
-            // Mask margins for professional finish
-            pdf.setFillColor(255, 255, 255);
-            pdf.rect(0, 0, pdfWidth, margin, 'F');
-            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-            pdf.rect(0, 0, margin, pdfHeight, 'F');
-            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-            heightLeft -= usableHeight;
-
-            while (heightLeft > 0) {
-                position = margin - (page * usableHeight);
-                pdf.addPage();
-                pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-                
-                // Mask margins
-                pdf.setFillColor(255, 255, 255);
-                pdf.rect(0, 0, pdfWidth, margin, 'F');
-                pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-                pdf.rect(0, 0, margin, pdfHeight, 'F');
-                pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-                
-                heightLeft -= usableHeight;
-                page++;
-            }
-
+            const pdf = await renderElementToSmartJsPdf(content, 10, 2);
             const pdfBlob = pdf.output('blob');
 
             const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
@@ -3052,42 +3101,7 @@ export default function JobOrdersPage() {
         });
 
         const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-            const canvas = await html2canvas(element, { scale: 1.5, useCORS: true, logging: false });
-            const imgData = canvas.toDataURL('image/png');
-            const tempPdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = tempPdf.internal.pageSize.getWidth();
-            const pdfHeight = tempPdf.internal.pageSize.getHeight();
-            const margin = 10;
-            const usableWidth = pdfWidth - (margin * 2);
-            const usableHeight = pdfHeight - (margin * 2);
-            const imgProps = tempPdf.getImageProperties(imgData);
-            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-
-            let heightLeft = imgHeight;
-            let position = margin;
-            let page = 1;
-
-            tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-            tempPdf.setFillColor(255, 255, 255);
-            tempPdf.rect(0, 0, pdfWidth, margin, 'F');
-            tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-            tempPdf.rect(0, 0, margin, pdfHeight, 'F');
-            tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-            heightLeft -= usableHeight;
-            while (heightLeft > 0) {
-                position = margin - (page * usableHeight);
-                tempPdf.addPage();
-                tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-                tempPdf.setFillColor(255, 255, 255);
-                tempPdf.rect(0, 0, pdfWidth, margin, 'F');
-                tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-                tempPdf.rect(0, 0, margin, pdfHeight, 'F');
-                tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-                heightLeft -= usableHeight;
-                page++;
-            }
-
+            const tempPdf = await renderElementToSmartJsPdf(element, 10, 1.5);
             return tempPdf.output('arraybuffer');
         };
 
@@ -6882,33 +6896,34 @@ export default function JobOrdersPage() {
                 cancelDossierRef.current = true;
               }
             }}>
-              <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2 text-base">
-                    <FileDown className="h-5 w-5 text-red-600 animate-pulse" />
-                    <span>Generating Master PDF Audit Dossier</span>
+              <DialogContent className="w-full max-w-md sm:max-w-md overflow-hidden p-6 pr-12">
+                <DialogHeader className="w-full min-w-0 pr-6 text-left">
+                  <DialogTitle className="flex items-center gap-2 text-base min-w-0">
+                    <FileDown className="h-5 w-5 text-red-600 animate-pulse shrink-0" />
+                    <span className="truncate">Generating Master PDF Audit Dossier</span>
                   </DialogTitle>
-                  <DialogDescription className="text-xs">
+                  <DialogDescription className="text-xs break-words">
                     Compiling executive summary table, printable order documents, and attached files into a unified multi-page document.
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="py-4 space-y-4">
-                  <div className="flex justify-between items-center text-xs text-muted-foreground font-medium">
-                    <span>Progress ({dossierProgress.current} of {dossierProgress.total})</span>
-                    <span className="font-mono font-bold text-foreground">{dossierProgress.percent}%</span>
+                <div className="py-4 space-y-4 w-full min-w-0 overflow-hidden">
+                  <div className="flex justify-between items-center text-xs text-muted-foreground font-medium w-full min-w-0">
+                    <span className="truncate">Progress ({dossierProgress.current} of {dossierProgress.total})</span>
+                    <span className="font-mono font-bold text-foreground shrink-0">{dossierProgress.percent}%</span>
                   </div>
-                  <Progress value={dossierProgress.percent} className="h-2.5" />
-                  <p className="text-xs text-muted-foreground italic truncate">
+                  <Progress value={dossierProgress.percent} className="h-2.5 w-full" />
+                  <p className="text-xs text-muted-foreground italic truncate block w-full min-w-0">
                     {dossierProgress.stepText}
                   </p>
                 </div>
 
-                <DialogFooter className="flex justify-between sm:justify-between items-center">
-                  <span className="text-[11px] text-muted-foreground">Please keep this window open</span>
+                <DialogFooter className="flex justify-between sm:justify-between items-center w-full min-w-0 gap-2">
+                  <span className="text-[11px] text-muted-foreground truncate">Please keep this window open</span>
                   <Button
                     variant="outline"
                     size="sm"
+                    className="shrink-0"
                     onClick={() => {
                       cancelDossierRef.current = true;
                       toast({ title: "Cancelling...", description: "Stopping dossier compilation." });

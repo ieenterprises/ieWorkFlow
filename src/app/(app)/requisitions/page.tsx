@@ -3722,33 +3722,34 @@ export default function RequisitionsPage() {
             cancelDossierRef.current = true;
           }
         }}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-base">
-                <FileDown className="h-5 w-5 text-red-600 animate-pulse" />
-                <span>Generating Master PDF Audit Dossier</span>
+          <DialogContent className="w-full max-w-md sm:max-w-md overflow-hidden p-6 pr-12">
+            <DialogHeader className="w-full min-w-0 pr-6 text-left">
+              <DialogTitle className="flex items-center gap-2 text-base min-w-0">
+                <FileDown className="h-5 w-5 text-red-600 animate-pulse shrink-0" />
+                <span className="truncate">Generating Master PDF Audit Dossier</span>
               </DialogTitle>
-              <DialogDescription className="text-xs">
+              <DialogDescription className="text-xs break-words">
                 Compiling executive summary table, printable vouchers, and attached vendor invoices into a unified multi-page document.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="py-4 space-y-4">
-              <div className="flex justify-between items-center text-xs text-muted-foreground font-medium">
-                <span>Progress ({dossierProgress.current} of {dossierProgress.total})</span>
-                <span className="font-mono font-bold text-foreground">{dossierProgress.percent}%</span>
+            <div className="py-4 space-y-4 w-full min-w-0 overflow-hidden">
+              <div className="flex justify-between items-center text-xs text-muted-foreground font-medium w-full min-w-0">
+                <span className="truncate">Progress ({dossierProgress.current} of {dossierProgress.total})</span>
+                <span className="font-mono font-bold text-foreground shrink-0">{dossierProgress.percent}%</span>
               </div>
-              <Progress value={dossierProgress.percent} className="h-2.5" />
-              <p className="text-xs text-muted-foreground italic truncate">
+              <Progress value={dossierProgress.percent} className="h-2.5 w-full" />
+              <p className="text-xs text-muted-foreground italic truncate block w-full min-w-0">
                 {dossierProgress.stepText}
               </p>
             </div>
 
-            <DialogFooter className="flex justify-between sm:justify-between items-center">
-              <span className="text-[11px] text-muted-foreground">Please keep this window open</span>
+            <DialogFooter className="flex justify-between sm:justify-between items-center w-full min-w-0 gap-2">
+              <span className="text-[11px] text-muted-foreground truncate">Please keep this window open</span>
               <Button
                 variant="outline"
                 size="sm"
+                className="shrink-0"
                 onClick={() => {
                   cancelDossierRef.current = true;
                   toast({ title: "Cancelling...", description: "Stopping dossier compilation." });
