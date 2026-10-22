@@ -38,6 +38,7 @@ import { JobOrder, Payment, PaymentStatus, Request, DocumentReference } from "@/
 import { format } from "date-fns";
 import { PlusCircle, XCircle, UploadCloud, Loader2, Paperclip, Eye, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { convertToBaseCurrency, getJobOrderTrueFinancials } from "@/lib/currency";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
@@ -80,7 +81,7 @@ const PreviewContent = ({ fileUrl, fileType }: { fileUrl: string, fileType: stri
 
 
 export default function OperationsTrackerPage() {
-  const { jobOrders, requests, users, currency, paymentTypes, loggedInUser, setJobOrders, setRequests, getPublicUrl } = useSettings();
+  const { jobOrders, requests, users, currency, exchangeRates, paymentTypes, loggedInUser, setJobOrders, setRequests, getPublicUrl } = useSettings();
   const { toast } = useToast();
   
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false);
@@ -105,14 +106,26 @@ export default function OperationsTrackerPage() {
 
   const allJobs = useMemo<JobOrderRow[]>(() => {
     return jobOrders.map(jo => {
-      const paymentsSum = (jo.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const totalBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0);
+      const fin = getJobOrderTrueFinancials(jo);
+      const isJobConverted = jo.currency && jo.currency !== currency;
+      const totalBilled = convertToBaseCurrency(fin.net, jo.currency, currency, exchangeRates, jo.exchangeRate);
+
+      const paymentsSum = (jo.payments || []).reduce((acc, p) => {
+        const pCurr = p.currency || jo.currency || currency;
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || jo.exchangeRate);
+      }, 0);
+      const origPaymentsSum = (jo.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
       let amountPaid = paymentsSum;
+      let originalAmountPaid = origPaymentsSum;
+
       if (amountPaid === 0) {
         if (typeof (jo as any).amountPaid === 'number' && (jo as any).amountPaid > 0) {
-          amountPaid = (jo as any).amountPaid;
+          amountPaid = convertToBaseCurrency((jo as any).amountPaid, jo.currency, currency, exchangeRates, jo.exchangeRate);
+          originalAmountPaid = (jo as any).amountPaid;
         } else if (jo.paymentStatus === 'Fully Paid') {
           amountPaid = totalBilled;
+          originalAmountPaid = fin.net;
         }
       }
 
@@ -126,15 +139,21 @@ export default function OperationsTrackerPage() {
         : (amountPaid > 0 ? 'Partially Paid' : (jo.paymentStatus || 'Unpaid'));
 
       const balanceDue = isCleared ? 0 : Math.max(0, totalBilled - amountPaid);
+      const originalBalanceDue = isCleared ? 0 : Math.max(0, fin.net - originalAmountPaid);
 
       return {
         ...jo,
+        finalCost: totalBilled,
         amountPaid: isCleared && amountPaid === 0 ? totalBilled : amountPaid,
         balanceDue,
+        originalBilled: fin.net,
+        originalBalanceDue,
+        originalCurrency: jo.currency || currency,
+        isConverted: Boolean(isJobConverted),
         paymentStatus: effectivePaymentStatus,
       };
     });
-  }, [jobOrders]);
+  }, [jobOrders, currency, exchangeRates]);
 
   const allExpenses = useMemo<ExpenseRow[]>(() => {
     const isForStock = (req: Request) =>
@@ -154,14 +173,26 @@ export default function OperationsTrackerPage() {
     const newPurchases = requests.filter(req => !isFromStock(req));
 
     return newPurchases.map(req => {
-      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const totalCost = Number(req.totalCost) || 0;
+      const isReqConverted = req.currency && req.currency !== currency;
+      const rawCost = Number(req.totalCost) || 0;
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+
+      const paymentsSum = (req.payments || []).reduce((acc, p) => {
+        const pCurr = p.currency || req.currency || currency;
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+      }, 0);
+      const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
       let amountPaid = paymentsSum;
+      let originalAmountPaid = origPaymentsSum;
+
       if (amountPaid === 0) {
         if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
-          amountPaid = (req as any).amountPaid;
+          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate);
+          originalAmountPaid = (req as any).amountPaid;
         } else if (req.paymentStatus === 'Fully Paid') {
           amountPaid = totalCost;
+          originalAmountPaid = rawCost;
         }
       }
 
@@ -184,9 +215,15 @@ export default function OperationsTrackerPage() {
         : (amountPaid > 0 ? 'Partially Paid' : (req.paymentStatus || 'Unpaid'));
 
       const balanceDue = isCleared ? 0 : Math.max(0, totalCost - amountPaid);
+      const originalBalanceDue = isCleared ? 0 : Math.max(0, rawCost - originalAmountPaid);
 
       return {
         ...req,
+        totalCost,
+        originalCost: rawCost,
+        originalBalanceDue,
+        originalCurrency: req.currency || currency,
+        isConverted: Boolean(isReqConverted),
         jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         amountPaid: isCleared && amountPaid === 0 ? totalCost : amountPaid,
@@ -194,7 +231,7 @@ export default function OperationsTrackerPage() {
         paymentStatus: effectivePaymentStatus,
       };
     });
-  }, [requests, users, jobOrders]);
+  }, [requests, users, jobOrders, currency, exchangeRates]);
   
   const allTrackableItems = useMemo<TrackerRow[]>(() => {
     const jobItems: TrackerRow[] = allJobs
@@ -270,25 +307,40 @@ export default function OperationsTrackerPage() {
         (!req.requestAssociation && Boolean(req.items && req.items.length > 0 && req.items.some(i => Boolean(i.inventoryItemId))))
       );
     }).map(req => {
-      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const totalCost = Number(req.totalCost) || 0;
+      const isReqConverted = req.currency && req.currency !== currency;
+      const rawCost = Number(req.totalCost) || 0;
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+      const paymentsSum = (req.payments || []).reduce((acc, p) => {
+        const pCurr = p.currency || req.currency || currency;
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+      }, 0);
+      const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
       let amountPaid = paymentsSum;
+      let originalAmountPaid = origPaymentsSum;
       if (amountPaid === 0 && req.paymentStatus === 'Fully Paid') {
         amountPaid = totalCost;
+        originalAmountPaid = rawCost;
       }
       let jobAssociation = 'From Stock';
       if (req.jobOrderId && req.jobOrderId !== 'FROM_STOCK') {
-        jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId)?.jobOrderNumber || req.jobOrderId;
+        jobAssociation = jobOrders.find(jo => jo.id === req.jobOrderId || jo.jobOrderNumber === req.jobOrderId)?.jobOrderNumber || req.jobOrderId;
       }
+      const balanceDue = Math.max(0, totalCost - amountPaid);
+      const originalBalanceDue = Math.max(0, rawCost - originalAmountPaid);
       return {
         ...req,
+        totalCost,
+        originalCost: rawCost,
+        originalBalanceDue,
+        originalCurrency: req.currency || currency,
+        isConverted: Boolean(isReqConverted),
         jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         amountPaid,
-        balanceDue: Math.max(0, totalCost - amountPaid),
+        balanceDue,
       };
     });
-  }, [requests, users, jobOrders]);
+  }, [requests, users, jobOrders, currency, exchangeRates]);
 
   const forStockExpenses = useMemo(() => allExpenses.filter(e => {
     const isForStockReq = e.requestAssociation === 'FOR_STOCK' ||
@@ -316,14 +368,25 @@ export default function OperationsTrackerPage() {
       ) || req.requestAssociation === 'JOB_ORDER' || req.requestAssociation === 'JOB';
       return hasJob;
     }).map(req => {
-      const paymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-      const totalCost = Number(req.totalCost) || 0;
+      const isReqConverted = req.currency && req.currency !== currency;
+      const rawCost = Number(req.totalCost) || 0;
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+
+      const paymentsSum = (req.payments || []).reduce((acc, p) => {
+        const pCurr = p.currency || req.currency || currency;
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+      }, 0);
+      const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
       let amountPaid = paymentsSum;
+      let originalAmountPaid = origPaymentsSum;
       if (amountPaid === 0) {
         if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
-          amountPaid = (req as any).amountPaid;
+          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate);
+          originalAmountPaid = (req as any).amountPaid;
         } else if (req.paymentStatus === 'Fully Paid') {
           amountPaid = totalCost;
+          originalAmountPaid = rawCost;
         }
       }
       const job = jobOrders.find(jo => jo.id === req.jobOrderId || jo.jobOrderNumber === req.jobOrderId);
@@ -338,9 +401,15 @@ export default function OperationsTrackerPage() {
         : (amountPaid > 0 ? 'Partially Paid' : (req.paymentStatus || 'Unpaid'));
 
       const balanceDue = isCleared ? 0 : Math.max(0, totalCost - amountPaid);
+      const originalBalanceDue = isCleared ? 0 : Math.max(0, rawCost - originalAmountPaid);
 
       return {
         ...req,
+        totalCost,
+        originalCost: rawCost,
+        originalBalanceDue,
+        originalCurrency: req.currency || currency,
+        isConverted: Boolean(isReqConverted),
         jobOrderNumber: jobAssociation,
         requesterName: users.find(u => u.id === req.requestedById)?.name || "N/A",
         amountPaid: isCleared && amountPaid === 0 ? totalCost : amountPaid,
@@ -348,8 +417,7 @@ export default function OperationsTrackerPage() {
         paymentStatus: effectivePaymentStatus,
       };
     });
-  }, [requests, users, jobOrders]);
-
+  }, [requests, users, jobOrders, currency, exchangeRates]);
 
   const handleOpenPaymentDialog = (item: JobOrderRow | ExpenseRow) => {
     const isJob = 'jobOrderNumber' in item && item.hasOwnProperty('customerId');
@@ -414,7 +482,7 @@ export default function OperationsTrackerPage() {
     const docRef = doc(db, collectionName, editingItem.id);
     
     const totalPaid = payments.reduce((acc, p) => acc + p.amount, 0);
-    const totalCost = 'finalCost' in editingItem ? (editingItem.finalCost || 0) : ((editingItem as ExpenseRow).totalCost || 0);
+    const totalCost = editingType === 'job' ? ((editingItem as JobOrderRow).originalBilled ?? (editingItem as JobOrderRow).finalCost ?? 0) : ((editingItem as ExpenseRow).originalCost ?? (editingItem as ExpenseRow).totalCost ?? 0);
 
     let newPaymentStatus: PaymentStatus = paymentStatus;
     if (totalCost > 0 && totalPaid >= totalCost) {

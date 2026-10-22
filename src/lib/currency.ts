@@ -117,7 +117,8 @@ export function convertToBaseCurrency(
   rates: Record<string, number> = DEFAULT_EXCHANGE_RATES,
   explicitRate?: number | null
 ): BaseCurrencyConversionResult {
-  const numAmount = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+  const parsed = typeof amount === 'number' ? amount : parseFloat(String(amount ?? 0));
+  const numAmount = !isNaN(parsed) ? parsed : 0;
   const from = getCurrencyCode(itemCurrency || baseCurrency);
   const to = getCurrencyCode(baseCurrency);
 
@@ -131,6 +132,8 @@ export function convertToBaseCurrency(
     };
   }
 
+  const effectiveRates = { ...DEFAULT_EXCHANGE_RATES, ...(rates || {}) };
+
   if (explicitRate !== undefined && explicitRate !== null && explicitRate > 0) {
     const baseAmount = Math.round((numAmount * explicitRate) * 100) / 100;
     return {
@@ -143,7 +146,7 @@ export function convertToBaseCurrency(
     };
   }
 
-  const { convertedAmount, rate } = convertCurrency(numAmount, from, to, rates, baseCurrency);
+  const { convertedAmount, rate } = convertCurrency(numAmount, from, to, effectiveRates, baseCurrency);
   return {
     baseAmount: convertedAmount,
     originalAmount: numAmount,
@@ -153,3 +156,85 @@ export function convertToBaseCurrency(
     formattedOriginal: `${getCurrencySymbol(from)}${numAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${from}`,
   };
 }
+
+export type JobOrderFinancials = {
+  gross: number;
+  discount: number;
+  vat: number;
+  net: number;
+  paid: number;
+  balance: number;
+};
+
+/**
+ * Calculates accurate true financial figures for any JobOrder,
+ * properly accounting for Rental day-multiplication, rental charges,
+ * direct amount entries, item line items, percentage or fixed discounts,
+ * percentage or fixed VAT, and payments.
+ */
+export function getJobOrderTrueFinancials(jo?: any | null): JobOrderFinancials {
+  if (!jo) {
+    return { gross: 0, discount: 0, vat: 0, net: 0, paid: 0, balance: 0 };
+  }
+
+  const isRental = jo.type === 'Rental';
+  const defaultDays = (jo.rentalDays && Number(jo.rentalDays) > 0) ? Number(jo.rentalDays) : 1;
+  const items: any[] = Array.isArray(jo.items) ? jo.items : [];
+
+  let gross = 0;
+  if (isRental) {
+    const equipmentSubtotal = items.reduce((acc, item) => {
+      const itemDays = (item.rentalDays && Number(item.rentalDays) > 0) ? Number(item.rentalDays) : defaultDays;
+      return acc + (Number(item.price) || 0) * (Number(item.quantity) || 1) * itemDays;
+    }, 0);
+    const chargesSubtotal = (Array.isArray(jo.rentalCharges) ? jo.rentalCharges : []).reduce(
+      (acc: number, c: any) => acc + (Number(c.amount) || 0),
+      0
+    );
+    gross = equipmentSubtotal + chargesSubtotal;
+  } else {
+    const isDirect = items.length === 1 && items[0]?.remark === 'Direct Amount Entry';
+    if (isDirect && Number(items[0]?.price) > 0) {
+      gross = Number(items[0].price);
+    } else {
+      const itemsSum = items.reduce((acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0);
+      if (itemsSum > 0) {
+        gross = itemsSum;
+      } else if (jo.finalCost && Number(jo.finalCost) > 0) {
+        gross = (Number(jo.finalCost) || 0) + (Number(jo.discount) || 0) - (Number(jo.vat) || 0);
+      }
+    }
+  }
+
+  let discount = 0;
+  if (jo.discountPercentage && Number(jo.discountPercentage) > 0) {
+    discount = Math.round(((gross * Number(jo.discountPercentage)) / 100) * 100) / 100;
+  } else if (jo.discount && Number(jo.discount) > 0) {
+    discount = Math.min(gross, Number(jo.discount));
+  }
+
+  const netAfterDiscount = Math.max(0, gross - discount);
+
+  let vat = 0;
+  if (jo.vatPercentage && Number(jo.vatPercentage) > 0) {
+    vat = Math.round(((netAfterDiscount * Number(jo.vatPercentage)) / 100) * 100) / 100;
+  } else if (jo.vat && Number(jo.vat) > 0) {
+    vat = Number(jo.vat);
+  }
+
+  let net = 0;
+  if (discount > 0 || vat > 0 || jo.discountPercentage || jo.vatPercentage) {
+    net = Math.round((netAfterDiscount + vat) * 100) / 100;
+  } else if (jo.finalCost && Number(jo.finalCost) > 0) {
+    net = Number(jo.finalCost);
+  } else {
+    net = gross;
+  }
+
+  const payments: any[] = Array.isArray(jo.payments) ? jo.payments : [];
+  const paid = payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  const balance = Math.round((net - paid) * 100) / 100;
+
+  return { gross, discount, vat, net, paid, balance };
+}
+

@@ -44,7 +44,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { PrintableDocument } from "@/components/printable-document";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { convertToBaseCurrency } from "@/lib/currency";
+import { convertToBaseCurrency, getJobOrderTrueFinancials } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -247,7 +247,8 @@ export default function FinancialsPage() {
     return jobOrders
       .filter(jo => jo.paymentStatus === 'Unpaid' || jo.paymentStatus === 'Partially Paid')
       .map(jo => {
-        const rawBilled = jo.finalCost || jo.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
+        const joFin = getJobOrderTrueFinancials(jo);
+        const rawBilled = joFin.net;
         const convBilled = convertToBaseCurrency(rawBilled, jo.currency, currency, exchangeRates, jo.exchangeRate);
         const amountPaid = (jo.payments || []).reduce((acc, p) => {
             const pConv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
@@ -262,10 +263,11 @@ export default function FinancialsPage() {
           paymentStatus: jo.paymentStatus,
           totalBilled: convBilled.baseAmount,
           amountPaid: amountPaid,
-          balanceDue: convBilled.baseAmount - amountPaid,
-          items: jo.items,
+          balanceDue: Math.max(0, convBilled.baseAmount - amountPaid),
+          items: jo.items || [],
           type: jo.type,
           originalAmount: convBilled.originalAmount,
+          originalBalanceDue: Math.max(0, joFin.balance),
           originalCurrency: convBilled.originalCurrency,
           isConverted: convBilled.isConverted,
         }
@@ -653,8 +655,8 @@ export default function FinancialsPage() {
 
   const totalAccrualRevenue = useMemo(() => {
     return jobOrders.reduce((acc, job) => {
-      const rawRevenue = job.finalCost || job.items.reduce((itemAcc, item) => itemAcc + (item.price || 0) * item.quantity, 0);
-      const conv = convertToBaseCurrency(rawRevenue, job.currency, currency, exchangeRates, job.exchangeRate);
+      const joFin = getJobOrderTrueFinancials(job);
+      const conv = convertToBaseCurrency(joFin.net, job.currency, currency, exchangeRates, job.exchangeRate);
       return acc + conv.baseAmount;
     }, 0);
   }, [jobOrders, currency, exchangeRates]);

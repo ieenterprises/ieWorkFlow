@@ -11,10 +11,15 @@ import { MoreHorizontal, FileText, Briefcase, PackagePlus, Warehouse, ShoppingCa
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { JobOrder, Request, RequestItem } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
+import { getCurrencySymbol } from "@/lib/currency"
 
 export type JobOrderRow = JobOrder & {
     balanceDue: number;
     amountPaid: number;
+    originalBilled?: number;
+    originalBalanceDue?: number;
+    originalCurrency?: string;
+    isConverted?: boolean;
 }
 
 export type ExpenseRow = Request & {
@@ -22,6 +27,10 @@ export type ExpenseRow = Request & {
     requesterName?: string;
     amountPaid: number;
     balanceDue: number;
+    originalCost?: number;
+    originalBalanceDue?: number;
+    originalCurrency?: string;
+    isConverted?: boolean;
 }
 
 export type UsageRow = {
@@ -244,7 +253,16 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
     cell: ({ row }) => {
       if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.finalCost || 0;
-      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+      return (
+        <div className="text-right">
+          <div className="font-medium">{currencyFormatter(amount, currency)}</div>
+          {row.original.isConverted && typeof row.original.originalBilled === 'number' && (
+            <div className="text-[11px] text-muted-foreground">
+              ({currencyFormatter(row.original.originalBilled, row.original.originalCurrency || "")})
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {
@@ -263,7 +281,16 @@ export const getJobColumns = (currency: string, onUpdatePayment: (job: JobOrderR
       if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.balanceDue;
       const isUnpaid = row.original.paymentStatus !== 'Fully Paid' && amount > 0;
-      return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
+      return (
+        <div className="text-right">
+          <div className={`font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>
+          {row.original.isConverted && typeof row.original.originalBalanceDue === 'number' && row.original.originalBalanceDue > 0 && (
+            <div className="text-[11px] text-muted-foreground">
+              ({currencyFormatter(row.original.originalBalanceDue, row.original.originalCurrency || "")})
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {
@@ -431,7 +458,16 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
     cell: ({ row }) => {
       if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.totalCost;
-      return <div className="text-right font-medium">{currencyFormatter(amount, currency)}</div>;
+      return (
+        <div className="text-right">
+          <div className="font-medium">{currencyFormatter(amount, currency)}</div>
+          {row.original.isConverted && typeof row.original.originalCost === 'number' && (
+            <div className="text-[11px] text-muted-foreground">
+              ({currencyFormatter(row.original.originalCost, row.original.originalCurrency || "")})
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {
@@ -450,7 +486,16 @@ export const getExpenseColumns = (currency: string, onUpdatePayment: (expense: E
       if (!canViewFinancials) return <div className="text-center text-muted-foreground">—</div>;
       const amount = row.original.balanceDue;
       const isUnpaid = row.original.paymentStatus !== 'Fully Paid' && amount > 0;
-      return <div className={`text-right font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>;
+      return (
+        <div className="text-right">
+          <div className={`font-medium ${isUnpaid ? 'text-destructive' : ''}`}>{currencyFormatter(amount, currency)}</div>
+          {row.original.isConverted && typeof row.original.originalBalanceDue === 'number' && row.original.originalBalanceDue > 0 && (
+            <div className="text-[11px] text-muted-foreground">
+              ({currencyFormatter(row.original.originalBalanceDue, row.original.originalCurrency || "")})
+            </div>
+          )}
+        </div>
+      );
     },
   },
   {

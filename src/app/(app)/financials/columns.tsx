@@ -47,6 +47,7 @@ export type ExpectedIncome = {
     items: JobOrderItem[];
     type: JobOrder['type'];
     originalAmount?: number;
+    originalBalanceDue?: number;
     originalCurrency?: string;
     isConverted?: boolean;
 }
@@ -531,7 +532,7 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
       return (
         <div className="text-right font-medium">
           <div>{currencyFormatter(amount, currency)}</div>
-          {item.isConverted && item.originalAmount && (
+          {item.isConverted && typeof item.originalAmount === 'number' && !isNaN(item.originalAmount) && (
             <div className="text-[10px] text-muted-foreground font-normal">
               {getCurrencySymbol(item.originalCurrency)}{item.originalAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
             </div>
@@ -553,7 +554,17 @@ export const getExpectedIncomeColumns = (currency: string): ColumnDef<ExpectedIn
     header: ({ column }) => <DataTableColumnHeader column={column} title="Balance Due" />,
     cell: ({ row }) => {
       const amount = row.original.balanceDue;
-      return <div className="text-right font-medium text-destructive">{currencyFormatter(amount, currency)}</div>;
+      const item = row.original;
+      return (
+        <div className="text-right font-medium text-destructive">
+          <div>{currencyFormatter(amount, currency)}</div>
+          {item.isConverted && typeof item.originalBalanceDue === 'number' && !isNaN(item.originalBalanceDue) && (
+            <div className="text-[10px] text-destructive/80 font-normal">
+              {getCurrencySymbol(item.originalCurrency)}{item.originalBalanceDue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.originalCurrency}
+            </div>
+          )}
+        </div>
+      );
     },
   },
 ];
