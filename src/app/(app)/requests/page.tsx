@@ -533,7 +533,11 @@ export default function RequestsPage() {
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         currency: editingRequisition.currency || currency || 'NGN',
-        exchangeRate: editingRequisition.exchangeRate || (exchangeRates && editingRequisition.currency ? exchangeRates[editingRequisition.currency] : undefined),
+        exchangeRate: (typeof editingRequisition.exchangeRate === 'number' && editingRequisition.exchangeRate > 0)
+            ? editingRequisition.exchangeRate
+            : ((exchangeRates && exchangeRates[editingRequisition.currency || currency || 'NGN']) || 1),
+        rateDate: editingRequisition.rateDate || new Date().toISOString(),
+        isRateLocked: true,
         requestAssociation: editingRequisition.requestAssociation || (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
         jobOrderId: (isNonCurrentAsset || isForStock)
           ? (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : 'FOR_STOCK')

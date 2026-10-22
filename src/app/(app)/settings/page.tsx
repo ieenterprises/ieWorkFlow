@@ -30,7 +30,7 @@ import { Progress } from "@/components/ui/progress";
 import { Slider } from "@/components/ui/slider";
 import { allFeatures } from "@/lib/permissions";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import { SUPPORTED_CURRENCIES, DEFAULT_EXCHANGE_RATES, getCurrencySymbol, getCurrencyCode } from "@/lib/currency";
+import { SUPPORTED_CURRENCIES, DEFAULT_EXCHANGE_RATES, getCurrencySymbol, getCurrencyCode, fetchLiveExchangeRates } from "@/lib/currency";
 
 const settingsNav = [
   { id: "profile", label: "Business Profile", icon: Building },
@@ -92,6 +92,39 @@ export default function SettingsPage() {
   const [isAddCurrencyDialogOpen, setIsAddCurrencyDialogOpen] = useState(false);
   const [newCurrencyCode, setNewCurrencyCode] = useState("");
   const [newCurrencyRate, setNewCurrencyRate] = useState("");
+  const [isSyncingLiveRates, setIsSyncingLiveRates] = useState(false);
+  const [lastRatesSyncTime, setLastRatesSyncTime] = useState<string | null>(null);
+
+  const handleFetchLiveRates = async (targetBase?: string) => {
+    const baseToUse = targetBase || currency || "NGN";
+    setIsSyncingLiveRates(true);
+    try {
+      const res = await fetchLiveExchangeRates(baseToUse);
+      if (res.success && res.rates && Object.keys(res.rates).length > 0) {
+        setExchangeRates(res.rates);
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setLastRatesSyncTime(timeStr);
+        toast({
+          title: "Real-Time Exchange Rates Synced",
+          description: `Successfully loaded live market rates for base currency ${baseToUse} (via open.er-api.com at ${timeStr}).`,
+        });
+      } else {
+        toast({
+          title: "Failed to Fetch Live Rates",
+          description: res.error || "Could not retrieve live exchange rates.",
+          variant: "destructive",
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: "Exchange Rate Error",
+        description: err?.message || "Failed to sync exchange rates.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSyncingLiveRates(false);
+    }
+  };
 
   const handleUpdateRate = (code: string, newRate: number) => {
     if (newRate <= 0) return;
@@ -746,43 +779,92 @@ export default function SettingsPage() {
             {activeSection === 'taxes_currency' && (
                  <div className="space-y-6">
                     <Card>
-                        <CardHeader className="flex flex-row items-start justify-between pb-4">
+                        <CardHeader className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
                                   <DollarSign className="h-5 w-5 text-primary" />
                                   Multi-Currency & Exchange Rates
                                 </CardTitle>
                                 <CardDescription>
-                                    Configure your organization's base currency and exchange rates/equivalents for international transactions and foreign currency invoicing.
+                                    Configure your organization's base currency and real-time exchange rates for multi-currency transactions, quotations, and invoicing.
                                 </CardDescription>
                             </div>
-                            <Button size="sm" variant="outline" onClick={() => setIsAddCurrencyDialogOpen(true)}>
-                                <PlusCircle className="mr-2 h-4 w-4" /> Add Foreign Currency
-                            </Button>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  onClick={() => handleFetchLiveRates(currency)}
+                                  disabled={isSyncingLiveRates}
+                                  title="Fetch live market rates for your base currency from open.er-api.com (Free & Real-Time)"
+                                >
+                                  {isSyncingLiveRates ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-primary" />
+                                  ) : (
+                                    <RefreshCw className="mr-2 h-4 w-4 text-primary" />
+                                  )}
+                                  {isSyncingLiveRates ? "Fetching Rates..." : "Sync Real-Time Rates"}
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => setIsAddCurrencyDialogOpen(true)}>
+                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Foreign Currency
+                                </Button>
+                            </div>
                         </CardHeader>
                         <CardContent className="space-y-6">
-                            <div className="p-4 rounded-lg border bg-muted/30 max-w-md">
-                                <Label htmlFor="base-currency" className="text-sm font-semibold text-foreground">Organization Base Currency</Label>
-                                <p className="text-xs text-muted-foreground mb-3">All base accounting, ledger entries, and default rates are evaluated in this currency.</p>
-                                <Select value={currency} onValueChange={(value) => { setCurrency(value); toast({ title: "Base Currency Updated", description: `Base currency set to ${value}` }); }}>
-                                    <SelectTrigger id="base-currency" className="bg-background">
-                                        <SelectValue placeholder="Select base currency" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {currencies.map(c => (
-                                            <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <div className="p-4 rounded-lg border bg-muted/30">
+                                  <Label htmlFor="base-currency" className="text-sm font-semibold text-foreground">Organization Base Currency</Label>
+                                  <p className="text-xs text-muted-foreground mb-3">
+                                      When you change base currency, live market exchange rates will automatically be fetched in real time.
+                                  </p>
+                                  <Select 
+                                    value={currency} 
+                                    onValueChange={async (value) => { 
+                                      setCurrency(value); 
+                                      toast({ title: "Base Currency Updated", description: `Base currency switched to ${value}. Fetching live market rates...` });
+                                      await handleFetchLiveRates(value);
+                                    }}
+                                  >
+                                      <SelectTrigger id="base-currency" className="bg-background">
+                                          <SelectValue placeholder="Select base currency" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                          {currencies.map(c => (
+                                              <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                                          ))}
+                                      </SelectContent>
+                                  </Select>
+                              </div>
+
+                              <div className="p-4 rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800 text-xs text-blue-900 dark:text-blue-200 flex flex-col justify-center space-y-1.5">
+                                <div className="font-semibold flex items-center gap-1.5 text-blue-700 dark:text-blue-300">
+                                  <span>🔒 Historical Snapshot Protection</span>
+                                  {lastRatesSyncTime && (
+                                    <Badge variant="secondary" className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                      Synced: {lastRatesSyncTime}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="leading-relaxed">
+                                  Every quotation, invoice, job order, and requisition permanently locks today's exchange rate at the moment of creation. Tomorrow's rate changes will never alter past transactions or sent quotations.
+                                </p>
+                              </div>
                             </div>
 
                             <div className="space-y-3">
-                                <div>
-                                    <h4 className="text-sm font-semibold text-foreground">Configured Exchange Rates & Equivalents</h4>
-                                    <p className="text-xs text-muted-foreground">
-                                        Specify how much 1 unit of each foreign currency is worth in your base currency (<strong>{currency}</strong>).
-                                        Used when converting job orders, quotations, and invoices during printing and export.
-                                    </p>
+                                <div className="flex items-center justify-between flex-wrap gap-2">
+                                    <div>
+                                      <h4 className="text-sm font-semibold text-foreground">Configured Exchange Rates & Equivalents</h4>
+                                      <p className="text-xs text-muted-foreground">
+                                          Specify how much 1 unit of each foreign currency is worth in your base currency (<strong>{currency}</strong>).
+                                          You can edit any rate manually or refresh via the live rate sync.
+                                      </p>
+                                    </div>
+                                    {lastRatesSyncTime && (
+                                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        Live Market Rates active (open.er-api.com)
+                                      </span>
+                                    )}
                                 </div>
                                 <div className="rounded-md border overflow-hidden">
                                   <Table>

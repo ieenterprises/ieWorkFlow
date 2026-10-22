@@ -34,6 +34,79 @@ export const DEFAULT_EXCHANGE_RATES: Record<string, number> = {
   AED: 435,
 };
 
+export type LiveExchangeRatesResponse = {
+  success: boolean;
+  baseCode: string;
+  rates: Record<string, number>;
+  lastUpdated: string;
+  provider: string;
+  error?: string;
+};
+
+/**
+ * Fetches real-time exchange rates using the free open exchange rate API (open.er-api.com).
+ * Requires NO API key, supports 160+ currencies, and handles CORS seamlessly in browsers.
+ *
+ * It normalizes all rates to represent:
+ * "How many units of the Base Currency is 1 unit of Foreign Currency worth?"
+ * (e.g. for NGN base: 1 USD = 1335.11 NGN; for USD base: 1 EUR = 1.12 USD, 1 NGN = 0.00075 USD).
+ */
+export async function fetchLiveExchangeRates(baseCurrency: string = 'NGN'): Promise<LiveExchangeRatesResponse> {
+  const cleanBase = getCurrencyCode(baseCurrency);
+  try {
+    const res = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(cleanBase)}`);
+    if (!res.ok) {
+      throw new Error(`Failed to fetch exchange rates: HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (data.result !== 'success' || !data.rates) {
+      throw new Error(data['error-type'] || 'Invalid response from exchange rate API');
+    }
+
+    const calculatedRates: Record<string, number> = {};
+    calculatedRates[cleanBase] = 1;
+
+    for (const curr of SUPPORTED_CURRENCIES) {
+      const code = curr.code;
+      if (code === cleanBase) {
+        calculatedRates[code] = 1;
+        continue;
+      }
+      const apiRate = data.rates[code];
+      if (typeof apiRate === 'number' && apiRate > 0) {
+        // data.rates[code] represents: 1 BaseCurrency = X ForeignCurrency
+        // Therefore: 1 ForeignCurrency = (1 / X) BaseCurrency
+        const rateInBase = 1 / apiRate;
+        if (rateInBase >= 100) {
+          calculatedRates[code] = Math.round(rateInBase * 100) / 100;
+        } else if (rateInBase >= 1) {
+          calculatedRates[code] = Math.round(rateInBase * 10000) / 10000;
+        } else {
+          calculatedRates[code] = Math.round(rateInBase * 1000000) / 1000000;
+        }
+      }
+    }
+
+    return {
+      success: true,
+      baseCode: cleanBase,
+      rates: calculatedRates,
+      lastUpdated: new Date().toISOString(),
+      provider: 'ExchangeRate-API (Free)',
+    };
+  } catch (err: any) {
+    console.error('Error fetching live exchange rates:', err);
+    return {
+      success: false,
+      baseCode: cleanBase,
+      rates: {},
+      lastUpdated: new Date().toISOString(),
+      provider: 'ExchangeRate-API (Free)',
+      error: err?.message || 'Network error fetching exchange rates',
+    };
+  }
+}
+
 export function getCurrencySymbol(code?: string): string {
   if (!code) return '₦';
   const clean = code.toUpperCase().trim();

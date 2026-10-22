@@ -860,6 +860,44 @@ export function AccountantWorkflowDesk() {
   const invoicePrintConversion = useMemo(() => {
     const origCurrency = selectedJobOrder?.currency || currency || "NGN";
     const targetCurrency = selectedInvoicePrintCurrency || origCurrency;
+
+    if (origCurrency === targetCurrency) {
+      return {
+        rate: 1,
+        targetCurrency,
+        origCurrency,
+        isConverted: false,
+      };
+    }
+
+    // 1. If this Job Order previously had a Quotation with a locked conversion rate for this target currency:
+    const historyQuotes = (selectedJobOrder?.generatedHistory || [])
+      .slice()
+      .reverse()
+      .filter((h) => h.type === "Quote");
+    const matchingQuote = historyQuotes.find(
+      (q) => (q.displayCurrency || selectedJobOrder?.currency) === targetCurrency && q.conversionRate
+    );
+    if (matchingQuote?.conversionRate) {
+      return {
+        rate: matchingQuote.conversionRate,
+        targetCurrency,
+        origCurrency,
+        isConverted: true,
+        isLockedFromQuote: true,
+      };
+    }
+
+    // 2. If converting to the business base currency and the job order has an agreed snapshot rate:
+    if (targetCurrency === currency && selectedJobOrder?.exchangeRate && selectedJobOrder.exchangeRate > 0) {
+      return {
+        rate: selectedJobOrder.exchangeRate,
+        targetCurrency,
+        origCurrency,
+        isConverted: true,
+      };
+    }
+
     const conv = convertCurrency(1, origCurrency, targetCurrency, exchangeRates, currency);
     return {
       rate: conv.rate,
@@ -867,11 +905,31 @@ export function AccountantWorkflowDesk() {
       origCurrency,
       isConverted: origCurrency !== targetCurrency,
     };
-  }, [selectedJobOrder?.currency, currency, selectedInvoicePrintCurrency, exchangeRates]);
+  }, [selectedJobOrder?.currency, selectedJobOrder?.exchangeRate, selectedJobOrder?.generatedHistory, currency, selectedInvoicePrintCurrency, exchangeRates]);
 
   const voucherPrintConversion = useMemo(() => {
     const origCurrency = selectedExpense?.currency || currency || "NGN";
     const targetCurrency = selectedVoucherPrintCurrency || origCurrency;
+
+    if (origCurrency === targetCurrency) {
+      return {
+        rate: 1,
+        targetCurrency,
+        origCurrency,
+        isConverted: false,
+      };
+    }
+
+    // If converting to base currency and the requisition/expense has a snapshot exchange rate:
+    if (targetCurrency === currency && selectedExpense?.exchangeRate && selectedExpense.exchangeRate > 0) {
+      return {
+        rate: selectedExpense.exchangeRate,
+        targetCurrency,
+        origCurrency,
+        isConverted: true,
+      };
+    }
+
     const conv = convertCurrency(1, origCurrency, targetCurrency, exchangeRates, currency);
     return {
       rate: conv.rate,
@@ -879,7 +937,7 @@ export function AccountantWorkflowDesk() {
       origCurrency,
       isConverted: origCurrency !== targetCurrency,
     };
-  }, [selectedExpense?.currency, currency, selectedVoucherPrintCurrency, exchangeRates]);
+  }, [selectedExpense?.currency, selectedExpense?.exchangeRate, currency, selectedVoucherPrintCurrency, exchangeRates]);
   const [expenseRequestAssociation, setExpenseRequestAssociation] = useState<string>("GENERAL_EXPENSE");
   const [expenseJobOrderId, setExpenseJobOrderId] = useState<string>("");
   const [expenseVendorId, setExpenseVendorId] = useState<string>("");
@@ -2488,6 +2546,8 @@ export function AccountantWorkflowDesk() {
       poSuffix: invoicePoSuffix || null,
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
+      rateDate: selectedJobOrder.rateDate || nowIso,
+      isRateLocked: true,
     };
 
     try {

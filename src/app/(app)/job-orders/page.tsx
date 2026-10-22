@@ -196,10 +196,39 @@ export default function JobOrdersPage() {
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
 
     const printConversionRate = useMemo(() => {
+        // 1. If viewing an existing document snapshot from Generated History, preserve its exact historical rate
+        if (activeHistoryRecord?.conversionRate) {
+            return activeHistoryRecord.conversionRate;
+        }
         const fromCurr = documentToPrint?.jobOrder?.currency || currency || 'NGN';
         const toCurr = selectedPrintCurrency || fromCurr;
+
+        if (fromCurr === toCurr) {
+            return 1;
+        }
+
+        // 2. If generating an Invoice, inherit the rate from any previous Quote on this job order if available
+        if (documentToPrint?.type === 'Invoice') {
+            const historyQuotes = (documentToPrint.jobOrder.generatedHistory || [])
+                .slice()
+                .reverse()
+                .filter(h => h.type === 'Quote');
+            const matchingQuote = historyQuotes.find(q => (q.displayCurrency || documentToPrint.jobOrder.currency) === toCurr && q.conversionRate);
+            if (matchingQuote?.conversionRate) {
+                return matchingQuote.conversionRate;
+            }
+            if (toCurr === currency && documentToPrint.jobOrder.exchangeRate && documentToPrint.jobOrder.exchangeRate > 0) {
+                return documentToPrint.jobOrder.exchangeRate;
+            }
+        }
+
+        // 3. If job order has an explicit locked rate and we're converting between job currency and base currency:
+        if (toCurr === currency && fromCurr === (documentToPrint?.jobOrder?.currency || currency) && documentToPrint?.jobOrder?.exchangeRate) {
+            return documentToPrint.jobOrder.exchangeRate;
+        }
+
         return convertCurrency(1, fromCurr, toCurr, exchangeRates, currency).rate;
-    }, [documentToPrint?.jobOrder?.currency, selectedPrintCurrency, exchangeRates, currency]);
+    }, [documentToPrint, selectedPrintCurrency, exchangeRates, currency, activeHistoryRecord]);
 
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -957,6 +986,11 @@ export default function JobOrdersPage() {
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
             currency: editingJobOrder.currency || currency || 'NGN',
+            exchangeRate: (typeof editingJobOrder.exchangeRate === 'number' && editingJobOrder.exchangeRate > 0)
+                ? editingJobOrder.exchangeRate
+                : ((exchangeRates && exchangeRates[editingJobOrder.currency || currency || 'NGN']) || 1),
+            rateDate: editingJobOrder.rateDate || new Date().toISOString(),
+            isRateLocked: true,
             rentalDays: isRental ? (orderRentalDays || null) : null,
             rentalStartDate: isRental ? (editingJobOrder.rentalStartDate || editingJobOrder.date || null) : null,
             rentalEndDate: isRental ? (editingJobOrder.rentalEndDate || null) : null,
@@ -1741,7 +1775,19 @@ export default function JobOrdersPage() {
       setSelectedBankIds(new Set()); // Reset selections when opening
       setHidePricesInQuote(false); // Reset price toggle
       setSplitPercentage(100); // Default to 100% full valuation
-      setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
+      if (type === 'Invoice') {
+          const pastQuote = (selectedJobOrder.generatedHistory || [])
+              .slice()
+              .reverse()
+              .find(h => h.type === 'Quote');
+          if (pastQuote?.displayCurrency) {
+              setSelectedPrintCurrency(pastQuote.displayCurrency);
+          } else {
+              setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
+          }
+      } else {
+          setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
+      }
 
       // Quotations and Waybills NEVER carry VAT.
       // For Invoice, Proforma Invoice, and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
@@ -1905,6 +1951,8 @@ export default function JobOrdersPage() {
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
             displayCurrency: selectedPrintCurrency || documentToPrint.jobOrder.currency || currency || 'NGN',
             conversionRate: printConversionRate,
+            rateDate: (!extra?.forceNew && activeHistoryRecord?.rateDate) ? activeHistoryRecord.rateDate : ((!extra?.forceNew && activeHistoryRecord?.date) ? activeHistoryRecord.date : new Date().toISOString()),
+            isRateLocked: true,
             splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
             poNumber: activePoNumber || latestJob.poNumber || null,
             poSuffix: selectedPoSuffix || null,

@@ -291,6 +291,8 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     pdfPath?: string | null;
     displayCurrency?: string | null;
     conversionRate?: number | null;
+    rateDate?: string | null;
+    isRateLocked?: boolean | null;
     splitPercentage?: number | null;
     poNumber?: string | null;
     poSuffix?: string | null;
@@ -345,6 +347,8 @@ export type JobOrder = {
     payments: Payment[];
     currency?: string;
     exchangeRate?: number;
+    rateDate?: string;
+    isRateLocked?: boolean;
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: DocumentReference[];
@@ -489,6 +493,8 @@ export type Request = {
     payments: Payment[];
     currency?: string;
     exchangeRate?: number;
+    rateDate?: string;
+    isRateLocked?: boolean;
     items: RequestItem[];
     totalCost: number;
     discount?: number | null;
