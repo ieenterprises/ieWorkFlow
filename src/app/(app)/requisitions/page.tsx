@@ -56,7 +56,7 @@ import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
-import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency, convertToBaseCurrency } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -164,6 +164,9 @@ export default function RequisitionsPage() {
   const cancelDossierRef = useRef(false);
   const dossierPrintRef = useRef<HTMLDivElement>(null);
   const dossierSummaryRef = useRef<HTMLDivElement>(null);
+
+  const activeRequestCurrency = editingRequisition?.currency || currency || 'NGN';
+  const activeRequestSymbol = getCurrencySymbol(activeRequestCurrency);
 
   const printConversion = useMemo(() => {
     if (!requisitionToPrint) return { rate: 1, convertedAmount: 0 };
@@ -564,6 +567,7 @@ export default function RequisitionsPage() {
         paymentStatus: isFromStock ? ("—" as any) : paymentStatus,
         payments: isFromStock ? [] : (editingRequisition.payments || []),
         currency: editingRequisition.currency || currency || 'NGN',
+        exchangeRate: editingRequisition.exchangeRate || (exchangeRates && editingRequisition.currency ? exchangeRates[editingRequisition.currency] : undefined),
         items: finalItems,
         totalCost: isFromStock ? 0 : finalTotalCost,
         discount: editingRequisition.discount !== undefined ? editingRequisition.discount : null,
@@ -1585,16 +1589,24 @@ export default function RequisitionsPage() {
       const pSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
       const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
       const balDue = Math.max(0, totalCost - totalPaid);
+      const reqCurr = req.currency || currency || 'NGN';
+      const rate = req.exchangeRate;
 
-      gross += grossAmount;
-      discount += discountVal;
-      net += totalCost;
-      paid += totalPaid;
-      balance += balDue;
+      const convGross = convertToBaseCurrency(grossAmount, reqCurr, currency, exchangeRates, rate);
+      const convDiscount = convertToBaseCurrency(discountVal, reqCurr, currency, exchangeRates, rate);
+      const convNet = convertToBaseCurrency(totalCost, reqCurr, currency, exchangeRates, rate);
+      const convPaid = convertToBaseCurrency(totalPaid, reqCurr, currency, exchangeRates, rate);
+      const convBalance = convertToBaseCurrency(balDue, reqCurr, currency, exchangeRates, rate);
+
+      gross += convGross.baseAmount;
+      discount += convDiscount.baseAmount;
+      net += convNet.baseAmount;
+      paid += convPaid.baseAmount;
+      balance += convBalance.baseAmount;
     });
 
     return { gross, discount, net, paid, balance };
-  }, [activeDossierRequisitions]);
+  }, [activeDossierRequisitions, currency, exchangeRates]);
 
   const handleGenerateMasterPdfDossier = async () => {
     if (!canViewFinancials) {
@@ -2064,6 +2076,7 @@ export default function RequisitionsPage() {
 
   const columns = useMemo(() => getColumns({
     currency,
+    exchangeRates,
     isPrivilegedUser,
     loggedInUser,
     handleOpenRequisitionDialog,
@@ -2076,7 +2089,7 @@ export default function RequisitionsPage() {
       setUploadContext({ requisition: req });
       setIsUploadDialogOpen(true);
     },
-  }), [currency, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest]);
+  }), [currency, exchangeRates, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -2579,7 +2592,7 @@ export default function RequisitionsPage() {
                     
                     {isDirectAmount ? (
                         <div className="space-y-2 pt-2">
-                            <Label htmlFor="direct-amount">Gross Amount ({currency})</Label>
+                            <Label htmlFor="direct-amount">Gross Amount ({activeRequestSymbol})</Label>
                             <Input
                                 id="direct-amount"
                                 type="number"
@@ -2621,7 +2634,7 @@ export default function RequisitionsPage() {
                                                 Quantity: {item.quantity} units {item.inventoryItemId ? <span className="text-blue-600 font-semibold">(Stock Item)</span> : <span className="text-emerald-600 font-semibold">(From Stock)</span>}
                                             </p>
                                         ) : (
-                                            <p className="text-xs text-muted-foreground">{item.quantity} x {currency}{item.price.toFixed(2)} = {currency}{(item.quantity * item.price).toFixed(2)}</p>
+                                            <p className="text-xs text-muted-foreground">{item.quantity} x {activeRequestSymbol}{item.price.toFixed(2)} = {activeRequestSymbol}{(item.quantity * item.price).toFixed(2)}</p>
                                         )}
                                     </div>
                                     <div>
@@ -2647,11 +2660,11 @@ export default function RequisitionsPage() {
                             ) : (
                                 <div className="text-right">
                                     {canViewFinancials ? (
-                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {activeRequestSymbol}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : isDirectAmount ? (
-                                        <span>Total: {currency}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
+                                        <span>Total: {activeRequestSymbol}{(editingRequisition.totalCost || 0).toFixed(2)}</span>
                                     ) : !editingRequisition.items?.some(it => it.inventoryItemId) && (editingRequisition.items || []).length > 0 ? (
-                                        <span>Subtotal: {currency}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
+                                        <span>Subtotal: {activeRequestSymbol}{(editingRequisition.items?.reduce((acc, item) => acc + item.price * item.quantity, 0) || 0).toFixed(2)}</span>
                                     ) : (
                                         <span className="text-base font-bold">
                                             Total Items: {editingRequisition.items?.reduce((acc, item) => acc + item.quantity, 0) || 0} units
@@ -2673,7 +2686,7 @@ export default function RequisitionsPage() {
                                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                                     <span>Gross Subtotal:</span>
                                     <span className="font-semibold text-foreground text-sm font-mono">
-                                        {currency}{calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {activeRequestSymbol}{calculateRequisitionGrossSubtotal(editingRequisition).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
                                 <div className="grid grid-cols-2 gap-3 pt-1 border-t">
@@ -2693,7 +2706,7 @@ export default function RequisitionsPage() {
                                         />
                                     </div>
                                     <div className="space-y-1">
-                                        <Label className="text-xs">Discount Amount ({currency})</Label>
+                                        <Label className="text-xs">Discount Amount ({activeRequestSymbol})</Label>
                                         <Input
                                             type="number"
                                             min="0"
@@ -2708,9 +2721,14 @@ export default function RequisitionsPage() {
                                 <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                     <span>Net Requisition Total:</span>
                                     <span className="text-base text-primary font-mono">
-                                        {currency}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {activeRequestSymbol}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
+                                {editingRequisition.currency && editingRequisition.currency !== currency && (
+                                    <div className="text-xs text-right text-muted-foreground pt-0.5">
+                                        ≈ {currency}{convertToBaseCurrency(Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)), editingRequisition.currency, currency, exchangeRates).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Base Equivalent)
+                                    </div>
+                                )}
                             </div>
                             <Separator className="my-4" />
                             <div className="space-y-4">
@@ -2984,11 +3002,11 @@ export default function RequisitionsPage() {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="item-price">Unit Price</Label>
+                                    <Label htmlFor="item-price">Unit Price ({activeRequestSymbol})</Label>
                                     <Input id="item-price" type="number" step="0.01" value={editingItem.price} onChange={handleUnitPriceChange} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="item-total-price">Total Price</Label>
+                                    <Label htmlFor="item-total-price">Total Price ({activeRequestSymbol})</Label>
                                     <Input id="item-total-price" type="number" step="0.01" value={itemTotalPrice} onChange={handleTotalPriceChange} />
                                 </div>
                             </div>
@@ -3146,12 +3164,25 @@ export default function RequisitionsPage() {
       <Dialog open={isPreviewDialogOpen} onOpenChange={setIsPreviewDialogOpen}>
            <DialogContent className="max-w-2xl">
               <DialogHeader>
-                  <DialogTitle>Requisition Details</DialogTitle>
+                  <div className="flex items-center gap-2">
+                      <DialogTitle>Requisition Details</DialogTitle>
+                      {requestToPreview?.isMerged && (
+                          <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+                              Merged
+                          </Badge>
+                      )}
+                      <Badge variant="outline" className="font-mono text-xs font-semibold">
+                          {requestToPreview?.currency || currency || 'NGN'}
+                      </Badge>
+                  </div>
                   <DialogDescription>
-                       Preview of request #{requestToPreview?.id.substring(0, 5)}...
+                       Preview of request #{requestToPreview?.purchaseOrderNumber || requestToPreview?.id.substring(0, 5)}...
                   </DialogDescription>
               </DialogHeader>
-              {requestToPreview && (
+              {requestToPreview && (() => {
+                  const previewRequestCurrency = requestToPreview.currency || currency || 'NGN';
+                  const previewRequestSymbol = getCurrencySymbol(previewRequestCurrency);
+                  return (
               <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
                   <div className="space-y-1">
                       <h4 className="font-semibold text-sm">Description</h4>
@@ -3215,13 +3246,13 @@ export default function RequisitionsPage() {
                         <div>
                           <span className="font-semibold">Total Cost:</span>{" "}
                           {(requestToPreview.requestAssociation === 'FROM_STOCK' || requestToPreview.jobOrderId === 'FROM_STOCK' || Boolean(requestToPreview.isStockRequisition))
-                            ? `${currency}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
+                            ? `${previewRequestSymbol}${((requestToPreview.totalCost && requestToPreview.totalCost > 0) ? requestToPreview.totalCost : (requestToPreview.items || []).reduce((sum, item) => {
                                 const up = (item.price && item.price > 0)
                                   ? item.price
                                   : ((inventory || []).find(inv => inv.id === item.inventoryItemId || inv.name?.trim().toLowerCase() === item.name?.trim().toLowerCase())?.price || 0);
                                 return sum + (item.quantity || 1) * up;
                               }, 0)).toFixed(2)} (Stock Valuation)`
-                            : `${currency}${(requestToPreview.totalCost || 0).toFixed(2)}`}
+                            : `${previewRequestSymbol}${(requestToPreview.totalCost || 0).toFixed(2)}`}
                         </div>
                       )}
                   </div>
@@ -3336,7 +3367,7 @@ export default function RequisitionsPage() {
                                                                         const lineTotal = (item.quantity || 1) * up;
                                                                         return (
                                                                             <>
-                                                                                <span>{currency}{lineTotal.toFixed(2)}</span>
+                                                                                <span>{previewRequestSymbol}{lineTotal.toFixed(2)}</span>
                                                                                 <span className="block text-[10px] text-muted-foreground font-sans">(From Stock)</span>
                                                                             </>
                                                                         );
@@ -3346,10 +3377,10 @@ export default function RequisitionsPage() {
                                                        ) : (
                                                            <>
                                                                <TableCell className="text-right font-mono">
-                                                                   {currency}{(item.price || 0).toFixed(2)}
+                                                                   {previewRequestSymbol}{(item.price || 0).toFixed(2)}
                                                                </TableCell>
                                                                <TableCell className="text-right font-mono font-semibold">
-                                                                   {currency}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
+                                                                   {previewRequestSymbol}{((item.quantity || 1) * (item.price || 0)).toFixed(2)}
                                                                </TableCell>
                                                            </>
                                                        )}
@@ -3380,14 +3411,14 @@ export default function RequisitionsPage() {
                                         <TableRow key={p.id}>
                                             <TableCell>{p.date ? (() => { try { return format(new Date(p.date), 'PPP'); } catch { return p.date; } })() : '—'}</TableCell>
                                             <TableCell>{p.method}</TableCell>
-                                            <TableCell className="text-right">{currency}{(p.amount || 0).toFixed(2)}</TableCell>
+                                            <TableCell className="text-right">{previewRequestSymbol}{(p.amount || 0).toFixed(2)}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>
                                 <TableFooter>
                                     <TableRow>
                                         <TableCell colSpan={2} className="text-right font-semibold">Total Paid</TableCell>
-                                        <TableCell className="text-right font-semibold">{currency}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
+                                        <TableCell className="text-right font-semibold">{previewRequestSymbol}{(requestToPreview.payments || []).reduce((acc, p) => acc + p.amount, 0).toFixed(2)}</TableCell>
                                     </TableRow>
                                 </TableFooter>
                             </Table>
@@ -3565,7 +3596,7 @@ export default function RequisitionsPage() {
                       )}
                    </div>
               </div>
-              )}
+              );})()}
               {requestToPreview && (
                 <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -3787,19 +3818,19 @@ export default function RequisitionsPage() {
                 <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierRequisitions.length}</p>
               </div>
               <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
-                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure</p>
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure ({currency})</p>
                 <p className="text-base font-bold text-slate-900 mt-0.5">
                   {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
-                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid</p>
+                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid ({currency})</p>
                 <p className="text-base font-bold text-emerald-800 mt-0.5">
                   {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
-                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due ({currency})</p>
                 <p className="text-base font-bold text-amber-900 mt-0.5">
                   {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
@@ -3830,6 +3861,10 @@ export default function RequisitionsPage() {
                     const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
                     const balDue = Math.max(0, totalCost - totalPaid);
                     const reqCurr = req.currency || currency || 'NGN';
+                    const isForeign = reqCurr !== currency;
+                    const convNet = convertToBaseCurrency(totalCost, reqCurr, currency, exchangeRates, req.exchangeRate);
+                    const convPaid = convertToBaseCurrency(totalPaid, reqCurr, currency, exchangeRates, req.exchangeRate);
+                    const convBalance = convertToBaseCurrency(balDue, reqCurr, currency, exchangeRates, req.exchangeRate);
 
                     let assoc = "General Exp.";
                     if (req.requestAssociation === 'NON_CURRENT_ASSET' || req.expenditureType === 'CAPEX') assoc = "CAPEX / Asset";
@@ -3844,9 +3879,30 @@ export default function RequisitionsPage() {
                         <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[85px] truncate">{req.vendorName || '—'}</td>
                         <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{assoc}</td>
                         <td className="px-1.5 py-1.5 text-slate-600 max-w-[130px] truncate">{req.description || '—'}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          <div>{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && (
+                            <div className="text-[8px] text-slate-500 font-normal">
+                              ≈ {currency}{convNet.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">
+                          <div>{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && totalPaid > 0 && (
+                            <div className="text-[8px] text-emerald-600 font-normal">
+                              ≈ {currency}{convPaid.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">
+                          <div>{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && (
+                            <div className="text-[8px] text-amber-600 font-normal">
+                              ≈ {currency}{convBalance.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                           <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
                             req.paymentStatus === 'Fully Paid' ? 'bg-emerald-100 text-emerald-800' :

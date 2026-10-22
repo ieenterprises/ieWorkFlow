@@ -108,11 +108,11 @@ export default function OperationsTrackerPage() {
     return jobOrders.map(jo => {
       const fin = getJobOrderTrueFinancials(jo);
       const isJobConverted = jo.currency && jo.currency !== currency;
-      const totalBilled = convertToBaseCurrency(fin.net, jo.currency, currency, exchangeRates, jo.exchangeRate);
+      const totalBilled = convertToBaseCurrency(fin.net, jo.currency, currency, exchangeRates, jo.exchangeRate).baseAmount;
 
       const paymentsSum = (jo.payments || []).reduce((acc, p) => {
         const pCurr = p.currency || jo.currency || currency;
-        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || jo.exchangeRate);
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || jo.exchangeRate).baseAmount;
       }, 0);
       const origPaymentsSum = (jo.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
@@ -121,7 +121,7 @@ export default function OperationsTrackerPage() {
 
       if (amountPaid === 0) {
         if (typeof (jo as any).amountPaid === 'number' && (jo as any).amountPaid > 0) {
-          amountPaid = convertToBaseCurrency((jo as any).amountPaid, jo.currency, currency, exchangeRates, jo.exchangeRate);
+          amountPaid = convertToBaseCurrency((jo as any).amountPaid, jo.currency, currency, exchangeRates, jo.exchangeRate).baseAmount;
           originalAmountPaid = (jo as any).amountPaid;
         } else if (jo.paymentStatus === 'Fully Paid') {
           amountPaid = totalBilled;
@@ -175,11 +175,11 @@ export default function OperationsTrackerPage() {
     return newPurchases.map(req => {
       const isReqConverted = req.currency && req.currency !== currency;
       const rawCost = Number(req.totalCost) || 0;
-      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
 
       const paymentsSum = (req.payments || []).reduce((acc, p) => {
         const pCurr = p.currency || req.currency || currency;
-        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate).baseAmount;
       }, 0);
       const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
@@ -188,7 +188,7 @@ export default function OperationsTrackerPage() {
 
       if (amountPaid === 0) {
         if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
-          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate);
+          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
           originalAmountPaid = (req as any).amountPaid;
         } else if (req.paymentStatus === 'Fully Paid') {
           amountPaid = totalCost;
@@ -309,10 +309,10 @@ export default function OperationsTrackerPage() {
     }).map(req => {
       const isReqConverted = req.currency && req.currency !== currency;
       const rawCost = Number(req.totalCost) || 0;
-      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
       const paymentsSum = (req.payments || []).reduce((acc, p) => {
         const pCurr = p.currency || req.currency || currency;
-        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate).baseAmount;
       }, 0);
       const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
       let amountPaid = paymentsSum;
@@ -370,11 +370,11 @@ export default function OperationsTrackerPage() {
     }).map(req => {
       const isReqConverted = req.currency && req.currency !== currency;
       const rawCost = Number(req.totalCost) || 0;
-      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate);
+      const totalCost = convertToBaseCurrency(rawCost, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
 
       const paymentsSum = (req.payments || []).reduce((acc, p) => {
         const pCurr = p.currency || req.currency || currency;
-        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+        return acc + convertToBaseCurrency(Number(p.amount) || 0, pCurr, currency, exchangeRates, p.exchangeRate || req.exchangeRate).baseAmount;
       }, 0);
       const origPaymentsSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
@@ -382,7 +382,7 @@ export default function OperationsTrackerPage() {
       let originalAmountPaid = origPaymentsSum;
       if (amountPaid === 0) {
         if (typeof (req as any).amountPaid === 'number' && (req as any).amountPaid > 0) {
-          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate);
+          amountPaid = convertToBaseCurrency((req as any).amountPaid, req.currency, currency, exchangeRates, req.exchangeRate).baseAmount;
           originalAmountPaid = (req as any).amountPaid;
         } else if (req.paymentStatus === 'Fully Paid') {
           amountPaid = totalCost;

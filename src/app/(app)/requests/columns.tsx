@@ -22,7 +22,7 @@ import {
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { Request, User } from "@/lib/types"
 import { RequestHoverInsight } from "@/components/request-hover-insight";
-import { getCurrencySymbol } from "@/lib/currency";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 export type RequisitionRow = Request & {
   jobOrderNumber?: string;
@@ -37,6 +37,7 @@ export type RequisitionRow = Request & {
 
 type GetColumnsProps = {
     currency: string;
+    exchangeRates?: Record<string, number>;
     isPrivilegedUser: boolean;
     loggedInUser: User | null;
     handleOpenRequisitionDialog: (req: Request) => void;
@@ -51,6 +52,7 @@ type GetColumnsProps = {
 
 export const getColumns = ({
     currency,
+    exchangeRates,
     isPrivilegedUser,
     loggedInUser,
     handleOpenRequisitionDialog,
@@ -328,8 +330,21 @@ export const getColumns = ({
                 cell: ({ row }) => {
                     const req = row.original;
                     const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
-                    const reqSymbol = getCurrencySymbol(req.currency || currency);
-                    return isFromStock ? "—" : `${reqSymbol}${req.totalCost.toFixed(2)}`;
+                    if (isFromStock) return "—";
+                    const reqCurr = req.currency || currency || 'NGN';
+                    const reqSymbol = getCurrencySymbol(reqCurr);
+                    const isForeign = reqCurr !== currency;
+                    const conv = convertToBaseCurrency(req.totalCost, reqCurr, currency, exchangeRates, req.exchangeRate);
+                    return (
+                        <div>
+                            <div className="font-medium">{reqSymbol}{req.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                            {isForeign && (
+                                <div className="text-[10px] text-muted-foreground font-normal">
+                                    ≈ {getCurrencySymbol(currency)}{conv.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                            )}
+                        </div>
+                    );
                 },
             },
         );

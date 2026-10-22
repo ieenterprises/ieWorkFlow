@@ -3161,16 +3161,15 @@ export default function JobOrdersPage() {
                         // Only include waybill to original client
                         return !h.recipientType || h.recipientType === 'Customer' || h.recipientName === jo.customerName;
                     }
-                    return ['Quote', 'Invoice', 'Proforma Invoice', 'Full Report'].includes(h.type);
+                    return ['Quote', 'Invoice', 'Proforma Invoice'].includes(h.type);
                 });
 
-                // Order sequence: Quote (1), Waybill to client (2), Proforma/Invoice (3), Full Report (4)
+                // Order sequence: Quote (1), Waybill to client (2), Proforma/Invoice (3)
                 const typePriority: Record<string, number> = {
                     'Quote': 1,
                     'Waybill': 2,
                     'Proforma Invoice': 3,
                     'Invoice': 4,
-                    'Full Report': 5,
                 };
 
                 // Deduplicate history to ensure we compile the latest version of each document type (and split variations)
@@ -3203,20 +3202,20 @@ export default function JobOrdersPage() {
                             pdfUrl: h.pdfUrl,
                             pdfPath: h.pdfPath,
                             items: h.items && h.items.length > 0 ? h.items : (jo.items || []),
-                            customInvoiceNumber: h.documentNumber,
+                            customInvoiceNumber: h.documentNumber || undefined,
                             selectedBankAccounts: h.selectedBankAccounts,
                             selectedTaxes: h.selectedTaxes,
                             hidePrices: h.hidePrices,
                             recipientType: h.recipientType,
                             recipientName: h.recipientName || jo.customerName,
                             recipientAddress: h.recipientAddress || jo.customerAddress || undefined,
-                            remark: h.remark,
+                            remark: h.remark || undefined,
                             generatedDate: h.date,
                             displayCurrency: h.displayCurrency || jo.currency || currency || 'NGN',
-                            conversionRate: h.conversionRate,
+                            conversionRate: h.conversionRate || undefined,
                             splitPercentage: h.splitPercentage || undefined,
-                            poNumber: h.poNumber,
-                            poSuffix: h.poSuffix,
+                            poNumber: h.poNumber || undefined,
+                            poSuffix: h.poSuffix || undefined,
                         });
                     });
 
@@ -3237,17 +3236,6 @@ export default function JobOrdersPage() {
                         docsToCompile.push({
                             type: 'Invoice',
                             title: `Invoice #${jo.jobOrderNumber}`,
-                            items: jo.items || [],
-                            displayCurrency: jo.currency || currency || 'NGN',
-                        });
-                    }
-
-                    // If history doesn't have a Full Report, include it
-                    const hasFullReport = sortedHistory.some(h => h.type === 'Full Report');
-                    if (!hasFullReport) {
-                        docsToCompile.push({
-                            type: 'Full Report',
-                            title: `Full Report #${jo.jobOrderNumber}`,
                             items: jo.items || [],
                             displayCurrency: jo.currency || currency || 'NGN',
                         });
@@ -3281,12 +3269,6 @@ export default function JobOrdersPage() {
                             displayCurrency: jo.currency || currency || 'NGN',
                         });
                     }
-                    docsToCompile.push({
-                        type: 'Full Report',
-                        title: `Full Report #${jo.jobOrderNumber}`,
-                        items: jo.items || [],
-                        displayCurrency: jo.currency || currency || 'NGN',
-                    });
                 }
 
                 // 2a. Compile each key document dynamically with current compact layout

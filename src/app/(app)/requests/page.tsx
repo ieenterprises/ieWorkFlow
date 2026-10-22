@@ -56,7 +56,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { executeUnmergeRequest, canUserViewFinancials } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
-import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency } from "@/lib/currency";
+import { SUPPORTED_CURRENCIES, getCurrencySymbol, convertCurrency, convertToBaseCurrency } from "@/lib/currency";
 
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -533,6 +533,7 @@ export default function RequestsPage() {
     const requisitionData: Partial<Omit<Request, 'id'>> = {
         purchaseOrderNumber: editingRequisition.purchaseOrderNumber || generateNewPurchaseNumber(),
         currency: editingRequisition.currency || currency || 'NGN',
+        exchangeRate: editingRequisition.exchangeRate || (exchangeRates && editingRequisition.currency ? exchangeRates[editingRequisition.currency] : undefined),
         requestAssociation: editingRequisition.requestAssociation || (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : isFromStock ? 'FROM_STOCK' : isForStock ? 'FOR_STOCK' : 'GENERAL_EXPENSE'),
         jobOrderId: (isNonCurrentAsset || isForStock)
           ? (isNonCurrentAsset ? 'NON_CURRENT_ASSET' : 'FOR_STOCK')
@@ -1603,16 +1604,24 @@ export default function RequestsPage() {
       const pSum = (req.payments || []).reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
       const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
       const balDue = Math.max(0, totalCost - totalPaid);
+      const reqCurr = req.currency || currency || 'NGN';
+      const rate = req.exchangeRate;
 
-      gross += grossAmount;
-      discount += discountVal;
-      net += totalCost;
-      paid += totalPaid;
-      balance += balDue;
+      const convGross = convertToBaseCurrency(grossAmount, reqCurr, currency, exchangeRates, rate);
+      const convDiscount = convertToBaseCurrency(discountVal, reqCurr, currency, exchangeRates, rate);
+      const convNet = convertToBaseCurrency(totalCost, reqCurr, currency, exchangeRates, rate);
+      const convPaid = convertToBaseCurrency(totalPaid, reqCurr, currency, exchangeRates, rate);
+      const convBalance = convertToBaseCurrency(balDue, reqCurr, currency, exchangeRates, rate);
+
+      gross += convGross.baseAmount;
+      discount += convDiscount.baseAmount;
+      net += convNet.baseAmount;
+      paid += convPaid.baseAmount;
+      balance += convBalance.baseAmount;
     });
 
     return { gross, discount, net, paid, balance };
-  }, [activeDossierRequests]);
+  }, [activeDossierRequests, currency, exchangeRates]);
 
   const handleGenerateMasterPdfDossier = async () => {
     if (!canViewFinancials) {
@@ -2074,6 +2083,7 @@ export default function RequestsPage() {
 
   const columns = useMemo(() => getColumns({
     currency,
+    exchangeRates,
     isPrivilegedUser,
     loggedInUser,
     handleOpenRequisitionDialog,
@@ -2083,7 +2093,7 @@ export default function RequestsPage() {
     onToggleOperationsAccount: handleToggleOperationsAccount,
     onGenerateRestock: handleGenerateRestockFromRequest,
     onUnmergeRequest: handleUnmergeRequest,
-  }), [currency, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest, handleUnmergeRequest]);
+  }), [currency, exchangeRates, isPrivilegedUser, loggedInUser, handleGenerateRestockFromRequest, handleUnmergeRequest]);
   
   const handleSelectVendor = (vendorId: string) => {
     const vendor = suppliers.find(s => s.id === vendorId);
@@ -2705,6 +2715,11 @@ export default function RequestsPage() {
                                         {activeRequestSymbol}{Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
+                                {editingRequisition.currency && editingRequisition.currency !== currency && (
+                                    <div className="text-xs text-right text-muted-foreground pt-0.5">
+                                        ≈ {currency}{convertToBaseCurrency(Math.max(0, calculateRequisitionGrossSubtotal(editingRequisition) - (editingRequisition.discount || 0)), editingRequisition.currency, currency, exchangeRates).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Base Equivalent)
+                                    </div>
+                                )}
                             </div>
                             <Separator className="my-4" />
                             <div className="space-y-4">
@@ -3816,19 +3831,19 @@ export default function RequestsPage() {
                 <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierRequests.length}</p>
               </div>
               <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
-                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure</p>
+                <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Expenditure ({currency})</p>
                 <p className="text-base font-bold text-slate-900 mt-0.5">
                   {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
-                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid</p>
+                <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid ({currency})</p>
                 <p className="text-base font-bold text-emerald-800 mt-0.5">
                   {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
-                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due ({currency})</p>
                 <p className="text-base font-bold text-amber-900 mt-0.5">
                   {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
@@ -3859,6 +3874,10 @@ export default function RequestsPage() {
                     const totalPaid = pSum > 0 ? pSum : req.paymentStatus === 'Fully Paid' ? totalCost : 0;
                     const balDue = Math.max(0, totalCost - totalPaid);
                     const reqCurr = req.currency || currency || 'NGN';
+                    const isForeign = reqCurr !== currency;
+                    const convNet = convertToBaseCurrency(totalCost, reqCurr, currency, exchangeRates, req.exchangeRate);
+                    const convPaid = convertToBaseCurrency(totalPaid, reqCurr, currency, exchangeRates, req.exchangeRate);
+                    const convBalance = convertToBaseCurrency(balDue, reqCurr, currency, exchangeRates, req.exchangeRate);
 
                     let assoc = "General Exp.";
                     if (req.requestAssociation === 'NON_CURRENT_ASSET' || req.expenditureType === 'CAPEX') assoc = "CAPEX / Asset";
@@ -3873,9 +3892,30 @@ export default function RequestsPage() {
                         <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[85px] truncate">{req.vendorName || '—'}</td>
                         <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{assoc}</td>
                         <td className="px-1.5 py-1.5 text-slate-600 max-w-[130px] truncate">{req.description || '—'}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          <div>{reqCurr}{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && (
+                            <div className="text-[8px] text-slate-500 font-normal">
+                              ≈ {currency}{convNet.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">
+                          <div>{reqCurr}{totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && totalPaid > 0 && (
+                            <div className="text-[8px] text-emerald-600 font-normal">
+                              ≈ {currency}{convPaid.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">
+                          <div>{reqCurr}{balDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                          {isForeign && (
+                            <div className="text-[8px] text-amber-600 font-normal">
+                              ≈ {currency}{convBalance.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                           <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
                             req.paymentStatus === 'Fully Paid' ? 'bg-emerald-100 text-emerald-800' :
@@ -3891,7 +3931,7 @@ export default function RequestsPage() {
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-[10px]">
-                    <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals:</td>
+                    <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals ({currency} Base):</td>
                     <td className="px-1.5 py-2 text-right font-mono whitespace-nowrap">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="px-1.5 py-2 text-right font-mono text-emerald-800 whitespace-nowrap">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="px-1.5 py-2 text-right font-mono text-amber-900 whitespace-nowrap">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
