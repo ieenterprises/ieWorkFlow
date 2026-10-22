@@ -3101,7 +3101,7 @@ export default function JobOrdersPage() {
         });
 
         const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-            const tempPdf = await renderElementToSmartJsPdf(element, 10, 1.5);
+            const tempPdf = await renderElementToSmartJsPdf(element, 10, 2);
             return tempPdf.output('arraybuffer');
         };
 
@@ -3283,17 +3283,29 @@ export default function JobOrdersPage() {
                     'Full Report': 5,
                 };
 
-                validHistory.sort((a, b) => {
+                // Deduplicate history to ensure we compile the latest version of each document type (and split variations)
+                const latestDocsByKey = new Map<string, GeneratedDocumentRecord>();
+                validHistory.forEach(h => {
+                    const key = `${h.type}_${h.documentNumber || ''}_${h.splitPercentage || ''}`;
+                    const existing = latestDocsByKey.get(key);
+                    const existingTime = existing?.date ? new Date(existing.date).getTime() : 0;
+                    const hTime = h.date ? new Date(h.date).getTime() : 0;
+                    if (!existing || hTime >= existingTime) {
+                        latestDocsByKey.set(key, h);
+                    }
+                });
+
+                const sortedHistory = Array.from(latestDocsByKey.values()).sort((a, b) => {
                     const pA = typePriority[a.type] || 99;
                     const pB = typePriority[b.type] || 99;
                     if (pA !== pB) return pA - pB;
                     const dateA = a.date ? new Date(a.date).getTime() : 0;
                     const dateB = b.date ? new Date(b.date).getTime() : 0;
-                    return dateA - dateB;
+                    return dateB - dateA;
                 });
 
-                if (validHistory.length > 0) {
-                    validHistory.forEach(h => {
+                if (sortedHistory.length > 0) {
+                    sortedHistory.forEach(h => {
                         const splitText = h.splitPercentage ? ` (${h.splitPercentage}% Split)` : '';
                         docsToCompile.push({
                             type: h.type as any,
@@ -3319,7 +3331,7 @@ export default function JobOrdersPage() {
                     });
 
                     // If history doesn't have a Quote and job is Quote or has items, include it
-                    const hasQuote = validHistory.some(h => h.type === 'Quote');
+                    const hasQuote = sortedHistory.some(h => h.type === 'Quote');
                     if (!hasQuote && (jo.type === 'Quote' || (jo.items && jo.items.length > 0))) {
                         docsToCompile.unshift({
                             type: 'Quote',
@@ -3330,7 +3342,7 @@ export default function JobOrdersPage() {
                     }
 
                     // If history doesn't have an Invoice and job is Order/Rental, include it
-                    const hasInvoice = validHistory.some(h => h.type === 'Invoice' || h.type === 'Proforma Invoice');
+                    const hasInvoice = sortedHistory.some(h => h.type === 'Invoice' || h.type === 'Proforma Invoice');
                     if (!hasInvoice && jo.type !== 'Quote') {
                         docsToCompile.push({
                             type: 'Invoice',
@@ -3341,7 +3353,7 @@ export default function JobOrdersPage() {
                     }
 
                     // If history doesn't have a Full Report, include it
-                    const hasFullReport = validHistory.some(h => h.type === 'Full Report');
+                    const hasFullReport = sortedHistory.some(h => h.type === 'Full Report');
                     if (!hasFullReport) {
                         docsToCompile.push({
                             type: 'Full Report',
@@ -3387,7 +3399,7 @@ export default function JobOrdersPage() {
                     });
                 }
 
-                // 2a. Compile each key document
+                // 2a. Compile each key document dynamically with current compact layout
                 for (let dIdx = 0; dIdx < docsToCompile.length; dIdx++) {
                     if (cancelDossierRef.current) break;
                     const docSpec = docsToCompile[dIdx];
@@ -3399,39 +3411,7 @@ export default function JobOrdersPage() {
                         percent: basePercent,
                     });
 
-                    let fetchedBuffer: ArrayBuffer | null = null;
-                    const targetUrl = docSpec.pdfUrl || await resolveUrl(docSpec.pdfPath);
-
-                    if (targetUrl) {
-                        try {
-                            const res = await fetch(targetUrl);
-                            if (res.ok) fetchedBuffer = await res.arrayBuffer();
-                        } catch {}
-                        if (!fetchedBuffer) {
-                            try {
-                                const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
-                                const res = await fetch(proxyUrl);
-                                if (res.ok) fetchedBuffer = await res.arrayBuffer();
-                            } catch {}
-                        }
-                    }
-
-                    if (fetchedBuffer) {
-                        const header = new Uint8Array(fetchedBuffer.slice(0, 4));
-                        const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46;
-                        if (isPdf) {
-                            try {
-                                const loadedPdf = await PDFDocument.load(fetchedBuffer, { ignoreEncryption: true });
-                                const pages = await masterPdf.copyPages(loadedPdf, loadedPdf.getPageIndices());
-                                pages.forEach(p => masterPdf.addPage(p));
-                                continue;
-                            } catch (e) {
-                                console.warn(`Could not load pre-generated PDF for ${docSpec.title}, rendering offscreen fallback:`, e);
-                            }
-                        }
-                    }
-
-                    // Offscreen render fallback
+                    // Live offscreen render with latest up-to-date compact template
                     setDossierActiveDocument({
                         jobOrder: jo,
                         type: docSpec.type,
@@ -3452,7 +3432,7 @@ export default function JobOrdersPage() {
                         selectedPoSuffix: docSpec.poSuffix,
                     });
 
-                    await new Promise(r => setTimeout(r, 90));
+                    await new Promise(r => setTimeout(r, 120));
 
                     if (dossierPrintRef.current) {
                         try {
@@ -7106,6 +7086,7 @@ export default function JobOrdersPage() {
                     generatedDate={dossierActiveDocument.generatedDate}
                     displayCurrency={dossierActiveDocument.displayCurrency}
                     conversionRate={dossierActiveDocument.conversionRate}
+                    originalCurrency={dossierActiveDocument.jobOrder.currency || currency}
                     splitPercentage={dossierActiveDocument.splitPercentage}
                     activePoNumber={dossierActiveDocument.activePoNumber}
                     selectedPoSuffix={dossierActiveDocument.selectedPoSuffix}
