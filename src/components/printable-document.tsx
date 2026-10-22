@@ -446,8 +446,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                   </section>
                 )}
 
-                <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Movement Log</h3>
+                <section className="my-2.5">
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>Movement Log</h3>
                     {jobOrder.movements && jobOrder.movements.length > 0 ? (
                         <div className="space-y-1.5 pt-0.5">
                             {jobOrder.movements.map((mv, i) => (
@@ -462,12 +462,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No physical movements recorded.</p>}
                 </section>
 
-                 <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Associated Requests</h3>
+                <section className="my-2.5">
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>Associated Requests</h3>
                      {jobOrderRequests.length > 0 ? (
                         <Table className="border border-black border-collapse text-xs">
                             <TableHeader>
-                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black break-inside-avoid">
                                     <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
                                     <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Date</TableHead>
                                     <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Description</TableHead>
@@ -476,7 +476,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </TableHeader>
                             <TableBody>
                             {jobOrderRequests.map((req, index) => (
-                                <TableRow key={req.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                <TableRow key={req.id} className="border-b border-black break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                                     <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">{format(new Date(req.date), "PPP")}</TableCell>
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">{req.description}</TableCell>
@@ -488,12 +488,12 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     ) : <p className="text-xs text-gray-500 italic">No requests for this job.</p>}
                 </section>
 
-                <section className="my-2.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Complaint History</h3>
+                <section className="my-2.5">
+                    <h3 className="font-semibold text-xs mb-1 border-b pb-0.5 break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>Complaint History</h3>
                      {jobComplaints.length > 0 ? (
                         <Table className="border border-black border-collapse text-xs">
                             <TableHeader>
-                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black">
+                                <TableRow style={{ backgroundColor: tableHeaderBg, pageBreakInside: 'avoid', breakInside: 'avoid' }} className="border-b border-black break-inside-avoid">
                                     <TableHead className="w-10 border-r border-black text-black py-1 px-2 text-[11px] font-bold text-center">S/N</TableHead>
                                     <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Date</TableHead>
                                     <TableHead className="border-r border-black text-black py-1 px-2 text-[11px] font-bold">Subject</TableHead>
@@ -502,7 +502,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                             </TableHeader>
                             <TableBody>
                             {jobComplaints.map((complaint, index) => (
-                                <TableRow key={complaint.id} className="border-b border-black" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                                <TableRow key={complaint.id} className="border-b border-black break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                                     <TableCell className="border-r border-black py-1 px-2 text-center font-mono text-[11px]">{index + 1}</TableCell>
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">{format(new Date(complaint.date), "PPP")}</TableCell>
                                     <TableCell className="border-r border-black py-1 px-2 text-[11px]">{complaint.subject}</TableCell>

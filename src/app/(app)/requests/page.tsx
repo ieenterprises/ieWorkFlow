@@ -45,6 +45,7 @@ import { getColumns, type RequisitionRow } from "./columns";
 import jsPDF from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
@@ -1638,42 +1639,7 @@ export default function RequestsPage() {
     });
 
     const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-      const canvas = await html2canvas(element, { scale: 1.5, useCORS: true, logging: false });
-      const imgData = canvas.toDataURL('image/png');
-      const tempPdf = new jsPDF('p', 'mm', 'a4');
-      const pdfWidth = tempPdf.internal.pageSize.getWidth();
-      const pdfHeight = tempPdf.internal.pageSize.getHeight();
-      const margin = 10;
-      const usableWidth = pdfWidth - (margin * 2);
-      const usableHeight = pdfHeight - (margin * 2);
-      const imgProps = tempPdf.getImageProperties(imgData);
-      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-
-      let heightLeft = imgHeight;
-      let position = margin;
-      let page = 1;
-
-      tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-      tempPdf.setFillColor(255, 255, 255);
-      tempPdf.rect(0, 0, pdfWidth, margin, 'F');
-      tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-      tempPdf.rect(0, 0, margin, pdfHeight, 'F');
-      tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-      heightLeft -= usableHeight;
-      while (heightLeft > 0) {
-        position = margin - (page * usableHeight);
-        tempPdf.addPage();
-        tempPdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-        tempPdf.setFillColor(255, 255, 255);
-        tempPdf.rect(0, 0, pdfWidth, margin, 'F');
-        tempPdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-        tempPdf.rect(0, 0, margin, pdfHeight, 'F');
-        tempPdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-        heightLeft -= usableHeight;
-        page++;
-      }
-
+      const tempPdf = await renderElementToSmartJsPdf(element, { margin: 10, scale: 2 });
       return tempPdf.output('arraybuffer');
     };
 
@@ -3795,12 +3761,12 @@ export default function RequestsPage() {
           aria-hidden="true" 
           style={{ 
             position: 'fixed', 
-            left: '-9999px', 
+            left: 0, 
             top: 0, 
             width: '210mm', 
-            opacity: 0, 
+            opacity: 0.001, 
             pointerEvents: 'none', 
-            zIndex: -999 
+            zIndex: -99999 
           }}
         >
           {/* 1. Master Executive Summary Table */}

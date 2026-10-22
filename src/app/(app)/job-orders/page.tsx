@@ -43,6 +43,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import jsPDF from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -2032,97 +2033,8 @@ export default function JobOrdersPage() {
         setDocumentToPrint({ ...documentToPrint, items: [] });
     };
 
-    const renderElementToSmartJsPdf = async (element: HTMLElement, margin = 10, scale = 2): Promise<jsPDF> => {
-        const canvas = await html2canvas(element, { scale, useCORS: true, logging: false });
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        const usableWidth = pdfWidth - (margin * 2);
-        const usableHeight = pdfHeight - (margin * 2);
-
-        const elementRect = element.getBoundingClientRect();
-        const totalHeightPx = element.offsetHeight || elementRect.height;
-        const totalWidthPx = element.offsetWidth || elementRect.width;
-        const mmPerPx = usableWidth / (totalWidthPx || 1);
-        const maxPageHeightPx = usableHeight / (mmPerPx || 1);
-
-        // Find all indivisible elements to avoid slicing through them
-        const candidateElements = Array.from(element.querySelectorAll<HTMLElement>(
-            'tr, section, h1, h2, h3, h4, h5, h6, p, .break-inside-avoid, [style*="break-inside: avoid"], [style*="page-break-inside: avoid"], .border, .rounded'
-        ));
-
-        const pageSlices: { yStart: number; yEnd: number }[] = [];
-        let currentY = 0;
-
-        while (currentY < totalHeightPx) {
-            let tentativeEnd = currentY + maxPageHeightPx;
-
-            if (tentativeEnd >= totalHeightPx - 5) {
-                pageSlices.push({ yStart: currentY, yEnd: totalHeightPx });
-                break;
-            }
-
-            let bestCutY = tentativeEnd;
-            let cutFound = false;
-            const minAdvance = currentY + (maxPageHeightPx * 0.25);
-
-            for (const el of candidateElements) {
-                const rect = el.getBoundingClientRect();
-                const top = rect.top - elementRect.top;
-                const bottom = rect.bottom - elementRect.top;
-                const h = bottom - top;
-
-                if (top < tentativeEnd && bottom > tentativeEnd && h < maxPageHeightPx * 0.95) {
-                    if (top > minAdvance) {
-                        if (!cutFound || top < bestCutY) {
-                            bestCutY = top;
-                            cutFound = true;
-                        }
-                    }
-                }
-            }
-
-            const finalEnd = cutFound ? bestCutY : tentativeEnd;
-            pageSlices.push({ yStart: currentY, yEnd: finalEnd });
-            currentY = finalEnd;
-        }
-
-        for (let pIdx = 0; pIdx < pageSlices.length; pIdx++) {
-            const { yStart, yEnd } = pageSlices[pIdx];
-            const sliceHeightPx = yEnd - yStart;
-            if (sliceHeightPx <= 0) continue;
-
-            const scaleRatioY = canvas.height / totalHeightPx;
-            const canvasYStart = Math.round(yStart * scaleRatioY);
-            const canvasSliceHeight = Math.min(canvas.height - canvasYStart, Math.round(sliceHeightPx * scaleRatioY));
-
-            if (canvasSliceHeight <= 0) continue;
-
-            const sliceCanvas = document.createElement('canvas');
-            sliceCanvas.width = canvas.width;
-            sliceCanvas.height = canvasSliceHeight;
-            const sliceCtx = sliceCanvas.getContext('2d');
-            if (sliceCtx) {
-                sliceCtx.fillStyle = '#ffffff';
-                sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-                sliceCtx.drawImage(
-                    canvas,
-                    0, canvasYStart, canvas.width, canvasSliceHeight,
-                    0, 0, canvas.width, canvasSliceHeight
-                );
-            }
-
-            const sliceImgData = sliceCanvas.toDataURL('image/png');
-            const sliceMmHeight = (canvasSliceHeight * usableWidth) / canvas.width;
-
-            if (pIdx > 0) {
-                pdf.addPage();
-            }
-
-            pdf.addImage(sliceImgData, 'PNG', margin, margin, usableWidth, sliceMmHeight);
-        }
-
-        return pdf;
+    const renderElementToSmartJsPdfLocal = async (element: HTMLElement, margin = 10, scale = 2): Promise<jsPDF> => {
+        return renderElementToSmartJsPdf(element, { margin, scale });
     };
 
     const handleGeneratePdf = async () => {
@@ -2131,7 +2043,7 @@ export default function JobOrdersPage() {
         setIsGeneratingPdf(true);
         try {
             const content = printRef.current;
-            const pdf = await renderElementToSmartJsPdf(content, 10, 2);
+            const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
             const pdfBlob = pdf.output('blob');
 
             const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
@@ -3101,7 +3013,7 @@ export default function JobOrdersPage() {
         });
 
         const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-            const tempPdf = await renderElementToSmartJsPdf(element, 10, 2);
+            const tempPdf = await renderElementToSmartJsPdf(element, { margin: 10, scale: 2 });
             return tempPdf.output('arraybuffer');
         };
 
@@ -6915,17 +6827,17 @@ export default function JobOrdersPage() {
               </DialogContent>
             </Dialog>
 
-            {/* Hidden Container for rendering Master Executive Summary Table & Individual Vouchers */}
+            {/* Invisible in-tree Container for rendering Master Executive Summary Table & Individual Vouchers */}
             <div 
               aria-hidden="true" 
               style={{ 
                 position: 'fixed', 
-                left: '-9999px', 
+                left: 0, 
                 top: 0, 
                 width: '210mm', 
-                opacity: 0, 
+                opacity: 0.001, 
                 pointerEvents: 'none', 
-                zIndex: -999 
+                zIndex: -99999 
               }}
             >
               {/* 1. Master Executive Summary Table */}
