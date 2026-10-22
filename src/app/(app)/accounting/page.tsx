@@ -601,14 +601,20 @@ export default function AccountingPage() {
                 return sum + conv.baseAmount;
             }, 0);
 
-        const allTimeCashInFromOps = jobOrders.flatMap(jo => jo.payments || []).reduce((acc, p) => {
-            const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
-            return acc + conv.baseAmount;
+        const allTimeCashInFromOps = jobOrders.reduce((totalAcc, jo) => {
+            const joPaymentsSum = (jo.payments || []).reduce((acc, p) => {
+                const conv = convertToBaseCurrency(p.amount, (p as any).currency || jo.currency, currency, exchangeRates, (p as any).exchangeRate || jo.exchangeRate);
+                return acc + conv.baseAmount;
+            }, 0);
+            return totalAcc + joPaymentsSum;
         }, 0);
 
-        const allTimeCashOutFromReqs = allRequests.flatMap(req => (req as any).payments || []).reduce((acc: number, p: any) => {
-            const conv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
-            return acc + conv.baseAmount;
+        const allTimeCashOutFromReqs = allRequests.reduce((totalAcc, req) => {
+            const reqPaymentsSum = ((req as any).payments || []).reduce((acc: number, p: any) => {
+                const conv = convertToBaseCurrency(p.amount, p.currency || req.currency, currency, exchangeRates, p.exchangeRate || req.exchangeRate);
+                return acc + conv.baseAmount;
+            }, 0);
+            return totalAcc + reqPaymentsSum;
         }, 0);
         
         const allTimeManualCash = totalManualCash;
