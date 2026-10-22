@@ -31,7 +31,7 @@ import { PrintableDocument } from "@/components/printable-document";
 import { generateJobOrderNumber } from "@/lib/numbering";
 import { isUserAdmin, canUserViewFinancials, executeUnmergeJobOrder } from "@/lib/merge-utils";
 import { hasActionPermission } from "@/lib/permissions";
-import { SUPPORTED_CURRENCIES, convertCurrency, getCurrencySymbol } from "@/lib/currency";
+import { SUPPORTED_CURRENCIES, convertCurrency, getCurrencySymbol, getJobOrderTrueFinancials, convertToBaseCurrency } from "@/lib/currency";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -2765,46 +2765,7 @@ export default function JobOrdersPage() {
     };
 
     const getJobOrderFinancials = useCallback((jo: JobOrder) => {
-        const equipSub = (jo.items || []).reduce((acc, it) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
-        const chargesSub = (jo.rentalCharges || []).reduce((acc, c) => acc + (Number(c.total) || ((Number(c.days) || 1) * (Number(c.rate) || 0))), 0);
-        let gross = equipSub + chargesSub;
-        if (gross === 0 && jo.finalCost && jo.finalCost > 0) {
-            gross = (jo.finalCost || 0) + (jo.discount || 0) - (jo.vat || 0);
-        }
-
-        let discount = 0;
-        if (jo.discountPercentage && jo.discountPercentage > 0) {
-            discount = Math.round(((gross * jo.discountPercentage) / 100) * 100) / 100;
-        } else if (jo.discount && jo.discount > 0) {
-            discount = Math.min(gross, jo.discount);
-        }
-
-        const netAfterDisc = Math.max(0, gross - discount);
-
-        let vat = 0;
-        if (jo.vatPercentage && jo.vatPercentage > 0) {
-            vat = Math.round(((netAfterDisc * jo.vatPercentage) / 100) * 100) / 100;
-        } else if (jo.vat && jo.vat > 0) {
-            vat = jo.vat;
-        }
-
-        let net = jo.finalCost && jo.finalCost > 0 ? jo.finalCost : (netAfterDisc + vat);
-        if (discount > 0 || vat > 0 || jo.discountPercentage || jo.vatPercentage) {
-            net = Math.round((netAfterDisc + vat) * 100) / 100;
-        }
-
-        const paymentsList = jo.payments || [];
-        const paid = paymentsList.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-        const balance = Math.max(0, net - paid);
-
-        return {
-            gross,
-            discount,
-            vat,
-            net,
-            paid,
-            balance,
-        };
+        return getJobOrderTrueFinancials(jo);
     }, []);
 
     const activeDossierJobOrders = useMemo(() => {
@@ -2829,17 +2790,27 @@ export default function JobOrdersPage() {
         let balance = 0;
 
         activeDossierJobOrders.forEach(jo => {
-            const f = getJobOrderFinancials(jo);
-            gross += f.gross;
-            discount += f.discount;
-            vat += f.vat;
-            net += f.net;
-            paid += f.paid;
-            balance += f.balance;
+            const f = getJobOrderTrueFinancials(jo);
+            const joCurr = jo.currency || currency || 'NGN';
+            const rate = jo.exchangeRate;
+
+            const convGross = convertToBaseCurrency(f.gross, joCurr, currency, exchangeRates, rate);
+            const convDiscount = convertToBaseCurrency(f.discount, joCurr, currency, exchangeRates, rate);
+            const convVat = convertToBaseCurrency(f.vat, joCurr, currency, exchangeRates, rate);
+            const convNet = convertToBaseCurrency(f.net, joCurr, currency, exchangeRates, rate);
+            const convPaid = convertToBaseCurrency(f.paid, joCurr, currency, exchangeRates, rate);
+            const convBalance = convertToBaseCurrency(f.balance, joCurr, currency, exchangeRates, rate);
+
+            gross += convGross.baseAmount;
+            discount += convDiscount.baseAmount;
+            vat += convVat.baseAmount;
+            net += convNet.baseAmount;
+            paid += convPaid.baseAmount;
+            balance += convBalance.baseAmount;
         });
 
         return { gross, discount, vat, net, paid, balance };
-    }, [activeDossierJobOrders, getJobOrderFinancials]);
+    }, [activeDossierJobOrders, currency, exchangeRates]);
 
     const handleGenerateJobOrderReport = async () => {
         if (!canViewFinancials) {
@@ -2938,6 +2909,9 @@ export default function JobOrdersPage() {
                     const attachedFilesColumn = attachedLinks.filter(Boolean).join(" | ");
 
                     const poStr = jo.poNumber || (jo.poNumbers?.map(p => p.poNumber).filter(Boolean).join(', ')) || "—";
+                    const convNet = convertToBaseCurrency(f.net, joCurrency, currency, exchangeRates, jo.exchangeRate);
+                    const convPaid = convertToBaseCurrency(f.paid, joCurrency, currency, exchangeRates, jo.exchangeRate);
+                    const convBalance = convertToBaseCurrency(f.balance, joCurrency, currency, exchangeRates, jo.exchangeRate);
 
                     return {
                         "S/N": index + 1,
@@ -2958,6 +2932,10 @@ export default function JobOrdersPage() {
                         "Net Total Cost": f.net.toFixed(2),
                         "Total Paid": f.paid.toFixed(2),
                         "Balance Due": f.balance.toFixed(2),
+                        [`Base Currency`]: currency,
+                        [`Converted Net Total (${currency})`]: convNet.baseAmount.toFixed(2),
+                        [`Converted Total Paid (${currency})`]: convPaid.baseAmount.toFixed(2),
+                        [`Converted Balance Due (${currency})`]: convBalance.baseAmount.toFixed(2),
                         "Payment Status": jo.paymentStatus || "Unpaid",
                         "Payment History": paymentDetails,
                         "Generated Document History": generatedHistoryColumn || "—",
@@ -6887,19 +6865,19 @@ export default function JobOrdersPage() {
                     <p className="text-base font-bold text-slate-900 mt-0.5">{activeDossierJobOrders.length}</p>
                   </div>
                   <div className="border border-slate-200 rounded p-2.5 bg-slate-50">
-                    <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Revenue</p>
+                    <p className="text-[9.5px] font-semibold text-slate-500 uppercase">Total Net Revenue ({currency})</p>
                     <p className="text-base font-bold text-slate-900 mt-0.5">
                       {currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                   </div>
                   <div className="border border-emerald-200 rounded p-2.5 bg-emerald-50/50">
-                    <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid / Received</p>
+                    <p className="text-[9.5px] font-semibold text-emerald-700 uppercase">Total Paid / Received ({currency})</p>
                     <p className="text-base font-bold text-emerald-800 mt-0.5">
                       {currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                   </div>
                   <div className="border border-amber-200 rounded p-2.5 bg-amber-50/50">
-                    <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due</p>
+                    <p className="text-[9.5px] font-semibold text-amber-700 uppercase">Total Balance Due ({currency})</p>
                     <p className="text-base font-bold text-amber-900 mt-0.5">
                       {currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
@@ -6927,6 +6905,10 @@ export default function JobOrdersPage() {
                       {activeDossierJobOrders.map((jo, idx) => {
                         const f = getJobOrderFinancials(jo);
                         const joCurr = jo.currency || currency || 'NGN';
+                        const isForeign = joCurr !== currency;
+                        const convNet = convertToBaseCurrency(f.net, joCurr, currency, exchangeRates, jo.exchangeRate);
+                        const convPaid = convertToBaseCurrency(f.paid, joCurr, currency, exchangeRates, jo.exchangeRate);
+                        const convBalance = convertToBaseCurrency(f.balance, joCurr, currency, exchangeRates, jo.exchangeRate);
                         const poStr = jo.poNumber || (jo.poNumbers?.map(p => p.poNumber).filter(Boolean).join(', ')) || '—';
 
                         return (
@@ -6937,9 +6919,30 @@ export default function JobOrdersPage() {
                             <td className="px-1.5 py-1.5 font-medium text-slate-800 max-w-[95px] truncate">{jo.customerName || '—'}</td>
                             <td className="px-1.5 py-1.5 text-slate-600 whitespace-nowrap">{jo.type}</td>
                             <td className="px-1.5 py-1.5 text-slate-600 max-w-[75px] truncate">{poStr}</td>
-                            <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{joCurr}{f.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">{joCurr}{f.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">{joCurr}{f.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="px-1.5 py-1.5 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                              <div>{joCurr}{f.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                              {isForeign && (
+                                <div className="text-[8px] text-slate-500 font-normal">
+                                  ≈ {currency}{convNet.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-1.5 py-1.5 text-right font-mono text-emerald-700 whitespace-nowrap">
+                              <div>{joCurr}{f.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                              {isForeign && f.paid > 0 && (
+                                <div className="text-[8px] text-emerald-600 font-normal">
+                                  ≈ {currency}{convPaid.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-1.5 py-1.5 text-right font-mono text-amber-700 whitespace-nowrap">
+                              <div>{joCurr}{f.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                              {isForeign && (
+                                <div className="text-[8px] text-amber-600 font-normal">
+                                  ≈ {currency}{convBalance.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-1.5 py-1.5 text-center whitespace-nowrap">
                               <span className={`inline-block px-1.5 py-0.5 text-[9px] font-bold rounded whitespace-nowrap ${
                                 jo.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' :
@@ -6956,7 +6959,7 @@ export default function JobOrdersPage() {
                     </tbody>
                     <tfoot>
                       <tr className="bg-slate-100 text-slate-900 border-t-2 border-slate-300 font-bold text-[10px]">
-                        <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals:</td>
+                        <td colSpan={6} className="px-1.5 py-2 text-right uppercase tracking-wider text-[9.5px]">Grand Totals ({currency} Base):</td>
                         <td className="px-1.5 py-2 text-right font-mono whitespace-nowrap">{currency}{dossierTotals.net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                         <td className="px-1.5 py-2 text-right font-mono text-emerald-800 whitespace-nowrap">{currency}{dossierTotals.paid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                         <td className="px-1.5 py-2 text-right font-mono text-amber-900 whitespace-nowrap">{currency}{dossierTotals.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
