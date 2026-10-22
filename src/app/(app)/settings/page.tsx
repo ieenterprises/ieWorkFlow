@@ -139,7 +139,7 @@ export default function SettingsPage() {
     if (!newCurrencyCode) return;
     const rate = parseFloat(newCurrencyRate) || 1;
     setExchangeRates((prev) => ({
-      ...prev,
+      ...(prev && Object.keys(prev).length > 0 ? prev : DEFAULT_EXCHANGE_RATES),
       [newCurrencyCode]: rate,
     }));
     setIsAddCurrencyDialogOpen(false);
@@ -154,16 +154,20 @@ export default function SettingsPage() {
       return;
     }
     setExchangeRates((prev) => {
-      const next = { ...prev };
-      delete next[code];
-      return next;
+      const current = prev && Object.keys(prev).length > 0 ? { ...prev } : { ...DEFAULT_EXCHANGE_RATES };
+      delete current[code];
+      return { ...current };
     });
     toast({ title: "Currency Removed", description: `${code} has been removed from exchange rates.` });
   };
 
-  const mergedRates = useMemo(() => {
-    return { ...DEFAULT_EXCHANGE_RATES, ...(exchangeRates || {}) };
-  }, [exchangeRates]);
+  const configuredRates = useMemo(() => {
+    const base = exchangeRates && Object.keys(exchangeRates).length > 0
+      ? { ...exchangeRates }
+      : { ...DEFAULT_EXCHANGE_RATES };
+    base[currency] = 1;
+    return base;
+  }, [exchangeRates, currency]);
   
   const [isTaxDialogOpen, setIsTaxDialogOpen] = useState(false);
   const [editingTax, setEditingTax] = useState<Partial<Tax> | null>(null);
@@ -878,7 +882,7 @@ export default function SettingsPage() {
                                       </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                      {Object.entries(mergedRates).map(([code, rate]) => {
+                                      {Object.entries(configuredRates).map(([code, rate]) => {
                                         const currInfo = SUPPORTED_CURRENCIES.find(c => c.code === code);
                                         const isBase = code === currency;
                                         return (
@@ -1250,7 +1254,7 @@ export default function SettingsPage() {
                   <SelectValue placeholder="Select currency to add" />
                 </SelectTrigger>
                 <SelectContent>
-                  {SUPPORTED_CURRENCIES.filter(c => c.code !== currency).map(c => (
+                  {SUPPORTED_CURRENCIES.filter(c => c.code !== currency && !configuredRates[c.code]).map(c => (
                     <SelectItem key={c.code} value={c.code}>
                       {c.code} ({c.symbol}) - {c.name}
                     </SelectItem>

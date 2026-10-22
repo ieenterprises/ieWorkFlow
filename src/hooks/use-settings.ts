@@ -844,7 +844,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const setSettingsDoc = async (data: any) => {
         if (!loggedInUser?.businessId) return;
         const settingsDocRef = doc(db, 'settings', loggedInUser.businessId);
-        await setDoc(settingsDocRef, data, { merge: true });
+        try {
+            await updateDoc(settingsDocRef, data);
+        } catch {
+            await setDoc(settingsDocRef, data, { merge: true });
+        }
     };
     
     const createSetterWithDbSync = <T,>(
@@ -853,11 +857,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         dbField: string
     ) => {
         return (updatedValue: T | ((prev: T) => T)) => {
-            const finalValue = typeof updatedValue === 'function'
-                ? (updatedValue as (prevState: T) => T)(state)
-                : updatedValue;
-            setter(finalValue);
-            setSettingsDoc({ [dbField]: finalValue });
+            setter((prevState) => {
+                const finalValue = typeof updatedValue === 'function'
+                    ? (updatedValue as (prevState: T) => T)(prevState)
+                    : updatedValue;
+                setSettingsDoc({ [dbField]: finalValue });
+                return finalValue;
+            });
         };
     };
 
