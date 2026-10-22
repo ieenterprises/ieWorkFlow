@@ -20,6 +20,7 @@ import { downloadInventoryTemplate } from "@/components/inventory-import-modal";
 import { InventoryItem, Request } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
 import { cn } from "@/lib/utils";
+import { getCurrencySymbol } from "@/lib/currency";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -729,7 +730,7 @@ export function AddMultipleInventoryItemsDialog({
                   {totalUnits} Units
                 </Badge>
                 <Badge variant="default" className="text-xs font-mono bg-emerald-600 text-white">
-                  {currency}{totalEstimatedCost.toFixed(2)}
+                  {getCurrencySymbol(currency)}{totalEstimatedCost.toFixed(2)}
                 </Badge>
               </div>
             </div>
@@ -1220,7 +1221,7 @@ export function AddMultipleInventoryItemsDialog({
                         </span>
                         {rowTotal > 0 && (
                           <Badge variant="secondary" className="text-[11px] font-mono">
-                            Subtotal: {currency}{rowTotal.toFixed(2)}
+                            Subtotal: {getCurrencySymbol(currency)}{rowTotal.toFixed(2)}
                           </Badge>
                         )}
                       </div>
@@ -1308,7 +1309,7 @@ export function AddMultipleInventoryItemsDialog({
 
                       {/* 4. Unit Price */}
                       <div className="sm:col-span-1 md:col-span-3 space-y-1">
-                        <Label className="text-xs font-medium">Unit Price ({currency}) *</Label>
+                        <Label className="text-xs font-medium">Unit Price ({getCurrencySymbol(currency)}) *</Label>
                         <Input
                           type="number"
                           min="0"
@@ -1480,7 +1481,7 @@ export function AddMultipleInventoryItemsDialog({
           <DialogFooter className="px-6 py-3 border-t bg-muted/40 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-xs text-muted-foreground flex items-center gap-3">
               <span>
-                Total Batch Value: <strong className="text-foreground font-mono">{currency}{totalEstimatedCost.toFixed(2)}</strong>
+                Total Batch Value: <strong className="text-foreground font-mono">{getCurrencySymbol(currency)}{totalEstimatedCost.toFixed(2)}</strong>
               </span>
               <span>•</span>
               <span>

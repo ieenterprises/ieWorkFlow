@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
 import { GeneralJournalLedgerEntry, User } from "@/lib/types"
+import { convertToBaseCurrency, getCurrencySymbol } from "@/lib/currency"
 
 export type GeneralJournalLedgerRow = GeneralJournalLedgerEntry & {
   jobOrderNumber?: string;
@@ -29,6 +30,7 @@ export type GeneralJournalLedgerRow = GeneralJournalLedgerEntry & {
 
 type GetColumnsProps = {
     currency: string;
+    exchangeRates?: Record<string, number>;
     loggedInUser: User | null;
     handleOpenEntryDialog: (req: GeneralJournalLedgerEntry) => void;
     handleOpenPrintDialog: (req: GeneralJournalLedgerEntry) => void;
@@ -40,6 +42,7 @@ type GetColumnsProps = {
 
 export const getColumns = ({
     currency,
+    exchangeRates,
     loggedInUser,
     handleOpenEntryDialog,
     handleOpenPrintDialog,
@@ -134,7 +137,23 @@ export const getColumns = ({
   {
     accessorKey: "totalCost",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
-    cell: ({ row }) => `${currency}${row.original.totalCost.toFixed(2)}`,
+    cell: ({ row }) => {
+      const entry = row.original;
+      const entryCurr = entry.currency || currency || "NGN";
+      const isForeign = entryCurr !== currency;
+      const entrySym = getCurrencySymbol(entryCurr);
+      const conv = convertToBaseCurrency(entry.totalCost, entryCurr, currency, exchangeRates, entry.exchangeRate);
+      return (
+        <div>
+          <div className="font-medium">{entrySym}{entry.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          {isForeign && (
+            <div className="text-[10px] text-muted-foreground font-normal">
+              ≈ {getCurrencySymbol(currency)}{conv.baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+          )}
+        </div>
+      );
+    },
   },
   {
     accessorKey: "status",

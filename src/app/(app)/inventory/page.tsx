@@ -193,7 +193,7 @@ const InventoryTable = ({
                         <div>{getCurrencySymbol(item.currency || currency)}{(item.price || 0).toFixed(2)}</div>
                         {item.currency && item.currency !== currency && (
                             <div className="text-[10px] text-muted-foreground font-mono">
-                                ≈ {currency}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                ≈ {getCurrencySymbol(currency)}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
                             </div>
                         )}
                     </TableCell>
@@ -225,7 +225,7 @@ const InventoryTable = ({
                         </div>
                         {item.currency && item.currency !== currency && (
                             <div className="text-[10px] text-muted-foreground font-mono">
-                                ≈ {currency}{convertToBaseCurrency((item.price || 0) * (item.quantity || 0), item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                ≈ {getCurrencySymbol(currency)}{convertToBaseCurrency((item.price || 0) * (item.quantity || 0), item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
                             </div>
                         )}
                     </TableCell>
@@ -444,7 +444,7 @@ const InventoryGrid = ({
                                             </span>
                                             {item.currency && item.currency !== currency && (
                                                 <div className="text-[10px] text-muted-foreground font-mono">
-                                                    ≈ {currency}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                                    ≈ {getCurrencySymbol(currency)}{convertToBaseCurrency(item.price || 0, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
                                                 </div>
                                             )}
                                         </div>
@@ -466,7 +466,7 @@ const InventoryGrid = ({
                                             </span>
                                             {item.currency && item.currency !== currency && (
                                                 <div className="text-[10px] text-muted-foreground font-mono">
-                                                    ≈ {currency}{convertToBaseCurrency(totalVal, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
+                                                    ≈ {getCurrencySymbol(currency)}{convertToBaseCurrency(totalVal, item.currency, currency, exchangeRates, item.exchangeRate).baseAmount.toFixed(2)}
                                                 </div>
                                             )}
                                         </div>
@@ -2148,7 +2148,7 @@ export default function InventoryPage() {
                 </div>
               </div>
               <Badge variant="secondary" className="ml-1 text-xs font-mono">
-                {storeInventory.length} ({currency}{totalStoreStockValue.toLocaleString()})
+                {storeInventory.length} ({getCurrencySymbol(currency)}{totalStoreStockValue.toLocaleString()})
               </Badge>
             </TabsTrigger>
 
@@ -2166,7 +2166,7 @@ export default function InventoryPage() {
                 </div>
               </div>
               <Badge variant="secondary" className="ml-1 text-xs font-mono bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-                {fixedAssetsInventory.length} ({currency}{totalFixedAssetsValue.toLocaleString()})
+                {fixedAssetsInventory.length} ({getCurrencySymbol(currency)}{totalFixedAssetsValue.toLocaleString()})
               </Badge>
             </TabsTrigger>
           </TabsList>
@@ -2545,7 +2545,7 @@ export default function InventoryPage() {
             <Card className="bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-900">
               <CardHeader className="pb-2">
                 <CardDescription className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Total Asset Value (CAPEX)</CardDescription>
-                <CardTitle className="text-2xl font-bold">{currency}{totalFixedAssetsValue.toLocaleString()}</CardTitle>
+                <CardTitle className="text-2xl font-bold">{getCurrencySymbol(currency)}{totalFixedAssetsValue.toLocaleString()}</CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-xs text-muted-foreground">
@@ -2960,7 +2960,7 @@ export default function InventoryPage() {
                       <div className="text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
                         <span>Base Currency Equivalent:</span>{" "}
                         <span className="font-bold font-mono">
-                          ≈ {currency} {convertToBaseCurrency(totalPrice, editingItem.currency, currency, exchangeRates, editingItem.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          ≈ {getCurrencySymbol(currency)} {convertToBaseCurrency(totalPrice, editingItem.currency, currency, exchangeRates, editingItem.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
                     )}
@@ -3538,7 +3538,7 @@ export default function InventoryPage() {
                                 <div className="text-xs text-blue-600 dark:text-blue-400 font-medium bg-blue-50/70 dark:bg-blue-950/40 p-2 rounded border border-blue-100 dark:border-blue-900/50">
                                     <span>Base Currency Equivalent:</span>{" "}
                                     <span className="font-bold font-mono">
-                                        ≈ {currency} {convertToBaseCurrency(Number(requisitionFormData.totalCost), requisitionFormData.currency || currency || 'NGN', currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        ≈ {getCurrencySymbol(currency)} {convertToBaseCurrency(Number(requisitionFormData.totalCost), requisitionFormData.currency || currency || 'NGN', currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                 </div>
                             )}
@@ -3600,7 +3600,7 @@ export default function InventoryPage() {
                                             <span>Total: {reqSym}{totalCalc.toFixed(2)}</span>
                                             {reqCurr !== currency && (
                                                 <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">
-                                                    ≈ {currency} {convertToBaseCurrency(totalCalc, reqCurr, currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    ≈ {getCurrencySymbol(currency)} {convertToBaseCurrency(totalCalc, reqCurr, currency, exchangeRates, requisitionFormData.exchangeRate).baseAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                 </div>
                                             )}
                                             {requisitionFormData.requestAssociation === 'FOR_STOCK' && (
@@ -4194,7 +4194,7 @@ export default function InventoryPage() {
                           {getCurrencySymbol(itemToPreview.currency || currency)}{(itemToPreview.price || 0).toFixed(2)}
                           {itemToPreview.currency && itemToPreview.currency !== currency && (
                             <span className="text-xs text-muted-foreground font-mono ml-1.5">
-                              (≈ {currency}{convertToBaseCurrency(itemToPreview.price || 0, itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
+                              (≈ {getCurrencySymbol(currency)}{convertToBaseCurrency(itemToPreview.price || 0, itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
                             </span>
                           )}
                         </p>
@@ -4203,7 +4203,7 @@ export default function InventoryPage() {
                           {getCurrencySymbol(itemToPreview.currency || currency)}{((itemToPreview.quantity || 0) * (itemToPreview.price || 0)).toFixed(2)}
                           {itemToPreview.currency && itemToPreview.currency !== currency && (
                             <span className="text-xs text-muted-foreground font-mono ml-1.5">
-                              (≈ {currency}{convertToBaseCurrency((itemToPreview.quantity || 0) * (itemToPreview.price || 0), itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
+                              (≈ {getCurrencySymbol(currency)}{convertToBaseCurrency((itemToPreview.quantity || 0) * (itemToPreview.price || 0), itemToPreview.currency, currency, exchangeRates, itemToPreview.exchangeRate).baseAmount.toFixed(2)})
                             </span>
                           )}
                         </p>

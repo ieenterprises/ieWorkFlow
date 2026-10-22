@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import type { InventoryItem } from "@/lib/types";
 import { AddMultipleInventoryItemsDialog } from "@/components/add-multiple-inventory-items-dialog";
 import { canUserViewFinancials } from "@/lib/merge-utils";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 export interface SelectedInventoryPick {
   inventoryItemId: string;
@@ -48,6 +49,8 @@ export interface SelectedInventoryPick {
   imageUrl?: string | null;
   type?: "Raw Material" | "Finished Good";
   maxAvailableQuantity: number;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 interface InventoryPosPickerModalProps {
@@ -82,10 +85,13 @@ export function InventoryPosPickerModal({
   allowZeroStock = true,
   hidePrice = false,
   isRestock = false,
+  currency: propCurrency,
 }: InventoryPosPickerModalProps) {
   const modalTitle = title || (isRestock ? "Select Stock Items to Restock (POS)" : "Select from Inventory (POS Catalog)");
   const modalDescription = description || (isRestock ? "Browse warehouse inventory, choose quantities and unit prices to restock your inventory." : "Browse warehouse stock, search items, and add them to your selection cart.");
-  const { inventory, inventoryCategories, currency, loggedInUser } = useSettings();
+  const { inventory, inventoryCategories, currency: globalCurrency, exchangeRates, loggedInUser } = useSettings();
+  const effectiveCurrency = propCurrency || globalCurrency || "NGN";
+  const baseSym = getCurrencySymbol(effectiveCurrency);
   const canViewFinancials = canUserViewFinancials(loggedInUser);
   const effectiveHidePrice = hidePrice || !canViewFinancials;
 
@@ -105,6 +111,8 @@ export function InventoryPosPickerModal({
   const handleItemsAdded = (newItems: InventoryItem[]) => {
     newItems.forEach((item) => {
       const cat = inventoryCategories.find((c) => c.id === item.inventoryCategoryId);
+      const itCurr = item.currency || effectiveCurrency;
+      const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
       setCart((prev) => ({
         ...prev,
         [item.id]: {
@@ -116,6 +124,8 @@ export function InventoryPosPickerModal({
           imageUrl: item.imageUrl,
           type: item.type,
           maxAvailableQuantity: item.quantity,
+          currency: itCurr,
+          exchangeRate: itRate,
         },
       }));
     });
@@ -133,6 +143,8 @@ export function InventoryPosPickerModal({
           if (init.inventoryItemId) {
             const matchedInv = inventory.find((i) => i.id === init.inventoryItemId);
             const cat = inventoryCategories.find((c) => c.id === matchedInv?.inventoryCategoryId);
+            const itCurr = matchedInv?.currency || effectiveCurrency;
+            const itRate = matchedInv?.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
             initialMap[init.inventoryItemId] = {
               inventoryItemId: init.inventoryItemId,
               name: init.name || matchedInv?.name || "Inventory Item",
@@ -142,6 +154,8 @@ export function InventoryPosPickerModal({
               imageUrl: matchedInv?.imageUrl,
               type: matchedInv?.type,
               maxAvailableQuantity: matchedInv?.quantity ?? 0,
+              currency: itCurr,
+              exchangeRate: itRate,
             };
           }
         });
@@ -192,6 +206,8 @@ export function InventoryPosPickerModal({
   // Add / Increment item in cart
   const handleAddItem = (item: InventoryItem) => {
     const cat = inventoryCategories.find((c) => c.id === item.inventoryCategoryId);
+    const itCurr = item.currency || effectiveCurrency;
+    const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
     setCart((prev) => {
       const existing = prev[item.id];
       const currentQty = existing ? existing.quantity : 0;
@@ -206,6 +222,8 @@ export function InventoryPosPickerModal({
           imageUrl: item.imageUrl,
           type: item.type,
           maxAvailableQuantity: item.quantity,
+          currency: itCurr,
+          exchangeRate: itRate,
         },
       };
     });
@@ -293,6 +311,23 @@ export function InventoryPosPickerModal({
     () => cartList.reduce((sum, item) => sum + item.quantity * item.price, 0),
     [cartList]
   );
+  const totalCartBaseAmount = useMemo(() => {
+    return cartList.reduce((sum, item) => {
+      const itCurr = item.currency || effectiveCurrency;
+      const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+      const conv = convertToBaseCurrency(item.quantity * item.price, itCurr, effectiveCurrency, exchangeRates, itRate);
+      return sum + conv.baseAmount;
+    }, 0);
+  }, [cartList, effectiveCurrency, exchangeRates]);
+
+  const allCartSameCurrency = useMemo(() => {
+    if (cartList.length === 0) return true;
+    const firstCurr = cartList[0].currency || effectiveCurrency;
+    return cartList.every((it) => (it.currency || effectiveCurrency) === firstCurr);
+  }, [cartList, effectiveCurrency]);
+
+  const commonCartCurrency = cartList[0]?.currency || effectiveCurrency;
+  const isCartForeign = commonCartCurrency.toUpperCase() !== effectiveCurrency.toUpperCase();
 
   const handleConfirmPicks = () => {
     onConfirm(cartList);
@@ -555,13 +590,29 @@ export function InventoryPosPickerModal({
                             {item.name}
                           </h4>
                           {!effectiveHidePrice ? (
-                            <div className="text-base font-bold text-foreground mt-1">
-                              {currency}
-                              {Number(item.price || 0).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </div>
+                            (() => {
+                              const itCurr = item.currency || effectiveCurrency;
+                              const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                              const itSym = getCurrencySymbol(itCurr);
+                              const isItForeign = itCurr.toUpperCase() !== effectiveCurrency.toUpperCase();
+                              const itConv = convertToBaseCurrency(item.price || 0, itCurr, effectiveCurrency, exchangeRates, itRate);
+                              return (
+                                <div className="mt-1">
+                                  <div className="text-base font-bold text-foreground">
+                                    {itSym}
+                                    {Number(item.price || 0).toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </div>
+                                  {isItForeign && itConv.isConverted && (
+                                    <div className="text-[10px] text-muted-foreground font-normal">
+                                      ≈ {baseSym} {itConv.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()
                           ) : (
                             <div className="text-xs text-muted-foreground mt-1 font-medium">
                               {cat?.name || "General"}
@@ -666,15 +717,29 @@ export function InventoryPosPickerModal({
                       {/* Right: Price & Stepper */}
                       <div className="flex items-center gap-4">
                         {!effectiveHidePrice && (
-                          <div className="text-right">
-                            <div className="font-bold text-sm">
-                              {currency}
-                              {Number(item.price || 0).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                              })}
-                            </div>
-                            <span className="text-[10px] text-muted-foreground">unit price</span>
-                          </div>
+                          (() => {
+                            const itCurr = item.currency || effectiveCurrency;
+                            const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                            const itSym = getCurrencySymbol(itCurr);
+                            const isItForeign = itCurr.toUpperCase() !== effectiveCurrency.toUpperCase();
+                            const itConv = convertToBaseCurrency(item.price || 0, itCurr, effectiveCurrency, exchangeRates, itRate);
+                            return (
+                              <div className="text-right">
+                                <div className="font-bold text-sm">
+                                  {itSym}
+                                  {Number(item.price || 0).toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                  })}
+                                </div>
+                                {isItForeign && itConv.isConverted && (
+                                  <div className="text-[10px] text-muted-foreground font-normal">
+                                    ≈ {baseSym} {itConv.baseAmount.toFixed(2)}
+                                  </div>
+                                )}
+                                <span className="text-[10px] text-muted-foreground">unit price</span>
+                              </div>
+                            );
+                          })()
                         )}
 
                         {inCart ? (
@@ -771,13 +836,27 @@ export function InventoryPosPickerModal({
                             {item.name}
                           </h5>
                           {!effectiveHidePrice ? (
-                            <span className="text-[10px] text-muted-foreground">
-                              {currency}
-                              {Number(item.price).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                              })}{" "}
-                              each
-                            </span>
+                            (() => {
+                              const itCurr = item.currency || effectiveCurrency;
+                              const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                              const itSym = getCurrencySymbol(itCurr);
+                              const isItForeign = itCurr.toUpperCase() !== effectiveCurrency.toUpperCase();
+                              const itConv = convertToBaseCurrency(item.price || 0, itCurr, effectiveCurrency, exchangeRates, itRate);
+                              return (
+                                <span className="text-[10px] text-muted-foreground">
+                                  {itSym}
+                                  {Number(item.price).toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                  })}{" "}
+                                  each
+                                  {isItForeign && itConv.isConverted && (
+                                    <span className="ml-1 text-[9px]">
+                                      (≈ {baseSym}{itConv.baseAmount.toFixed(2)})
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })()
                           ) : (
                             <span className="text-[10px] text-muted-foreground">
                               {item.categoryName || "Stock Item"}
@@ -840,12 +919,28 @@ export function InventoryPosPickerModal({
 
                         {/* Line total */}
                         {!effectiveHidePrice ? (
-                          <div className="text-right font-bold text-xs">
-                            {currency}
-                            {Number(lineTotal).toLocaleString(undefined, {
-                              minimumFractionDigits: 2,
-                            })}
-                          </div>
+                          (() => {
+                            const itCurr = item.currency || effectiveCurrency;
+                            const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                            const itSym = getCurrencySymbol(itCurr);
+                            const isItForeign = itCurr.toUpperCase() !== effectiveCurrency.toUpperCase();
+                            const lineConv = convertToBaseCurrency(lineTotal, itCurr, effectiveCurrency, exchangeRates, itRate);
+                            return (
+                              <div className="text-right">
+                                <div className="font-bold text-xs">
+                                  {itSym}
+                                  {Number(lineTotal).toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                  })}
+                                </div>
+                                {isItForeign && lineConv.isConverted && (
+                                  <div className="text-[9px] text-muted-foreground font-normal">
+                                    ≈ {baseSym} {lineConv.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()
                         ) : (
                           <div className="text-right font-semibold text-xs text-muted-foreground">
                             {item.quantity} {item.quantity === 1 ? "unit" : "units"}
@@ -868,13 +963,20 @@ export function InventoryPosPickerModal({
                 {!effectiveHidePrice ? (
                   <div className="flex items-center justify-between text-base font-bold pt-1 border-t">
                     <span>Grand Total:</span>
-                    <span className="text-primary font-black">
-                      {currency}
-                      {Number(totalCartAmount).toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
+                    <div className="text-right">
+                      <span className="text-primary font-black">
+                        {allCartSameCurrency ? getCurrencySymbol(commonCartCurrency) : baseSym}
+                        {Number(allCartSameCurrency ? totalCartAmount : totalCartBaseAmount).toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                      {allCartSameCurrency && isCartForeign && (
+                        <div className="text-[10px] text-muted-foreground font-normal">
+                          ≈ {baseSym} {Number(totalCartBaseAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between text-xs font-semibold pt-1 border-t text-muted-foreground">

@@ -50,6 +50,7 @@ import { db } from "@/lib/firebase";
 import { doc, writeBatch } from "firebase/firestore";
 import { uploadFile } from "@/lib/firebase-storage";
 import { isUserAdmin } from "@/lib/merge-utils";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -67,7 +68,14 @@ export function MergeRequestsDialog({
   onSuccess,
 }: MergeRequestsDialogProps) {
   const { toast } = useToast();
-  const { loggedInUser, currency = "₦" } = useSettings();
+  const { loggedInUser, currency = "₦", exchangeRates } = useSettings();
+
+  const primaryReq = selectedRequests[0];
+  const targetCurrency = primaryReq?.currency || currency || "NGN";
+  const targetExchangeRate = primaryReq?.exchangeRate || (exchangeRates && exchangeRates[targetCurrency]) || 1;
+  const isTargetForeign = targetCurrency !== currency;
+  const targetSym = getCurrencySymbol(targetCurrency);
+  const baseSym = getCurrencySymbol(currency);
 
   // Target request to absorb the others into
   const [targetRequestId, setTargetRequestId] = useState<string>("");
@@ -270,6 +278,8 @@ export function MergeRequestsDialog({
         description: description.trim(),
         items,
         totalCost: calculatedTotal,
+        currency: targetCurrency,
+        exchangeRate: targetExchangeRate,
         status,
         paymentStatus,
         requestDocuments: finalDocuments,
@@ -317,7 +327,7 @@ export function MergeRequestsDialog({
 
       toast({
         title: "Requests Successfully Merged!",
-        description: `Consolidated ${selectedRequests.length} requests into #${targetPoNumber} (${currency} ${calculatedTotal.toLocaleString()}) with ${finalDocuments.length} document(s).`,
+        description: `Consolidated ${selectedRequests.length} requests into #${targetPoNumber} (${targetSym} ${calculatedTotal.toLocaleString()}) with ${finalDocuments.length} document(s).`,
       });
 
       onSuccess?.(updatedRequest);
@@ -369,35 +379,54 @@ export function MergeRequestsDialog({
               <Label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
                 <span>Requests Being Merged ({selectedRequests.length})</span>
                 <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                  Combined Total: {currency} {calculatedTotal.toLocaleString()}
+                  Combined Total: {targetSym} {calculatedTotal.toLocaleString()}
+                  {isTargetForeign && (
+                    <span className="text-xs text-muted-foreground font-normal ml-1">
+                      (≈ {baseSym} {convertToBaseCurrency(calculatedTotal, targetCurrency, currency, exchangeRates, targetExchangeRate).baseAmount.toLocaleString()})
+                    </span>
+                  )}
                 </span>
               </Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                {selectedRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="p-2 bg-card rounded border text-xs space-y-1 relative"
-                  >
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-foreground">#{req.purchaseOrderNumber || req.id.substring(0, 8)}</span>
-                      <span className="text-rose-600 font-bold">
-                        {currency} {(req.totalCost || 0).toLocaleString()}
-                      </span>
+                {selectedRequests.map((req) => {
+                  const reqCurr = req.currency || currency || "NGN";
+                  const reqRate = req.exchangeRate || (exchangeRates && exchangeRates[reqCurr]) || 1;
+                  const isFor = reqCurr !== currency;
+                  const sym = getCurrencySymbol(reqCurr);
+                  const conv = convertToBaseCurrency(req.totalCost || 0, reqCurr, currency, exchangeRates, reqRate);
+                  return (
+                    <div
+                      key={req.id}
+                      className="p-2 bg-card rounded border text-xs space-y-1 relative"
+                    >
+                      <div className="flex justify-between font-semibold items-baseline gap-2">
+                        <span className="text-foreground">#{req.purchaseOrderNumber || req.id.substring(0, 8)}</span>
+                        <div className="text-right">
+                          <span className="text-rose-600 font-bold">
+                            {sym} {(req.totalCost || 0).toLocaleString()}
+                          </span>
+                          {isFor && (
+                            <div className="text-[9px] text-muted-foreground font-normal">
+                              ≈ {baseSym} {conv.baseAmount.toLocaleString()}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {req.vendorName || "Various Vendor"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate">
+                        {req.description?.replace(/\[(PENDING VERBAL APPROVAL|FAST REQUEST FULFILLED|VERBAL DISBURSAL)\]/g, "").trim() || "Items"}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground flex items-center justify-between pt-1 border-t">
+                        <span>{req.date ? format(new Date(req.date), "dd MMM yyyy") : ""}</span>
+                        <Badge variant="secondary" className="text-[9px] py-0 h-4">
+                          {req.items?.length || 1} item(s)
+                        </Badge>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-muted-foreground truncate">
-                      {req.vendorName || "Various Vendor"}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground truncate">
-                      {req.description?.replace(/\[(PENDING VERBAL APPROVAL|FAST REQUEST FULFILLED|VERBAL DISBURSAL)\]/g, "").trim() || "Items"}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground flex items-center justify-between pt-1 border-t">
-                      <span>{req.date ? format(new Date(req.date), "dd MMM yyyy") : ""}</span>
-                      <Badge variant="secondary" className="text-[9px] py-0 h-4">
-                        {req.items?.length || 1} item(s)
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -472,8 +501,8 @@ export function MergeRequestsDialog({
                     <TableRow className="text-xs">
                       <TableHead className="min-w-[220px]">Item Description</TableHead>
                       <TableHead className="w-24 text-right">Qty</TableHead>
-                      <TableHead className="w-32 text-right">Unit Price ({currency})</TableHead>
-                      <TableHead className="w-32 text-right">Subtotal ({currency})</TableHead>
+                      <TableHead className="w-32 text-right">Unit Price ({targetSym})</TableHead>
+                      <TableHead className="w-32 text-right">Subtotal ({targetSym})</TableHead>
                       <TableHead className="w-12 text-center"></TableHead>
                     </TableRow>
                   </TableHeader>
@@ -509,7 +538,7 @@ export function MergeRequestsDialog({
                             />
                           </TableCell>
                           <TableCell className="p-2 text-right font-semibold text-xs whitespace-nowrap">
-                            {currency} {subtotal.toLocaleString()}
+                            {targetSym} {subtotal.toLocaleString()}
                           </TableCell>
                           <TableCell className="p-2 text-center">
                             <Button
@@ -649,7 +678,7 @@ export function MergeRequestsDialog({
               className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
             >
               <GitMerge className="h-4 w-4" />
-              {isSubmitting ? "Merging..." : `Confirm Merge (${currency} ${calculatedTotal.toLocaleString()})`}
+              {isSubmitting ? "Merging..." : `Confirm Merge (${targetSym} ${calculatedTotal.toLocaleString()})`}
             </Button>
           </div>
         </DialogFooter>

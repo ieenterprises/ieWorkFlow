@@ -140,6 +140,7 @@ export default function GeneralJournalLedgerPage() {
     users, 
     loggedInUser, 
     currency, 
+    exchangeRates,
     jobOrders, 
     paymentTypes, 
     suppliers, 
@@ -719,7 +720,7 @@ export default function GeneralJournalLedgerPage() {
     });
   }, [generalJournalLedgerEntries, jobOrders, users]);
   
-  const columns = useMemo(() => getColumns({ currency, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry, handleMoveToRequisitions }), [currency, loggedInUser]);
+  const columns = useMemo(() => getColumns({ currency, exchangeRates, loggedInUser, handleOpenEntryDialog, handleOpenPrintDialog, handleDeleteEntry, handlePreviewEntry, handleMoveToRequisitions }), [currency, exchangeRates, loggedInUser]);
 
   const showDirectAmountInput = editingEntry?.manualEntryCategory && directAmountCategories.includes(editingEntry.manualEntryCategory);
   const showStandardRequisition = editingEntry?.manualEntryCategory === 'none';

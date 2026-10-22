@@ -30,6 +30,8 @@ import {
 import type { Request } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
+import { useSettings } from "@/hooks/use-settings";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 interface RequestHoverInsightProps {
   request: Request;
@@ -48,6 +50,14 @@ export function RequestHoverInsight({
   className,
   currency = "₦",
 }: RequestHoverInsightProps) {
+  const { currency: settingsCurrency, exchangeRates } = useSettings();
+  const baseCurrency = settingsCurrency || currency || "₦";
+  const reqCurr = request.currency || baseCurrency;
+  const isForeign = reqCurr !== baseCurrency;
+  const reqSym = getCurrencySymbol(reqCurr);
+  const baseSym = getCurrencySymbol(baseCurrency);
+  const conv = convertToBaseCurrency(request.totalCost || 0, reqCurr, baseCurrency, exchangeRates, request.exchangeRate);
+
   const analysis = useMemo(() => {
     // 1. Determine Association Type
     const isNonCurrentAsset =
@@ -533,7 +543,7 @@ export function RequestHoverInsight({
 
       if (isJobLinked) {
         alerts.push({
-          text: `Cost Impact: This expense of ${currency}${(request.totalCost || 0).toLocaleString()} is absorbed into Job Order #${jobOrderNum}.`,
+          text: `Cost Impact: This expense of ${reqSym}${(request.totalCost || 0).toLocaleString()}${isForeign ? ` (≈ ${baseSym}${conv.baseAmount.toLocaleString()})` : ""} is absorbed into Job Order #${jobOrderNum}.`,
           level: "info",
         });
       }
@@ -563,7 +573,7 @@ export function RequestHoverInsight({
       alerts,
       isFullyFulfilled: steps.filter(s => !s.optional).every(s => s.done),
     };
-  }, [request, currency]);
+  }, [request, baseCurrency, exchangeRates, reqSym, isForeign, baseSym, conv]);
 
   return (
     <HoverCard openDelay={250} closeDelay={150}>
@@ -613,9 +623,16 @@ export function RequestHoverInsight({
 
           <div className="flex items-center justify-between text-xs pt-1 border-t border-border/40">
             <span className="text-muted-foreground">{analysis.typeTitle}</span>
-            <span className="font-mono font-bold text-foreground">
-              {currency}{(request.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
+            <div className="text-right">
+              <span className="font-mono font-bold text-foreground">
+                {reqSym}{(request.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+              {isForeign && (
+                <div className="text-[10px] text-muted-foreground font-mono">
+                  ≈ {baseSym}{conv.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

@@ -56,6 +56,7 @@ import { db } from "@/lib/firebase";
 import { collection, doc, writeBatch, setDoc, addDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
+import { getCurrencySymbol } from "@/lib/currency";
 
 // --- Helper: Download Blank Template ---
 export function downloadInventoryTemplate() {
@@ -172,6 +173,7 @@ export function InventoryImportModal({
   currency = "₦",
   onSuccess,
 }: InventoryImportModalProps) {
+  const sym = getCurrencySymbol(currency);
   const { loggedInUser } = useSettings();
   const { toast } = useToast();
 
@@ -978,18 +980,18 @@ export function InventoryImportModal({
                               {isUpdate && oldPrice !== newPrice ? (
                                 <div className="inline-flex items-center gap-1">
                                   <span className="text-muted-foreground line-through">
-                                    {currency}
+                                    {sym}
                                     {Number(oldPrice || 0).toLocaleString()}
                                   </span>
                                   <ArrowRight className="w-3 h-3 text-muted-foreground inline" />
                                   <span className="font-bold text-foreground">
-                                    {currency}
+                                    {sym}
                                     {Number(newPrice).toLocaleString()}
                                   </span>
                                 </div>
                               ) : (
                                 <span>
-                                  {currency}
+                                  {sym}
                                   {Number(newPrice).toLocaleString()}
                                 </span>
                               )}

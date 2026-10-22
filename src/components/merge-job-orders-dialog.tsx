@@ -55,6 +55,7 @@ import { doc, writeBatch } from "firebase/firestore";
 import { uploadFile } from "@/lib/firebase-storage";
 import { Switch } from "@/components/ui/switch";
 import { isUserAdmin } from "@/lib/merge-utils";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -72,7 +73,7 @@ export function MergeJobOrdersDialog({
   onSuccess,
 }: MergeJobOrdersDialogProps) {
   const { toast } = useToast();
-  const { loggedInUser, currency = "₦", setJobOrders } = useSettings();
+  const { loggedInUser, currency = "NGN", exchangeRates, setJobOrders } = useSettings();
 
   // Target job to absorb the others into
   const [targetJobId, setTargetJobId] = useState<string>("");
@@ -250,6 +251,20 @@ export function MergeJobOrdersDialog({
   );
   const hasUncompleted = uncompletedJobs.length > 0;
 
+  const primaryJob = useMemo(
+    () => selectedJobOrders.find((j) => j.id === targetJobId) || selectedJobOrders[0],
+    [selectedJobOrders, targetJobId]
+  );
+  const targetCurrency = primaryJob?.currency || currency || "NGN";
+  const targetExchangeRate = primaryJob?.exchangeRate || (exchangeRates && targetCurrency ? exchangeRates[targetCurrency] : 1) || 1;
+  const targetSym = getCurrencySymbol(targetCurrency);
+  const baseSym = getCurrencySymbol(currency);
+  const isTargetForeign = targetCurrency.toUpperCase() !== currency.toUpperCase();
+  const targetConv = useMemo(
+    () => convertToBaseCurrency(calculatedTotal, targetCurrency, currency, exchangeRates, targetExchangeRate),
+    [calculatedTotal, targetCurrency, currency, exchangeRates, targetExchangeRate]
+  );
+
   const handleUpdateItem = (index: number, field: keyof JobOrderItem, value: any) => {
     setItems((prev) => {
       const next = [...prev];
@@ -401,6 +416,8 @@ export function MergeJobOrdersDialog({
         generalRemark: generalRemark.trim(),
         items: cleanItems,
         finalCost: calculatedTotal,
+        currency: targetCurrency,
+        exchangeRate: targetExchangeRate,
         paymentStatus,
         payments,
         requestDocuments: finalDocuments,
@@ -454,7 +471,7 @@ export function MergeJobOrdersDialog({
 
       toast({
         title: "Job Orders Successfully Merged!",
-        description: `Consolidated ${selectedJobOrders.length} job orders into #${targetJobOrderNumber} (${currency} ${calculatedTotal.toLocaleString()}) with ${cleanItems.length} items. You can now generate an all-in-one Invoice, Waybill, or Quote!`,
+        description: `Consolidated ${selectedJobOrders.length} job orders into #${targetJobOrderNumber} (${targetSym} ${calculatedTotal.toLocaleString()}) with ${cleanItems.length} items. You can now generate an all-in-one Invoice, Waybill, or Quote!`,
       });
 
       onSuccess?.(updatedJobOrder);
@@ -515,21 +532,37 @@ export function MergeJobOrdersDialog({
               <Label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
                 <span>Job Orders Being Merged ({selectedJobOrders.length})</span>
                 <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                  Combined Total: {currency} {calculatedTotal.toLocaleString()}
+                  Combined Total: {targetSym} {calculatedTotal.toLocaleString()}
+                  {isTargetForeign && targetConv.isConverted && (
+                    <span className="text-[11px] font-normal text-muted-foreground ml-1">
+                      (≈ {baseSym} {targetConv.baseAmount.toLocaleString()})
+                    </span>
+                  )}
                 </span>
               </Label>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                {selectedJobOrders.map((job) => (
-                  <div
-                    key={job.id}
-                    className="p-2.5 bg-card rounded border text-xs space-y-1 relative shadow-sm"
-                  >
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-foreground font-mono">#{job.jobOrderNumber || job.id.substring(0, 8)}</span>
-                      <span className="text-emerald-600 font-bold">
-                        {currency} {(job.finalCost || 0).toLocaleString()}
-                      </span>
-                    </div>
+                {selectedJobOrders.map((job) => {
+                  const jCurr = job.currency || currency || "NGN";
+                  const jRate = job.exchangeRate || (exchangeRates && jCurr ? exchangeRates[jCurr] : 1) || 1;
+                  const jSym = getCurrencySymbol(jCurr);
+                  const isJForeign = jCurr.toUpperCase() !== currency.toUpperCase();
+                  const jConv = convertToBaseCurrency(job.finalCost || 0, jCurr, currency, exchangeRates, jRate);
+                  return (
+                    <div
+                      key={job.id}
+                      className="p-2.5 bg-card rounded border text-xs space-y-1 relative shadow-sm"
+                    >
+                      <div className="flex justify-between font-semibold">
+                        <span className="text-foreground font-mono">#{job.jobOrderNumber || job.id.substring(0, 8)}</span>
+                        <span className="text-emerald-600 font-bold text-right">
+                          <span>{jSym} {(job.finalCost || 0).toLocaleString()}</span>
+                          {isJForeign && jConv.isConverted && (
+                            <span className="text-[10px] font-normal text-muted-foreground block">
+                              ≈ {baseSym} {jConv.baseAmount.toLocaleString()}
+                            </span>
+                          )}
+                        </span>
+                      </div>
                     <div className="text-[11px] font-medium text-foreground truncate">
                       {job.customerName || "Customer"}
                     </div>
@@ -548,7 +581,8 @@ export function MergeJobOrdersDialog({
                       </div>
                     </div>
                   </div>
-                ))}
+                );
+              })}
               </div>
             </div>
 
@@ -683,8 +717,8 @@ export function MergeJobOrdersDialog({
                       <TableHead className="w-[50px]">#</TableHead>
                       <TableHead className="min-w-[240px]">Description</TableHead>
                       <TableHead className="w-[80px]">Qty</TableHead>
-                      <TableHead className="w-[120px]">Unit Price ({currency})</TableHead>
-                      <TableHead className="w-[120px] text-right">Subtotal</TableHead>
+                      <TableHead className="w-[120px]">Unit Price ({targetSym})</TableHead>
+                      <TableHead className="w-[120px] text-right">Subtotal ({targetSym})</TableHead>
                       <TableHead className="min-w-[150px]">Remark / Stage</TableHead>
                       <TableHead className="w-[50px]"></TableHead>
                     </TableRow>
@@ -720,7 +754,7 @@ export function MergeJobOrdersDialog({
                           />
                         </TableCell>
                         <TableCell className="text-right font-mono font-medium">
-                          {currency} {((Number(item.quantity) || 1) * (Number(item.price) || 0)).toLocaleString()}
+                          {targetSym} {((Number(item.quantity) || 1) * (Number(item.price) || 0)).toLocaleString()}
                         </TableCell>
                         <TableCell>
                           <Input
@@ -771,8 +805,13 @@ export function MergeJobOrdersDialog({
                 <div className="text-right">
                   <span className="text-xs text-muted-foreground mr-2">Grand Total:</span>
                   <span className="text-base font-bold text-foreground">
-                    {currency} {calculatedTotal.toLocaleString()}
+                    {targetSym} {calculatedTotal.toLocaleString()}
                   </span>
+                  {isTargetForeign && targetConv.isConverted && (
+                    <div className="text-[11px] text-muted-foreground">
+                      ≈ {baseSym} {targetConv.baseAmount.toLocaleString()}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -789,11 +828,11 @@ export function MergeJobOrdersDialog({
                 <div className="flex items-center gap-3">
                   <div className="text-xs">
                     <span className="text-muted-foreground">Paid: </span>
-                    <span className="font-bold text-emerald-600">{currency} {totalPaid.toLocaleString()}</span>
+                    <span className="font-bold text-emerald-600">{targetSym} {totalPaid.toLocaleString()}</span>
                   </div>
                   <div className="text-xs">
                     <span className="text-muted-foreground">Balance: </span>
-                    <span className="font-bold text-rose-600">{currency} {Math.max(0, calculatedTotal - totalPaid).toLocaleString()}</span>
+                    <span className="font-bold text-rose-600">{targetSym} {Math.max(0, calculatedTotal - totalPaid).toLocaleString()}</span>
                   </div>
                   <Select value={paymentStatus} onValueChange={(val: PaymentStatus) => {
                     setPaymentStatus(val);
@@ -820,7 +859,7 @@ export function MergeJobOrdersDialog({
                   {payments.map((p, idx) => (
                     <div key={p.id || idx} className="flex justify-between items-center text-xs p-1.5 bg-muted/20 rounded border">
                       <span className="text-muted-foreground">{p.date ? format(new Date(p.date), "dd MMM yyyy") : "Date N/A"} • {p.method}</span>
-                      <span className="font-mono font-semibold text-emerald-600">{currency} {(Number(p.amount) || 0).toLocaleString()}</span>
+                      <span className="font-mono font-semibold text-emerald-600">{targetSym} {(Number(p.amount) || 0).toLocaleString()}</span>
                     </div>
                   ))}
                 </div>
@@ -937,7 +976,7 @@ export function MergeJobOrdersDialog({
               ) : (
                 <>
                   <GitMerge className="h-4 w-4" />
-                  Merge & Create All-in-One Job Order
+                  Merge & Create All-in-One Job Order ({targetSym} {calculatedTotal.toLocaleString()})
                 </>
               )}
             </Button>

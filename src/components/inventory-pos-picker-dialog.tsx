@@ -33,6 +33,7 @@ import {
 import { useSettings } from "@/hooks/use-settings";
 import { InventoryItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
 
 export interface PosPickedItem {
   id: string; // unique item id in cart
@@ -43,6 +44,8 @@ export interface PosPickedItem {
   categoryName?: string;
   availableStock: number;
   imageUrl?: string | null;
+  currency?: string;
+  exchangeRate?: number;
 }
 
 interface InventoryPosPickerDialogProps {
@@ -69,7 +72,8 @@ export function InventoryPosPickerDialog({
   mode = "requisition",
   initialSelectedItems = [],
 }: InventoryPosPickerDialogProps) {
-  const { inventory, inventoryCategories, currency } = useSettings();
+  const { inventory, inventoryCategories, currency, exchangeRates } = useSettings();
+  const baseSym = getCurrencySymbol(currency);
 
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [searchQuery, setSearchQuery] = useState("");
@@ -90,6 +94,8 @@ export function InventoryPosPickerDialog({
             const matched = inventory.find((inv) => inv.id === init.inventoryItemId);
             if (matched) {
               const cat = inventoryCategories.find((c) => c.id === matched.inventoryCategoryId);
+              const mCurr = matched.currency || currency;
+              const mRate = matched.exchangeRate || (exchangeRates && mCurr ? exchangeRates[mCurr] : 1) || 1;
               initialCart[matched.id] = {
                 id: `picked-${matched.id}`,
                 inventoryItemId: matched.id,
@@ -99,6 +105,8 @@ export function InventoryPosPickerDialog({
                 categoryName: cat?.name || "General",
                 availableStock: matched.quantity,
                 imageUrl: matched.imageUrl,
+                currency: mCurr,
+                exchangeRate: mRate,
               };
             }
           }
@@ -155,6 +163,8 @@ export function InventoryPosPickerDialog({
           },
         };
       }
+      const itCurr = item.currency || currency;
+      const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
       return {
         ...prev,
         [item.id]: {
@@ -166,6 +176,8 @@ export function InventoryPosPickerDialog({
           categoryName: cat?.name || "General",
           availableStock: item.quantity,
           imageUrl: item.imageUrl,
+          currency: itCurr,
+          exchangeRate: itRate,
         },
       };
     });
@@ -224,6 +236,24 @@ export function InventoryPosPickerDialog({
   const totalUniqueItems = cartItemsList.length;
   const totalQuantity = cartItemsList.reduce((acc, curr) => acc + curr.quantity, 0);
   const totalAmount = cartItemsList.reduce((acc, curr) => acc + curr.price * curr.quantity, 0);
+
+  const totalBaseAmount = useMemo(() => {
+    return cartItemsList.reduce((acc, curr) => {
+      const itCurr = curr.currency || currency;
+      const itRate = curr.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+      const conv = convertToBaseCurrency(curr.price * curr.quantity, itCurr, currency, exchangeRates, itRate);
+      return acc + conv.baseAmount;
+    }, 0);
+  }, [cartItemsList, currency, exchangeRates]);
+
+  const allSameCurrency = useMemo(() => {
+    if (cartItemsList.length === 0) return true;
+    const firstCurr = cartItemsList[0].currency || currency;
+    return cartItemsList.every((it) => (it.currency || currency) === firstCurr);
+  }, [cartItemsList, currency]);
+
+  const commonCartCurrency = cartItemsList[0]?.currency || currency;
+  const isCartForeign = commonCartCurrency.toUpperCase() !== currency.toUpperCase();
 
   const handleConfirmSelection = () => {
     onConfirm(cartItemsList);
@@ -479,13 +509,29 @@ export function InventoryPosPickerDialog({
                               <h4 className="text-sm font-semibold text-foreground leading-snug line-clamp-2">
                                 {item.name}
                               </h4>
-                              <p className="text-sm font-bold text-primary mt-1">
-                                {currency}
-                                {item.price.toLocaleString(undefined, {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </p>
+                              {(() => {
+                                const itCurr = item.currency || currency;
+                                const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                                const itSym = getCurrencySymbol(itCurr);
+                                const isItForeign = itCurr.toUpperCase() !== currency.toUpperCase();
+                                const itConv = convertToBaseCurrency(item.price, itCurr, currency, exchangeRates, itRate);
+                                return (
+                                  <div className="mt-1">
+                                    <p className="text-sm font-bold text-primary">
+                                      {itSym}
+                                      {item.price.toLocaleString(undefined, {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      })}
+                                    </p>
+                                    {isItForeign && itConv.isConverted && (
+                                      <p className="text-[10px] text-muted-foreground font-normal">
+                                        ≈ {baseSym} {itConv.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -573,10 +619,26 @@ export function InventoryPosPickerDialog({
                               </span>
                             </div>
                             <div className="flex items-center gap-3 text-xs mt-0.5">
-                              <span className="font-semibold text-primary">
-                                {currency}
-                                {item.price.toFixed(2)}
-                              </span>
+                              {(() => {
+                                const itCurr = item.currency || currency;
+                                const itRate = item.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                                const itSym = getCurrencySymbol(itCurr);
+                                const isItForeign = itCurr.toUpperCase() !== currency.toUpperCase();
+                                const itConv = convertToBaseCurrency(item.price, itCurr, currency, exchangeRates, itRate);
+                                return (
+                                  <div className="flex flex-col">
+                                    <span className="font-semibold text-primary">
+                                      {itSym}
+                                      {item.price.toFixed(2)}
+                                    </span>
+                                    {isItForeign && itConv.isConverted && (
+                                      <span className="text-[10px] text-muted-foreground font-normal">
+                                        ≈ {baseSym} {itConv.baseAmount.toFixed(2)}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                               <span className="text-muted-foreground">•</span>
                               <span
                                 className={cn(
@@ -700,14 +762,28 @@ export function InventoryPosPickerDialog({
                             <h5 className="text-xs font-bold text-foreground leading-snug line-clamp-2">
                               {picked.name}
                             </h5>
-                            <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
-                              <span>
-                                {currency}
-                                {picked.price.toFixed(2)} / unit
-                              </span>
-                              <span>•</span>
-                              <span>Stock: {picked.availableStock}</span>
-                            </div>
+                            {(() => {
+                              const itCurr = picked.currency || currency;
+                              const itRate = picked.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                              const itSym = getCurrencySymbol(itCurr);
+                              const isItForeign = itCurr.toUpperCase() !== currency.toUpperCase();
+                              const itConv = convertToBaseCurrency(picked.price, itCurr, currency, exchangeRates, itRate);
+                              return (
+                                <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+                                  <span>
+                                    {itSym}
+                                    {picked.price.toFixed(2)} / unit
+                                    {isItForeign && itConv.isConverted && (
+                                      <span className="ml-1 text-[10px]">
+                                        (≈ {baseSym}{itConv.baseAmount.toFixed(2)})
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span>•</span>
+                                  <span>Stock: {picked.availableStock}</span>
+                                </div>
+                              );
+                            })()}
                           </div>
                           <button
                             type="button"
@@ -762,13 +838,29 @@ export function InventoryPosPickerDialog({
                           </div>
 
                           <div className="text-right">
-                            <span className="text-xs font-bold text-foreground">
-                              {currency}
-                              {lineTotal.toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
+                            {(() => {
+                              const itCurr = picked.currency || currency;
+                              const itRate = picked.exchangeRate || (exchangeRates && itCurr ? exchangeRates[itCurr] : 1) || 1;
+                              const itSym = getCurrencySymbol(itCurr);
+                              const isItForeign = itCurr.toUpperCase() !== currency.toUpperCase();
+                              const lineConv = convertToBaseCurrency(lineTotal, itCurr, currency, exchangeRates, itRate);
+                              return (
+                                <div>
+                                  <span className="text-xs font-bold text-foreground">
+                                    {itSym}
+                                    {lineTotal.toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                  {isItForeign && lineConv.isConverted && (
+                                    <div className="text-[10px] text-muted-foreground">
+                                      ≈ {baseSym} {lineConv.baseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
                       </div>
@@ -792,13 +884,20 @@ export function InventoryPosPickerDialog({
                 <Separator className="my-1" />
                 <div className="flex justify-between text-sm font-bold text-foreground">
                   <span>Grand Total</span>
-                  <span className="text-primary text-base">
-                    {currency}
-                    {totalAmount.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
+                  <div className="text-right">
+                    <span className="text-primary text-base font-bold">
+                      {allSameCurrency ? getCurrencySymbol(commonCartCurrency) : baseSym}
+                      {(allSameCurrency ? totalAmount : totalBaseAmount).toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                    {allSameCurrency && isCartForeign && (
+                      <div className="text-[10px] text-muted-foreground font-normal">
+                        ≈ {baseSym} {totalBaseAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { InventoryItem, RequestItem, Request } from "@/lib/types";
 import { generatePurchaseOrderNumber } from "@/lib/numbering";
+import { getCurrencySymbol } from "@/lib/currency";
 import { db } from "@/lib/firebase";
 import { collection, doc, runTransaction } from "firebase/firestore";
 import {
@@ -401,7 +402,7 @@ export function StockInAndIssueDialog({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Unit Cost / Price ({currency})</Label>
+                  <Label className="text-xs">Unit Cost / Price ({getCurrencySymbol(currency)})</Label>
                   <Input
                     type="number"
                     min={0}
