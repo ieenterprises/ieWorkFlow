@@ -74,6 +74,27 @@ const SidebarProvider = React.forwardRef<
     // We use openProp and setOpenProp for control from outside the component.
     const [_open, _setOpen] = React.useState(defaultOpen)
     const open = openProp ?? _open
+
+    // Restore saved sidebar expanded/collapsed state across all page visits and refreshes
+    React.useEffect(() => {
+      try {
+        const saved = localStorage.getItem(SIDEBAR_COOKIE_NAME)
+        if (saved !== null) {
+          _setOpen(saved === "true")
+          return
+        }
+        const cookieValue = document.cookie
+          .split("; ")
+          .find((row) => row.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
+          ?.split("=")[1]
+        if (cookieValue !== undefined) {
+          _setOpen(cookieValue === "true")
+        }
+      } catch (e) {
+        // ignore
+      }
+    }, [])
+
     const setOpen = React.useCallback(
       (value: boolean | ((value: boolean) => boolean)) => {
         const openState = typeof value === "function" ? value(open) : value
@@ -83,7 +104,10 @@ const SidebarProvider = React.forwardRef<
           _setOpen(openState)
         }
 
-        // This sets the cookie to keep the sidebar state.
+        // Persist the sidebar state across page navigation and reloads
+        try {
+          localStorage.setItem(SIDEBAR_COOKIE_NAME, String(openState))
+        } catch (e) {}
         document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
       },
       [setOpenProp, open]

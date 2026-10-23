@@ -38,7 +38,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
     }
   }, [loggedInUser, loadingUser, router, isClient, isSuperAdminPage, pathname]);
 
-  if (pathname === '/pdf-viewer' || pathname.startsWith('/super-admin')) {
+  if (pathname.startsWith('/super-admin')) {
     return <>{children}</>;
   }
 
