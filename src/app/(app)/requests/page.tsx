@@ -1647,303 +1647,45 @@ export default function RequestsPage() {
     setDossierProgress({
       current: 0,
       total: activeDossierRequests.length,
-      stepText: "Initializing audit dossier...",
-      percent: 2,
+      stepText: "Rendering Requests Summary Report...",
+      percent: 25,
     });
 
-    const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
-      const tempPdf = await renderElementToSmartJsPdf(element, { margin: 10, scale: 2 });
-      return tempPdf.output('arraybuffer');
-    };
-
-    const embedImageIntoPdfDoc = async (doc: PDFDocument, buffer: ArrayBuffer) => {
-      let embeddedImg: any = null;
-      try {
-        embeddedImg = await doc.embedJpg(buffer);
-      } catch {
-        try {
-          embeddedImg = await doc.embedPng(buffer);
-        } catch {
-          try {
-            const blob = new Blob([buffer]);
-            if (typeof createImageBitmap === "function") {
-              const imgBitmap = await createImageBitmap(blob);
-              const canvas = document.createElement("canvas");
-              canvas.width = imgBitmap.width;
-              canvas.height = imgBitmap.height;
-              const ctx = canvas.getContext("2d");
-              ctx?.drawImage(imgBitmap, 0, 0);
-              const dataUrl = canvas.toDataURL("image/png");
-              const b64 = dataUrl.split(",")[1];
-              const binaryStr = atob(b64);
-              const bytes = new Uint8Array(binaryStr.length);
-              for (let i = 0; i < binaryStr.length; i++) {
-                bytes[i] = binaryStr.charCodeAt(i);
-              }
-              embeddedImg = await doc.embedPng(bytes);
-            } else {
-              const imgUrl = URL.createObjectURL(blob);
-              const img = new window.Image();
-              await new Promise((resolve, reject) => {
-                img.onload = resolve;
-                img.onerror = reject;
-                img.src = imgUrl;
-              });
-              const canvas = document.createElement("canvas");
-              canvas.width = img.naturalWidth || img.width;
-              canvas.height = img.naturalHeight || img.height;
-              const ctx = canvas.getContext("2d");
-              ctx?.drawImage(img, 0, 0);
-              URL.revokeObjectURL(imgUrl);
-              const dataUrl = canvas.toDataURL("image/png");
-              const b64 = dataUrl.split(",")[1];
-              const binaryStr = atob(b64);
-              const bytes = new Uint8Array(binaryStr.length);
-              for (let i = 0; i < binaryStr.length; i++) {
-                bytes[i] = binaryStr.charCodeAt(i);
-              }
-              embeddedImg = await doc.embedPng(bytes);
-            }
-          } catch (e) {
-            console.warn("Could not decode image fallback:", e);
-          }
-        }
-      }
-
-      if (embeddedImg) {
-        const a4Width = 595.28;
-        const a4Height = 841.89;
-        const margin = 28.35; // 10mm
-        const usableW = a4Width - (margin * 2);
-        const usableH = a4Height - (margin * 2);
-        const dims = embeddedImg.scaleToFit(usableW, usableH);
-
-        const page = doc.addPage([a4Width, a4Height]);
-        const x = margin + (usableW - dims.width) / 2;
-        const y = margin + (usableH - dims.height) / 2;
-        page.drawImage(embeddedImg, {
-          x,
-          y,
-          width: dims.width,
-          height: dims.height,
-        });
-      }
-    };
-
-    const urlCache = new Map<string, string>();
-    const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
-      if (!pathOrUrl) return "";
-      if (
-        pathOrUrl.startsWith("http://") ||
-        pathOrUrl.startsWith("https://") ||
-        pathOrUrl.startsWith("data:") ||
-        pathOrUrl.startsWith("blob:")
-      ) {
-        return pathOrUrl;
-      }
-      if (urlCache.has(pathOrUrl)) {
-        return urlCache.get(pathOrUrl)!;
-      }
-      try {
-        const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
-        urlCache.set(pathOrUrl, resolved);
-        return resolved;
-      } catch {
-        urlCache.set(pathOrUrl, pathOrUrl);
-        return pathOrUrl;
-      }
-    };
+    await new Promise(r => setTimeout(r, 150));
 
     try {
-      const masterPdf = await PDFDocument.create();
-
-      // 1. Render & Append Executive Summary Table (Page 1+)
-      setDossierProgress({
-        current: 0,
-        total: activeDossierRequests.length,
-        stepText: "Rendering Master Executive Summary Table...",
-        percent: 5,
-      });
-      await new Promise(r => setTimeout(r, 120));
-
-      if (dossierSummaryRef.current) {
-        try {
-          const summaryBuffer = await sliceHtmlToJsPdfBuffer(dossierSummaryRef.current);
-          const summaryPdf = await PDFDocument.load(summaryBuffer);
-          const summaryPages = await masterPdf.copyPages(summaryPdf, summaryPdf.getPageIndices());
-          summaryPages.forEach(p => masterPdf.addPage(p));
-        } catch (e) {
-          console.warn("Could not capture executive summary table:", e);
-        }
+      if (!dossierSummaryRef.current) {
+        throw new Error("Summary report template not found.");
       }
 
-      // 2. Loop sequentially through each request
-      for (let i = 0; i < activeDossierRequests.length; i++) {
-        if (cancelDossierRef.current) {
-          toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
-          return;
-        }
-
-        const req = activeDossierRequests[i];
-        const reqPoOrId = req.purchaseOrderNumber || req.id.slice(0, 7).toUpperCase();
-        const basePercent = 5 + Math.round(((i) / activeDossierRequests.length) * 90);
-
-        // 2a. Render Printable Voucher
-        setDossierProgress({
-          current: i + 1,
-          total: activeDossierRequests.length,
-          stepText: `Request ${i + 1} of ${activeDossierRequests.length} (#${reqPoOrId}): Rendering printable voucher...`,
-          percent: basePercent,
-        });
-
-        setDossierActiveRequest(req);
-        // Give React time to render the offscreen voucher
-        await new Promise(r => setTimeout(r, 90));
-
-        if (dossierPrintRef.current) {
-          try {
-            const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
-            const voucherPdf = await PDFDocument.load(voucherBuffer);
-            const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
-            voucherPages.forEach(p => masterPdf.addPage(p));
-          } catch (err) {
-            console.warn(`Failed to render voucher for request ${reqPoOrId}:`, err);
-          }
-        }
-
-        if (cancelDossierRef.current) {
-          toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
-          return;
-        }
-
-        // 2b. Attached Invoice / Supporting Receipt Documents
-        const rawDocs = [...(req.requestDocuments || [])];
-        if (req.invoicePath && !rawDocs.some(d => (typeof d === 'string' ? d : d.path) === req.invoicePath)) {
-          rawDocs.push({ path: req.invoicePath, name: 'Invoice' } as DocumentReference);
-        }
-
-        if (rawDocs.length > 0) {
-          setDossierProgress({
-            current: i + 1,
-            total: activeDossierRequests.length,
-            stepText: `Request ${i + 1} of ${activeDossierRequests.length} (#${reqPoOrId}): Fetching attached invoice/receipt...`,
-            percent: Math.min(95, basePercent + Math.round(90 / activeDossierRequests.length / 2)),
-          });
-
-          for (const docItem of rawDocs) {
-            if (cancelDossierRef.current) break;
-            const docPath = typeof docItem === 'string' ? docItem : docItem.path;
-            const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
-            const targetUrl = docUrl || await resolveUrl(docPath);
-            if (!targetUrl) continue;
-
-            try {
-              let buffer: ArrayBuffer | null = null;
-
-              // 1. Try direct fetch
-              try {
-                const directRes = await fetch(targetUrl);
-                if (directRes.ok) {
-                  buffer = await directRes.arrayBuffer();
-                }
-              } catch (directErr) {
-                console.warn("Direct attachment fetch failed (likely browser CORS), trying server proxy...", directErr);
-              }
-
-              // 2. Fallback to /api/download-proxy to bypass browser CORS
-              if (!buffer) {
-                try {
-                  const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
-                  const proxyRes = await fetch(proxyUrl);
-                  if (proxyRes.ok) {
-                    buffer = await proxyRes.arrayBuffer();
-                  }
-                } catch (proxyErr) {
-                  console.warn("Proxy fetch failed:", proxyErr);
-                }
-              }
-
-              // 3. If targetUrl failed and docPath exists, re-resolve fresh URL and fetch via proxy
-              if (!buffer && docPath) {
-                try {
-                  const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
-                  if (freshUrl && freshUrl !== targetUrl) {
-                    const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
-                    const freshRes = await fetch(freshProxyUrl);
-                    if (freshRes.ok) {
-                      buffer = await freshRes.arrayBuffer();
-                    }
-                  }
-                } catch (freshErr) {
-                  console.warn("Re-resolving fresh attachment URL failed:", freshErr);
-                }
-              }
-
-              if (!buffer) {
-                console.warn(`Could not retrieve file bytes for attachment on request ${reqPoOrId}:`, targetUrl);
-                continue;
-              }
-
-              const header = new Uint8Array(buffer.slice(0, 4));
-              const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
-
-              if (isPdf) {
-                try {
-                  const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
-                  const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
-                  attachedPages.forEach(p => masterPdf.addPage(p));
-                } catch (pdfErr) {
-                  console.warn("Could not load attached PDF:", pdfErr);
-                }
-              } else {
-                // Image (JPEG, PNG, WebP)
-                try {
-                  await embedImageIntoPdfDoc(masterPdf, buffer);
-                } catch (imgErr) {
-                  console.warn("Could not embed attached image:", imgErr);
-                }
-              }
-            } catch (fetchErr) {
-              console.warn(`Could not fetch attachment for ${reqPoOrId}:`, fetchErr);
-            }
-          }
-        }
-      }
-
-      if (cancelDossierRef.current) {
-        toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
-        return;
-      }
-
-      // 3. Finalize and trigger download
       setDossierProgress({
         current: activeDossierRequests.length,
         total: activeDossierRequests.length,
-        stepText: "Finalizing master PDF document...",
-        percent: 98,
+        stepText: "Compiling PDF report...",
+        percent: 65,
       });
 
-      const mergedPdfBytes = await masterPdf.save();
-      const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
+      const tempPdf = await renderElementToSmartJsPdf(dossierSummaryRef.current, { margin: 10, scale: 2 });
+      const pdfBlob = tempPdf.output('blob');
       const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
-      const fileName = `Requests_Master_Audit_Dossier_${nowFormatted}.pdf`;
+      const fileName = `Requests_Summary_Report_${nowFormatted}.pdf`;
       const filePath = `generated_documents/${fileName}`;
 
       setDossierProgress({
         current: activeDossierRequests.length,
         total: activeDossierRequests.length,
         stepText: "Saving PDF to storage...",
-        percent: 99,
+        percent: 90,
       });
 
-      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), () => {});
+      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
       const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
 
       sessionStorage.setItem('pdfUrl', publicUrl);
       sessionStorage.setItem('returnPath', pathname);
       router.push('/pdf-viewer');
     } catch (error: any) {
-      console.error("Error generating master PDF dossier:", error);
+      console.error("Error generating master PDF report:", error);
       toast({
         title: "Generation Failed",
         description: error.message || "An error occurred while compiling the master PDF report.",
