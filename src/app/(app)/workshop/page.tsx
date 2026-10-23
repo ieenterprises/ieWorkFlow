@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
@@ -74,6 +74,7 @@ export default function WorkFlowPage() {
     const [workshopCustomerId, setWorkshopCustomerId] = useState("");
     const [workshopCustomerName, setWorkshopCustomerName] = useState("");
     const [workshopCustomerAddress, setWorkshopCustomerAddress] = useState("");
+    const [isWorkshopMultiCustomer, setIsWorkshopMultiCustomer] = useState(false);
     const [workshopContactPerson, setWorkshopContactPerson] = useState("");
     const [workshopPoNumber, setWorkshopPoNumber] = useState("");
     const [workshopDescription, setWorkshopDescription] = useState("");
@@ -231,7 +232,68 @@ export default function WorkFlowPage() {
         setWorkshopPaymentStatus("Unpaid");
         setWorkshopPayments([]);
         setWorkshopDocuments([]);
+        setIsWorkshopMultiCustomer(false);
         setIsNewJobModalOpen(true);
+    };
+
+    const handleSelectWorkshopCustomer = (customerId: string) => {
+        const customer = customers.find(c => c.id === customerId);
+        if (!customer) return;
+
+        if (isWorkshopMultiCustomer) {
+            const currentIds = (workshopCustomerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+            const currentNames = (workshopCustomerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+
+            const isAlreadySelected = currentIds.includes(customer.id) || currentNames.some(n => n.toLowerCase() === customer.name.toLowerCase());
+
+            const newIds = isAlreadySelected
+                ? currentIds.filter(id => id !== customer.id)
+                : [...currentIds, customer.id];
+
+            const newNames = isAlreadySelected
+                ? currentNames.filter(name => name.toLowerCase() !== customer.name.toLowerCase())
+                : [...currentNames, customer.name];
+
+            const updatedCustomerName = newNames.join(', ');
+            setWorkshopCustomerId(newIds.join(','));
+            setWorkshopCustomerName(updatedCustomerName);
+            if (!isAlreadySelected && !workshopCustomerAddress && customer.address) {
+                setWorkshopCustomerAddress(customer.address);
+            }
+            if (updatedCustomerName) {
+                const nextNum = generateJobOrderNumber({
+                    businessName: businessProfile?.name,
+                    customerName: updatedCustomerName,
+                    date: workshopDate,
+                    existingJobOrders: jobOrders,
+                });
+                setWorkshopJobNumber(nextNum);
+            }
+        } else {
+            setWorkshopCustomerId(customer.id);
+            setWorkshopCustomerName(customer.name);
+            setWorkshopCustomerAddress(customer.address || "");
+            const nextNum = generateJobOrderNumber({
+                businessName: businessProfile?.name,
+                customerName: customer.name,
+                date: workshopDate,
+                existingJobOrders: jobOrders,
+            });
+            setWorkshopJobNumber(nextNum);
+            setCustomerPopoverOpen(false);
+        }
+    };
+
+    const handleRemoveWorkshopCustomerByName = (nameToRemove: string) => {
+        const currentNames = (workshopCustomerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+        const remainingNames = currentNames.filter(n => n.toLowerCase() !== nameToRemove.toLowerCase());
+
+        const matchedCustomer = customers.find(c => c.name.toLowerCase() === nameToRemove.toLowerCase());
+        const currentIds = (workshopCustomerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+        const remainingIds = matchedCustomer ? currentIds.filter(id => id !== matchedCustomer.id) : currentIds;
+
+        setWorkshopCustomerId(remainingIds.join(','));
+        setWorkshopCustomerName(remainingNames.join(', '));
     };
 
     const [isWorkshopDirectAmount, setIsWorkshopDirectAmount] = useState(false);
@@ -2050,8 +2112,21 @@ export default function WorkFlowPage() {
                             </div>
 
                             <div className="grid grid-cols-4 items-center gap-4">
-                                <Label htmlFor="ws-customer-name" className="text-right">Customer</Label>
-                                <div className="col-span-3">
+                                <div className="text-right">
+                                    <Label htmlFor="ws-customer-name" className="text-right block">Customer</Label>
+                                    <div className="flex items-center justify-end gap-1.5 mt-1">
+                                        <Switch
+                                            id="ws-multi-client-toggle"
+                                            checked={isWorkshopMultiCustomer}
+                                            onCheckedChange={setIsWorkshopMultiCustomer}
+                                            className="scale-75"
+                                        />
+                                        <Label htmlFor="ws-multi-client-toggle" className="text-[10px] text-muted-foreground cursor-pointer whitespace-nowrap">
+                                            Multi
+                                        </Label>
+                                    </div>
+                                </div>
+                                <div className="col-span-3 space-y-2">
                                     <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
                                         <PopoverTrigger asChild>
                                             <Button
@@ -2060,7 +2135,7 @@ export default function WorkFlowPage() {
                                                 className="w-full justify-between"
                                             >
                                                 <span className="truncate">
-                                                    {workshopCustomerName || "Select or create customer..."}
+                                                    {workshopCustomerName || (isWorkshopMultiCustomer ? "Select clients..." : "Select or create customer...")}
                                                 </span>
                                                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                             </Button>
@@ -2068,7 +2143,7 @@ export default function WorkFlowPage() {
                                         <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
                                             <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
                                                 <CommandInput 
-                                                    placeholder="Search or type to create..." 
+                                                    placeholder={isWorkshopMultiCustomer ? "Search or select clients..." : "Search or type to create..."} 
                                                     onValueChange={setNewCustomerName}
                                                 />
                                                 <CommandList>
@@ -2079,24 +2154,16 @@ export default function WorkFlowPage() {
                                                     </CommandEmpty>
                                                     <CommandGroup>
                                                         {customers.map(c => {
-                                                            const isSelected = workshopCustomerId === c.id || workshopCustomerName === c.name;
+                                                            const currentIds = (workshopCustomerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                                            const currentNames = (workshopCustomerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                                            const isSelected = isWorkshopMultiCustomer
+                                                                ? (currentIds.includes(c.id) || currentNames.some(n => n.toLowerCase() === c.name.toLowerCase()))
+                                                                : (workshopCustomerId === c.id || workshopCustomerName?.trim().toLowerCase() === c.name.trim().toLowerCase());
                                                             return (
                                                             <CommandItem
                                                                 key={c.id}
                                                                 value={c.name}
-                                                                onSelect={() => {
-                                                                    setWorkshopCustomerId(c.id);
-                                                                    setWorkshopCustomerName(c.name);
-                                                                    setWorkshopCustomerAddress(c.address || "");
-                                                                    setCustomerPopoverOpen(false);
-                                                                    const nextNum = generateJobOrderNumber({
-                                                                        businessName: businessProfile?.name,
-                                                                        customerName: c.name,
-                                                                        date: workshopDate,
-                                                                        existingJobOrders: jobOrders,
-                                                                    });
-                                                                    setWorkshopJobNumber(nextNum);
-                                                                }}
+                                                                onSelect={() => handleSelectWorkshopCustomer(c.id)}
                                                             >
                                                                 <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
                                                                 {c.name}
@@ -2107,6 +2174,34 @@ export default function WorkFlowPage() {
                                             </Command>
                                         </PopoverContent>
                                     </Popover>
+
+                                    {(() => {
+                                        const clientList = (workshopCustomerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                        if (clientList.length > 1 || (isWorkshopMultiCustomer && clientList.length > 0)) {
+                                            return (
+                                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                                    {clientList.map((cName, idx) => (
+                                                        <Badge key={idx} variant="secondary" className="flex items-center gap-1 text-xs py-0.5 px-2 font-normal">
+                                                            <span className="truncate max-w-[200px]">{cName}</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.preventDefault();
+                                                                    e.stopPropagation();
+                                                                    handleRemoveWorkshopCustomerByName(cName);
+                                                                }}
+                                                                className="ml-1 text-muted-foreground hover:text-destructive rounded-full"
+                                                                title={`Remove ${cName}`}
+                                                            >
+                                                                <X className="h-3 w-3" />
+                                                            </button>
+                                                        </Badge>
+                                                    ))}
+                                                </div>
+                                            );
+                                        }
+                                        return null;
+                                    })()}
                                 </div>
                             </div>
 
