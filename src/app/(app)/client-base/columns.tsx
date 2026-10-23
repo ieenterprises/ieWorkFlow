@@ -45,6 +45,7 @@ export const getCustomerColumns = (
   {
     accessorKey: "email",
     header: "Email",
+    meta: { className: "hidden md:table-cell" },
   },
   {
     accessorKey: "phone",
@@ -53,6 +54,7 @@ export const getCustomerColumns = (
   {
     accessorKey: "address",
     header: "Address",
+    meta: { className: "hidden lg:table-cell" },
   },
   {
     id: "actions",
@@ -117,6 +119,7 @@ export const getSupplierColumns = (
   {
     accessorKey: "email",
     header: "Email",
+    meta: { className: "hidden md:table-cell" },
   },
   {
     accessorKey: "phone",
@@ -125,6 +128,7 @@ export const getSupplierColumns = (
   {
     accessorKey: "address",
     header: "Address",
+    meta: { className: "hidden lg:table-cell" },
   },
   {
     id: "actions",

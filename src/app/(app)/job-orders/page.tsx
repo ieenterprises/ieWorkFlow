@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -56,6 +56,7 @@ import { JobStatusBadge } from "@/components/job-status-badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { JobOrderHoverInsight } from "@/components/job-order-hover-insight";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -152,6 +153,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
+    const isMobile = useIsMobile();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
     const [editingJobOrder, setEditingJobOrder] = useState<Partial<JobOrder> | null>(null);
@@ -3775,95 +3777,81 @@ export default function JobOrdersPage() {
     };
 
 
-    return (
-        <div className="space-y-8">
-            <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders.">
-                {jobOrdersNotificationCount > 0 && (
-                    <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Active and ongoing job orders">
-                        <Wrench className="h-3.5 w-3.5 text-blue-600" />
-                        <span>{jobOrdersNotificationCount} Active Jobs</span>
-                    </Badge>
-                )}
-            </PageHeader>
-            <ResizablePanelGroup
-                direction="horizontal"
-                className="h-full max-h-[calc(100vh-theme(spacing.32))] w-full rounded-lg border"
-            >
-                <ResizablePanel defaultSize={30} minSize={25}>
-                    <div className="flex h-full flex-col">
-                        <CardHeader className="p-4 space-y-3">
-                            <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                    <CardTitle className="flex items-center gap-2 text-base">
-                                        <span>Job Orders</span>
-                                        {jobOrdersNotificationCount > 0 && (
-                                            <Badge variant="secondary" className="text-xs font-semibold bg-blue-100 text-blue-800">
-                                                {jobOrdersNotificationCount} Active
-                                            </Badge>
-                                        )}
-                                    </CardTitle>
-                                    <CardDescription className="text-xs truncate">All jobs for your company.</CardDescription>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                                    {isAdmin && selectedJobOrderIds.size >= 2 && (
-                                        <Button
-                                            onClick={handleOpenMergeDialog}
-                                            size="sm"
-                                            className="h-8 px-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
-                                            title={`Merge Selected (${selectedJobOrderIds.size})`}
-                                        >
-                                            <GitMerge className="mr-1 h-3.5 w-3.5" /> <span>Merge ({selectedJobOrderIds.size})</span>
-                                        </Button>
-                                    )}
-                                    {canBulkDelete && selectedJobOrderIds.size > 0 && (
-                                        <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="h-8 px-2 text-xs" title={`Delete (${selectedJobOrderIds.size})`}>
-                                            <Trash2 className="mr-1 h-3.5 w-3.5" /> <span>Delete ({selectedJobOrderIds.size})</span>
-                                        </Button>
-                                    )}
-                                    <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="h-8 px-2.5 text-xs shrink-0" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
-                                        <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> <span>New Job</span>
-                                    </Button>
-                                </div>
-                            </div>
-                            {canViewFinancials && (
-                                <div className="flex flex-col sm:flex-row gap-2 w-full pt-1">
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm"
-                                        onClick={handleGenerateJobOrderReport} 
-                                        disabled={isGeneratingReport || isGeneratingDossier}
-                                        title="Generate Comprehensive Job Orders Audit CSV Report"
-                                        className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
-                                    >
-                                        <FileSpreadsheet className={`mr-1.5 h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
-                                        <span className="truncate">
-                                            {isGeneratingReport 
-                                                ? 'Generating...' 
-                                                : selectedJobOrderIds.size > 0 
-                                                ? `Generate CSV (${selectedJobOrderIds.size})` 
-                                                : 'Generate CSV'}
-                                        </span>
-                                    </Button>
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm"
-                                        onClick={handleGenerateMasterPdfDossier} 
-                                        disabled={isGeneratingDossier || isGeneratingReport}
-                                        title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
-                                        className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 w-full sm:flex-1 h-8 text-xs font-medium justify-center px-2"
-                                    >
-                                        <FileDown className={`mr-1.5 h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
-                                        <span className="truncate">
-                                            {isGeneratingDossier 
-                                                ? 'Compiling...' 
-                                                : selectedJobOrderIds.size > 0 
-                                                ? `Generate PDF (${selectedJobOrderIds.size})` 
-                                                : 'Generate PDF'}
-                                        </span>
-                                    </Button>
-                                </div>
+    const listPaneContent = (
+        <div className="flex h-full flex-col">
+            <CardHeader className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <span>Job Orders</span>
+                            {jobOrdersNotificationCount > 0 && (
+                                <Badge variant="secondary" className="text-xs font-semibold bg-blue-100 text-blue-800">
+                                    {jobOrdersNotificationCount} Active
+                                </Badge>
                             )}
-                        </CardHeader>
+                        </CardTitle>
+                        <CardDescription className="text-xs truncate">All jobs for your company.</CardDescription>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                        {isAdmin && selectedJobOrderIds.size >= 2 && (
+                            <Button
+                                onClick={handleOpenMergeDialog}
+                                size="sm"
+                                className="h-8 px-2 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm animate-in fade-in"
+                                title={`Merge Selected (${selectedJobOrderIds.size})`}
+                            >
+                                <GitMerge className="h-3.5 w-3.5" /> <span className="hidden sm:inline ml-1">Merge ({selectedJobOrderIds.size})</span>
+                            </Button>
+                        )}
+                        {canBulkDelete && selectedJobOrderIds.size > 0 && (
+                            <Button onClick={handleBulkDelete} variant="destructive" size="sm" className="h-8 px-2 text-xs" title={`Delete (${selectedJobOrderIds.size})`}>
+                                <Trash2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline ml-1">Delete ({selectedJobOrderIds.size})</span>
+                            </Button>
+                        )}
+                        <Button size="sm" onClick={() => handleOpenJobOrderDialog(null)} className="h-8 px-2.5 text-xs shrink-0" disabled={!canManageJobOrders} title={!canManageJobOrders ? "Permission required: Create & Manage Job Orders" : "New Job"}>
+                            <PlusCircle className="h-3.5 w-3.5" /> <span className="hidden sm:inline ml-1.5">New Job</span>
+                        </Button>
+                    </div>
+                </div>
+                {canViewFinancials && (
+                    <div className="flex flex-row gap-2 w-full pt-1">
+                        <Button 
+                            variant="outline" 
+                            size="sm"
+                            onClick={handleGenerateJobOrderReport} 
+                            disabled={isGeneratingReport || isGeneratingDossier}
+                            title="Generate Comprehensive Job Orders Audit CSV Report"
+                            className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
+                        >
+                            <FileSpreadsheet className={`h-3.5 w-3.5 text-emerald-600 shrink-0 ${isGeneratingReport ? 'animate-spin' : ''}`} />
+                            <span className="hidden sm:inline truncate ml-1.5">
+                                {isGeneratingReport 
+                                    ? 'Generating...' 
+                                    : selectedJobOrderIds.size > 0 
+                                    ? `Generate CSV (${selectedJobOrderIds.size})` 
+                                    : 'Generate CSV'}
+                            </span>
+                        </Button>
+                        <Button 
+                            variant="outline" 
+                            size="sm"
+                            onClick={handleGenerateMasterPdfDossier} 
+                            disabled={isGeneratingDossier || isGeneratingReport}
+                            title="Compile All Job Orders, Printable Documents & Attached Files into a Single Master PDF Dossier"
+                            className="border-red-600 text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 flex-1 h-8 text-xs font-medium justify-center px-2"
+                        >
+                            <FileDown className={`h-3.5 w-3.5 text-red-600 shrink-0 ${isGeneratingDossier ? 'animate-pulse' : ''}`} />
+                            <span className="hidden sm:inline truncate ml-1.5">
+                                {isGeneratingDossier 
+                                    ? 'Compiling...' 
+                                    : selectedJobOrderIds.size > 0 
+                                    ? `Generate PDF (${selectedJobOrderIds.size})` 
+                                    : 'Generate PDF'}
+                            </span>
+                        </Button>
+                    </div>
+                )}
+            </CardHeader>
                         <div className="px-4 pb-3 space-y-3">
                             <Popover>
                                 <PopoverTrigger asChild>
@@ -3988,68 +3976,81 @@ export default function JobOrdersPage() {
                             </ScrollArea>
                         </CardContent>
                     </div>
-                </ResizablePanel>
-                <ResizableHandle withHandle />
-                <ResizablePanel defaultSize={70}>
-                    <div className="h-full overflow-y-auto">
-                        {selectedJobOrder ? (
-                            <Card className="h-full flex flex-col rounded-none border-0 border-l">
-                                <CardHeader>
-                                    <div className="flex justify-between items-start">
-                                        <div>
-                                            <CardTitle className="text-2xl">{selectedJobOrder.type === 'Rental' ? 'Rental Order' : 'Non-Rental Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
-                                            <CardDescription>
-                                                For {selectedJobOrder.customerName}
-                                                {selectedJobOrder.contactPerson ? <span className="font-medium text-foreground"> • Contact: {selectedJobOrder.contactPerson}</span> : null}
-                                                {selectedJobOrder.poNumber ? <span className="font-semibold text-primary"> • PO #: {selectedJobOrder.poNumber}</span> : null}
-                                                {` on ${format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}`}
-                                            </CardDescription>
-                                            {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
-                                            {selectedJobOrder.type === 'Rental' && (
-                                                <CardDescription className="text-primary font-medium flex items-center gap-1.5 mt-0.5">
-                                                    <CalendarIcon className="h-3.5 w-3.5" />
-                                                    {selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0 && selectedJobOrder.rentalEndDate ? (
-                                                        `Rental Period: ${format(new Date(selectedJobOrder.rentalStartDate || selectedJobOrder.date), 'MMM dd, yyyy')} – ${format(new Date(selectedJobOrder.rentalEndDate), 'MMM dd, yyyy')} (${selectedJobOrder.rentalDays} ${selectedJobOrder.rentalDays === 1 ? 'day' : 'days'})`
-                                                    ) : selectedJobOrder.rentalStartDate ? (
-                                                        `Rental Period: From ${format(new Date(selectedJobOrder.rentalStartDate), 'MMM dd, yyyy')} (Open-ended / Blank Days)`
-                                                    ) : (
-                                                        `Rental Period: Open-ended (Return date unknown)`
-                                                    )}
-                                                </CardDescription>
-                                            )}
-                                        </div>
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <JobOrderHoverInsight jobOrder={selectedJobOrder} side="bottom" align="end">
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-7 text-xs font-semibold gap-1.5 bg-background shadow-2xs hover:bg-muted border-primary/40 text-primary hover:text-primary cursor-pointer"
-                                                    title="Hover to inspect fulfillment checklist, missing PO, waybill & invoice status"
-                                                >
-                                                    <FileCheck className="h-3.5 w-3.5" />
-                                                    <span>Fulfillment Guide</span>
-                                                </Button>
-                                            </JobOrderHoverInsight>
-                                            {renderFilingStatus(selectedJobOrder)}
-                                            {selectedJobOrder.isMerged && (
-                                                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
-                                                    Merged ({selectedJobOrder.mergedFromJobOrders?.length || 2} jobs)
-                                                </Badge>
-                                            )}
-                                            {isAdmin && selectedJobOrder.isMerged && (
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => handleUnmergeJobOrder(selectedJobOrder)}
-                                                    className="text-amber-700 border-amber-300 hover:bg-amber-50 h-7 text-xs font-medium"
-                                                    title="Restore original separate job orders"
-                                                >
-                                                    <Undo2 className="mr-1 h-3.5 w-3.5" /> Unmerge
-                                                </Button>
-                                            )}
-                                            <JobStatusBadge job={selectedJobOrder} />
-                                            <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
-                                            <Badge variant="outline" className="font-mono text-xs font-semibold">{selectedJobCurrency}</Badge>
+    );
+
+    const detailPaneContent = (
+        <div className="h-full overflow-y-auto">
+            {selectedJobOrder ? (
+                <Card className="h-full flex flex-col rounded-none border-0 md:border-l">
+                    <CardHeader className="p-4 sm:p-6">
+                        {isMobile && (
+                            <div className="mb-2">
+                                <Button 
+                                    variant="ghost" 
+                                    size="sm" 
+                                    onClick={() => setSelectedJobOrder(null)} 
+                                    className="h-8 px-2 text-xs flex items-center gap-1.5 text-muted-foreground hover:text-foreground -ml-2"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                    <span>Back to Job Orders List</span>
+                                </Button>
+                            </div>
+                        )}
+                        <div className="flex justify-between items-start">
+                            <div>
+                                <CardTitle className="text-xl sm:text-2xl">{selectedJobOrder.type === 'Rental' ? 'Rental Order' : 'Non-Rental Order'} #{selectedJobOrder.jobOrderNumber}</CardTitle>
+                                <CardDescription>
+                                    For {selectedJobOrder.customerName}
+                                    {selectedJobOrder.contactPerson ? <span className="font-medium text-foreground"> • Contact: {selectedJobOrder.contactPerson}</span> : null}
+                                    {selectedJobOrder.poNumber ? <span className="font-semibold text-primary"> • PO #: {selectedJobOrder.poNumber}</span> : null}
+                                    {` on ${format(new Date(selectedJobOrder.date), 'MMMM dd, yyyy')}`}
+                                </CardDescription>
+                                {selectedJobOrder.deadline && <CardDescription>Deadline: {format(new Date(selectedJobOrder.deadline), 'MMMM dd, yyyy')} ({formatDistanceToNow(new Date(selectedJobOrder.deadline), { addSuffix: true })})</CardDescription>}
+                                {selectedJobOrder.type === 'Rental' && (
+                                    <CardDescription className="text-primary font-medium flex items-center gap-1.5 mt-0.5">
+                                        <CalendarIcon className="h-3.5 w-3.5" />
+                                        {selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0 && selectedJobOrder.rentalEndDate ? (
+                                            `Rental Period: ${format(new Date(selectedJobOrder.rentalStartDate || selectedJobOrder.date), 'MMM dd, yyyy')} – ${format(new Date(selectedJobOrder.rentalEndDate), 'MMM dd, yyyy')} (${selectedJobOrder.rentalDays} ${selectedJobOrder.rentalDays === 1 ? 'day' : 'days'})`
+                                        ) : selectedJobOrder.rentalStartDate ? (
+                                            `Rental Period: From ${format(new Date(selectedJobOrder.rentalStartDate), 'MMM dd, yyyy')} (Open-ended / Blank Days)`
+                                        ) : (
+                                            `Rental Period: Open-ended (Return date unknown)`
+                                        )}
+                                    </CardDescription>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <JobOrderHoverInsight jobOrder={selectedJobOrder} side="bottom" align="end">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7 px-2 text-xs font-semibold gap-1.5 bg-background shadow-2xs hover:bg-muted border-primary/40 text-primary hover:text-primary cursor-pointer"
+                                        title="Hover to inspect fulfillment checklist, missing PO, waybill & invoice status"
+                                    >
+                                        <FileCheck className="h-3.5 w-3.5" />
+                                        <span className="hidden sm:inline">Fulfillment Guide</span>
+                                    </Button>
+                                </JobOrderHoverInsight>
+                                {renderFilingStatus(selectedJobOrder)}
+                                {selectedJobOrder.isMerged && (
+                                    <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+                                        Merged ({selectedJobOrder.mergedFromJobOrders?.length || 2} jobs)
+                                    </Badge>
+                                )}
+                                {isAdmin && selectedJobOrder.isMerged && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleUnmergeJobOrder(selectedJobOrder)}
+                                        className="text-amber-700 border-amber-300 hover:bg-amber-50 h-7 px-2 text-xs font-medium"
+                                        title="Restore original separate job orders"
+                                    >
+                                        <Undo2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline ml-1">Unmerge</span>
+                                    </Button>
+                                )}
+                                <JobStatusBadge job={selectedJobOrder} />
+                                <PaymentStatusBadge status={selectedJobOrder.paymentStatus} />
+                                <Badge variant="outline" className="font-mono text-xs font-semibold">{selectedJobCurrency}</Badge>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button variant="ghost" size="icon"><MoreHorizontal /></Button>
@@ -4138,12 +4139,12 @@ export default function JobOrdersPage() {
                                     <Table>
                                         <TableHeader>
                                             <TableRow>
-                                                <TableHead className="w-16">S/N</TableHead>
+                                                <TableHead className="w-16 hidden sm:table-cell">S/N</TableHead>
                                                 <TableHead>Equipment Description</TableHead>
                                                 <TableHead className="text-center w-20">Qty</TableHead>
-                                                {selectedJobOrder.type === 'Rental' && <TableHead className="text-center w-20">Days</TableHead>}
-                                                <TableHead className="w-48">Remark</TableHead>
-                                                {canViewFinancials && <TableHead className="text-right w-32">{selectedJobOrder.type === 'Rental' ? 'Rate / Day' : 'Unit Price'}</TableHead>}
+                                                {selectedJobOrder.type === 'Rental' && <TableHead className="text-center w-20 hidden md:table-cell">Days</TableHead>}
+                                                <TableHead className="w-48 hidden md:table-cell">Remark</TableHead>
+                                                {canViewFinancials && <TableHead className="text-right w-32 hidden sm:table-cell">{selectedJobOrder.type === 'Rental' ? 'Rate / Day' : 'Unit Price'}</TableHead>}
                                                 {canViewFinancials && <TableHead className="text-right w-32">Total</TableHead>}
                                                 {selectedJobOrder.type === 'Rental' && <TableHead className="text-right w-32">Actions</TableHead>}
                                             </TableRow>
@@ -4151,22 +4152,22 @@ export default function JobOrdersPage() {
                                         <TableBody>
                                             {selectedJobOrder.items.length > 0 ? selectedJobOrder.items.map(item => (
                                                 <TableRow key={item.id}>
-                                                    <TableCell>{item.serialNumber}</TableCell>
+                                                    <TableCell className="hidden sm:table-cell">{item.serialNumber}</TableCell>
                                                     <TableCell className="font-medium">{item.description}</TableCell>
                                                     <TableCell className="text-center">{item.quantity}</TableCell>
                                                     {selectedJobOrder.type === 'Rental' && (
-                                                        <TableCell className="text-center font-medium">
+                                                        <TableCell className="text-center font-medium hidden md:table-cell">
                                                             {(item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : '—')}
                                                         </TableCell>
                                                     )}
-                                                    <TableCell>
+                                                    <TableCell className="hidden md:table-cell">
                                                         <Textarea
                                                             value={item.remark}
                                                             onChange={(e) => handleRemarkChange(item.id, e.target.value)}
                                                             className="w-full min-h-[40px] text-xs"
                                                         />
                                                     </TableCell>
-                                                    {canViewFinancials && <TableCell className="text-right font-mono">{selectedJobSymbol}{(item.price || 0).toFixed(2)}</TableCell>}
+                                                    {canViewFinancials && <TableCell className="text-right font-mono hidden sm:table-cell">{selectedJobSymbol}{(item.price || 0).toFixed(2)}</TableCell>}
                                                     {canViewFinancials && (
                                                         <TableCell className="text-right font-mono">
                                                             {selectedJobSymbol}{((item.price || 0) * item.quantity * (selectedJobOrder.type === 'Rental' ? ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : ((selectedJobOrder.rentalDays && selectedJobOrder.rentalDays > 0) ? selectedJobOrder.rentalDays : 1)) : 1)).toFixed(2)}
@@ -4191,13 +4192,16 @@ export default function JobOrdersPage() {
                                         {canViewFinancials && (
                                             <TableFooter>
                                                 <TableRow>
-                                                    <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold">
+                                                    <TableCell colSpan={selectedJobOrder.type === 'Rental' ? 6 : 5} className="text-right font-bold hidden sm:table-cell">
+                                                        {selectedJobOrder.type === 'Rental' ? 'Equipment Subtotal' : 'Subtotal'}
+                                                    </TableCell>
+                                                    <TableCell colSpan={2} className="text-right font-bold sm:hidden">
                                                         {selectedJobOrder.type === 'Rental' ? 'Equipment Subtotal' : 'Subtotal'}
                                                     </TableCell>
                                                     <TableCell className="text-right font-bold font-mono">
                                                         {selectedJobSymbol}{(selectedJobOrder.type === 'Rental' ? selectedJobEquipmentSubtotal : selectedJobGrossSubtotal).toFixed(2)}
                                                     </TableCell>
-                                                    {selectedJobOrder.type === 'Rental' && <TableCell />}
+                                                    {selectedJobOrder.type === 'Rental' && <TableCell className="hidden sm:table-cell" />}
                                                 </TableRow>
                                             </TableFooter>
                                         )}
@@ -4923,9 +4927,37 @@ export default function JobOrdersPage() {
                                 <p>Select a job order to view its details or create a new one.</p>
                             </div>
                         )}
-                    </div>
-                </ResizablePanel>
-            </ResizablePanelGroup>
+        </div>
+    );
+
+    return (
+        <div className="space-y-8">
+            <PageHeader title="Job Orders" description="Create, manage, and track all customer job orders.">
+                {jobOrdersNotificationCount > 0 && (
+                    <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-medium flex items-center gap-1.5 px-3 py-1 text-xs shadow-xs" title="Active and ongoing job orders">
+                        <Wrench className="h-3.5 w-3.5 text-blue-600" />
+                        <span>{jobOrdersNotificationCount} Active Jobs</span>
+                    </Badge>
+                )}
+            </PageHeader>
+            {isMobile ? (
+                <div className="w-full min-h-[calc(100vh-theme(spacing.32))] rounded-lg border bg-card">
+                    {selectedJobOrder ? detailPaneContent : listPaneContent}
+                </div>
+            ) : (
+                <ResizablePanelGroup
+                    direction="horizontal"
+                    className="h-full max-h-[calc(100vh-theme(spacing.32))] w-full rounded-lg border"
+                >
+                    <ResizablePanel defaultSize={30} minSize={25}>
+                        {listPaneContent}
+                    </ResizablePanel>
+                    <ResizableHandle withHandle />
+                    <ResizablePanel defaultSize={70}>
+                        {detailPaneContent}
+                    </ResizablePanel>
+                </ResizablePanelGroup>
+            )}
 
             <Dialog open={isJobOrderDialogOpen} onOpenChange={setIsJobOrderDialogOpen}>
                 <DialogContent className="max-w-4xl">

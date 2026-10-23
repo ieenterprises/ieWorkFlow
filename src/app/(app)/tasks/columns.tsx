@@ -118,16 +118,19 @@ export const getColumns = (
   {
     accessorKey: "dueDate",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Due Date" />,
+    meta: { className: "hidden md:table-cell" },
     cell: ({ row }) => format(new Date(row.original.dueDate), 'MMM d, yyyy p'),
   },
   {
     id: 'timeRemaining',
     header: "Time Remaining",
+    meta: { className: "hidden sm:table-cell" },
     cell: ({ row }) => <CountdownCell row={row} />,
   },
   {
     accessorKey: "jobOrderNumber",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Job Order" />,
+    meta: { className: "hidden md:table-cell" },
     cell: ({ row }) => `#${row.original.jobOrderNumber || 'N/A'}`,
   },
   {
@@ -139,12 +142,14 @@ export const getColumns = (
     id: 'assignees',
     accessorKey: "assigneesInfo",
     header: "Assigned To",
+    meta: { className: "hidden lg:table-cell" },
     cell: ({ row }) => (row.original.assigneesInfo || []).map(u => u.name).join(', ') || 'Unassigned',
   },
   {
     id: 'createdBy',
     accessorKey: "createdByInfo",
     header: "Assigned By",
+    meta: { className: "hidden xl:table-cell" },
     cell: ({ row }) => row.original.createdByInfo?.name || 'N/A',
   },
   {
@@ -181,6 +186,7 @@ export const getColumns = (
   {
       id: 'timeToComplete',
       header: 'Time to Complete',
+      meta: { className: "hidden lg:table-cell" },
       accessorFn: (row) => {
           if (row.status === 'Completed' && row.startedAt && row.completedAt) {
               const duration = intervalToDuration({

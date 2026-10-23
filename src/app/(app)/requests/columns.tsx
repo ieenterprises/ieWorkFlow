@@ -92,6 +92,7 @@ export const getColumns = ({
             accessorKey: "date",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
             cell: ({ row }) => format(new Date(row.original.date), 'MMM d, yyyy'),
+            meta: { className: "hidden md:table-cell" },
             filterFn: (row, id, value) => {
               const rowDate = new Date(row.getValue(id));
               const [startDate, endDate] = value as [Date, Date];
@@ -130,6 +131,7 @@ export const getColumns = ({
         {
             id: "source",
             header: "Request Type",
+            meta: { className: "hidden lg:table-cell" },
             cell: ({ row }) => {
                 const req = row.original;
                 const isNonCurrentAsset =
@@ -154,6 +156,7 @@ export const getColumns = ({
         {
             id: "itemsList",
             header: "Stock In / Out Items",
+            meta: { className: "hidden xl:table-cell" },
             cell: ({ row }) => {
                 const req = row.original;
                 const isNonCurrentAsset =
@@ -207,6 +210,7 @@ export const getColumns = ({
         {
             id: "origin",
             header: "Origin",
+            meta: { className: "hidden lg:table-cell" },
             cell: ({ row }) => {
                 return row.original.isMovedFromStock ? (
                     <Badge variant="outline" className="flex items-center gap-1.5">
@@ -220,6 +224,7 @@ export const getColumns = ({
         {
             accessorKey: "jobOrderNumber",
             header: ({ column }) => <DataTableColumnHeader column={column} title="Job Association" />,
+            meta: { className: "hidden sm:table-cell" },
             cell: ({ row }) => {
                 const req = row.original;
                 const isForStock = req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK' || Boolean((req as any).isPurchaseForStock);
@@ -246,6 +251,7 @@ export const getColumns = ({
         {
             accessorKey: "vendorName",
             header: "Vendor",
+            meta: { className: "hidden md:table-cell" },
             cell: ({ row }) => {
                 const req = row.original;
                 const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
@@ -259,14 +265,17 @@ export const getColumns = ({
         {
             accessorKey: "requesterName",
             header: "Request For",
+            meta: { className: "hidden md:table-cell" },
         },
         {
             accessorKey: "createdByName",
             header: "Created By",
+            meta: { className: "hidden xl:table-cell" },
         },
         {
             accessorKey: "assigneeName",
             header: "Assigned To",
+            meta: { className: "hidden lg:table-cell" },
             cell: ({ row }) => {
                 const steps = (row.original as any).movementSteps as { name: string; isFinalApprover: boolean }[] | undefined;
                 if (!steps || steps.length === 0) {
@@ -306,6 +315,7 @@ export const getColumns = ({
          {
             accessorKey: "approvedByName",
             header: "Approved By",
+            meta: { className: "hidden xl:table-cell" },
             cell: ({ row }) => {
                 const name = row.original.approvedByName;
                 if (!name || name === "Pending" || name === "Nobody" || name === "—") {
@@ -327,6 +337,7 @@ export const getColumns = ({
             {
                 accessorKey: "totalCost",
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Total Cost" />,
+                meta: { className: "hidden sm:table-cell" },
                 cell: ({ row }) => {
                     const req = row.original;
                     const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);

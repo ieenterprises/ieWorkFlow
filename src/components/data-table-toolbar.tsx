@@ -146,13 +146,13 @@ export function DataTableToolbar<TData extends {id: string}>({
 
 
   return (
-    <div className="flex items-center justify-between">
-      <div className="flex flex-1 items-center space-x-2">
+    <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="flex flex-1 items-center space-x-2 min-w-0 flex-wrap sm:flex-nowrap gap-y-2">
         <Input
           placeholder={filterColumn ? `Filter by ${filterColumn}...` : "Search all columns..."}
           value={filterValue}
           onChange={onFilterChange}
-          className="h-8 w-[150px] lg:w-[250px]"
+          className="h-8 w-full sm:w-[150px] lg:w-[250px]"
         />
         {hasDateColumn && (
             <Popover>
