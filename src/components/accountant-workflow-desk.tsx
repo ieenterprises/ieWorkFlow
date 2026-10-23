@@ -146,6 +146,7 @@ import {
   Briefcase,
   Trash2,
   Check,
+  X,
   ChevronsUpDown,
   MoreHorizontal,
   Sparkles,
@@ -501,6 +502,7 @@ export function AccountantWorkflowDesk() {
   const [invoiceCustomerId, setInvoiceCustomerId] = useState<string>("");
   const [invoiceCustomerName, setInvoiceCustomerName] = useState<string>("");
   const [invoiceCustomerAddress, setInvoiceCustomerAddress] = useState<string>("");
+  const [isInvoiceMultiCustomer, setIsInvoiceMultiCustomer] = useState<boolean>(false);
   const [invoiceContactPerson, setInvoiceContactPerson] = useState<string>("");
   const [invoicePoNumber, setInvoicePoNumber] = useState<string>("");
   const [invoicePoNumbers, setInvoicePoNumbers] = useState<ClientPurchaseOrderEntry[]>([
@@ -821,6 +823,7 @@ export function AccountantWorkflowDesk() {
     setInvoiceRentalEndDate(today);
     setInvoiceRentalRatePerDay(0);
     setInvoiceRentalCharges([]);
+    setIsInvoiceMultiCustomer(false);
     setIsInvoiceModalOpen(true);
   };
 
@@ -833,6 +836,7 @@ export function AccountantWorkflowDesk() {
     setInvoiceCustomerId(inv.customerId || "");
     setInvoiceCustomerName(inv.customerName || "");
     setInvoiceCustomerAddress(inv.customerAddress || "");
+    setIsInvoiceMultiCustomer(!!(inv.customerId?.includes(',') || inv.customerName?.includes(',')));
     setInvoiceContactPerson(inv.contactPerson || "");
     setInvoicePoNumber(inv.poNumber || "");
     const rawPos = getJobOrderPOs(inv);
@@ -856,6 +860,56 @@ export function AccountantWorkflowDesk() {
     setInvoiceRentalRatePerDay(inv.rentalRatePerDay || (inv.items && inv.items[0]?.price) || 0);
     setInvoiceRentalCharges(inv.rentalCharges || []);
     setIsInvoiceModalOpen(true);
+  };
+
+  const handleSelectInvoiceCustomer = (customerId: string) => {
+    const customer = customers.find((c) => c.id === customerId);
+    if (!customer) return;
+
+    if (isInvoiceMultiCustomer) {
+      const currentIds = (invoiceCustomerId?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+      const currentNames = (invoiceCustomerName?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+
+      const isAlreadySelected = currentIds.includes(customer.id) || currentNames.some((n) => n.toLowerCase() === customer.name.toLowerCase());
+
+      const newIds = isAlreadySelected
+        ? currentIds.filter((id) => id !== customer.id)
+        : [...currentIds, customer.id];
+
+      const newNames = isAlreadySelected
+        ? currentNames.filter((name) => name.toLowerCase() !== customer.name.toLowerCase())
+        : [...currentNames, customer.name];
+
+      const updatedCustomerName = newNames.join(', ');
+      setInvoiceCustomerId(newIds.join(','));
+      setInvoiceCustomerName(updatedCustomerName);
+      if (!isAlreadySelected && !invoiceCustomerAddress && customer.address) {
+        setInvoiceCustomerAddress(customer.address);
+      }
+      if (!editingInvoiceId && updatedCustomerName) {
+        setInvoiceNumber(generateNewJobNumber(updatedCustomerName, invoiceDate));
+      }
+    } else {
+      setInvoiceCustomerId(customer.id);
+      setInvoiceCustomerName(customer.name);
+      setInvoiceCustomerAddress(customer.address || "");
+      if (!editingInvoiceId) {
+        setInvoiceNumber(generateNewJobNumber(customer.name, invoiceDate));
+      }
+      setCustomerPopoverOpen(false);
+    }
+  };
+
+  const handleRemoveInvoiceCustomerByName = (nameToRemove: string) => {
+    const currentNames = (invoiceCustomerName?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+    const remainingNames = currentNames.filter((n) => n.toLowerCase() !== nameToRemove.toLowerCase());
+
+    const matchedCustomer = customers.find((c) => c.name.toLowerCase() === nameToRemove.toLowerCase());
+    const currentIds = (invoiceCustomerId?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+    const remainingIds = matchedCustomer ? currentIds.filter((id) => id !== matchedCustomer.id) : currentIds;
+
+    setInvoiceCustomerId(remainingIds.join(','));
+    setInvoiceCustomerName(remainingNames.join(', '));
   };
 
   // =========================================================================
@@ -5315,82 +5369,125 @@ export function AccountantWorkflowDesk() {
                 </div>
 
                 <div className="grid grid-cols-4 items-center gap-4">
-                  <Label htmlFor="customer-name" className="text-right">Customer</Label>
-                  <div className="col-span-3 flex items-center gap-2">
-                    <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          role="combobox"
-                          className="flex-1 justify-between"
-                        >
-                          <span className="truncate">
-                            {invoiceCustomerName || "Select or type customer..."}
-                          </span>
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                        <Command filter={(val, search) => val.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
-                          <CommandInput
-                            placeholder="Search or type to create..."
-                            value={invoiceCustomerSearch}
-                            onValueChange={setInvoiceCustomerSearch}
-                          />
-                          <CommandList>
-                            <CommandEmpty>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="w-full text-left justify-start"
-                                onClick={() => {
-                                  setNewCustomerName(invoiceCustomerSearch);
-                                  setIsNewCustomerDialogOpen(true);
-                                }}
-                              >
-                                Create &quot;{invoiceCustomerSearch || "New Customer"}&quot;
-                              </Button>
-                            </CommandEmpty>
-                            <CommandGroup>
-                              {customers.map((c) => (
-                                <CommandItem
-                                  key={c.id}
-                                  value={c.name}
-                                  onSelect={() => {
-                                    setInvoiceCustomerId(c.id);
-                                    setInvoiceCustomerName(c.name);
-                                    setInvoiceCustomerAddress(c.address || "");
-                                    const updatedJobNum = generateNewJobNumber(c.name, invoiceDate);
-                                    setInvoiceNumber(updatedJobNum);
-                                    setCustomerPopoverOpen(false);
+                  <div className="text-right">
+                    <Label htmlFor="customer-name" className="text-right block">Customer</Label>
+                    <div className="flex items-center justify-end gap-1.5 mt-1">
+                      <Switch
+                        id="invoice-multi-client-toggle"
+                        checked={isInvoiceMultiCustomer}
+                        onCheckedChange={setIsInvoiceMultiCustomer}
+                        className="scale-75"
+                      />
+                      <Label htmlFor="invoice-multi-client-toggle" className="text-[10px] text-muted-foreground cursor-pointer whitespace-nowrap">
+                        Multi
+                      </Label>
+                    </div>
+                  </div>
+                  <div className="col-span-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            role="combobox"
+                            className="flex-1 justify-between"
+                          >
+                            <span className="truncate">
+                              {invoiceCustomerName || (isInvoiceMultiCustomer ? "Select clients..." : "Select or type customer...")}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
+                          <Command filter={(val, search) => val.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
+                            <CommandInput
+                              placeholder={isInvoiceMultiCustomer ? "Search or select clients..." : "Search or type to create..."}
+                              value={invoiceCustomerSearch}
+                              onValueChange={setInvoiceCustomerSearch}
+                            />
+                            <CommandList>
+                              <CommandEmpty>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  className="w-full text-left justify-start"
+                                  onClick={() => {
+                                    setNewCustomerName(invoiceCustomerSearch);
+                                    setIsNewCustomerDialogOpen(true);
                                   }}
                                 >
-                                  <Check
-                                    className={cn(
-                                      "mr-2 h-4 w-4",
-                                      invoiceCustomerId === c.id ? "opacity-100" : "opacity-0"
-                                    )}
-                                  />
-                                  {c.name}
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={() => {
-                        setNewCustomerName(invoiceCustomerSearch || "");
-                        setIsNewCustomerDialogOpen(true);
-                      }}
-                      title="Create New Customer"
-                    >
-                      <PlusCircle className="h-4 w-4" />
-                    </Button>
+                                  Create &quot;{invoiceCustomerSearch || "New Customer"}&quot;
+                                </Button>
+                              </CommandEmpty>
+                              <CommandGroup>
+                                {customers.map((c) => {
+                                  const currentIds = (invoiceCustomerId?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+                                  const currentNames = (invoiceCustomerName?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+                                  const isSelected = isInvoiceMultiCustomer
+                                    ? (currentIds.includes(c.id) || currentNames.some((n) => n.toLowerCase() === c.name.toLowerCase()))
+                                    : (invoiceCustomerId === c.id || invoiceCustomerName?.trim().toLowerCase() === c.name.trim().toLowerCase());
+                                  return (
+                                    <CommandItem
+                                      key={c.id}
+                                      value={c.name}
+                                      onSelect={() => handleSelectInvoiceCustomer(c.id)}
+                                    >
+                                      <Check
+                                        className={cn(
+                                          "mr-2 h-4 w-4",
+                                          isSelected ? "opacity-100" : "opacity-0"
+                                        )}
+                                      />
+                                      {c.name}
+                                    </CommandItem>
+                                  );
+                                })}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        onClick={() => {
+                          setNewCustomerName(invoiceCustomerSearch || "");
+                          setIsNewCustomerDialogOpen(true);
+                        }}
+                        title="Create New Customer"
+                      >
+                        <PlusCircle className="h-4 w-4" />
+                      </Button>
+                    </div>
+
+                    {(() => {
+                      const clientList = (invoiceCustomerName?.split(',') || []).map((s) => s.trim()).filter(Boolean);
+                      if (clientList.length > 1 || (isInvoiceMultiCustomer && clientList.length > 0)) {
+                        return (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {clientList.map((cName, idx) => (
+                              <Badge key={idx} variant="secondary" className="flex items-center gap-1 text-xs py-0.5 px-2 font-normal">
+                                <span className="truncate max-w-[200px]">{cName}</span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleRemoveInvoiceCustomerByName(cName);
+                                  }}
+                                  className="ml-1 text-muted-foreground hover:text-destructive rounded-full"
+                                  title={`Remove ${cName}`}
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </Badge>
+                            ))}
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
 
