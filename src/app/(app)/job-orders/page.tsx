@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -270,6 +270,7 @@ export default function JobOrdersPage() {
     });
 
     const [customerPopoverOpen, setCustomerPopoverOpen] = useState(false);
+    const [isMultiCustomer, setIsMultiCustomer] = useState(false);
     const [newCustomerName, setNewCustomerName] = useState('');
     const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
     const [selectedJobOrderIds, setSelectedJobOrderIds] = useState(new Set<string>());
@@ -751,6 +752,8 @@ export default function JobOrdersPage() {
             (job.finalCost !== undefined && (job.items[0].price === job.finalCost || job.items[0].price === ((job.finalCost || 0) + (job.discount || 0) - (job.vat || 0))))
         );
         setIsDirectAmount(jobIsDirect || false);
+        const hasMultipleClients = !!(job?.customerId?.includes(',') || (job?.customerName && job.customerName.includes(',')));
+        setIsMultiCustomer(hasMultipleClients);
         const todayStr = new Date().toISOString().split('T')[0];
         setEditingJobOrder(job ? {
             ...job,
@@ -2710,7 +2713,39 @@ export default function JobOrdersPage() {
 
     const handleSelectCustomer = (customerId: string) => {
         const customer = customers.find(c => c.id === customerId);
-        if (customer) {
+        if (!customer) return;
+
+        if (isMultiCustomer) {
+            setEditingJobOrder(prev => {
+                if (!prev) return null;
+                const currentIds = (prev.customerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                const currentNames = (prev.customerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+
+                const isAlreadySelected = currentIds.includes(customer.id) || currentNames.some(n => n.toLowerCase() === customer.name.toLowerCase());
+
+                const newIds = isAlreadySelected
+                    ? currentIds.filter(id => id !== customer.id)
+                    : [...currentIds, customer.id];
+
+                const newNames = isAlreadySelected
+                    ? currentNames.filter(name => name.toLowerCase() !== customer.name.toLowerCase())
+                    : [...currentNames, customer.name];
+
+                const updatedCustomerName = newNames.join(', ');
+                let updatedJobNumber = prev.jobOrderNumber;
+                if (!prev.id && updatedCustomerName) {
+                    updatedJobNumber = generateNewJobNumber(updatedCustomerName, prev.date);
+                }
+
+                return {
+                    ...prev,
+                    customerId: newIds.join(','),
+                    customerName: updatedCustomerName,
+                    customerAddress: isAlreadySelected ? prev.customerAddress : (prev.customerAddress || customer.address || null),
+                    jobOrderNumber: updatedJobNumber,
+                };
+            });
+        } else {
             setEditingJobOrder(prev => {
                 if (!prev) return null;
                 let updatedJobNumber = prev.jobOrderNumber;
@@ -2727,6 +2762,24 @@ export default function JobOrdersPage() {
             });
             setCustomerPopoverOpen(false);
         }
+    };
+
+    const handleRemoveCustomerByName = (nameToRemove: string) => {
+        setEditingJobOrder(prev => {
+            if (!prev) return null;
+            const currentNames = (prev.customerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+            const remainingNames = currentNames.filter(n => n.toLowerCase() !== nameToRemove.toLowerCase());
+            
+            const matchedCustomer = customers.find(c => c.name.toLowerCase() === nameToRemove.toLowerCase());
+            const currentIds = (prev.customerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+            const remainingIds = matchedCustomer ? currentIds.filter(id => id !== matchedCustomer.id) : currentIds;
+
+            return {
+                ...prev,
+                customerId: remainingIds.join(','),
+                customerName: remainingNames.join(', ')
+            };
+        });
     };
 
 
@@ -4972,8 +5025,21 @@ export default function JobOrdersPage() {
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-center gap-4">
-                                    <Label htmlFor="customer-name" className="text-right">Customer</Label>
-                                    <div className="col-span-3">
+                                    <div className="text-right">
+                                        <Label htmlFor="customer-name" className="text-right block">Customer</Label>
+                                        <div className="flex items-center justify-end gap-1.5 mt-1">
+                                            <Switch
+                                                id="multi-client-toggle"
+                                                checked={isMultiCustomer}
+                                                onCheckedChange={setIsMultiCustomer}
+                                                className="scale-75"
+                                            />
+                                            <Label htmlFor="multi-client-toggle" className="text-[10px] text-muted-foreground cursor-pointer whitespace-nowrap">
+                                                Multi
+                                            </Label>
+                                        </div>
+                                    </div>
+                                    <div className="col-span-3 space-y-2">
                                         <Popover open={customerPopoverOpen} onOpenChange={setCustomerPopoverOpen}>
                                             <PopoverTrigger asChild>
                                                 <Button
@@ -4982,7 +5048,7 @@ export default function JobOrdersPage() {
                                                     className="w-full justify-between"
                                                 >
                                                     <span className="truncate">
-                                                        {editingJobOrder.customerName || "Select or create customer..."}
+                                                        {editingJobOrder.customerName || (isMultiCustomer ? "Select clients..." : "Select or create customer...")}
                                                     </span>
                                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                                 </Button>
@@ -4990,7 +5056,7 @@ export default function JobOrdersPage() {
                                             <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
                                                 <Command filter={(value, search) => value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0}>
                                                     <CommandInput 
-                                                        placeholder="Search or type to create..." 
+                                                        placeholder={isMultiCustomer ? "Search or select clients..." : "Search or type to create..."} 
                                                         onValueChange={setNewCustomerName}
                                                     />
                                                     <CommandList>
@@ -5001,7 +5067,11 @@ export default function JobOrdersPage() {
                                                         </CommandEmpty>
                                                         <CommandGroup>
                                                             {customers.map(c => {
-                                                                const isSelected = editingJobOrder.customerId === c.id || editingJobOrder.customerName?.trim().toLowerCase() === c.name.trim().toLowerCase();
+                                                                const currentIds = (editingJobOrder.customerId?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                                                const currentNames = (editingJobOrder.customerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                                                const isSelected = isMultiCustomer
+                                                                    ? (currentIds.includes(c.id) || currentNames.some(n => n.toLowerCase() === c.name.toLowerCase()))
+                                                                    : (editingJobOrder.customerId === c.id || editingJobOrder.customerName?.trim().toLowerCase() === c.name.trim().toLowerCase());
                                                                 return (
                                                                 <CommandItem
                                                                     key={c.id}
@@ -5017,6 +5087,33 @@ export default function JobOrdersPage() {
                                                 </Command>
                                             </PopoverContent>
                                         </Popover>
+                                        {(() => {
+                                            const clientList = (editingJobOrder.customerName?.split(',') || []).map(s => s.trim()).filter(Boolean);
+                                            if (clientList.length > 1 || (isMultiCustomer && clientList.length > 0)) {
+                                                return (
+                                                    <div className="flex flex-wrap gap-1.5 pt-1">
+                                                        {clientList.map((cName, idx) => (
+                                                            <Badge key={idx} variant="secondary" className="flex items-center gap-1 text-xs py-0.5 px-2 font-normal">
+                                                                <span className="truncate max-w-[200px]">{cName}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.preventDefault();
+                                                                        e.stopPropagation();
+                                                                        handleRemoveCustomerByName(cName);
+                                                                    }}
+                                                                    className="ml-1 text-muted-foreground hover:text-destructive rounded-full"
+                                                                    title={`Remove ${cName}`}
+                                                                >
+                                                                    <X className="h-3 w-3" />
+                                                                </button>
+                                                            </Badge>
+                                                        ))}
+                                                    </div>
+                                                );
+                                            }
+                                            return null;
+                                         })()}
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
