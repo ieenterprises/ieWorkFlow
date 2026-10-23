@@ -2725,45 +2725,10 @@ export default function JobOrdersPage() {
                     jobOrderNumber: updatedJobNumber 
                 };
             });
+            setCustomerPopoverOpen(false);
         }
     };
-    
-    const handleToggleCustomer = (customerId: string) => {
-        setEditingJobOrder(prev => {
-            if (!prev) return null;
-    
-            const currentIds = (prev.customerId?.split(',') || []).filter(Boolean);
-            const currentNames = (prev.customerName?.split(', ') || []).filter(Boolean);
-    
-            const customer = customers.find(c => c.id === customerId);
-            if (!customer) return prev;
-    
-            const isSelected = currentIds.includes(customerId);
-    
-            const newIds = isSelected
-                ? currentIds.filter(id => id !== customerId)
-                : [...currentIds, customerId]; 
 
-            const newNames = isSelected
-                ? currentNames.filter(name => name !== customer.name)
-                : [...currentNames, customer.name];
-            
-            const updatedCustomerName = newNames.join(', ');
-            
-            let updatedJobNumber = prev.jobOrderNumber;
-            if (!prev.id) {
-                updatedJobNumber = generateNewJobNumber(updatedCustomerName, prev.date);
-            }
-    
-            return {
-                ...prev,
-                customerId: newIds.join(','),
-                customerName: updatedCustomerName,
-                customerAddress: isSelected ? prev.customerAddress : (customer.address || null),
-                jobOrderNumber: updatedJobNumber,
-            };
-        });
-    };
 
     const handleCreateNewCustomer = (name: string) => {
         setNewCustomerName(name);
@@ -5036,12 +5001,12 @@ export default function JobOrdersPage() {
                                                         </CommandEmpty>
                                                         <CommandGroup>
                                                             {customers.map(c => {
-                                                                const isSelected = (editingJobOrder.customerId?.split(',') || []).includes(c.id);
+                                                                const isSelected = editingJobOrder.customerId === c.id || editingJobOrder.customerName?.trim().toLowerCase() === c.name.trim().toLowerCase();
                                                                 return (
                                                                 <CommandItem
                                                                     key={c.id}
                                                                     value={c.name}
-                                                                    onSelect={() => handleToggleCustomer(c.id)}
+                                                                    onSelect={() => handleSelectCustomer(c.id)}
                                                                 >
                                                                     <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}/>
                                                                     {c.name}
