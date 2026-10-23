@@ -11,12 +11,9 @@ import { ShieldAlert, Plus, Minus, Search, ListTodo, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TodoSidebar } from "@/components/todo-sidebar";
 import { NavigationModal } from "@/components/navigation-modal";
-import { MobileBottomNav } from "@/components/mobile-bottom-nav";
-import { useDeviceView } from "@/hooks/use-device-view";
 
 function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const { loggedInUser, businessProfile, loadingUser, logout, zoomLevel, zoomIn, zoomOut, resetZoom } = useSettings();
-  const { isDesktop } = useDeviceView();
   const router = useRouter();
   const pathname = usePathname();
   const [isClient, setIsClient] = useState(false);
@@ -76,8 +73,8 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
                 </div>
             </header>
             <div 
-              className="relative p-3 sm:p-5 md:p-6 lg:p-8 pb-20 md:pb-8" 
-              style={isDesktop ? { zoom: zoomLevel } : undefined}
+              className="relative p-4 sm:p-6 lg:p-8" 
+              style={{ zoom: zoomLevel }}
             >
                 {showLockScreen && (
                   <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
@@ -101,7 +98,7 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
                 {children}
             </div>
 
-            <div className="hidden lg:flex fixed bottom-4 right-4 z-50 items-center gap-2">
+            <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2">
                 <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={zoomIn}><Plus/></Button>
                 <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={resetZoom}><Search/></Button>
                 <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" onClick={zoomOut}><Minus/></Button>
@@ -109,7 +106,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         </SidebarInset>
         <TodoSidebar open={isTodoOpen} onOpenChange={setIsTodoOpen} />
       </div>
-      <MobileBottomNav onOpenMenu={() => setIsNavModalOpen(true)} />
       <NavigationModal open={isNavModalOpen} onOpenChange={setIsNavModalOpen} />
     </SidebarProvider>
   );
