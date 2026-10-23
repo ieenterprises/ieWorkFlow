@@ -13,7 +13,7 @@ import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCir
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
-import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry } from "@/lib/types";
+import { JobOrder, JobOrderItem, RentalCharge, DocumentReference, Request, RequestItem, InventoryItem, WorkshopStage, Complaint, Task, User, Payment, PaymentStatus, BankAccount, JobMovement, GeneratedDocumentRecord, Tax, getJobOrderPOs, ClientPurchaseOrderEntry, getClientDeliveryWaybills, getMovementWaybills } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -190,6 +190,10 @@ export default function JobOrdersPage() {
     const [selectedPoIndex, setSelectedPoIndex] = useState<number>(0);
     const [selectedPoSuffix, setSelectedPoSuffix] = useState<string>('');
     const [activePoNumber, setActivePoNumber] = useState<string>('');
+    const [selectedWaybillTrancheId, setSelectedWaybillTrancheId] = useState<string | null>(null);
+    const [selectedWaybillTrancheSuffix, setSelectedWaybillTrancheSuffix] = useState<string>('');
+    const [activeWaybillNumber, setActiveWaybillNumber] = useState<string>('');
+    const [activeWaybillDate, setActiveWaybillDate] = useState<string>('');
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -316,6 +320,8 @@ export default function JobOrdersPage() {
         splitPercentage?: number;
         activePoNumber?: string;
         selectedPoSuffix?: string;
+        activeWaybillNumber?: string;
+        activeWaybillDate?: string;
     } | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
@@ -1809,6 +1815,12 @@ export default function JobOrdersPage() {
       const allItemIds = new Set((selectedJobOrder.items || []).map(item => item.id));
       setSelectedPrintItemIds(allItemIds);
 
+      // Reset Delivery Waybill Tranche selections
+      setSelectedWaybillTrancheId(null);
+      setSelectedWaybillTrancheSuffix('');
+      setActiveWaybillNumber('');
+      setActiveWaybillDate('');
+
       // Detect and initialize PO selection & Invoice Suffix (Only for Invoice)
       const pos = getJobOrderPOs(selectedJobOrder);
       if (type === 'Invoice' && pos.length > 0) {
@@ -1838,6 +1850,58 @@ export default function JobOrdersPage() {
       setIsPrintDialogOpen(true);
     };
 
+    const handleOpenInvoiceForWaybillTranche = (jobOrder: JobOrder, waybill: GeneratedDocumentRecord, trancheIdx: number) => {
+        if (!jobOrder) return;
+
+        setActiveHistoryRecord(null);
+        setSessionHistoryId(null);
+        setSelectedBankIds(new Set());
+        setHidePricesInQuote(false);
+        setSplitPercentage(100);
+        setSelectedPrintCurrency(waybill.displayCurrency || jobOrder.currency || currency || 'NGN');
+
+        const effectiveRate = getEffectiveJobVatRate(jobOrder);
+        if (effectiveRate > 0) {
+            const matchedByRate = (taxes || []).find(t => Math.abs(t.rate - effectiveRate) < 0.01);
+            const matchedByVatName = (taxes || []).find(t => t.name.toLowerCase().includes('vat') || t.is_default);
+            const matchedId = matchedByRate?.id || matchedByVatName?.id || 'job-form-vat';
+            setSelectedTaxIds(new Set([matchedId]));
+        } else {
+            setSelectedTaxIds(new Set());
+        }
+
+        // Match items to the items in this specific delivery waybill
+        const wbItemIds = new Set((waybill.items || []).map(i => i.id));
+        const matchedItems = (jobOrder.items || []).filter(item => wbItemIds.has(item.id));
+        const finalItems = matchedItems.length > 0 ? matchedItems : (waybill.items || []);
+        setSelectedPrintItemIds(new Set(finalItems.map(i => i.id)));
+
+        const trancheSuffix = `WB${trancheIdx + 1}`;
+        setSelectedWaybillTrancheId(waybill.id);
+        setSelectedWaybillTrancheSuffix(trancheSuffix);
+        setActiveWaybillNumber(waybill.documentNumber || `WB-${jobOrder.jobOrderNumber}-${trancheIdx + 1}`);
+        setActiveWaybillDate(waybill.date);
+
+        const pos = getJobOrderPOs(jobOrder);
+        if (pos.length > 0) {
+            setSelectedPoIndex(0);
+            setSelectedPoSuffix(pos[0].suffix || 'A');
+            setActivePoNumber(pos[0].poNumber);
+        } else {
+            setSelectedPoIndex(0);
+            setSelectedPoSuffix('');
+            setActivePoNumber('');
+        }
+
+        setCustomInvoiceNumber(`${jobOrder.jobOrderNumber}-${trancheSuffix}`);
+        setDocumentToPrint({ jobOrder, type: 'Invoice', items: finalItems });
+        setIsPrintDialogOpen(true);
+        toast({
+            title: `Invoice for Delivery Tranche #${trancheIdx + 1}`,
+            description: `Configured invoice for ${finalItems.length} item(s) delivered under Waybill #${waybill.documentNumber || (trancheIdx + 1)}.`,
+        });
+    };
+
     const handleReopenGeneratedHistory = (record: GeneratedDocumentRecord) => {
         if (!selectedJobOrder) return;
         setActiveHistoryRecord(record);
@@ -1849,6 +1913,9 @@ export default function JobOrdersPage() {
         if (record.type === 'Invoice') {
             setSelectedPoSuffix(record.poSuffix || '');
             setActivePoNumber(record.poNumber || '');
+            setSelectedWaybillTrancheId(record.waybillId || null);
+            setSelectedWaybillTrancheSuffix(record.waybillTrancheSuffix || '');
+            setActiveWaybillNumber(record.waybillNumber || '');
             const pos = getJobOrderPOs(selectedJobOrder);
             const matchIdx = record.poNumber 
                 ? pos.findIndex(p => p.poNumber === record.poNumber) 
@@ -1858,6 +1925,9 @@ export default function JobOrdersPage() {
             setSelectedPoSuffix('');
             setActivePoNumber('');
             setSelectedPoIndex(0);
+            setSelectedWaybillTrancheId(null);
+            setSelectedWaybillTrancheSuffix('');
+            setActiveWaybillNumber('');
         }
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
@@ -1956,6 +2026,9 @@ export default function JobOrdersPage() {
             splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
             poNumber: activePoNumber || latestJob.poNumber || null,
             poSuffix: selectedPoSuffix || null,
+            waybillId: selectedWaybillTrancheId || activeHistoryRecord?.waybillId || null,
+            waybillNumber: activeWaybillNumber || activeHistoryRecord?.waybillNumber || null,
+            waybillTrancheSuffix: selectedWaybillTrancheSuffix || activeHistoryRecord?.waybillTrancheSuffix || null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -4213,6 +4286,28 @@ export default function JobOrdersPage() {
                                                                                 {rec.splitPercentage}% Split
                                                                             </Badge>
                                                                         )}
+                                                                        {rec.waybillNumber && (
+                                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-800 border-emerald-300 font-medium dark:bg-emerald-950/40 dark:text-emerald-300">
+                                                                                Tranche: {rec.waybillNumber} {rec.waybillTrancheSuffix ? `(-${rec.waybillTrancheSuffix})` : ''}
+                                                                            </Badge>
+                                                                        )}
+                                                                        {rec.type === 'Waybill' && (() => {
+                                                                            const isPartner = rec.recipientType === 'Partner';
+                                                                            if (isPartner) {
+                                                                                return (
+                                                                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-900 dark:text-slate-300 font-medium">
+                                                                                        Movement (3rd Party)
+                                                                                    </Badge>
+                                                                                );
+                                                                            }
+                                                                            const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
+                                                                            const tIdx = clientWbs.findIndex(w => w.id === rec.id);
+                                                                            return (
+                                                                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-100 text-emerald-900 border-emerald-300 font-bold dark:bg-emerald-950/50 dark:text-emerald-300">
+                                                                                    Delivery (Original Client) • Tranche #{tIdx >= 0 ? tIdx + 1 : 1}
+                                                                                </Badge>
+                                                                            );
+                                                                        })()}
                                                                         {rec.action && (
                                                                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-muted-foreground">
                                                                                 {rec.action}
@@ -4267,7 +4362,23 @@ export default function JobOrdersPage() {
                                                                     </div>
                                                                 </div>
 
-                                                                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                                                                <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
+                                                                    {rec.type === 'Waybill' && rec.recipientType !== 'Partner' && (() => {
+                                                                        const clientWbs = getClientDeliveryWaybills(selectedJobOrder);
+                                                                        const tIdx = clientWbs.findIndex(w => w.id === rec.id);
+                                                                        return (
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="outline"
+                                                                                className="h-8 text-xs gap-1.5 border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                                                                                onClick={() => handleOpenInvoiceForWaybillTranche(selectedJobOrder, rec, tIdx >= 0 ? tIdx : 0)}
+                                                                                title={`Generate invoice specifically for this delivery tranche (${(rec.items || []).length} items)`}
+                                                                            >
+                                                                                <FileText className="h-3.5 w-3.5" />
+                                                                                <span>Invoice this Tranche</span>
+                                                                            </Button>
+                                                                        );
+                                                                    })()}
                                                                     <Button
                                                                         size="sm"
                                                                         variant="default"
@@ -5888,6 +5999,77 @@ export default function JobOrdersPage() {
                                 );
                             })()}
 
+                            {documentToPrint?.type === 'Invoice' && (() => {
+                                const clientDeliveryWbs = getClientDeliveryWaybills(documentToPrint?.jobOrder);
+                                if (clientDeliveryWbs.length === 0) return null;
+                                return (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200">
+                                        <div className="flex items-center gap-2">
+                                            <Badge variant="outline" className="bg-emerald-100 text-emerald-900 border-emerald-300 font-bold text-xs">
+                                                Delivery Waybills
+                                            </Badge>
+                                            <Label className="font-semibold text-xs whitespace-nowrap">
+                                                Invoice by Client Delivery Tranche:
+                                            </Label>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={!selectedWaybillTrancheId ? "default" : "outline"}
+                                                className={`h-7 px-2.5 text-xs ${!selectedWaybillTrancheId ? 'bg-emerald-700 hover:bg-emerald-800 text-white font-bold' : ''}`}
+                                                onClick={() => {
+                                                    setSelectedWaybillTrancheId(null);
+                                                    setSelectedWaybillTrancheSuffix('');
+                                                    setActiveWaybillNumber('');
+                                                    setActiveWaybillDate('');
+                                                    handleSelectAllPrintItems();
+                                                    const base = documentToPrint?.jobOrder.jobOrderNumber;
+                                                    if (base) {
+                                                        if (selectedPoSuffix) {
+                                                            setCustomInvoiceNumber(`${base}-${selectedPoSuffix}`);
+                                                        } else {
+                                                            setCustomInvoiceNumber(base);
+                                                        }
+                                                    }
+                                                }}
+                                            >
+                                                All Job Items
+                                            </Button>
+                                            {clientDeliveryWbs.map((wb, idx) => {
+                                                const isSelected = selectedWaybillTrancheId === wb.id;
+                                                const suffix = wb.waybillTrancheSuffix || `WB${idx + 1}`;
+                                                const wbNum = wb.documentNumber || `WB-${idx + 1}`;
+                                                const wbItemsCount = (wb.items || []).length;
+                                                return (
+                                                    <Button
+                                                        key={wb.id || idx}
+                                                        type="button"
+                                                        size="sm"
+                                                        variant={isSelected ? "default" : "outline"}
+                                                        className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-emerald-700 hover:bg-emerald-800 text-white font-bold' : ''}`}
+                                                        onClick={() => {
+                                                            setSelectedWaybillTrancheId(wb.id);
+                                                            setSelectedWaybillTrancheSuffix(suffix);
+                                                            setActiveWaybillNumber(wbNum);
+                                                            setActiveWaybillDate(wb.date);
+                                                            const wbItemIds = new Set((wb.items || []).map(it => it.id));
+                                                            setSelectedPrintItemIds(wbItemIds);
+                                                            const base = documentToPrint?.jobOrder.jobOrderNumber;
+                                                            if (base) {
+                                                                setCustomInvoiceNumber(`${base}-${suffix}`);
+                                                            }
+                                                        }}
+                                                    >
+                                                        Waybill #{idx + 1} ({wbItemsCount} item{wbItemsCount === 1 ? '' : 's'}): Suffix -{suffix}
+                                                    </Button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
                             {documentToPrint?.type !== 'Waybill' && (
                                 <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 border-amber-200">
                                     <div className="flex items-center gap-1.5">
@@ -6092,6 +6274,8 @@ export default function JobOrdersPage() {
                                             selectedPoIndex={selectedPoIndex}
                                             selectedPoSuffix={selectedPoSuffix}
                                             activePoNumber={activePoNumber}
+                                            activeWaybillNumber={activeWaybillNumber}
+                                            activeWaybillDate={activeWaybillDate}
                                         />
                                     )}
                                 </div>
@@ -7035,6 +7219,8 @@ export default function JobOrdersPage() {
                     splitPercentage={dossierActiveDocument.splitPercentage}
                     activePoNumber={dossierActiveDocument.activePoNumber}
                     selectedPoSuffix={dossierActiveDocument.selectedPoSuffix}
+                    activeWaybillNumber={dossierActiveDocument.activeWaybillNumber}
+                    activeWaybillDate={dossierActiveDocument.activeWaybillDate}
                   />
                 )}
               </div>

@@ -35,10 +35,12 @@ type PrintableDocumentProps = {
   selectedPoIndex?: number;
   selectedPoSuffix?: string;
   activePoNumber?: string;
+  activeWaybillNumber?: string;
+  activeWaybillDate?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -573,11 +575,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
                     <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
                     {effectivePoNumber && <p className="text-sm font-semibold text-gray-800">PO No: {effectivePoNumber}</p>}
+                    {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Delivery Waybill: #{activeWaybillNumber}</p>}
                 </>
             ) : (
                 <>
                     <p className="text-sm">Ref No: {documentNumber}</p>
                     {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
+                    {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
                 </>
             )}
             <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
@@ -688,6 +692,15 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     <div className="mt-1">
                         <h3 className="font-semibold mb-0.5">Customer PO No:</h3>
                         <p className="text-gray-900 font-bold">{effectivePoNumber}</p>
+                    </div>
+                )}
+                {activeWaybillNumber && (
+                    <div className="mt-1">
+                        <h3 className="font-semibold mb-0.5 text-emerald-900">Delivery Waybill:</h3>
+                        <p className="text-emerald-800 font-bold">
+                            #{activeWaybillNumber}
+                            {activeWaybillDate ? ` (${format(new Date(activeWaybillDate), 'MMM d, yyyy')})` : ''}
+                        </p>
                     </div>
                 )}
                 <h3 className="font-semibold mb-1 mt-2">Job Date:</h3>

@@ -23,6 +23,7 @@ import {
   InventoryCategory,
   GeneratedDocumentRecord,
   getJobOrderPOs,
+  getClientDeliveryWaybills,
   ClientPurchaseOrderEntry,
 } from "@/lib/types";
 import Link from "next/link";
@@ -323,6 +324,10 @@ export function AccountantWorkflowDesk() {
   const [invoicePoIndex, setInvoicePoIndex] = useState<number>(0);
   const [invoicePoSuffix, setInvoicePoSuffix] = useState<string>('');
   const [invoiceActivePoNumber, setInvoiceActivePoNumber] = useState<string>('');
+  const [invoiceWaybillTrancheId, setInvoiceWaybillTrancheId] = useState<string | null>(null);
+  const [invoiceWaybillTrancheSuffix, setInvoiceWaybillTrancheSuffix] = useState<string | null>(null);
+  const [invoiceActiveWaybillNumber, setInvoiceActiveWaybillNumber] = useState<string | undefined>(undefined);
+  const [invoiceActiveWaybillDate, setInvoiceActiveWaybillDate] = useState<string | undefined>(undefined);
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -2453,6 +2458,11 @@ export function AccountantWorkflowDesk() {
       setCustomInvoiceNumber(baseNumber);
     }
 
+    setInvoiceWaybillTrancheId(null);
+    setInvoiceWaybillTrancheSuffix(null);
+    setInvoiceActiveWaybillNumber(undefined);
+    setInvoiceActiveWaybillDate(undefined);
+
     if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
@@ -2544,6 +2554,9 @@ export function AccountantWorkflowDesk() {
       splitPercentage: (invoiceSplitPercentage && invoiceSplitPercentage > 0 && invoiceSplitPercentage !== 100) ? invoiceSplitPercentage : null,
       poNumber: invoiceActivePoNumber || selectedJobOrder.poNumber || null,
       poSuffix: invoicePoSuffix || null,
+      waybillId: invoiceWaybillTrancheId || null,
+      waybillNumber: invoiceActiveWaybillNumber || null,
+      waybillTrancheSuffix: invoiceWaybillTrancheSuffix || null,
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
       rateDate: selectedJobOrder.rateDate || nowIso,
@@ -7694,6 +7707,80 @@ export function AccountantWorkflowDesk() {
               );
             })()}
 
+            {/* Delivery Waybill Tranches Selector Bar */}
+            {selectedJobOrder && (() => {
+              const clientDeliveryWbs = getClientDeliveryWaybills(selectedJobOrder);
+              if (clientDeliveryWbs.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-lg border border-emerald-200">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="outline" className="bg-emerald-600 text-white border-emerald-700 text-[11px] font-bold">
+                      Delivery Waybill
+                    </Badge>
+                    <Label className="font-semibold text-xs whitespace-nowrap">
+                      Invoice by Client Delivery Tranche:
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={!invoiceWaybillTrancheId ? "default" : "outline"}
+                      className={`h-7 px-2.5 text-xs ${!invoiceWaybillTrancheId ? 'bg-emerald-700 hover:bg-emerald-800 text-white font-bold' : ''}`}
+                      onClick={() => {
+                        setInvoiceWaybillTrancheId(null);
+                        setInvoiceWaybillTrancheSuffix(null);
+                        setInvoiceActiveWaybillNumber(undefined);
+                        setInvoiceActiveWaybillDate(undefined);
+                        if (selectedJobOrder.items) {
+                          setSelectedItemIdsForInvoice(new Set(selectedJobOrder.items.map(i => i.id)));
+                        }
+                        const base = selectedJobOrder.jobOrderNumber || selectedJobOrder.id;
+                        if (base) {
+                          if (invoicePoSuffix) {
+                            setCustomInvoiceNumber(`${base}-${invoicePoSuffix}`);
+                          } else {
+                            setCustomInvoiceNumber(base);
+                          }
+                        }
+                      }}
+                    >
+                      All Job Items
+                    </Button>
+                    {clientDeliveryWbs.map((wb, idx) => {
+                      const isSelected = invoiceWaybillTrancheId === wb.id;
+                      const suffix = wb.waybillTrancheSuffix || `WB${idx + 1}`;
+                      const wbNum = wb.documentNumber || `WB-${idx + 1}`;
+                      const wbItemsCount = (wb.items || []).length;
+                      return (
+                        <Button
+                          key={wb.id || idx}
+                          type="button"
+                          size="sm"
+                          variant={isSelected ? "default" : "outline"}
+                          className={`h-7 px-2.5 text-xs font-mono ${isSelected ? 'bg-emerald-700 hover:bg-emerald-800 text-white font-bold' : ''}`}
+                          onClick={() => {
+                            setInvoiceWaybillTrancheId(wb.id);
+                            setInvoiceWaybillTrancheSuffix(suffix);
+                            setInvoiceActiveWaybillNumber(wbNum);
+                            setInvoiceActiveWaybillDate(wb.date);
+                            const wbItemIds = new Set((wb.items || []).map(it => it.id));
+                            setSelectedItemIdsForInvoice(wbItemIds);
+                            const base = selectedJobOrder.jobOrderNumber || selectedJobOrder.id;
+                            if (base) {
+                              setCustomInvoiceNumber(`${base}-${suffix}`);
+                            }
+                          }}
+                        >
+                          Waybill #{idx + 1} ({wbItemsCount} item{wbItemsCount === 1 ? '' : 's'}): Suffix -{suffix}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center gap-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
               <div className="flex items-center gap-1.5">
                 <Percent className="h-4 w-4 text-amber-600" />
@@ -7863,6 +7950,8 @@ export function AccountantWorkflowDesk() {
                     selectedPoIndex={invoicePoIndex}
                     selectedPoSuffix={invoicePoSuffix}
                     activePoNumber={invoiceActivePoNumber}
+                    activeWaybillNumber={invoiceActiveWaybillNumber}
+                    activeWaybillDate={invoiceActiveWaybillDate}
                   />
                 )}
               </div>

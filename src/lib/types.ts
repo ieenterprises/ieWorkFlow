@@ -296,7 +296,24 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     splitPercentage?: number | null;
     poNumber?: string | null;
     poSuffix?: string | null;
+    waybillId?: string | null;
+    waybillNumber?: string | null;
+    waybillTrancheSuffix?: string | null;
 };
+
+export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {
+    if (!jobOrder || !Array.isArray(jobOrder.generatedHistory)) return [];
+    return jobOrder.generatedHistory.filter(
+        h => h.type === 'Waybill' && (h.recipientType === 'Customer' || !h.recipientType || h.recipientType !== 'Partner')
+    );
+}
+
+export function getMovementWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {
+    if (!jobOrder || !Array.isArray(jobOrder.generatedHistory)) return [];
+    return jobOrder.generatedHistory.filter(
+        h => h.type === 'Waybill' && h.recipientType === 'Partner'
+    );
+}
 
 export interface ClientPurchaseOrderEntry {
     id: string;
