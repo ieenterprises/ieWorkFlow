@@ -12,13 +12,9 @@ import {
   Search,
   ExternalLink,
   Laptop,
-  CheckCircle2,
-  Sparkles,
   Layers,
   ArrowRight,
   ShieldCheck,
-  Copy,
-  Check,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -79,7 +75,6 @@ const SERVICES: WebService[] = [
 export default function WebBrowserPage() {
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
-  const [copiedCmd, setCopiedCmd] = useState(false);
 
   // Open webmail/service in an integrated standalone window (frameless app mode)
   const handleOpenService = (url: string, name: string) => {
@@ -117,16 +112,6 @@ export default function WebBrowserPage() {
 
     window.open(targetUrl, "_blank", "noopener,noreferrer");
     setSearchQuery("");
-  };
-
-  const handleCopyCmd = () => {
-    navigator.clipboard.writeText("npm run desktop");
-    setCopiedCmd(true);
-    toast({
-      title: "Command Copied!",
-      description: "Run 'npm run desktop' or double-click 'Launch-ieWorkFlow-Desktop.bat' to start the full desktop workstation.",
-    });
-    setTimeout(() => setCopiedCmd(false), 2500);
   };
 
   return (
@@ -247,52 +232,6 @@ export default function WebBrowserPage() {
           ))}
         </div>
       </div>
-
-      {/* Desktop Native Workstation Banner */}
-      <Card className="border-primary/30 bg-primary/5 shadow-xs">
-        <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2">
-                <Badge className="bg-primary text-primary-foreground font-semibold text-xs">
-                  <Sparkles className="h-3 w-3 mr-1" /> Desktop Workstation App
-                </Badge>
-                <span className="text-xs font-medium text-muted-foreground">Option 2 (Packaged Desktop App)</span>
-              </div>
-              <h3 className="text-lg font-bold text-foreground">
-                Run ieWorkFlow with Native Browser Tabs
-              </h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                The desktop edition provides a multi-tab Chromium workstation with full native tabs for Google, Gmail, Outlook, Yahoo Mail, and any internet website. Tabs maintain their logged-in sessions permanently and keep running in the background without losing state.
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Full Tabbed Browsing
-                </span>
-                <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Persistent Google & Outlook Sign-In
-                </span>
-                <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Background Tab State Retention
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch md:items-center gap-2 shrink-0 w-full md:w-auto">
-              <Button
-                onClick={handleCopyCmd}
-                variant="outline"
-                size="sm"
-                className="h-9 text-xs gap-1.5 font-mono bg-background"
-                title="Copy launch command to clipboard"
-              >
-                {copiedCmd ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>npm run desktop</span>
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }
