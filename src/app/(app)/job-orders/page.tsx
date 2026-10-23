@@ -3187,45 +3187,475 @@ export default function JobOrdersPage() {
         setDossierProgress({
             current: 0,
             total: activeDossierJobOrders.length,
-            stepText: "Rendering Job Orders Summary Report...",
-            percent: 25,
+            stepText: "Initializing audit dossier...",
+            percent: 2,
         });
 
-        await new Promise(r => setTimeout(r, 150));
+        const sliceHtmlToJsPdfBuffer = async (element: HTMLElement): Promise<ArrayBuffer> => {
+            const tempPdf = await renderElementToSmartJsPdf(element, { margin: 10, scale: 2 });
+            return tempPdf.output('arraybuffer');
+        };
 
-        try {
-            if (!dossierSummaryRef.current) {
-                throw new Error("Summary report template not found.");
+        const embedImageIntoPdfDoc = async (doc: PDFDocument, buffer: ArrayBuffer) => {
+            let embeddedImg: any = null;
+            try {
+                embeddedImg = await doc.embedJpg(buffer);
+            } catch {
+                try {
+                    embeddedImg = await doc.embedPng(buffer);
+                } catch {
+                    try {
+                        const blob = new Blob([buffer]);
+                        if (typeof createImageBitmap === "function") {
+                            const imgBitmap = await createImageBitmap(blob);
+                            const canvas = document.createElement("canvas");
+                            canvas.width = imgBitmap.width;
+                            canvas.height = imgBitmap.height;
+                            const ctx = canvas.getContext("2d");
+                            ctx?.drawImage(imgBitmap, 0, 0);
+                            const dataUrl = canvas.toDataURL("image/png");
+                            const b64 = dataUrl.split(",")[1];
+                            const binaryStr = atob(b64);
+                            const bytes = new Uint8Array(binaryStr.length);
+                            for (let i = 0; i < binaryStr.length; i++) {
+                                bytes[i] = binaryStr.charCodeAt(i);
+                            }
+                            embeddedImg = await doc.embedPng(bytes);
+                        } else {
+                            const imgUrl = URL.createObjectURL(blob);
+                            const img = new window.Image();
+                            await new Promise((resolve, reject) => {
+                                img.onload = resolve;
+                                img.onerror = reject;
+                                img.src = imgUrl;
+                            });
+                            const canvas = document.createElement("canvas");
+                            canvas.width = img.naturalWidth || img.width;
+                            canvas.height = img.naturalHeight || img.height;
+                            const ctx = canvas.getContext("2d");
+                            ctx?.drawImage(img, 0, 0);
+                            URL.revokeObjectURL(imgUrl);
+                            const dataUrl = canvas.toDataURL("image/png");
+                            const b64 = dataUrl.split(",")[1];
+                            const binaryStr = atob(b64);
+                            const bytes = new Uint8Array(binaryStr.length);
+                            for (let i = 0; i < binaryStr.length; i++) {
+                                bytes[i] = binaryStr.charCodeAt(i);
+                            }
+                            embeddedImg = await doc.embedPng(bytes);
+                        }
+                    } catch (e) {
+                        console.warn("Could not decode image fallback:", e);
+                    }
+                }
             }
 
+            if (embeddedImg) {
+                const a4Width = 595.28;
+                const a4Height = 841.89;
+                const margin = 28.35; // 10mm
+                const usableW = a4Width - (margin * 2);
+                const usableH = a4Height - (margin * 2);
+                const dims = embeddedImg.scaleToFit(usableW, usableH);
+
+                const page = doc.addPage([a4Width, a4Height]);
+                const x = margin + (usableW - dims.width) / 2;
+                const y = margin + (usableH - dims.height) / 2;
+                page.drawImage(embeddedImg, {
+                    x,
+                    y,
+                    width: dims.width,
+                    height: dims.height,
+                });
+            }
+        };
+
+        const urlCache = new Map<string, string>();
+        const resolveUrl = async (pathOrUrl: string | null | undefined): Promise<string> => {
+            if (!pathOrUrl) return "";
+            if (
+                pathOrUrl.startsWith("http://") ||
+                pathOrUrl.startsWith("https://") ||
+                pathOrUrl.startsWith("data:") ||
+                pathOrUrl.startsWith("blob:")
+            ) {
+                return pathOrUrl;
+            }
+            if (urlCache.has(pathOrUrl)) {
+                return urlCache.get(pathOrUrl)!;
+            }
+            try {
+                const resolved = await getPublicUrl(loggedInUser.businessId, pathOrUrl);
+                urlCache.set(pathOrUrl, resolved);
+                return resolved;
+            } catch {
+                urlCache.set(pathOrUrl, pathOrUrl);
+                return pathOrUrl;
+            }
+        };
+
+        try {
+            const masterPdf = await PDFDocument.create();
+
+            // 1. Render & Append Executive Summary Table (Page 1+)
+            setDossierProgress({
+                current: 0,
+                total: activeDossierJobOrders.length,
+                stepText: "Rendering Master Executive Summary Table...",
+                percent: 5,
+            });
+            await new Promise(r => setTimeout(r, 120));
+
+            if (dossierSummaryRef.current) {
+                try {
+                    const summaryBuffer = await sliceHtmlToJsPdfBuffer(dossierSummaryRef.current);
+                    const summaryPdf = await PDFDocument.load(summaryBuffer);
+                    const summaryPages = await masterPdf.copyPages(summaryPdf, summaryPdf.getPageIndices());
+                    summaryPages.forEach(p => masterPdf.addPage(p));
+                } catch (e) {
+                    console.warn("Could not capture executive summary table:", e);
+                }
+            }
+
+            // 2. Loop sequentially through each job order
+            for (let i = 0; i < activeDossierJobOrders.length; i++) {
+                if (cancelDossierRef.current) {
+                    toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                    return;
+                }
+
+                const jo = activeDossierJobOrders[i];
+                const joNumber = jo.jobOrderNumber || jo.id.slice(0, 7).toUpperCase();
+                const basePercent = 5 + Math.round(((i) / activeDossierJobOrders.length) * 90);
+
+                // Build the list of key generated documents to compile for this job order:
+                // Key document types: Quote, Waybill to original client, Invoice (including split invoices), Full Report
+                interface JobDocSpec {
+                    type: 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice';
+                    title: string;
+                    pdfUrl?: string | null;
+                    pdfPath?: string | null;
+                    items?: JobOrderItem[];
+                    customInvoiceNumber?: string;
+                    selectedBankAccounts?: BankAccount[];
+                    selectedTaxes?: Tax[];
+                    hidePrices?: boolean;
+                    recipientType?: 'Customer' | 'Partner' | null;
+                    recipientName?: string;
+                    recipientAddress?: string;
+                    remark?: string;
+                    generatedDate?: string;
+                    displayCurrency?: string;
+                    conversionRate?: number;
+                    splitPercentage?: number;
+                    poNumber?: string;
+                    poSuffix?: string;
+                }
+
+                const docsToCompile: JobDocSpec[] = [];
+                const historyRecords = (jo.generatedHistory || []) as GeneratedDocumentRecord[];
+
+                // Filter valid key documents from generatedHistory
+                const validHistory = historyRecords.filter(h => {
+                    if (!h.type) return false;
+                    if (h.type === 'Waybill') {
+                        // Only include waybill to original client
+                        return !h.recipientType || h.recipientType === 'Customer' || h.recipientName === jo.customerName;
+                    }
+                    return ['Quote', 'Invoice', 'Proforma Invoice'].includes(h.type);
+                });
+
+                // Order sequence: Quote (1), Waybill to client (2), Proforma/Invoice (3)
+                const typePriority: Record<string, number> = {
+                    'Quote': 1,
+                    'Waybill': 2,
+                    'Proforma Invoice': 3,
+                    'Invoice': 4,
+                };
+
+                // Deduplicate history to ensure we compile the latest version of each document type (and split variations)
+                const latestDocsByKey = new Map<string, GeneratedDocumentRecord>();
+                validHistory.forEach(h => {
+                    const key = `${h.type}_${h.documentNumber || ''}_${h.splitPercentage || ''}`;
+                    const existing = latestDocsByKey.get(key);
+                    const existingTime = existing?.date ? new Date(existing.date).getTime() : 0;
+                    const hTime = h.date ? new Date(h.date).getTime() : 0;
+                    if (!existing || hTime >= existingTime) {
+                        latestDocsByKey.set(key, h);
+                    }
+                });
+
+                const sortedHistory = Array.from(latestDocsByKey.values()).sort((a, b) => {
+                    const pA = typePriority[a.type] || 99;
+                    const pB = typePriority[b.type] || 99;
+                    if (pA !== pB) return pA - pB;
+                    const dateA = a.date ? new Date(a.date).getTime() : 0;
+                    const dateB = b.date ? new Date(b.date).getTime() : 0;
+                    return dateB - dateA;
+                });
+
+                if (sortedHistory.length > 0) {
+                    sortedHistory.forEach(h => {
+                        const splitText = h.splitPercentage ? ` (${h.splitPercentage}% Split)` : '';
+                        docsToCompile.push({
+                            type: h.type as any,
+                            title: `${h.type}${splitText} #${h.documentNumber || jo.jobOrderNumber}`,
+                            pdfUrl: h.pdfUrl,
+                            pdfPath: h.pdfPath,
+                            items: h.items && h.items.length > 0 ? h.items : (jo.items || []),
+                            customInvoiceNumber: h.documentNumber || undefined,
+                            selectedBankAccounts: h.selectedBankAccounts,
+                            selectedTaxes: h.selectedTaxes,
+                            hidePrices: h.hidePrices,
+                            recipientType: h.recipientType,
+                            recipientName: h.recipientName || jo.customerName,
+                            recipientAddress: h.recipientAddress || jo.customerAddress || undefined,
+                            remark: h.remark || undefined,
+                            generatedDate: h.date,
+                            displayCurrency: h.displayCurrency || jo.currency || currency || 'NGN',
+                            conversionRate: h.conversionRate || undefined,
+                            splitPercentage: h.splitPercentage || undefined,
+                            poNumber: h.poNumber || undefined,
+                            poSuffix: h.poSuffix || undefined,
+                        });
+                    });
+
+                    // If history doesn't have a Quote and job is Quote or has items, include it
+                    const hasQuote = sortedHistory.some(h => h.type === 'Quote');
+                    if (!hasQuote && (jo.type === 'Quote' || (jo.items && jo.items.length > 0))) {
+                        docsToCompile.unshift({
+                            type: 'Quote',
+                            title: `Quote #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+
+                    // If history doesn't have an Invoice and job is Order/Rental, include it
+                    const hasInvoice = sortedHistory.some(h => h.type === 'Invoice' || h.type === 'Proforma Invoice');
+                    if (!hasInvoice && jo.type !== 'Quote') {
+                        docsToCompile.push({
+                            type: 'Invoice',
+                            title: `Invoice #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                } else {
+                    // History is empty: generate standard suite of official documents
+                    if (jo.type === 'Quote' || (jo.items && jo.items.length > 0)) {
+                        docsToCompile.push({
+                            type: 'Quote',
+                            title: `Quote #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                    if ((jo.items || []).some(i => i.waybilled || i.isCompleted)) {
+                        docsToCompile.push({
+                            type: 'Waybill',
+                            title: `Waybill #${jo.jobOrderNumber}`,
+                            items: (jo.items || []).filter(i => i.waybilled || i.isCompleted),
+                            recipientType: 'Customer',
+                            recipientName: jo.customerName,
+                            recipientAddress: jo.customerAddress || undefined,
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                    if (jo.type !== 'Quote') {
+                        docsToCompile.push({
+                            type: 'Invoice',
+                            title: `Invoice #${jo.jobOrderNumber}`,
+                            items: jo.items || [],
+                            displayCurrency: jo.currency || currency || 'NGN',
+                        });
+                    }
+                }
+
+                // 2a. Compile each key document dynamically with current compact layout
+                for (let dIdx = 0; dIdx < docsToCompile.length; dIdx++) {
+                    if (cancelDossierRef.current) break;
+                    const docSpec = docsToCompile[dIdx];
+
+                    setDossierProgress({
+                        current: i + 1,
+                        total: activeDossierJobOrders.length,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Compiling ${docSpec.title}...`,
+                        percent: basePercent,
+                    });
+
+                    // Live offscreen render with latest up-to-date compact template
+                    setDossierActiveDocument({
+                        jobOrder: jo,
+                        type: docSpec.type,
+                        items: docSpec.items || jo.items || [],
+                        customInvoiceNumber: docSpec.customInvoiceNumber,
+                        selectedBankAccounts: docSpec.selectedBankAccounts,
+                        selectedTaxes: docSpec.selectedTaxes,
+                        hidePrices: docSpec.hidePrices,
+                        recipientType: docSpec.recipientType,
+                        recipientName: docSpec.recipientName,
+                        recipientAddress: docSpec.recipientAddress,
+                        waybillRemark: docSpec.remark,
+                        generatedDate: docSpec.generatedDate,
+                        displayCurrency: docSpec.displayCurrency,
+                        conversionRate: docSpec.conversionRate,
+                        splitPercentage: docSpec.splitPercentage,
+                        activePoNumber: docSpec.poNumber,
+                        selectedPoSuffix: docSpec.poSuffix,
+                    });
+
+                    await new Promise(r => setTimeout(r, 120));
+
+                    if (dossierPrintRef.current) {
+                        try {
+                            const voucherBuffer = await sliceHtmlToJsPdfBuffer(dossierPrintRef.current);
+                            const voucherPdf = await PDFDocument.load(voucherBuffer);
+                            const voucherPages = await masterPdf.copyPages(voucherPdf, voucherPdf.getPageIndices());
+                            voucherPages.forEach(p => masterPdf.addPage(p));
+                        } catch (err) {
+                            console.warn(`Failed to render offscreen ${docSpec.title}:`, err);
+                        }
+                    }
+                }
+
+                if (cancelDossierRef.current) {
+                    toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                    return;
+                }
+
+                // 2b. Attached/uploaded client PO documents, request documents, and return waybills
+                const rawDocs: (DocumentReference | string)[] = [
+                    ...(jo.poDocuments || []),
+                    ...(jo.requestDocuments || []),
+                ];
+                (jo.items || []).forEach(it => {
+                    if (it.returnDocumentPath) {
+                        rawDocs.push({ path: it.returnDocumentPath, name: `Return Waybill - ${it.description || it.serialNumber}` } as DocumentReference);
+                    }
+                });
+
+                if (rawDocs.length > 0) {
+                    setDossierProgress({
+                        current: i + 1,
+                        total: activeDossierJobOrders.length,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Fetching attached client POs & files...`,
+                        percent: Math.min(95, basePercent + Math.round(90 / activeDossierJobOrders.length / 2)),
+                    });
+
+                    for (const docItem of rawDocs) {
+                        if (cancelDossierRef.current) break;
+                        const docPath = typeof docItem === 'string' ? docItem : docItem.path;
+                        const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
+                        const targetUrl = docUrl || await resolveUrl(docPath);
+                        if (!targetUrl) continue;
+
+                        try {
+                            let buffer: ArrayBuffer | null = null;
+
+                            // 1. Try direct fetch
+                            try {
+                                const directRes = await fetch(targetUrl);
+                                if (directRes.ok) {
+                                    buffer = await directRes.arrayBuffer();
+                                }
+                            } catch (directErr) {
+                                console.warn("Direct attachment fetch failed, trying server proxy...", directErr);
+                            }
+
+                            // 2. Fallback to /api/download-proxy to bypass browser CORS
+                            if (!buffer) {
+                                try {
+                                    const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                                    const proxyRes = await fetch(proxyUrl);
+                                    if (proxyRes.ok) {
+                                        buffer = await proxyRes.arrayBuffer();
+                                    }
+                                } catch (proxyErr) {
+                                    console.warn("Proxy fetch failed:", proxyErr);
+                                }
+                            }
+
+                            // 3. Re-resolve fresh URL if needed
+                            if (!buffer && docPath) {
+                                try {
+                                    const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
+                                    if (freshUrl && freshUrl !== targetUrl) {
+                                        const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
+                                        const freshRes = await fetch(freshProxyUrl);
+                                        if (freshRes.ok) {
+                                            buffer = await freshRes.arrayBuffer();
+                                        }
+                                    }
+                                } catch (freshErr) {
+                                    console.warn("Re-resolving fresh attachment URL failed:", freshErr);
+                                }
+                            }
+
+                            if (!buffer) {
+                                console.warn(`Could not retrieve file bytes for attachment on job order ${joNumber}:`, targetUrl);
+                                continue;
+                            }
+
+                            const header = new Uint8Array(buffer.slice(0, 4));
+                            const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
+
+                            if (isPdf) {
+                                try {
+                                    const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                                    const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
+                                    attachedPages.forEach(p => masterPdf.addPage(p));
+                                } catch (pdfErr) {
+                                    console.warn("Could not load attached PDF:", pdfErr);
+                                }
+                            } else {
+                                // Image
+                                try {
+                                    await embedImageIntoPdfDoc(masterPdf, buffer);
+                                } catch (imgErr) {
+                                    console.warn("Could not embed attached image:", imgErr);
+                                }
+                            }
+                        } catch (fetchErr) {
+                            console.warn(`Could not fetch attachment for ${joNumber}:`, fetchErr);
+                        }
+                    }
+                }
+            }
+
+            if (cancelDossierRef.current) {
+                toast({ title: "Cancelled", description: "Master PDF generation was cancelled." });
+                return;
+            }
+
+            // 3. Finalize and trigger download
             setDossierProgress({
                 current: activeDossierJobOrders.length,
                 total: activeDossierJobOrders.length,
-                stepText: "Compiling PDF report...",
-                percent: 65,
+                stepText: "Finalizing master PDF document...",
+                percent: 98,
             });
 
-            const tempPdf = await renderElementToSmartJsPdf(dossierSummaryRef.current, { margin: 10, scale: 2 });
-            const pdfBlob = tempPdf.output('blob');
+            const mergedPdfBytes = await masterPdf.save();
+            const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
             const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
-            const fileName = `Job_Orders_Summary_Report_${nowFormatted}.pdf`;
-            const filePath = `generated_documents/${fileName}`;
+            const fileName = `Job_Orders_Master_Audit_Dossier_${nowFormatted}.pdf`;
 
-            setDossierProgress({
-                current: activeDossierJobOrders.length,
-                total: activeDossierJobOrders.length,
-                stepText: "Saving PDF to storage...",
-                percent: 90,
+            const link = document.createElement("a");
+            const dlUrl = URL.createObjectURL(blob);
+            link.href = dlUrl;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(dlUrl);
+
+            toast({
+                title: "Master PDF Dossier Generated!",
+                description: `Successfully compiled summary schedule, printable documents (Quotes, Invoices, Waybills, Full Reports), and attached files for ${activeDossierJobOrders.length} job orders.`,
             });
-
-            await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
-            const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
-
-            sessionStorage.setItem('pdfUrl', publicUrl);
-            sessionStorage.setItem('returnPath', pathname);
-            router.push('/pdf-viewer');
         } catch (error: any) {
-            console.error("Error generating master PDF report:", error);
+            console.error("Error generating master PDF dossier:", error);
             toast({
                 title: "Generation Failed",
                 description: error.message || "An error occurred while compiling the master PDF report.",
