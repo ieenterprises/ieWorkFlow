@@ -1927,20 +1927,21 @@ export default function RequestsPage() {
       const blob = new Blob([mergedPdfBytes], { type: 'application/pdf' });
       const nowFormatted = format(new Date(), "yyyy-MM-dd_HHmm");
       const fileName = `Requests_Master_Audit_Dossier_${nowFormatted}.pdf`;
+      const filePath = `generated_documents/${fileName}`;
 
-      const link = document.createElement("a");
-      const dlUrl = URL.createObjectURL(blob);
-      link.href = dlUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(dlUrl);
-
-      toast({
-        title: "Master PDF Dossier Generated!",
-        description: `Successfully compiled summary schedule, printable vouchers, and attached invoices for ${activeDossierRequests.length} requests.`,
+      setDossierProgress({
+        current: activeDossierRequests.length,
+        total: activeDossierRequests.length,
+        stepText: "Saving PDF to storage...",
+        percent: 99,
       });
+
+      await uploadFile(loggedInUser.businessId, 'generated_documents', new File([blob], fileName, { type: 'application/pdf' }), () => {});
+      const publicUrl = await getPublicUrl(loggedInUser.businessId, filePath);
+
+      sessionStorage.setItem('pdfUrl', publicUrl);
+      sessionStorage.setItem('returnPath', pathname);
+      router.push('/pdf-viewer');
     } catch (error: any) {
       console.error("Error generating master PDF dossier:", error);
       toast({
