@@ -299,6 +299,9 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     waybillId?: string | null;
     waybillNumber?: string | null;
     waybillTrancheSuffix?: string | null;
+    authorizedSignatory?: string | null;
+    authorizedSignatoryTitle?: string | null;
+    customerSignatory?: string | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {

@@ -194,6 +194,10 @@ export default function JobOrdersPage() {
     const [selectedWaybillTrancheSuffix, setSelectedWaybillTrancheSuffix] = useState<string>('');
     const [activeWaybillNumber, setActiveWaybillNumber] = useState<string>('');
     const [activeWaybillDate, setActiveWaybillDate] = useState<string>('');
+    const [authorizedSignatory, setAuthorizedSignatory] = useState<string>('');
+    const [authorizedSignatoryTitle, setAuthorizedSignatoryTitle] = useState<string>('');
+    const [includeCustomerContactPerson, setIncludeCustomerContactPerson] = useState<boolean>(false);
+    const [customerSignatory, setCustomerSignatory] = useState<string>('');
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -322,6 +326,9 @@ export default function JobOrdersPage() {
         selectedPoSuffix?: string;
         activeWaybillNumber?: string;
         activeWaybillDate?: string;
+        authorizedSignatory?: string;
+        authorizedSignatoryTitle?: string;
+        customerSignatory?: string;
     } | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
@@ -1846,6 +1853,20 @@ export default function JobOrdersPage() {
           }
       }
 
+      // Initialize Signatories
+      const defaultStaff = loggedInUser?.name || '';
+      const defaultStaffTitle = loggedInUser?.department || '';
+      setAuthorizedSignatory(defaultStaff);
+      setAuthorizedSignatoryTitle(defaultStaffTitle);
+      const contactPersonName = selectedJobOrder.contactPerson || '';
+      if (contactPersonName) {
+          setIncludeCustomerContactPerson(true);
+          setCustomerSignatory(contactPersonName);
+      } else {
+          setIncludeCustomerContactPerson(false);
+          setCustomerSignatory('');
+      }
+
       setDocumentToPrint({ jobOrder: selectedJobOrder, type, items: selectedJobOrder.items });
       setIsPrintDialogOpen(true);
     };
@@ -1894,6 +1915,21 @@ export default function JobOrdersPage() {
         }
 
         setCustomInvoiceNumber(`${jobOrder.jobOrderNumber}-${trancheSuffix}`);
+
+        // Initialize Signatories
+        const defaultStaff = loggedInUser?.name || '';
+        const defaultStaffTitle = loggedInUser?.department || '';
+        setAuthorizedSignatory(defaultStaff);
+        setAuthorizedSignatoryTitle(defaultStaffTitle);
+        const contactPersonName = jobOrder.contactPerson || '';
+        if (contactPersonName) {
+            setIncludeCustomerContactPerson(true);
+            setCustomerSignatory(contactPersonName);
+        } else {
+            setIncludeCustomerContactPerson(false);
+            setCustomerSignatory('');
+        }
+
         setDocumentToPrint({ jobOrder, type: 'Invoice', items: finalItems });
         setIsPrintDialogOpen(true);
         toast({
@@ -1935,6 +1971,13 @@ export default function JobOrdersPage() {
         if (record.recipientType) {
             setWaybillRecipientType(record.recipientType);
         }
+
+        // Restore Signatories from Snapshot
+        setAuthorizedSignatory(record.authorizedSignatory || '');
+        setAuthorizedSignatoryTitle(record.authorizedSignatoryTitle || '');
+        setCustomerSignatory(record.customerSignatory || '');
+        setIncludeCustomerContactPerson(Boolean(record.customerSignatory));
+
         setDocumentToPrint({
             jobOrder: selectedJobOrder,
             type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
@@ -2029,6 +2072,9 @@ export default function JobOrdersPage() {
             waybillId: selectedWaybillTrancheId || activeHistoryRecord?.waybillId || null,
             waybillNumber: activeWaybillNumber || activeHistoryRecord?.waybillNumber || null,
             waybillTrancheSuffix: selectedWaybillTrancheSuffix || activeHistoryRecord?.waybillTrancheSuffix || null,
+            authorizedSignatory: authorizedSignatory || null,
+            authorizedSignatoryTitle: authorizedSignatoryTitle || null,
+            customerSignatory: includeCustomerContactPerson && customerSignatory ? customerSignatory : null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -2635,6 +2681,20 @@ export default function JobOrdersPage() {
         setActiveHistoryRecord(null);
         setSessionHistoryId(null);
         setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
+
+        // Initialize Signatories
+        const defaultStaff = loggedInUser?.name || '';
+        const defaultStaffTitle = loggedInUser?.department || '';
+        setAuthorizedSignatory(defaultStaff);
+        setAuthorizedSignatoryTitle(defaultStaffTitle);
+        const contactPersonName = waybillJobOrder.contactPerson || '';
+        if (contactPersonName && waybillRecipientType === 'Customer') {
+            setIncludeCustomerContactPerson(true);
+            setCustomerSignatory(contactPersonName);
+        } else {
+            setIncludeCustomerContactPerson(false);
+            setCustomerSignatory('');
+        }
 
         setDocumentToPrint({
             jobOrder: waybillJobOrder,
@@ -6192,6 +6252,116 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
+                            {/* Document Signatories Configuration (Quote, Waybill, Proforma Invoice, Invoice, Full Report) */}
+                            <div className="p-3 rounded-lg border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200/80 space-y-2.5">
+                                <div className="flex items-center gap-2">
+                                    <FileSignature className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                                    <Label className="font-semibold text-xs text-blue-900 dark:text-blue-300">
+                                        Document Signatories:
+                                    </Label>
+                                </div>
+                                
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                    {/* Authorized Signatory (Staff Dropdown) */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="auth-signatory-select" className="text-xs font-medium">
+                                                Authorized Signatory:
+                                            </Label>
+                                            {authorizedSignatory && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setAuthorizedSignatory('');
+                                                        setAuthorizedSignatoryTitle('');
+                                                    }}
+                                                    className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                                                >
+                                                    Clear (Blank)
+                                                </button>
+                                            )}
+                                        </div>
+                                        <Select
+                                            value={authorizedSignatory || 'NONE'}
+                                            onValueChange={(val) => {
+                                                if (val === 'NONE') {
+                                                    setAuthorizedSignatory('');
+                                                    setAuthorizedSignatoryTitle('');
+                                                } else {
+                                                    const matchedUser = users.find(u => u.name === val || u.id === val);
+                                                    if (matchedUser) {
+                                                        setAuthorizedSignatory(matchedUser.name);
+                                                        setAuthorizedSignatoryTitle(matchedUser.department || 'Authorized Signatory');
+                                                    } else {
+                                                        setAuthorizedSignatory(val);
+                                                    }
+                                                }
+                                            }}
+                                        >
+                                            <SelectTrigger id="auth-signatory-select" className="h-8 text-xs bg-background">
+                                                <SelectValue placeholder="Select Staff Member..." />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                                                    — None (Blank Signature Line) —
+                                                </SelectItem>
+                                                {users.map(u => (
+                                                    <SelectItem key={u.id} value={u.name} className="text-xs">
+                                                        {u.name} {u.department ? `(${u.department})` : ''}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        {authorizedSignatory && (
+                                            <p className="text-[10.5px] text-muted-foreground">
+                                                Signed by: <strong className="text-foreground">{authorizedSignatory}</strong> {authorizedSignatoryTitle ? `(${authorizedSignatoryTitle})` : ''}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Customer Signatory (Contact Person Check Button) */}
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-medium">
+                                            Customer Signatory:
+                                        </Label>
+                                        <div className="flex items-center space-x-2 pt-0.5">
+                                            <Checkbox
+                                                id="include-contact-person"
+                                                checked={includeCustomerContactPerson}
+                                                onCheckedChange={(checked) => {
+                                                    const isChecked = Boolean(checked);
+                                                    setIncludeCustomerContactPerson(isChecked);
+                                                    if (isChecked && !customerSignatory) {
+                                                        const cp = documentToPrint?.jobOrder?.contactPerson;
+                                                        setCustomerSignatory(cp || documentToPrint?.jobOrder?.customerName || '');
+                                                    } else if (!isChecked) {
+                                                        setCustomerSignatory('');
+                                                    }
+                                                }}
+                                            />
+                                            <Label htmlFor="include-contact-person" className="text-xs font-normal cursor-pointer flex items-center gap-1.5 flex-wrap">
+                                                <span>Fill with Customer Contact Person</span>
+                                                {documentToPrint?.jobOrder?.contactPerson && (
+                                                    <Badge variant="outline" className="text-[10px] px-1 py-0 bg-background font-medium">
+                                                        {documentToPrint.jobOrder.contactPerson}
+                                                    </Badge>
+                                                )}
+                                            </Label>
+                                        </div>
+                                        {includeCustomerContactPerson && (
+                                            <div className="pt-1">
+                                                <Input
+                                                    value={customerSignatory}
+                                                    onChange={(e) => setCustomerSignatory(e.target.value)}
+                                                    placeholder="Enter contact person name..."
+                                                    className="h-8 text-xs bg-background"
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
                             {(documentToPrint?.jobOrder?.items || []).length > 0 && (
                                 <div className="space-y-2 border rounded-md p-3 bg-muted/20">
                                     <div className="flex items-center justify-between">
@@ -6276,6 +6446,9 @@ export default function JobOrdersPage() {
                                             activePoNumber={activePoNumber}
                                             activeWaybillNumber={activeWaybillNumber}
                                             activeWaybillDate={activeWaybillDate}
+                                            authorizedSignatory={authorizedSignatory}
+                                            authorizedSignatoryTitle={authorizedSignatoryTitle}
+                                            customerSignatory={includeCustomerContactPerson ? customerSignatory : undefined}
                                         />
                                     )}
                                 </div>
@@ -7221,6 +7394,9 @@ export default function JobOrdersPage() {
                     selectedPoSuffix={dossierActiveDocument.selectedPoSuffix}
                     activeWaybillNumber={dossierActiveDocument.activeWaybillNumber}
                     activeWaybillDate={dossierActiveDocument.activeWaybillDate}
+                    authorizedSignatory={dossierActiveDocument.authorizedSignatory}
+                    authorizedSignatoryTitle={dossierActiveDocument.authorizedSignatoryTitle}
+                    customerSignatory={dossierActiveDocument.customerSignatory}
                   />
                 )}
               </div>

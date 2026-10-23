@@ -37,10 +37,13 @@ type PrintableDocumentProps = {
   activePoNumber?: string;
   activeWaybillNumber?: string;
   activeWaybillDate?: string;
+  authorizedSignatory?: string;
+  authorizedSignatoryTitle?: string;
+  customerSignatory?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -956,12 +959,38 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
             <div className="grid grid-cols-2 gap-12">
                 <div className="text-center">
+                    <div className="h-8 flex items-end justify-center pb-0.5">
+                        {authorizedSignatory ? (
+                            <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                {authorizedSignatory}
+                            </span>
+                        ) : null}
+                    </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
-                    <p className="text-[11px]">Authorized Signature</p>
+                    <p className="text-[11px] font-semibold text-gray-800 uppercase tracking-wider">Authorized Signature</p>
+                    {authorizedSignatory && (
+                        <p className="text-xs font-bold text-gray-900 mt-0.5">{authorizedSignatory}</p>
+                    )}
+                    {authorizedSignatoryTitle && (
+                        <p className="text-[10px] text-gray-500">{authorizedSignatoryTitle}</p>
+                    )}
                 </div>
                  <div className="text-center">
+                    <div className="h-8 flex items-end justify-center pb-0.5">
+                        {customerSignatory ? (
+                            <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                {customerSignatory}
+                            </span>
+                        ) : null}
+                    </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
-                    <p className="text-[11px]">Customer Signature</p>
+                    <p className="text-[11px] font-semibold text-gray-800 uppercase tracking-wider">Customer Signature</p>
+                    {customerSignatory && (
+                        <p className="text-xs font-bold text-gray-900 mt-0.5">{customerSignatory}</p>
+                    )}
+                    {customerSignatory && (
+                        <p className="text-[10px] text-gray-500 italic">Contact Person / Representative</p>
+                    )}
                 </div>
             </div>
           <p className="text-center text-[11px]">Thank you for your business!</p>

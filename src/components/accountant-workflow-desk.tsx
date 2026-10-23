@@ -141,6 +141,7 @@ import {
   Wrench,
   Truck,
   FileText,
+  FileSignature,
   RefreshCw,
   Briefcase,
   Trash2,
@@ -328,6 +329,10 @@ export function AccountantWorkflowDesk() {
   const [invoiceWaybillTrancheSuffix, setInvoiceWaybillTrancheSuffix] = useState<string | null>(null);
   const [invoiceActiveWaybillNumber, setInvoiceActiveWaybillNumber] = useState<string | undefined>(undefined);
   const [invoiceActiveWaybillDate, setInvoiceActiveWaybillDate] = useState<string | undefined>(undefined);
+  const [invoiceAuthorizedSignatory, setInvoiceAuthorizedSignatory] = useState<string>('');
+  const [invoiceAuthorizedSignatoryTitle, setInvoiceAuthorizedSignatoryTitle] = useState<string>('');
+  const [invoiceIncludeCustomerContactPerson, setInvoiceIncludeCustomerContactPerson] = useState<boolean>(false);
+  const [invoiceCustomerSignatory, setInvoiceCustomerSignatory] = useState<string>('');
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -2463,6 +2468,18 @@ export function AccountantWorkflowDesk() {
     setInvoiceActiveWaybillNumber(undefined);
     setInvoiceActiveWaybillDate(undefined);
 
+    // Initialize Signatories
+    setInvoiceAuthorizedSignatory(loggedInUser?.name || '');
+    setInvoiceAuthorizedSignatoryTitle(loggedInUser?.department || '');
+    const contactName = job.contactPerson || '';
+    if (contactName) {
+      setInvoiceIncludeCustomerContactPerson(true);
+      setInvoiceCustomerSignatory(contactName);
+    } else {
+      setInvoiceIncludeCustomerContactPerson(false);
+      setInvoiceCustomerSignatory('');
+    }
+
     if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
@@ -2557,6 +2574,9 @@ export function AccountantWorkflowDesk() {
       waybillId: invoiceWaybillTrancheId || null,
       waybillNumber: invoiceActiveWaybillNumber || null,
       waybillTrancheSuffix: invoiceWaybillTrancheSuffix || null,
+      authorizedSignatory: invoiceAuthorizedSignatory || null,
+      authorizedSignatoryTitle: invoiceAuthorizedSignatoryTitle || null,
+      customerSignatory: invoiceIncludeCustomerContactPerson && invoiceCustomerSignatory ? invoiceCustomerSignatory : null,
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
       rateDate: selectedJobOrder.rateDate || nowIso,
@@ -7879,6 +7899,116 @@ export function AccountantWorkflowDesk() {
               </div>
             )}
 
+            {/* Document Signatories Configuration */}
+            <div className="p-3 rounded-lg border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200/80 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <FileSignature className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                <Label className="font-semibold text-xs text-blue-900 dark:text-blue-300">
+                  Document Signatories:
+                </Label>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {/* Authorized Signatory (Staff Dropdown) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="desk-auth-signatory-select" className="text-xs font-medium">
+                      Authorized Signatory:
+                    </Label>
+                    {invoiceAuthorizedSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvoiceAuthorizedSignatory('');
+                          setInvoiceAuthorizedSignatoryTitle('');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
+                      >
+                        Clear (Blank)
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={invoiceAuthorizedSignatory || 'NONE'}
+                    onValueChange={(val) => {
+                      if (val === 'NONE') {
+                        setInvoiceAuthorizedSignatory('');
+                        setInvoiceAuthorizedSignatoryTitle('');
+                      } else {
+                        const matchedUser = users.find((u) => u.name === val || u.id === val);
+                        if (matchedUser) {
+                          setInvoiceAuthorizedSignatory(matchedUser.name);
+                          setInvoiceAuthorizedSignatoryTitle(matchedUser.department || 'Authorized Signatory');
+                        } else {
+                          setInvoiceAuthorizedSignatory(val);
+                        }
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="desk-auth-signatory-select" className="h-8 text-xs bg-background">
+                      <SelectValue placeholder="Select Staff Member..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                        — None (Blank Signature Line) —
+                      </SelectItem>
+                      {users.map((u) => (
+                        <SelectItem key={u.id} value={u.name} className="text-xs">
+                          {u.name} {u.department ? `(${u.department})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {invoiceAuthorizedSignatory && (
+                    <p className="text-[10.5px] text-muted-foreground">
+                      Signed by: <strong className="text-foreground">{invoiceAuthorizedSignatory}</strong> {invoiceAuthorizedSignatoryTitle ? `(${invoiceAuthorizedSignatoryTitle})` : ''}
+                    </p>
+                  )}
+                </div>
+
+                {/* Customer Signatory (Contact Person Check Button) */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">
+                    Customer Signatory:
+                  </Label>
+                  <div className="flex items-center space-x-2 pt-0.5">
+                    <Checkbox
+                      id="desk-include-contact-person"
+                      checked={invoiceIncludeCustomerContactPerson}
+                      onCheckedChange={(checked) => {
+                        const isChecked = Boolean(checked);
+                        setInvoiceIncludeCustomerContactPerson(isChecked);
+                        if (isChecked && !invoiceCustomerSignatory) {
+                          const cp = selectedJobOrder?.contactPerson;
+                          setInvoiceCustomerSignatory(cp || selectedJobOrder?.customerName || '');
+                        } else if (!isChecked) {
+                          setInvoiceCustomerSignatory('');
+                        }
+                      }}
+                    />
+                    <Label htmlFor="desk-include-contact-person" className="text-xs font-normal cursor-pointer flex items-center gap-1.5 flex-wrap">
+                      <span>Fill with Customer Contact Person</span>
+                      {selectedJobOrder?.contactPerson && (
+                        <Badge variant="outline" className="text-[10px] px-1 py-0 bg-background font-medium">
+                          {selectedJobOrder.contactPerson}
+                        </Badge>
+                      )}
+                    </Label>
+                  </div>
+                  {invoiceIncludeCustomerContactPerson && (
+                    <div className="pt-1">
+                      <Input
+                        value={invoiceCustomerSignatory}
+                        onChange={(e) => setInvoiceCustomerSignatory(e.target.value)}
+                        placeholder="Enter contact person name..."
+                        className="h-8 text-xs bg-background"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {selectedJobOrder?.items && selectedJobOrder.items.length > 0 && (
               <div className="space-y-2 border-t pt-2">
                 <div className="flex items-center justify-between">
@@ -7952,6 +8082,9 @@ export function AccountantWorkflowDesk() {
                     activePoNumber={invoiceActivePoNumber}
                     activeWaybillNumber={invoiceActiveWaybillNumber}
                     activeWaybillDate={invoiceActiveWaybillDate}
+                    authorizedSignatory={invoiceAuthorizedSignatory}
+                    authorizedSignatoryTitle={invoiceAuthorizedSignatoryTitle}
+                    customerSignatory={invoiceIncludeCustomerContactPerson ? invoiceCustomerSignatory : undefined}
                   />
                 )}
               </div>
