@@ -3,7 +3,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Printer, PackagePlus, Send, File as FileIcon, Eye, ShoppingCart, Warehouse, ArrowRight, Check, FolderCheck, FolderUp, Paperclip, PlusCircle, MinusCircle, Briefcase, Clock } from "lucide-react"
 import { updateDoc, doc } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 
@@ -471,6 +471,98 @@ export const getColumns = ({
              filterFn: (row, id, value) => {
               return value.includes(row.getValue(id))
             },
+        },
+        {
+            id: "fulfillmentTracking",
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Receipt & Fulfillment" />,
+            meta: { className: "hidden md:table-cell" },
+            cell: ({ row }) => {
+                const req = row.original;
+                const isForStock = req.requestAssociation === 'FOR_STOCK' || req.jobOrderId === 'FOR_STOCK' || Boolean(req.isPurchaseForStock);
+                const isFromStock = req.requestAssociation === 'FROM_STOCK' || req.jobOrderId === 'FROM_STOCK' || Boolean(req.isStockRequisition);
+                
+                const isReceived = Boolean(req.receivedByName || req.isReceived);
+                const isIssued = Boolean(req.issuedByName || req.isMovedFromStock || (isFromStock && req.status === 'Completed'));
+                const isStockedIn = Boolean(req.isMovedToInventory || (isForStock && req.status === 'Completed'));
+
+                const badges: React.ReactNode[] = [];
+
+                if (isReceived) {
+                    badges.push(
+                        <Badge key="recv" variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap" title={`Received by: ${req.receivedByName || 'Requester'}`}>
+                            <Check className="h-3 w-3 text-emerald-600 shrink-0" />
+                            <span>Received{req.receivedByName ? `: ${req.receivedByName.trim().split(/\s+/)[0]}` : ''}</span>
+                        </Badge>
+                    );
+                } else if (req.status === 'Approved') {
+                    badges.push(
+                        <Badge key="not-recv" variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap">
+                            <Clock className="h-3 w-3 text-amber-600 shrink-0" />
+                            <span>Not Received</span>
+                        </Badge>
+                    );
+                }
+
+                if (isFromStock) {
+                    if (isIssued) {
+                        badges.push(
+                            <Badge key="issued" variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap" title={`Issued from warehouse store${req.issuedByName ? ` by ${req.issuedByName}` : ''}`}>
+                                <Warehouse className="h-3 w-3 text-blue-600 shrink-0" />
+                                <span>Issued</span>
+                            </Badge>
+                        );
+                    } else if (req.status === 'Approved') {
+                        badges.push(
+                            <Badge key="not-issued" variant="outline" className="bg-slate-50 text-slate-700 border-slate-300 dark:bg-slate-900/40 dark:text-slate-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap">
+                                <Clock className="h-3 w-3 text-slate-500 shrink-0" />
+                                <span>Awaiting Issue</span>
+                            </Badge>
+                        );
+                    }
+                } else if (isIssued) {
+                    badges.push(
+                        <Badge key="issued" variant="outline" className="bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap">
+                            <Warehouse className="h-3 w-3 text-blue-600 shrink-0" />
+                            <span>Issued</span>
+                        </Badge>
+                    );
+                }
+
+                if (isForStock) {
+                    if (isStockedIn) {
+                        badges.push(
+                            <Badge key="stocked" variant="outline" className="bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap" title="Added into warehouse inventory">
+                                <PackagePlus className="h-3 w-3 text-purple-600 shrink-0" />
+                                <span>Stocked In</span>
+                            </Badge>
+                        );
+                    } else if (req.status === 'Approved') {
+                        badges.push(
+                            <Badge key="not-stocked" variant="outline" className="bg-slate-50 text-slate-700 border-slate-300 dark:bg-slate-900/40 dark:text-slate-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap">
+                                <Clock className="h-3 w-3 text-slate-500 shrink-0" />
+                                <span>Awaiting Stock In</span>
+                            </Badge>
+                        );
+                    }
+                } else if (isStockedIn) {
+                    badges.push(
+                        <Badge key="stocked" variant="outline" className="bg-purple-50 text-purple-800 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 text-[10px] font-medium flex items-center gap-1 px-1.5 py-0 h-5 whitespace-nowrap">
+                            <PackagePlus className="h-3 w-3 text-purple-600 shrink-0" />
+                            <span>Stocked In</span>
+                        </Badge>
+                    );
+                }
+
+                if (badges.length === 0) {
+                    return <span className="text-muted-foreground text-xs italic">—</span>;
+                }
+
+                return (
+                    <div className="flex flex-col gap-1 items-start min-w-[110px]">
+                        {badges}
+                    </div>
+                );
+            }
         },
         {
             id: "operationsAccount",

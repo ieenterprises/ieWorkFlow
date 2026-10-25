@@ -418,6 +418,7 @@ export function AccountantWorkflowDesk() {
   const [isApprovingVerbal, setIsApprovingVerbal] = useState(false);
 
   // Confirm Recipient of Funds / Stock Modal States
+  const [requisitionToPreview, setRequisitionToPreview] = useState<Request | null>(null);
   const [isConfirmRecipientModalOpen, setIsConfirmRecipientModalOpen] = useState(false);
   const [expenseToConfirmRecipient, setExpenseToConfirmRecipient] = useState<any | null>(null);
   const [recipientUserId, setRecipientUserId] = useState<string>("");
@@ -4180,21 +4181,7 @@ export function AccountantWorkflowDesk() {
                                     </DropdownMenuItem>
                                   )}
 
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      setItemToMove({
-                                        id: inv.id,
-                                        type: "INVOICE",
-                                        title: `Invoice #${inv.jobOrderNumber} - ${inv.customerName}`,
-                                        amount: inv.computedTotal,
-                                        date: inv.date,
-                                        raw: inv,
-                                      })
-                                    }
-                                  >
-                                    <ArrowRight className="mr-2 h-4 w-4 text-primary" /> Move / Dispatch Record...
-                                  </DropdownMenuItem>
+
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                     onClick={() => setInvoiceToDelete(inv)}
@@ -4377,6 +4364,7 @@ export function AccountantWorkflowDesk() {
                       <TableHead className="min-w-[170px]">Purchase No. / Date</TableHead>
                       <TableHead className="min-w-[150px]">Source</TableHead>
                       <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
+                      <TableHead className="min-w-[160px]">Requester</TableHead>
                       <TableHead className="min-w-[280px]">Description</TableHead>
                       <TableHead className="min-w-[140px]">Amount</TableHead>
                       <TableHead className="min-w-[170px]">Assigned To</TableHead>
@@ -4388,7 +4376,7 @@ export function AccountantWorkflowDesk() {
                   <TableBody>
                     {filteredExpenses.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={isAdmin ? 10 : 9} className="text-center py-10 text-muted-foreground">
+                        <TableCell colSpan={isAdmin ? 11 : 10} className="text-center py-10 text-muted-foreground">
                           <div className="flex flex-col items-center gap-1.5 py-4">
                             <CheckCircle className="h-8 w-8 text-emerald-500/80" />
                             <p className="font-semibold text-foreground">
@@ -4486,6 +4474,17 @@ export function AccountantWorkflowDesk() {
                           <TableCell>
                             <div className="text-sm font-medium">
                               {isFromStock ? "—" : (exp.vendorName || "Various")}
+                            </div>
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="text-xs font-medium">
+                              <span>{(exp as any).requestFor || exp.requesterName || "Various / Staff"}</span>
+                              {(exp as any).createdByName && (exp as any).createdByName !== ((exp as any).requestFor || exp.requesterName) && (
+                                <span className="block text-[10px] text-muted-foreground">
+                                  via {(exp as any).createdByName}
+                                </span>
+                              )}
                             </div>
                           </TableCell>
 
@@ -4739,10 +4738,10 @@ export function AccountantWorkflowDesk() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => handleOpenPrintVoucher(exp)}
-                                title="Preview & Print Voucher"
+                                onClick={() => setRequisitionToPreview(exp as Request)}
+                                title="Preview Requisition Details"
                               >
-                                <Eye className="h-4 w-4" />
+                                <Eye className="h-4 w-4 text-blue-600" />
                               </Button>
 
                               <Button
@@ -4808,21 +4807,7 @@ export function AccountantWorkflowDesk() {
                                     </DropdownMenuItem>
                                   )}
 
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      setItemToMove({
-                                        id: exp.id,
-                                        type: "EXPENSE",
-                                        title: `Expense #${exp.purchaseOrderNumber} - ${exp.vendorName}`,
-                                        amount: exp.computedTotal,
-                                        date: exp.date,
-                                        raw: exp,
-                                      })
-                                    }
-                                  >
-                                    <ArrowRight className="mr-2 h-4 w-4 text-primary" /> Move / Dispatch Record...
-                                  </DropdownMenuItem>
+
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                     onClick={() => setExpenseToDelete(exp)}
@@ -7614,6 +7599,190 @@ export function AccountantWorkflowDesk() {
       </Dialog>
 
       {/* ========================================================================= */}
+      {/* DIALOG: REQUISITION DETAILS PREVIEW (MATCHING REQUISITIONS PAGE)          */}
+      {/* ========================================================================= */}
+      <Dialog open={Boolean(requisitionToPreview)} onOpenChange={(open) => !open && setRequisitionToPreview(null)}>
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-6">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <DialogTitle>Requisition Details</DialogTitle>
+              {requisitionToPreview?.isMerged && (
+                <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+                  Merged
+                </Badge>
+              )}
+              <Badge variant="outline" className="font-mono text-xs font-semibold">
+                {requisitionToPreview?.currency || currency || 'NGN'}
+              </Badge>
+            </div>
+            <DialogDescription>
+              Preview of request #{requisitionToPreview?.purchaseOrderNumber || requisitionToPreview?.id?.substring(0, 8)}...
+            </DialogDescription>
+          </DialogHeader>
+
+          {requisitionToPreview && (() => {
+            const previewCurrency = requisitionToPreview.currency || currency || 'NGN';
+            const previewSymbol = getCurrencySymbol(previewCurrency);
+            const isForStock =
+              requisitionToPreview.requestAssociation === 'FOR_STOCK' ||
+              requisitionToPreview.jobOrderId === 'FOR_STOCK' ||
+              Boolean(requisitionToPreview.isPurchaseForStock);
+            const isFromStock =
+              !isForStock &&
+              (requisitionToPreview.requestAssociation === 'FROM_STOCK' ||
+                requisitionToPreview.jobOrderId === 'FROM_STOCK' ||
+                Boolean(requisitionToPreview.isStockRequisition));
+
+            const total =
+              requisitionToPreview.totalCost && requisitionToPreview.totalCost > 0
+                ? requisitionToPreview.totalCost
+                : (requisitionToPreview.items || []).reduce((sum, item) => sum + (item.price || 0) * (item.quantity || 1), 0);
+
+            const requesterUser = users.find((u) => u.id === requisitionToPreview.requestedById);
+            const requesterDisplayName = requesterUser?.name || requisitionToPreview.requesterName || "Nobody";
+            const creatorUser = requisitionToPreview.createdBy ? users.find((u) => u.id === requisitionToPreview.createdBy) : null;
+
+            return (
+              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+                <div className="space-y-1">
+                  <h4 className="font-semibold text-sm">Description</h4>
+                  <p className="text-sm text-muted-foreground">{requisitionToPreview.description || "N/A"}</p>
+                </div>
+                <Separator />
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <span className="font-semibold">Request For:</span> {requesterDisplayName}
+                  </div>
+                  {creatorUser && creatorUser.id !== requisitionToPreview.requestedById && (
+                    <div>
+                      <span className="font-semibold">Created By:</span> {creatorUser.name}
+                    </div>
+                  )}
+                  <div>
+                    <span className="font-semibold">Date:</span>{" "}
+                    {requisitionToPreview.date
+                      ? (() => {
+                          try {
+                            return format(new Date(requisitionToPreview.date), 'PPP');
+                          } catch {
+                            return String(requisitionToPreview.date);
+                          }
+                        })()
+                      : '—'}
+                  </div>
+                  <div>
+                    <span className="font-semibold">Approved By:</span>{" "}
+                    {requisitionToPreview.approvedById
+                      ? users.find((u) => u.id === requisitionToPreview.approvedById)?.name || "Admin"
+                      : (requisitionToPreview.status === "Approved" || requisitionToPreview.status === "Completed" ? "Approved" : "Pending")}
+                  </div>
+                  {(requisitionToPreview.receivedByName || requisitionToPreview.receivedById) && (
+                    <div>
+                      <span className="font-semibold">Received By:</span>{" "}
+                      <span className="text-emerald-700 font-medium">
+                        {requisitionToPreview.receivedByName || users.find((u) => u.id === requisitionToPreview.receivedById)?.name || '—'}
+                      </span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="font-semibold">Status:</span>{" "}
+                    <Badge variant={requisitionToPreview.status === 'Approved' ? 'default' : requisitionToPreview.status === 'Completed' ? 'secondary' : 'outline'}>
+                      {requisitionToPreview.status}
+                    </Badge>
+                  </div>
+                  <div>
+                    <span className="font-semibold">Vendor:</span>{" "}
+                    {isFromStock ? "Internal Store" : (requisitionToPreview.vendorName || "—")}
+                  </div>
+                  <div>
+                    <span className="font-semibold">Total Cost:</span>{" "}
+                    <span className="font-bold text-foreground">
+                      {previewSymbol} {total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Items Requested Table */}
+                <div className="space-y-2 pt-2">
+                  <h4 className="font-semibold text-sm">Items Requested</h4>
+                  {(requisitionToPreview.items || []).length === 0 ? (
+                    <p className="text-xs text-muted-foreground italic">
+                      No individual items attached (Direct Requisition: {requisitionToPreview.description || "N/A"})
+                    </p>
+                  ) : (
+                    <div className="border rounded-lg overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/50 text-xs">
+                            <TableHead>Item</TableHead>
+                            <TableHead className="text-right">Qty</TableHead>
+                            <TableHead className="text-right">Unit Price</TableHead>
+                            <TableHead className="text-right">Total</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody className="text-xs">
+                          {requisitionToPreview.items.map((item, idx) => (
+                            <TableRow key={item.id || idx}>
+                              <TableCell className="font-medium">{item.name || (item as any).description}</TableCell>
+                              <TableCell className="text-right">{item.quantity || 1} {(item as any).unit || ''}</TableCell>
+                              <TableCell className="text-right">{previewSymbol}{(item.price || 0).toLocaleString()}</TableCell>
+                              <TableCell className="text-right font-semibold">
+                                {previewSymbol}{((item.price || 0) * (item.quantity || 1)).toLocaleString()}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Attached Documents if any */}
+                {(requisitionToPreview.requestDocuments && requisitionToPreview.requestDocuments.length > 0) && (
+                  <div className="space-y-2 pt-2">
+                    <h4 className="font-semibold text-sm">Attached Documents</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {requisitionToPreview.requestDocuments.map((docItem: any, dIdx: number) => {
+                        const docPath = typeof docItem === 'string' ? docItem : docItem?.path || docItem?.url;
+                        const docName = typeof docItem === 'string' ? docItem.split('/').pop() : docItem?.name || docPath;
+                        return (
+                          <div key={dIdx} className="flex items-center gap-1.5 p-2 bg-muted/50 rounded border text-xs">
+                            <Paperclip className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span className="font-medium truncate max-w-[200px]">{docName}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="gap-2 sm:gap-0 border-t pt-3">
+            <Button variant="outline" size="sm" onClick={() => setRequisitionToPreview(null)}>
+              Close
+            </Button>
+            {requisitionToPreview && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => {
+                  const target = requisitionToPreview;
+                  setRequisitionToPreview(null);
+                  handleOpenPrintVoucher(target);
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Payment Voucher</span>
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
       {/* DIALOG: CONFIRM FUNDS / STOCK RECIPIENT                                   */}
       {/* ========================================================================= */}
       <Dialog open={isConfirmRecipientModalOpen} onOpenChange={setIsConfirmRecipientModalOpen}>
@@ -9525,19 +9694,34 @@ export function AccountantWorkflowDesk() {
                           <Badge variant="outline" className="text-xs font-normal">
                             {isFromStockReq ? "—" : (req.vendorName || "Various / Staff")}
                           </Badge>
-                          <Badge
-                            variant={isPending ? "secondary" : "default"}
-                            className={cn(
-                              "text-xs",
-                              isPending
-                                ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300"
-                                : req.status === "Approved"
-                                ? "bg-emerald-600 text-white"
-                                : ""
-                            )}
-                          >
-                            {req.status || "Pending"}
-                          </Badge>
+                          {/* Lifecycle Badges: Pending -> Approved (Needs Confirmation) -> Confirmed Received / Completed */}
+                          {isPending ? (
+                            <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 text-xs font-medium">
+                              Pending Approval
+                            </Badge>
+                          ) : req.status === "Approved" && !req.receivedByName && !req.isReceived ? (
+                            <>
+                              <Badge className="bg-emerald-600 text-white text-xs font-medium">
+                                Approved
+                              </Badge>
+                              <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 text-xs font-medium flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-amber-600" /> Needs Receipt Confirmation
+                              </Badge>
+                            </>
+                          ) : (req.receivedByName || req.isReceived || req.status === "Completed") ? (
+                            <>
+                              <Badge className="bg-emerald-600/15 text-emerald-800 border-emerald-300 dark:text-emerald-300 text-xs font-medium flex items-center gap-1">
+                                <CheckCircle className="h-3 w-3 text-emerald-600" /> Confirmed Received
+                              </Badge>
+                              <Badge variant="secondary" className="text-xs font-medium">
+                                Completed
+                              </Badge>
+                            </>
+                          ) : (
+                            <Badge variant="outline" className="text-xs">
+                              {req.status || "Approved"}
+                            </Badge>
+                          )}
                           {req.isDeskItem && (
                             <Badge variant="outline" className="text-emerald-600 border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-medium">
                               On Desk
