@@ -84,6 +84,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { db } from "@/lib/firebase";
 import {
   collection,
@@ -560,7 +561,13 @@ export function ContractsSection({ businessId }: ContractsSectionProps) {
     if (!contractToDelete) return;
     setIsDeleting(true);
     try {
-      await deleteDoc(doc(db, "contracts", contractToDelete.id));
+      await archiveAndSoftDelete({
+        collectionName: "contracts",
+        id: contractToDelete.id,
+        docData: contractToDelete,
+        user: loggedInUser,
+        businessId: loggedInUser?.businessId,
+      });
       toast({ title: "Contract Deleted", description: `"${contractToDelete.title}" removed.` });
       setIsDeleteDialogOpen(false);
       setContractToDelete(null);

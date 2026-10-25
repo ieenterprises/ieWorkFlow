@@ -48,6 +48,7 @@ import {
   Workflow,
   ArrowLeftRight,
   Globe,
+  Trash2,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -81,6 +82,7 @@ type NavItem = {
   featureFlag?: string;
   offlineDisabled?: boolean;
   superAdminOnly?: boolean;
+  ownerOnly?: boolean;
 };
 
 const allNavItems: NavItem[] = [
@@ -115,6 +117,7 @@ const allNavItems: NavItem[] = [
   { href: "/web-browser", icon: Globe, label: "Web Browser & Mails" },
   { href: "/client-base", icon: Contact, label: "Client Base", permission: "VIEW_CLIENT_BASE", featureFlag: 'client-base' },
   { href: "/team", icon: Users, label: "Team", permission: "MANAGE_USERS", offlineDisabled: true, featureFlag: 'team' },
+  { href: "/deleted-log", icon: Trash2, label: "Deleted Log", ownerOnly: true },
 ];
 
 export function AppSidebar() {
@@ -237,15 +240,18 @@ export function AppSidebar() {
 
     const userRole = (departments || []).find(d => d.name === loggedInUser.department);
 
+    const isOwner = (loggedInUser.department || '').trim().toLowerCase() === 'owner' || (businessProfile?.owner_id && businessProfile.owner_id === loggedInUser.id);
+
     return allNavItems
       .filter(item => !item.superAdminOnly)
       .filter(item => {
+        if (item.ownerOnly && !isOwner) return false;
         if (!isFeatureEnabled(item.featureFlag)) return false;
         // Double-Layer Access Control (Individual Override -> Role Allowed Pages -> Defaults)
         return isPageAllowedForUser(item.href, loggedInUser, userRole);
       })
       .map(item => ({ ...item, label: getDynamicLabel(item) }));
-  }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired, departments]);
+  }, [loggedInUser, featureSettings, workshopSettings, isSubscriptionExpired, departments, businessProfile]);
   
   const shouldShowPosInfo = loggedInUser && ['Cashier', 'Waitress', 'Bar Man'].includes(loggedInUser.department);
 

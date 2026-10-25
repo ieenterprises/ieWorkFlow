@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { format, isToday, isYesterday, startOfDay } from "date-fns";
 import {
@@ -433,7 +434,13 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
     try {
       // Delete the record completely from Firestore as requested:
       // "and there will be a treated button if clicked the record will delete from the Daily dump table"
-      await deleteDoc(doc(db, "daily_logs", logToTreat.id));
+      await archiveAndSoftDelete({
+        collectionName: "daily_logs",
+        id: logToTreat.id,
+        docData: logToTreat,
+        user: loggedInUser,
+        businessId: loggedInUser?.businessId,
+      });
 
       toast({
         title: "Record Treated & Removed",
@@ -463,7 +470,13 @@ export function DailyLogsSection({ loggedInUser, users }: DailyLogsSectionProps)
 
     setIsDeleting(true);
     try {
-      await deleteDoc(doc(db, "daily_logs", logToDelete.id));
+      await archiveAndSoftDelete({
+        collectionName: "daily_logs",
+        id: logToDelete.id,
+        docData: logToDelete,
+        user: loggedInUser,
+        businessId: loggedInUser?.businessId,
+      });
       toast({
         title: "Record Deleted",
         description: `"${logToDelete.title}" has been permanently removed.`,

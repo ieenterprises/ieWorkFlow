@@ -865,6 +865,12 @@ export function isPageAllowedForUser(
 ): boolean {
     if (!user) return false;
 
+    // Strict Owner-Only Access for Deleted Log (Nobody else can access it)
+    if (pageHref === "/deleted-log") {
+        const dept = (user.department || "").trim().toLowerCase();
+        return user.isSuperAdmin === true || dept === "owner";
+    }
+
     // Super admin, business owner, administrator, and accountant bypass page checks (full executive access)
     const userDept = (user.department || "").trim().toLowerCase();
     if (user.isSuperAdmin || userDept === "owner" || userDept === "administrator" || userDept === "accountant" || user.temp_access_given) {

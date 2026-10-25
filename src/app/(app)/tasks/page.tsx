@@ -4,6 +4,7 @@
 
 import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/page-header";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -114,7 +115,14 @@ export default function TasksPage() {
 
   const handleDeleteTask = async (id: string) => {
     try {
-        await deleteDoc(doc(db, "tasks", id));
+        const targetTask = tasks.find(t => t.id === id);
+        await archiveAndSoftDelete({
+          collectionName: "tasks",
+          id,
+          docData: targetTask,
+          user: loggedInUser,
+          businessId: loggedInUser?.businessId,
+        });
         toast({ title: "Task Deleted", variant: "destructive" });
     } catch (error: any) {
           console.error("Application error:", error);
@@ -123,13 +131,17 @@ export default function TasksPage() {
   };
 
    const handleBulkDelete = async (selectedIds: string[]) => {
-    const batch = writeBatch(db);
-    selectedIds.forEach(id => {
-      batch.delete(doc(db, "tasks", id));
-    });
-
     try {
-      await batch.commit();
+      for (const id of selectedIds) {
+        const targetTask = tasks.find(t => t.id === id);
+        await archiveAndSoftDelete({
+          collectionName: "tasks",
+          id,
+          docData: targetTask,
+          user: loggedInUser,
+          businessId: loggedInUser?.businessId,
+        });
+      }
       toast({
         title: `${selectedIds.length} task(s) deleted`,
         variant: "destructive",

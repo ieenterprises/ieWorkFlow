@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { collection, addDoc, updateDoc, deleteDoc, doc, runTransaction, query, where, getDocs, limit, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { uploadFile, getPublicUrl, deleteItem } from "@/lib/firebase-storage";
@@ -1217,7 +1218,13 @@ export default function JobOrdersPage() {
     const handleDeleteJobOrder = async (jobOrder: JobOrder) => {
         if (!loggedInUser?.businessId) return;
         try {
-            await deleteDoc(doc(db, 'job_orders', jobOrder.id));
+            await archiveAndSoftDelete({
+                collectionName: 'job_orders',
+                id: jobOrder.id,
+                docData: jobOrder,
+                user: loggedInUser,
+                businessId: loggedInUser.businessId,
+            });
             
             toast({ title: "Job Order Deleted", description: "The job order and all its associated files have been deleted.", variant: "destructive" });
             if (selectedJobOrder?.id === jobOrder.id) {

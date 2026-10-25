@@ -5,6 +5,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { format } from "date-fns";
 import Papa from "papaparse";
 import { PageHeader } from "@/components/page-header";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -260,7 +261,14 @@ export default function GeneralJournalLedgerPage() {
 
   const handleDeleteEntry = async (entryId: string) => {
     try {
-        await deleteDoc(doc(db, 'general_journal_ledger', entryId));
+        const targetEntry = generalJournalLedgerEntries.find(e => e.id === entryId);
+        await archiveAndSoftDelete({
+          collectionName: 'general_journal_ledger',
+          id: entryId,
+          docData: targetEntry,
+          user: loggedInUser,
+          businessId: loggedInUser?.businessId,
+        });
         toast({ title: "Entry Deleted", variant: "destructive" });
     } catch (error: any) {
           console.error("Application error:", error);
@@ -269,13 +277,17 @@ export default function GeneralJournalLedgerPage() {
   };
 
   const handleBulkDelete = async (selectedIds: string[]) => {
-    const batch = writeBatch(db);
-    selectedIds.forEach(id => {
-      batch.delete(doc(db, "general_journal_ledger", id));
-    });
-
     try {
-      await batch.commit();
+      for (const id of selectedIds) {
+        const targetEntry = generalJournalLedgerEntries.find(e => e.id === id);
+        await archiveAndSoftDelete({
+          collectionName: 'general_journal_ledger',
+          id,
+          docData: targetEntry,
+          user: loggedInUser,
+          businessId: loggedInUser?.businessId,
+        });
+      }
       toast({
         title: `${selectedIds.length} entr(y/ies) deleted`,
         variant: "destructive",

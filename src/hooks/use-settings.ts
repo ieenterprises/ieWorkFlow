@@ -13,6 +13,7 @@ import { onAuthStateChanged, Unsubscribe } from "firebase/auth";
 import { useOnlineStatus } from './use-online-status';
 import { uploadFile, getPublicUrl as getStoragePublicUrl } from '@/lib/firebase-storage';
 import { useToast } from './use-toast';
+import { archiveAndSoftDelete } from '@/lib/deleted-log-utils';
 import { DEFAULT_EXCHANGE_RATES } from '@/lib/currency';
 
 export type { FeatureSettings, BranchType, PosDeviceType, PrinterType, ReceiptSettings, PaymentType, Tax, Role as Department, UserDepartment, CertificateStatusOption, User, AccessCode, WorkshopStage, BankAccount, Business, SubscriptionRequest } from '@/lib/types';
@@ -960,8 +961,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
         await setDoc(doc(db, collectionName, id), cleanedData, { merge: true }); 
     };
-    const deleteDocFactory = (collectionName: string) => async (id: string) => { 
-        await deleteDoc(doc(db, collectionName, id)); 
+    const deleteDocFactory = (collectionName: string) => async (id: string, cachedData?: any) => { 
+        await archiveAndSoftDelete({
+            collectionName,
+            id,
+            docData: cachedData,
+            user: loggedInUser,
+            businessId: loggedInUser?.businessId
+        });
     };
 
     const addPosDevice = async (device: Omit<PosDeviceType, 'id' | 'in_use_by_shift_id' | 'businessId'>) => {
@@ -976,7 +983,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const addWorkshopStage = addDocFactory('workshop_stages');
     const updateWorkshopStage = updateDocFactory('workshop_stages');
     const deleteWorkshopStage = async (id: string): Promise<boolean> => {
-        await deleteDoc(doc(db, 'workshop_stages', id));
+        await archiveAndSoftDelete({
+            collectionName: 'workshop_stages',
+            id,
+            user: loggedInUser,
+            businessId: loggedInUser?.businessId
+        });
         return true;
     };
     const addPaymentType = addDocFactory('payment_types');
@@ -1009,7 +1021,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (inventory.some(item => item.inventoryCategoryId === id)) {
             return false;
         }
-        await deleteDoc(doc(db, 'inventory_categories', id));
+        const cat = inventoryCategories.find(c => c.id === id);
+        await archiveAndSoftDelete({
+            collectionName: 'inventory_categories',
+            id,
+            docData: cat,
+            user: loggedInUser,
+            businessId: loggedInUser?.businessId
+        });
         return true;
     };
     const addExpenseCategory = addDocFactory('expense_categories');
@@ -1018,7 +1037,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (requests.some(req => req.expenseCategoryId === id)) {
             return false;
         }
-        await deleteDoc(doc(db, 'expense_categories', id));
+        const exp = expenseCategories.find(e => e.id === id);
+        await archiveAndSoftDelete({
+            collectionName: 'expense_categories',
+            id,
+            docData: exp,
+            user: loggedInUser,
+            businessId: loggedInUser?.businessId
+        });
         return true;
     };
     const addRequest = addDocFactory('requests');
@@ -1034,16 +1060,28 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
         if (isOnline) {
             try {
-                await deleteDoc(doc(db, 'requests', targetId));
+                await archiveAndSoftDelete({
+                    collectionName: 'requests',
+                    id: targetId,
+                    docData: matchingReq,
+                    user: loggedInUser,
+                    businessId: loggedInUser?.businessId
+                });
             } catch (error) {
-                console.error("Error deleting request from Firestore by doc ID:", error);
+                console.error("Error archiving and deleting request from Firestore by doc ID:", error);
             }
             // Fallback: delete any requests that match either id or purchaseOrderNumber
             try {
                 const q1 = query(collection(db, 'requests'), where('purchaseOrderNumber', '==', idOrPo));
                 const snap1 = await getDocs(q1);
                 snap1.forEach(async (d) => {
-                    await deleteDoc(d.ref);
+                    await archiveAndSoftDelete({
+                        collectionName: 'requests',
+                        id: d.id,
+                        docData: d.data(),
+                        user: loggedInUser,
+                        businessId: loggedInUser?.businessId
+                    });
                 });
             } catch (e) {
                 // Ignore query error if not indexed or offline

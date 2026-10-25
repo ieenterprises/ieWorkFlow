@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
 import { PageHeader } from "@/components/page-header";
+import { archiveAndSoftDelete } from "@/lib/deleted-log-utils";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -1414,7 +1415,14 @@ export default function InventoryPage() {
       return;
     }
     try {
-      await deleteDoc(doc(db, 'inventory', itemId));
+      const targetItem = inventory.find(i => i.id === itemId);
+      await archiveAndSoftDelete({
+        collectionName: 'inventory',
+        id: itemId,
+        docData: targetItem,
+        user: loggedInUser,
+        businessId: loggedInUser?.businessId,
+      });
       toast({ title: "Item Deleted", variant: "destructive" });
     } catch (error: any) {
           console.error("Application error:", error);
@@ -1426,13 +1434,17 @@ export default function InventoryPage() {
     const idsToDelete = Array.from(selectedItems);
     if (idsToDelete.length === 0) return;
 
-    const batch = writeBatch(db);
-    idsToDelete.forEach(id => {
-        batch.delete(doc(db, 'inventory', id));
-    });
-
     try {
-        await batch.commit();
+        for (const id of idsToDelete) {
+          const targetItem = inventory.find(i => i.id === id);
+          await archiveAndSoftDelete({
+            collectionName: 'inventory',
+            id,
+            docData: targetItem,
+            user: loggedInUser,
+            businessId: loggedInUser?.businessId,
+          });
+        }
         toast({ title: `${idsToDelete.length} item(s) deleted`, variant: "destructive" });
         setSelectedItems(new Set());
     } catch (error: any) {
