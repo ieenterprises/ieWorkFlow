@@ -203,7 +203,14 @@ export default function DashboardPage() {
     const myMaterialRequests = useMemo<DashboardRequestRow[]>(() => {
         if (!loggedInUser) return [];
         return requests
-            .filter(req => req.requestedById === loggedInUser.id || req.createdBy === loggedInUser.id)
+            .filter(req => {
+                // If requestedById is specified, this request belongs to that specific user (even if created on their behalf)
+                if (req.requestedById) {
+                    return req.requestedById === loggedInUser.id;
+                }
+                // Fallback for legacy requests without requestedById: match createdBy
+                return req.createdBy === loggedInUser.id;
+            })
             .map(req => {
                 let approverName = 'N/A';
                 if (req.approvedById) {

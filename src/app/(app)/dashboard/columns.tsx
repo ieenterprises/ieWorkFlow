@@ -4,7 +4,7 @@
 
 import { ColumnDef } from "@tanstack/react-table"
 import { format, isWithinInterval } from "date-fns"
-import { Check, CheckCircle, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit, PackagePlus } from "lucide-react"
+import { Check, CheckCircle, Clock, MoreHorizontal, X, ShoppingCart, Warehouse, File as FileIcon, Eye, Building, ListChecks, ThumbsUp, Send, Edit, PackagePlus } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataTableColumnHeader } from "@/components/data-table-column-header"
@@ -263,18 +263,32 @@ export const getDashboardColumns = (
         accessorFn: row => row.assignee?.name || 'N/A',
     },
     {
-        id: "actions",
-        header: "Action",
+        id: "receiptStatus",
+        header: "Receipt / Collection",
         cell: ({ row }) => {
             const request = row.original as Request;
+            if (request.receivedByName) {
+                return (
+                    <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-300 text-xs font-normal flex items-center w-fit gap-1">
+                        <CheckCircle className="h-3 w-3 text-emerald-600" /> Received by {request.receivedByName}
+                    </Badge>
+                );
+            }
+            if (request.status === 'Completed') {
+                return (
+                    <Badge variant="secondary" className="text-xs font-normal flex items-center w-fit gap-1">
+                        <CheckCircle className="h-3 w-3 text-emerald-600" /> Completed
+                    </Badge>
+                );
+            }
             if (request.status === 'Approved') {
                 return (
-                     <Button size="sm" variant="outline" onClick={() => onOpenRequestDetails(request)}>
-                        <CheckCircle className="mr-2 h-4 w-4" /> Mark as Received
-                    </Button>
-                )
+                    <span className="text-xs text-amber-600 font-medium flex items-center gap-1">
+                        <Clock className="h-3 w-3" /> Approved & Awaiting Handover
+                    </span>
+                );
             }
-            return null;
+            return <span className="text-xs text-muted-foreground">—</span>;
         },
     },
 ]

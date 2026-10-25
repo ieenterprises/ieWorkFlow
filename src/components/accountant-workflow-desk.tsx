@@ -151,6 +151,8 @@ import {
   MoreHorizontal,
   Sparkles,
   UserCheck,
+  HandCoins,
+  CheckCircle2,
   PhoneCall,
   Layers,
   XCircle,
@@ -414,6 +416,15 @@ export function AccountantWorkflowDesk() {
   const [verbalPostToLedger, setVerbalPostToLedger] = useState<boolean>(true);
   const [verbalPostToOps, setVerbalPostToOps] = useState<boolean>(true);
   const [isApprovingVerbal, setIsApprovingVerbal] = useState(false);
+
+  // Confirm Recipient of Funds / Stock Modal States
+  const [isConfirmRecipientModalOpen, setIsConfirmRecipientModalOpen] = useState(false);
+  const [expenseToConfirmRecipient, setExpenseToConfirmRecipient] = useState<any | null>(null);
+  const [recipientUserId, setRecipientUserId] = useState<string>("");
+  const [recipientDate, setRecipientDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [recipientChannel, setRecipientChannel] = useState<string>("Bank Transfer");
+  const [recipientNote, setRecipientNote] = useState<string>("");
+  const [isConfirmingRecipient, setIsConfirmingRecipient] = useState(false);
 
   // Partial / Installment Alert Confirmation Modal States
   const [confirmAlertAmount, setConfirmAlertAmount] = useState<number | "">("");
@@ -1561,6 +1572,61 @@ export function AccountantWorkflowDesk() {
     setSelectedExpense(exp);
     setSelectedBossForExpenseChat(managerUsers[0]?.id || "");
     setIsShareExpenseModalOpen(true);
+  };
+
+  // Open Confirm Recipient Modal
+  const handleOpenConfirmRecipient = (exp: any) => {
+    setExpenseToConfirmRecipient(exp);
+    let defaultRecipientId = exp.requestedById || "";
+    if (!defaultRecipientId && exp.requesterName) {
+      const found = users.find((u) => u.name?.toLowerCase() === exp.requesterName?.toLowerCase());
+      if (found) defaultRecipientId = found.id;
+    }
+    setRecipientUserId(defaultRecipientId || (users[0]?.id || ""));
+    setRecipientDate(new Date().toISOString().split("T")[0]);
+    setRecipientChannel(exp.payments?.[0]?.method || (exp.requestAssociation === "FROM_STOCK" ? "Physical Store Issuance" : "Bank Transfer"));
+    setRecipientNote("");
+    setIsConfirmRecipientModalOpen(true);
+  };
+
+  // Execute Save Confirm Recipient
+  const handleSaveConfirmRecipient = async () => {
+    if (!expenseToConfirmRecipient || !recipientUserId) {
+      toast({ title: "Recipient Required", description: "Please select who received the funds or stock items.", variant: "destructive" });
+      return;
+    }
+
+    setIsConfirmingRecipient(true);
+    try {
+      const recipientUser = users.find((u) => u.id === recipientUserId);
+      const recipientName = recipientUser ? recipientUser.name : "Staff Member";
+
+      await updateRequest(expenseToConfirmRecipient.id, {
+        receivedById: recipientUserId,
+        receivedByName: recipientName,
+        receivedDate: new Date(recipientDate).toISOString(),
+        receiptNote: recipientNote || undefined,
+        isReceived: true,
+        status: "Completed",
+      });
+
+      toast({
+        title: "Receipt Confirmed & Completed",
+        description: `Funds/Items confirmed received by ${recipientName} for ${expenseToConfirmRecipient.purchaseOrderNumber || "Request"}.`,
+      });
+
+      setIsConfirmRecipientModalOpen(false);
+      setExpenseToConfirmRecipient(null);
+    } catch (error: any) {
+      console.error("Error confirming recipient:", error);
+      toast({
+        title: "Error Confirming Receipt",
+        description: error.message || "Could not confirm recipient.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsConfirmingRecipient(false);
+    }
   };
 
   // Open Confirm Bank Alert Modal
@@ -4605,9 +4671,20 @@ export function AccountantWorkflowDesk() {
                                 <Clock className="h-3 w-3" /> Pending Admin Approval
                               </Badge>
                             ) : (
-                              <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
-                                <CheckCircle className="h-3 w-3 text-emerald-600" /> Approved
-                              </Badge>
+                              <div className="flex flex-col gap-0.5">
+                                <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-300 flex items-center gap-1 w-fit">
+                                  <CheckCircle className="h-3 w-3 text-emerald-600" /> {exp.status === "Completed" ? "Completed" : "Approved"}
+                                </Badge>
+                                {exp.receivedByName ? (
+                                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-300 flex items-center gap-1 w-fit text-[10px]">
+                                    <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" /> Received by {exp.receivedByName}
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-300 flex items-center gap-1 w-fit text-[10px]">
+                                    <Clock className="h-2.5 w-2.5 text-amber-600" /> Awaiting Handover
+                                  </Badge>
+                                )}
+                              </div>
                             )}
                           </TableCell>
 
@@ -4623,6 +4700,20 @@ export function AccountantWorkflowDesk() {
                                 >
                                   <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
                                   {exp.isPartiallyPaid ? "Approve Next Payment" : "Approve"}
+                                </Button>
+                              )}
+
+                              {/* Confirm Receipt Button: For Approved or Completed requests that need handover confirmation */}
+                              {(exp.status === "Approved" || exp.status === "Completed" || exp.paymentStatus === "Fully Paid" || exp.isTreated) && !exp.receivedByName && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8 text-xs border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950 font-medium"
+                                  onClick={() => handleOpenConfirmRecipient(exp)}
+                                  title="Confirm the requester or staff member has received the funds or stock items"
+                                >
+                                  <HandCoins className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                                  Confirm Receipt
                                 </Button>
                               )}
 
@@ -4682,6 +4773,10 @@ export function AccountantWorkflowDesk() {
                                   <DropdownMenuLabel>Actions</DropdownMenuLabel>
                                   <DropdownMenuItem onClick={() => handleEditExpense(exp)}>
                                     <Edit className="mr-2 h-4 w-4 text-blue-600" /> Edit Fast Request
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onClick={() => handleOpenConfirmRecipient(exp)}>
+                                    <HandCoins className="mr-2 h-4 w-4 text-emerald-600" />
+                                    {exp.receivedByName ? `Change Recipient (${exp.receivedByName})` : "Confirm Funds / Stock Received"}
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onClick={() => handleOpenPrintVoucher(exp)}>
                                     <Printer className="mr-2 h-4 w-4" /> Print Payment Voucher
@@ -7512,6 +7607,169 @@ export function AccountantWorkflowDesk() {
               className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
             >
               <ExternalLink className="h-4 w-4" /> Open WhatsApp
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* DIALOG: CONFIRM FUNDS / STOCK RECIPIENT                                   */}
+      {/* ========================================================================= */}
+      <Dialog open={isConfirmRecipientModalOpen} onOpenChange={setIsConfirmRecipientModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <HandCoins className="h-5 w-5" />
+              Confirm Funds & Stock Handover
+            </DialogTitle>
+            <DialogDescription>
+              Confirm and record that the approved funds or stock items have been received by the requester or staff member.
+            </DialogDescription>
+          </DialogHeader>
+
+          {expenseToConfirmRecipient && (() => {
+            const isFromStock =
+              expenseToConfirmRecipient.requestAssociation === "FROM_STOCK" ||
+              expenseToConfirmRecipient.jobOrderId === "FROM_STOCK" ||
+              Boolean(expenseToConfirmRecipient.isStockRequisition);
+            const total =
+              expenseToConfirmRecipient.totalCost ||
+              (expenseToConfirmRecipient.items || []).reduce((acc: number, it: any) => acc + (it.price || 0) * (it.quantity || 1), 0);
+            const appCurr = expenseToConfirmRecipient.currency || currency || "NGN";
+            const appSym = getCurrencySymbol(appCurr);
+
+            const targetRequesterName =
+              expenseToConfirmRecipient.requesterName ||
+              users.find((u) => u.id === expenseToConfirmRecipient.requestedById)?.name ||
+              "Requester";
+
+            return (
+              <div className="flex flex-col gap-3 py-2 text-xs">
+                {/* Summary Info Card */}
+                <div className="p-3 bg-muted/40 rounded-lg space-y-1.5 border">
+                  <div className="flex justify-between font-semibold items-baseline gap-2">
+                    <span className="text-muted-foreground">Request Ref:</span>
+                    <span className="font-mono text-foreground">
+                      {expenseToConfirmRecipient.purchaseOrderNumber || `#${expenseToConfirmRecipient.id.slice(0, 8)}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-muted-foreground">Description:</span>
+                    <span className="font-medium text-foreground text-right truncate max-w-[220px]">
+                      {expenseToConfirmRecipient.description || "Fast Request"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-baseline gap-2">
+                    <span className="text-muted-foreground">Type:</span>
+                    <span className="font-medium text-foreground">
+                      {isFromStock ? "From Stock (Physical Items)" : (expenseToConfirmRecipient.requestAssociation === "FOR_STOCK" ? "For Stock (Restocking)" : "General Expense")}
+                    </span>
+                  </div>
+                  {!isFromStock && total > 0 && (
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="text-muted-foreground">Amount:</span>
+                      <span className="font-bold text-emerald-700 text-sm">
+                        {appSym} {total.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-baseline gap-2 border-t pt-1.5 mt-1.5">
+                    <span className="text-muted-foreground">Requested For:</span>
+                    <span className="font-semibold text-primary">{targetRequesterName}</span>
+                  </div>
+                </div>
+
+                {/* Form Inputs */}
+                <div className="space-y-3 pt-1">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="recipient-select" className="text-xs font-semibold">
+                      Who Received the Funds / Stock Items? *
+                    </Label>
+                    <Select value={recipientUserId} onValueChange={setRecipientUserId}>
+                      <SelectTrigger id="recipient-select" className="h-9 text-xs">
+                        <SelectValue placeholder="Select staff member..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {users.map((u) => (
+                          <SelectItem key={u.id} value={u.id} className="text-xs">
+                            {u.name} {u.department ? `(${u.department})` : ""}
+                            {u.id === expenseToConfirmRecipient.requestedById ? " — (Requester)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="recipient-date" className="text-xs font-semibold">
+                        Date Received *
+                      </Label>
+                      <Input
+                        id="recipient-date"
+                        type="date"
+                        className="h-9 text-xs"
+                        value={recipientDate}
+                        onChange={(e) => setRecipientDate(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="recipient-channel" className="text-xs font-semibold">
+                        Channel / Method
+                      </Label>
+                      <Select value={recipientChannel} onValueChange={setRecipientChannel}>
+                        <SelectTrigger id="recipient-channel" className="h-9 text-xs">
+                          <SelectValue placeholder="Method" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Bank Transfer" className="text-xs">Bank Transfer</SelectItem>
+                          <SelectItem value="Cash in Hand" className="text-xs">Cash in Hand</SelectItem>
+                          <SelectItem value="Petty Cash" className="text-xs">Petty Cash</SelectItem>
+                          <SelectItem value="Physical Store Issuance" className="text-xs">Physical Store Issuance</SelectItem>
+                          <SelectItem value="Cheque" className="text-xs">Cheque</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="recipient-note" className="text-xs font-semibold">
+                      Remarks / Handover Note (Optional)
+                    </Label>
+                    <Input
+                      id="recipient-note"
+                      placeholder="e.g. Collected at front desk / direct transfer to account"
+                      className="h-9 text-xs"
+                      value={recipientNote}
+                      onChange={(e) => setRecipientNote(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" onClick={() => setIsConfirmRecipientModalOpen(false)} disabled={isConfirmingRecipient}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+              onClick={handleSaveConfirmRecipient}
+              disabled={isConfirmingRecipient}
+            >
+              {isConfirmingRecipient ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Confirming...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Confirm Receipt & Complete</span>
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -548,6 +548,9 @@ export type Request = {
     isPurchaseForStock?: boolean;
     invoicePath?: string;
     receivedDate?: string;
+    receiptNote?: string;
+    receiptChannel?: string;
+    isReceived?: boolean;
     issuedByName?: string;
     issuedById?: string;
     isMerged?: boolean;
