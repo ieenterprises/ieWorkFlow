@@ -132,12 +132,11 @@ export default function DeletedLogPage() {
     let q;
 
     if (loggedInUser.isSuperAdmin && !businessId) {
-      q = query(collection(db, "deleted_logs"), orderBy("deletedAt", "desc"));
+      q = query(collection(db, "deleted_logs"));
     } else if (businessId) {
       q = query(
         collection(db, "deleted_logs"),
-        where("businessId", "==", businessId),
-        orderBy("deletedAt", "desc")
+        where("businessId", "==", businessId)
       );
     } else {
       setIsLoading(false);
@@ -153,6 +152,12 @@ export default function DeletedLogPage() {
             id: docSnap.id,
             ...(docSnap.data() as Omit<DeletedLogEntry, "id">),
           });
+        });
+        // Sort in memory by deletedAt descending (most recent first) - avoids composite index requirements
+        list.sort((a, b) => {
+          const timeA = a.deletedAt ? new Date(a.deletedAt).getTime() : 0;
+          const timeB = b.deletedAt ? new Date(b.deletedAt).getTime() : 0;
+          return timeB - timeA;
         });
         setLogs(list);
         setIsLoading(false);
@@ -263,14 +268,16 @@ export default function DeletedLogPage() {
     try {
       const res = await restoreDeletedItem(log);
       if (res.success) {
-        toast({
-          title: "Restored Successfully",
-          description: `"${log.title}" has been restored back to ${log.itemType} and all connected pages.`,
-        });
+        // Immediately vanish from Deleted Log view
+        setLogs((prev) => prev.filter((item) => item.id !== log.id));
         setSelectedLogIds((prev) => {
           const next = new Set(prev);
           next.delete(log.id);
           return next;
+        });
+        toast({
+          title: "Restored Successfully",
+          description: `"${log.title}" has been restored back to ${log.itemType} and all connected pages.`,
         });
       } else {
         throw new Error(res.error);
@@ -295,16 +302,20 @@ export default function DeletedLogPage() {
 
     let successCount = 0;
     let failCount = 0;
+    const restoredIds = new Set<string>();
 
     for (const log of targetLogs) {
       const res = await restoreDeletedItem(log);
       if (res.success) {
         successCount++;
+        restoredIds.add(log.id);
       } else {
         failCount++;
       }
     }
 
+    // Immediately vanish restored records from local list
+    setLogs((prev) => prev.filter((item) => !restoredIds.has(item.id)));
     setIsActionProcessing(false);
     setSelectedLogIds(new Set());
 
@@ -329,14 +340,15 @@ export default function DeletedLogPage() {
     try {
       const res = await purgeDeletedItem(logToPurge.id);
       if (res.success) {
-        toast({
-          title: "Permanently Purged",
-          description: `"${logToPurge.title}" has been permanently erased from the Deleted Log.`,
-        });
+        setLogs((prev) => prev.filter((item) => item.id !== logToPurge.id));
         setSelectedLogIds((prev) => {
           const next = new Set(prev);
           next.delete(logToPurge.id);
           return next;
+        });
+        toast({
+          title: "Permanently Purged",
+          description: `"${logToPurge.title}" has been permanently erased from the Deleted Log.`,
         });
       } else {
         throw new Error(res.error);
@@ -361,11 +373,16 @@ export default function DeletedLogPage() {
     const idsToPurge = Array.from(selectedLogIds);
 
     let successCount = 0;
+    const purgedIds = new Set<string>();
     for (const id of idsToPurge) {
       const res = await purgeDeletedItem(id);
-      if (res.success) successCount++;
+      if (res.success) {
+        successCount++;
+        purgedIds.add(id);
+      }
     }
 
+    setLogs((prev) => prev.filter((item) => !purgedIds.has(item.id)));
     setIsActionProcessing(false);
     setIsBulkPurgeOpen(false);
     setSelectedLogIds(new Set());
