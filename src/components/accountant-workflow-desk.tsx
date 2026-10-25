@@ -3121,8 +3121,16 @@ export function AccountantWorkflowDesk() {
         const isVanished = isTreated && hoursSinceClosed > 48;
         const hoursRemaining = isTreated ? Math.max(0, Math.ceil(48 - hoursSinceClosed)) : null;
 
+        const requesterUser = r.requestedById ? users.find((u) => u.id === r.requestedById) : null;
+        const creatorUser = r.createdBy ? users.find((u) => u.id === r.createdBy) : null;
+        const requesterName = requesterUser?.name || (r as any).requesterName || (r as any).requestFor || (r.requestedById && r.requestedById !== "NONE" ? r.requestedById : "") || "Nobody";
+        const createdByName = creatorUser?.name || (r as any).createdByName || (r.createdBy && r.createdBy !== "NONE" ? r.createdBy : "") || "";
+
         return {
           ...r,
+          requesterName,
+          requestFor: requesterName,
+          createdByName,
           currency: effectiveCurrency,
           exchangeRate: effectiveRate,
           computedTotal: total,
@@ -3140,7 +3148,7 @@ export function AccountantWorkflowDesk() {
         };
       })
       .filter((exp) => !exp.isVanished); // Vanishes permanently from Accountant Desk after 48h ONLY if fully paid
-  }, [requests, jobOrders, currency, exchangeRates]);
+  }, [requests, jobOrders, currency, exchangeRates, users]);
 
   const filteredExpenses = useMemo(() => {
     return allVerbalExpenses.filter((exp) => {
@@ -3162,7 +3170,9 @@ export function AccountantWorkflowDesk() {
         const query = expenseSearch.toLowerCase();
         const descMatch = (exp.description || "").toLowerCase().includes(query);
         const vendorMatch = (exp.vendorName || "").toLowerCase().includes(query);
-        return descMatch || vendorMatch;
+        const reqMatch = (exp.requesterName || "").toLowerCase().includes(query) || (exp.createdByName || "").toLowerCase().includes(query);
+        const poMatch = (exp.purchaseOrderNumber || "").toLowerCase().includes(query);
+        return descMatch || vendorMatch || reqMatch || poMatch;
       }
       return true;
     });
@@ -4364,7 +4374,7 @@ export function AccountantWorkflowDesk() {
                       <TableHead className="min-w-[170px]">Purchase No. / Date</TableHead>
                       <TableHead className="min-w-[150px]">Source</TableHead>
                       <TableHead className="min-w-[200px]">Payee / Vendor</TableHead>
-                      <TableHead className="min-w-[160px]">Requester</TableHead>
+                      <TableHead className="min-w-[160px]">Request For</TableHead>
                       <TableHead className="min-w-[280px]">Description</TableHead>
                       <TableHead className="min-w-[140px]">Amount</TableHead>
                       <TableHead className="min-w-[170px]">Assigned To</TableHead>
@@ -4478,14 +4488,28 @@ export function AccountantWorkflowDesk() {
                           </TableCell>
 
                           <TableCell>
-                            <div className="text-xs font-medium">
-                              <span>{(exp as any).requestFor || exp.requesterName || "Various / Staff"}</span>
-                              {(exp as any).createdByName && (exp as any).createdByName !== ((exp as any).requestFor || exp.requesterName) && (
-                                <span className="block text-[10px] text-muted-foreground">
-                                  via {(exp as any).createdByName}
-                                </span>
-                              )}
-                            </div>
+                            {(() => {
+                              const requesterUser = exp.requestedById ? users.find((u) => u.id === exp.requestedById) : null;
+                              const creatorUser = exp.createdBy ? users.find((u) => u.id === exp.createdBy) : null;
+                              const reqName = requesterUser?.name || exp.requesterName || (exp as any).requestFor || (exp.requestedById && exp.requestedById !== "NONE" ? exp.requestedById : "") || "";
+                              const crtName = creatorUser?.name || (exp as any).createdByName || (exp.createdBy && exp.createdBy !== "NONE" ? exp.createdBy : "") || "";
+                              const isVia = Boolean(crtName && reqName && crtName.toLowerCase() !== reqName.toLowerCase() && reqName !== "Nobody");
+
+                              if (!reqName || reqName === "Nobody") {
+                                return <span className="text-muted-foreground italic text-xs">Nobody</span>;
+                              }
+
+                              return (
+                                <div className="text-xs font-medium">
+                                  <span className="font-semibold text-foreground">{reqName}</span>
+                                  {isVia && (
+                                    <span className="block text-[10px] text-muted-foreground">
+                                      via {crtName}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </TableCell>
 
                           <TableCell className="max-w-[320px]">
@@ -9746,7 +9770,7 @@ export function AccountantWorkflowDesk() {
                             const approverUser = users.find((u) => u.id === req.approvedById)?.name;
                             return (
                               <>
-                                {reqUser ? <span>· By: {reqUser}</span> : null}
+                                {reqUser ? <span>· Request For: {reqUser}</span> : null}
                                 {assignedUser && (
                                   <span className="inline-flex items-center gap-1">
                                     · Assigned: {assignedUser}
