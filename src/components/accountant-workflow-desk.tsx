@@ -1607,6 +1607,8 @@ export function AccountantWorkflowDesk() {
         receivedDate: new Date(recipientDate).toISOString(),
         receiptNote: recipientNote || undefined,
         isReceived: true,
+        isTreated: true,
+        treatedAt: new Date().toISOString(),
         status: "Completed",
       });
 
@@ -1802,8 +1804,8 @@ export function AccountantWorkflowDesk() {
         approvedById: verbalApproverId,
         approvals: updatedApprovals,
         payments: updatedPayments,
-        isTreated: isFullySettled,
-        treatedAt: isFullySettled ? new Date().toISOString() : undefined,
+        isTreated: false,
+        treatedAt: undefined,
         isDeskItem: true,
         operationsAccountStatus: (!isFromStock && verbalPostToOps) ? 'Added' : (expenseToApprove.operationsAccountStatus || undefined),
         description: isFromStock
@@ -3088,11 +3090,12 @@ export function AccountantWorkflowDesk() {
           Boolean(r.isStockRequisition);
         const isFullyPaid = isFromStockReq || r.paymentStatus === "Fully Paid" || (amountPaid >= total && total > 0);
         const isPartiallyPaid = !isFullyPaid && !isFromStockReq && amountPaid > 0;
-        const isFullyApproved = r.status === "Approved" || r.status === "Completed" || Boolean(r.isTreated);
-        // A request is treated if it is FULLY APPROVED (for stock requests, no cash balance needed; for cash requests, 0 balance due)
-        const isTreated = isFromStockReq
-          ? isFullyApproved
-          : (isFullyApproved && isFullyPaid && balanceDue <= 0);
+        const isFullyApproved = r.status === "Approved" || r.status === "Completed";
+        // A request is treated/closed only when BOTH approved AND confirmed received (funds or stock handed over)
+        const isConfirmedReceived = Boolean(r.receivedByName || r.isReceived || r.status === "Completed");
+        const isTreated = (Boolean(r.isTreated) && isConfirmedReceived) || (isFromStockReq
+          ? (isFullyApproved && isConfirmedReceived)
+          : (isFullyApproved && isFullyPaid && balanceDue <= 0 && isConfirmedReceived));
 
         // Converted Base Amounts:
         const baseTotalConv = isFromStockReq
@@ -4690,7 +4693,8 @@ export function AccountantWorkflowDesk() {
 
                           <TableCell className="text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
-                              {!exp.isTreated && (
+                              {/* Primary Action Button: "Approve" when pending -> Turns into "Confirm Funds/Received" when approved! */}
+                              {exp.status === "Pending" ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -4701,10 +4705,7 @@ export function AccountantWorkflowDesk() {
                                   <UserCheck className="h-3.5 w-3.5 mr-1 text-amber-600" />
                                   {exp.isPartiallyPaid ? "Approve Next Payment" : "Approve"}
                                 </Button>
-                              )}
-
-                              {/* Confirm Receipt Button: For Approved or Completed requests that need handover confirmation */}
-                              {(exp.status === "Approved" || exp.status === "Completed" || exp.paymentStatus === "Fully Paid" || exp.isTreated) && !exp.receivedByName && (
+                              ) : (!exp.receivedByName && !exp.isTreated) ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -4713,9 +4714,9 @@ export function AccountantWorkflowDesk() {
                                   title="Confirm the requester or staff member has received the funds or stock items"
                                 >
                                   <HandCoins className="h-3.5 w-3.5 mr-1 text-emerald-600" />
-                                  Confirm Receipt
+                                  Confirm Funds/Received
                                 </Button>
-                              )}
+                              ) : null}
 
                               <Button
                                 size="sm"
