@@ -1130,7 +1130,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             let finalImageUrl: string | null = null;
             let finalWaybillPath: string | null = null;
 
-            const existingItem = inventory.find(invItem => invItem.name === item.name && invItem.price === item.price);
+            const cleanItemName = (item.name || "").trim().toLowerCase();
+            const existingItem = inventory.find(
+                (invItem) =>
+                    (item.inventoryItemId && invItem.id === item.inventoryItemId) ||
+                    (cleanItemName && (invItem.name || "").trim().toLowerCase() === cleanItemName)
+            );
             const targetItemId = existingItem?.id || doc(collection(db, "inventory")).id;
             
             if (item.invoiceFile) {
@@ -1158,15 +1163,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             }
 
             if (existingItem) {
-                const newQuantity = (existingItem.quantity || 0) + quantityToAdd;
+                const newQuantity = (Number(existingItem.quantity) || 0) + Number(quantityToAdd);
                 const updateData: Partial<InventoryItem> = { 
                     quantity: newQuantity,
-                    price: item.price,
+                    price: Number(item.price) > 0 ? Number(item.price) : (Number(existingItem.price) || 0),
                     currency: requisition.currency || existingItem.currency || 'NGN',
                     exchangeRate: requisition.exchangeRate || existingItem.exchangeRate || 1,
                     invoicePath: finalInvoicePath || existingItem.invoicePath,
                     imageUrl: finalImageUrl || existingItem.imageUrl
                 };
+                if (item.inventoryCategoryId && item.inventoryCategoryId !== existingItem.inventoryCategoryId) {
+                    updateData.inventoryCategoryId = item.inventoryCategoryId;
+                }
                 batch.update(doc(db, "inventory", existingItem.id), updateData);
             } else {
                 let categoryId = item.inventoryCategoryId;

@@ -21,7 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder, Landmark, X } from "lucide-react";
+import { MoreHorizontal, PlusCircle, Edit, Trash2, Search, Download, Settings, Upload, Loader2, Package, FileUp, File as FileIcon, ExternalLink, PackagePlus, ShoppingCart, XCircle, Check, Warehouse, UploadCloud, Undo2, Send, Eye, ImageIcon, Save, Camera, LayoutGrid, List, AlertTriangle, UserCheck, TrendingDown, RefreshCw, Clock, CheckCircle, Store, ChevronsUpDown, Paperclip, Boxes, FileSpreadsheet, FileText, Folder, Landmark, X, Layers } from "lucide-react";
 import { format } from "date-fns";
 import { Switch } from "@/components/ui/switch";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
@@ -905,6 +905,70 @@ export default function InventoryPage() {
   const outOfStockItems = useMemo(() => storeInventory.filter(item => item.quantity <= 0), [storeInventory]);
   const deficitItems = useMemo(() => storeInventory.filter(item => item.quantity < 0), [storeInventory]);
 
+  const duplicateItemGroups = useMemo(() => {
+    const map = new Map<string, InventoryItem[]>();
+    (storeInventory || []).forEach((item) => {
+      const key = (item.name || "").trim().toLowerCase();
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(item);
+    });
+    return Array.from(map.entries())
+      .filter(([_, items]) => items.length > 1)
+      .map(([_, items]) => {
+        const totalQty = items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0);
+        const displayName = items[0]?.name || "";
+        return { name: displayName, items, totalQty };
+      });
+  }, [storeInventory]);
+
+  const [isMergingDuplicates, setIsMergingDuplicates] = useState(false);
+
+  const handleMergeDuplicateItems = async () => {
+    if (duplicateItemGroups.length === 0 || !loggedInUser?.businessId) return;
+    setIsMergingDuplicates(true);
+    try {
+      const batch = writeBatch(db);
+      for (const group of duplicateItemGroups) {
+        const sorted = [...group.items].sort((a, b) => (Number(b.quantity) || 0) - (Number(a.quantity) || 0));
+        const primary = sorted[0];
+        const duplicates = sorted.slice(1);
+        const combinedQty = group.items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0);
+        const latestPrice = group.items.map((it) => Number(it.price) || 0).filter((p) => p > 0).pop() || Number(primary.price) || 0;
+        const invoicePath = group.items.find((it) => it.invoicePath)?.invoicePath || primary.invoicePath || null;
+        const imageUrl = group.items.find((it) => it.imageUrl)?.imageUrl || primary.imageUrl || null;
+
+        batch.update(doc(db, "inventory", primary.id), {
+          quantity: combinedQty,
+          price: latestPrice,
+          invoicePath,
+          imageUrl,
+        });
+
+        for (const dup of duplicates) {
+          batch.delete(doc(db, "inventory", dup.id));
+        }
+      }
+
+      await batch.commit();
+
+      const names = duplicateItemGroups.map((g) => `"${g.name}" (${g.totalQty} units total)`).join(", ");
+      toast({
+        title: "Duplicates Merged Successfully!",
+        description: `Combined separate cards for ${names}. Counts and inventory valuation are now unified.`,
+      });
+    } catch (err: any) {
+      console.error("Failed to merge duplicate items:", err);
+      toast({
+        title: "Merge Failed",
+        description: err.message || "Failed to merge duplicate items.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsMergingDuplicates(false);
+    }
+  };
+
   const ensureNonCurrentCategoryId = async (): Promise<string> => {
     const existing = inventoryCategories.find(c => {
       const n = (c.name || '').trim().toLowerCase();
@@ -1036,12 +1100,19 @@ export default function InventoryPage() {
 
   const handleOpenMoveRequisitionDialog = (req: Request) => {
     setRequisitionToMove(req);
-    const itemsToMove: MovingItem[] = req.items.map(item => ({
-        ...item,
-        inventoryCategoryId: inventory.find(inv => inv.name === item.name)?.inventoryCategoryId || storeCategories[0]?.id || '',
-        imageFile: null,
-        waybillPath: null,
-    }));
+    const itemsToMove: MovingItem[] = req.items.map(item => {
+        const match = inventory.find(inv => 
+          (item.inventoryItemId && inv.id === item.inventoryItemId) ||
+          inv.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+        );
+        return {
+          ...item,
+          inventoryItemId: item.inventoryItemId || match?.id || null,
+          inventoryCategoryId: match?.inventoryCategoryId || storeCategories[0]?.id || '',
+          imageFile: null,
+          waybillPath: null,
+        };
+    });
     setMovingItems(itemsToMove);
     setIsConfirmMoveDialogOpen(true);
   };
@@ -2210,6 +2281,38 @@ export default function InventoryPage() {
               >
                 <PackagePlus className="w-4 h-4" />
                 <span className="hidden lg:inline">Generate Bulk Restock ({deficitItems.length} items)</span>
+              </Button>
+            </div>
+          )}
+
+          {/* Duplicate Stock Items Alert Banner */}
+          {duplicateItemGroups.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border border-amber-300 bg-amber-50/90 dark:bg-amber-950/40 dark:border-amber-800 text-amber-950 dark:text-amber-200">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-amber-200/80 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 shrink-0">
+                  <Layers className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm">
+                    Duplicate Inventory Cards Detected ({duplicateItemGroups.length} item{duplicateItemGroups.length === 1 ? "" : "s"})
+                  </h4>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                    Found multiple separate cards for{" "}
+                    <span className="font-semibold underline">
+                      {duplicateItemGroups.map((g) => `${g.name} (${g.items.length} cards, total: ${g.totalQty} units)`).join(", ")}
+                    </span>
+                    . Merge them now into a single card with combined quantity.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs h-9 gap-1.5 shrink-0 shadow-xs"
+                onClick={handleMergeDuplicateItems}
+                disabled={isMergingDuplicates}
+              >
+                {isMergingDuplicates ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
+                <span>Merge Duplicate Cards</span>
               </Button>
             </div>
           )}

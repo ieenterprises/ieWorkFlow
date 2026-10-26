@@ -523,10 +523,13 @@ export default function StockInAndStockOutPage() {
     const defaultCatId = inventoryCategories[0]?.id || "";
     const items: MovingItem[] = (req.items || []).map((item) => {
       const match = inventory.find(
-        (inv) => inv.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+        (inv) =>
+          (item.inventoryItemId && inv.id === item.inventoryItemId) ||
+          inv.name.trim().toLowerCase() === item.name.trim().toLowerCase()
       );
       return {
         ...item,
+        inventoryItemId: item.inventoryItemId || match?.id || null,
         inventoryCategoryId: match?.inventoryCategoryId || defaultCatId,
         imageFile: null,
         waybillPath: null,
