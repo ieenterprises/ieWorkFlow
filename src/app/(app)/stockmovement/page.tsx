@@ -122,6 +122,7 @@ export default function StockInAndStockOutPage() {
   const [selectedStockInReq, setSelectedStockInReq] = useState<Request | null>(null);
   const [stockInMovingItems, setStockInMovingItems] = useState<MovingItem[]>([]);
   const [stockInInvoiceFile, setStockInInvoiceFile] = useState<File | null>(null);
+  const [stockInRecipientId, setStockInRecipientId] = useState<string>("");
   const [isStockInSaving, setIsStockInSaving] = useState(false);
 
   // Stock Out Fulfillment Dialog State (Existing Issuance)
@@ -517,6 +518,8 @@ export default function StockInAndStockOutPage() {
     }
     setSelectedStockInReq(req);
     setStockInInvoiceFile(null);
+    // Recipient defaults to the requester or loggedInUser, but is selectable from all users
+    setStockInRecipientId(req.receivedById || req.requestedById || loggedInUser?.id || "");
     const defaultCatId = inventoryCategories[0]?.id || "";
     const items: MovingItem[] = (req.items || []).map((item) => {
       const match = inventory.find(
@@ -553,6 +556,14 @@ export default function StockInAndStockOutPage() {
       return;
     }
     if (!selectedStockInReq || stockInMovingItems.length === 0) return;
+    if (!stockInRecipientId) {
+      toast({
+        title: "Recipient Required",
+        description: "Please select who is receiving the stock from you into the store.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsStockInSaving(true);
     try {
       let finalUploadedInvoicePath: string | null = null;
@@ -590,13 +601,20 @@ export default function StockInAndStockOutPage() {
         }
       }
 
+      const recipientUser = users.find((u) => u.id === stockInRecipientId);
+      const recipientName = recipientUser?.name || loggedInUser?.name || "Storekeeper";
+      const recipientId = stockInRecipientId || loggedInUser?.id || "";
+
       // Mark as completed in requests collection & link document
       const reqUpdate: Record<string, any> = {
         status: "Completed",
         isMovedToInventory: true,
-        receivedById: loggedInUser?.id || "",
-        receivedByName: loggedInUser?.name || "Storekeeper",
+        receivedById: recipientId,
+        receivedByName: recipientName,
         receivedDate: new Date().toISOString(),
+        isReceived: true,
+        stockedInById: loggedInUser?.id || "",
+        stockedInByName: loggedInUser?.name || "Storekeeper",
       };
       if (finalUploadedInvoicePath) {
         reqUpdate.invoicePath = finalUploadedInvoicePath;
@@ -611,12 +629,13 @@ export default function StockInAndStockOutPage() {
 
       toast({
         title: "Stock In Complete!",
-        description: `Successfully added ${stockInMovingItems.length} item(s) to warehouse inventory${finalUploadedInvoicePath ? " with invoice attached" : ""}.`,
+        description: `Successfully added ${stockInMovingItems.length} item(s) to warehouse inventory received by ${recipientName}${finalUploadedInvoicePath ? " with invoice attached" : ""}.`,
       });
       setIsStockInDialogOpen(false);
       setSelectedStockInReq(null);
       setStockInMovingItems([]);
       setStockInInvoiceFile(null);
+      setStockInRecipientId("");
     } catch (error: any) {
       console.error("Stock In error:", error);
       toast({
@@ -1293,9 +1312,16 @@ export default function StockInAndStockOutPage() {
                           </TableCell>
                           <TableCell className="text-center">
                             {isAlreadyStocked ? (
-                              <Badge variant="outline" className="bg-muted text-muted-foreground gap-1 text-[11px]">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Stocked In
-                              </Badge>
+                              <div className="flex flex-col items-center gap-0.5">
+                                <Badge variant="outline" className="bg-muted text-muted-foreground gap-1 text-[11px]">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Stocked In
+                                </Badge>
+                                {(req.receivedByName || req.receivedById) && (
+                                  <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                                    Recv: {req.receivedByName || users.find((u) => u.id === req.receivedById)?.name}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 gap-1 text-[11px]">
                                 <PackagePlus className="w-3 h-3" /> Approved (Ready)
@@ -1920,6 +1946,36 @@ export default function StockInAndStockOutPage() {
                   <span className="font-semibold">
                     {users.find((u) => u.id === selectedStockInReq.requestedById)?.name || "Storekeeper"}
                   </span>
+                </div>
+              </div>
+
+              {/* Custody Handover Responsibility */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 border rounded-lg bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/50">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">Stocked In By (Handing In):</Label>
+                  <Input
+                    disabled
+                    value={loggedInUser?.name || "Storekeeper / Admin"}
+                    className="h-9 bg-muted/50 font-medium cursor-not-allowed text-xs text-foreground"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    Recipient (Staff Receiving Stock From Me): *
+                  </Label>
+                  <Select value={stockInRecipientId} onValueChange={setStockInRecipientId}>
+                    <SelectTrigger className="h-9 text-xs border-emerald-300 dark:border-emerald-800 focus:ring-emerald-500 font-medium bg-background">
+                      <SelectValue placeholder="Select staff receiving stock..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {users.map((user) => (
+                        <SelectItem key={user.id} value={user.id} className="text-xs">
+                          {user.name} ({user.department || "Staff"})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
