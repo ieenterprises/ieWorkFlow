@@ -114,8 +114,10 @@ function resolveItemTitle(collectionName: string, data: any, id: string): string
 
   switch (collectionName) {
     case "job_orders":
-      return data.orderNumber
-        ? `Job Order #${data.orderNumber}${data.clientName ? ` - ${data.clientName}` : ""}`
+      const joNum = data.jobOrderNumber || data.orderNumber;
+      const joCust = data.customerName || data.clientName;
+      return joNum
+        ? `Job Order #${joNum}${joCust ? ` - ${joCust}` : ""}`
         : data.title || `Job Order #${id}`;
     case "requests":
       return data.title || data.purpose || data.purchaseOrderNumber || data.itemName || `Request #${id}`;
@@ -163,7 +165,13 @@ function resolveItemDescription(collectionName: string, data: any): string {
   if (!data) return "";
   switch (collectionName) {
     case "job_orders":
-      return [data.serviceType, data.status, data.deliveryDate ? `Due: ${data.deliveryDate}` : ""]
+      return [
+        data.selfDeletedReason,
+        data.status ? `Status: ${data.status}` : "",
+        data.serviceType,
+        data.finalCost ? `Amount: ${data.currency || '₦'}${Number(data.finalCost).toLocaleString()}` : "",
+        data.deliveryDate ? `Due: ${data.deliveryDate}` : ""
+      ]
         .filter(Boolean)
         .join(" • ");
     case "requests":
@@ -277,6 +285,14 @@ export async function restoreDeletedItem(log: DeletedLogEntry): Promise<{ succes
     const originalData = { ...log.data };
     // Ensure the ID is preserved
     originalData.id = log.originalId;
+
+    // If restoring a Job Order that was auto-expired, reset creation timestamp to now to grant a fresh 5-day window
+    if (log.collectionName === "job_orders" && (originalData.selfDeletedReason || originalData.status === "Not Started")) {
+      const nowIso = new Date().toISOString();
+      originalData.createdAt = nowIso;
+      originalData.created_at = nowIso;
+      delete originalData.selfDeletedReason;
+    }
 
     // Restore to original collection
     await setDoc(doc(db, log.collectionName, log.originalId), originalData, { merge: true });

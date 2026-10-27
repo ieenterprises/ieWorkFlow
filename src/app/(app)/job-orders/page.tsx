@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock } from "lucide-react";
+import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -156,6 +157,7 @@ const PaymentStatusBadge = ({ status }: { status: JobOrder['paymentStatus'] }) =
 
 export default function JobOrdersPage() {
     const { jobOrders, setJobOrders, customers, addCustomer, loggedInUser, requests, currency, exchangeRates, users, paymentTypes, setRequests, complaints, addComplaint, updateComplaint, workshopSettings, inventory, inventoryCategories, tasks, addTask, updateTask, businessProfile, taxes, departments, jobOrdersNotificationCount } = useSettings();
+    const { toast } = useToast();
     const isMobile = useIsMobile();
     const [selectedJobOrder, setSelectedJobOrder] = useState<JobOrder | null>(null);
     const [isJobOrderDialogOpen, setIsJobOrderDialogOpen] = useState(false);
@@ -209,6 +211,68 @@ export default function JobOrdersPage() {
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
+    const [currentTime, setCurrentTime] = useState<number>(Date.now());
+    const autoDeletingJobIdsRef = useRef<Set<string>>(new Set());
+
+    // Update current time every 30 seconds for live countdown updates
+    useEffect(() => {
+        const timer = setInterval(() => setCurrentTime(Date.now()), 30000);
+        return () => clearInterval(timer);
+    }, []);
+
+    // 5-Day Auto-Expiry: Automatically soft-delete any un-moved job order older than 5 days into Deleted Log
+    useEffect(() => {
+        if (!jobOrders || jobOrders.length === 0) return;
+
+        const expiredJobs = jobOrders.filter(job => {
+            if (job.status !== 'Not Started') return false;
+            if (autoDeletingJobIdsRef.current.has(job.id)) return false;
+            const cd = getJobWorkshopCountdown(job, currentTime);
+            return cd.isExpired;
+        });
+
+        if (expiredJobs.length === 0) return;
+
+        expiredJobs.forEach(job => autoDeletingJobIdsRef.current.add(job.id));
+
+        const processAutoDeletion = async () => {
+            for (const expiredJob of expiredJobs) {
+                try {
+                    console.info(`[Auto-Expiry] Job Order #${expiredJob.jobOrderNumber} was not moved to the Workshop within 5 days. Self-deleting to Deleted Log...`);
+                    await archiveAndSoftDelete({
+                        collectionName: 'job_orders',
+                        id: expiredJob.id,
+                        docData: {
+                            ...expiredJob,
+                            selfDeletedReason: 'Self-deleted: Not moved to Workshop within 5 days of creation',
+                        },
+                        user: {
+                            id: 'system_auto_expiry',
+                            name: 'System (5-Day Auto-Expiry)',
+                            email: 'system@ieworkflow'
+                        },
+                        businessId: expiredJob.businessId || loggedInUser?.businessId
+                    });
+
+                    setJobOrders(prev => prev.filter(j => j.id !== expiredJob.id));
+                    if (selectedJobOrder?.id === expiredJob.id) {
+                        setSelectedJobOrder(null);
+                    }
+
+                    toast({
+                        title: "Job Order Auto-Expired",
+                        description: `Job Order #${expiredJob.jobOrderNumber} was not moved to the Workshop within 5 days and has been moved to the Deleted Log.`,
+                        variant: "destructive",
+                    });
+                } catch (err) {
+                    console.error("Failed to auto-delete expired job order:", err);
+                    autoDeletingJobIdsRef.current.delete(expiredJob.id);
+                }
+            }
+        };
+
+        processAutoDeletion();
+    }, [jobOrders, currentTime, loggedInUser?.businessId, selectedJobOrder?.id, setJobOrders, toast]);
 
     const printConversionRate = useMemo(() => {
         // 1. If viewing an existing document snapshot from Generated History, preserve its exact historical rate
@@ -302,8 +366,6 @@ export default function JobOrdersPage() {
     const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string; type: string } | null>(null);
 
-
-    const { toast } = useToast();
     const router = useRouter();
     const pathname = usePathname();
     const [isExporting, setIsExporting] = useState(false);
@@ -1147,6 +1209,7 @@ export default function JobOrdersPage() {
             description: editingJobOrder.description || '',
             generalRemark: editingJobOrder.generalRemark || '',
             date: editingJobOrder.date || new Date().toISOString(),
+            createdAt: (editingJobOrder as any).createdAt || (editingJobOrder as any).created_at || editingJobOrder.date || new Date().toISOString(),
             deadline: editingJobOrder.deadline || new Date().toISOString(),
             type: editingJobOrder.type || 'Order',
             currency: editingJobOrder.currency || currency || 'NGN',
@@ -4251,6 +4314,19 @@ export default function JobOrdersPage() {
                                                                     Merged
                                                                 </Badge>
                                                             )}
+                                                            {job.status === 'Not Started' && (() => {
+                                                                const cd = getJobWorkshopCountdown(job, currentTime);
+                                                                return (
+                                                                    <Badge 
+                                                                        variant="outline" 
+                                                                        className={`text-[10px] px-1.5 py-0 flex items-center gap-1 font-semibold ${cd.badgeClass}`}
+                                                                        title="5-day countdown: If this job is not moved to the Workshop within 5 days, it will automatically self-delete to the Deleted Log."
+                                                                    >
+                                                                        <Clock className="h-2.5 w-2.5 shrink-0" />
+                                                                        <span>{cd.formatted.replace(' to Workshop', '')}</span>
+                                                                    </Badge>
+                                                                );
+                                                            })()}
                                                             <JobTypeBadge type={job.type || 'Order'} />
                                                             <PaymentStatusBadge status={job.paymentStatus} />
                                                             <JobStatusBadge job={job} />
@@ -4421,6 +4497,40 @@ export default function JobOrdersPage() {
                                             <span className="text-[10px] font-semibold uppercase">Completed</span>
                                         </div>
                                     </div>
+                                    {selectedJobOrder.status === 'Not Started' && (() => {
+                                        const cd = getJobWorkshopCountdown(selectedJobOrder, currentTime);
+                                        return (
+                                            <div className={`mt-2 mb-1 p-3 rounded-xl border flex items-center justify-between gap-3 flex-wrap ${
+                                                cd.isUrgent
+                                                    ? 'bg-rose-50/90 border-rose-300 dark:bg-rose-950/40 dark:border-rose-800'
+                                                    : 'bg-amber-50/90 border-amber-300 dark:bg-amber-950/40 dark:border-amber-800'
+                                            }`}>
+                                                <div className="flex items-start gap-2.5">
+                                                    <Clock className={`h-5 w-5 mt-0.5 shrink-0 ${cd.isUrgent ? 'text-rose-600 animate-pulse' : 'text-amber-600'}`} />
+                                                    <div>
+                                                        <p className={`text-xs font-bold ${cd.isUrgent ? 'text-rose-900 dark:text-rose-200' : 'text-amber-900 dark:text-amber-200'}`}>
+                                                            5-Day Workshop Move Countdown: <span className="font-extrabold underline">{cd.formatted}</span>
+                                                        </p>
+                                                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                                                            This job must be moved to the Workshop within 5 days of creation. If not moved, the system will automatically self-delete it to the Deleted Log.
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    size="sm"
+                                                    onClick={() => handleJobAction(selectedJobOrder.id, 'In Progress')}
+                                                    className={`h-8 px-3.5 text-xs font-semibold shadow-xs ${
+                                                        cd.isUrgent 
+                                                            ? 'bg-rose-600 hover:bg-rose-700 text-white' 
+                                                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                                    }`}
+                                                >
+                                                    <Wrench className="mr-1.5 h-3.5 w-3.5" />
+                                                    Move to {workshopSettings?.pageTitle || 'WorkFlow'} Now
+                                                </Button>
+                                            </div>
+                                        );
+                                    })()}
                                 </CardHeader>
                                 <CardContent className="flex-1 overflow-auto">
                                     <h3 className="text-lg font-semibold mb-4">Items</h3>

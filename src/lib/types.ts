@@ -368,6 +368,9 @@ export type JobOrder = {
     customerName: string;
     customerAddress?: string | null;
     date: string;
+    createdAt?: string;
+    created_at?: string;
+    selfDeletedReason?: string;
     type: 'Quote' | 'Order' | 'Rental';
     rentalDays?: number | null;
     rentalStartDate?: string | null;
