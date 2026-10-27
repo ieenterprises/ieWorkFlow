@@ -58,6 +58,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { RentalPeriodRatePicker } from "@/components/rental-period-rate-picker";
 import { JobOrderHoverInsight } from "@/components/job-order-hover-insight";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 
 
 const uid = () => `item_${Math.random().toString(36).substr(2, 9)}`;
@@ -170,6 +171,7 @@ export default function JobOrdersPage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [isDirectAmount, setIsDirectAmount] = useState(false);
     const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
+    const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
     
     const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
@@ -1269,6 +1271,27 @@ export default function JobOrdersPage() {
         setIsItemDialogOpen(false);
         setEditingItem(null);
     }
+
+    const handleSaveSheetItems = (sheetItems: SheetItemResult[]) => {
+        if (!editingJobOrder) return;
+        const defaultDays = editingJobOrder.rentalDays || 1;
+        const newItems: JobOrderItem[] = sheetItems.map((si, idx) => ({
+            id: uid(),
+            serialNumber: si.sn || String(idx + 1),
+            description: si.description,
+            quantity: 1,
+            price: si.unitPrice || 0,
+            rentalDays: defaultDays,
+            remark: 'Pending',
+        }));
+
+        setEditingJobOrder(prev => prev ? ({ ...prev, items: newItems }) : prev);
+
+        toast({
+            title: "Sheet Items Applied!",
+            description: `Loaded ${newItems.length} item(s) into Job Order.`,
+        });
+    };
 
     const handleDeleteItem = (itemId: string) => {
         if (!editingJobOrder) return;
@@ -5317,9 +5340,22 @@ export default function JobOrdersPage() {
                                                 <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
                                             </div>
                                             {!isDirectAmount && (
-                                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                                </Button>
+                                                <>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        type="button"
+                                                        onClick={() => setIsSheetModalOpen(true)}
+                                                        className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
+                                                        title="Sheet Option: Paste multiple line items from Excel (SN, Description, Unit Price)"
+                                                    >
+                                                        <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-1.5" />
+                                                        <span className="hidden sm:inline">Sheet (Paste)</span>
+                                                    </Button>
+                                                    <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                                    </Button>
+                                                </>
                                             )}
                                         </div>
                                     </div>
@@ -5760,6 +5796,19 @@ export default function JobOrdersPage() {
                         <div className="flex justify-between items-center">
                             <DialogTitle>{editingItem && editingJobOrder?.items?.some(i => i.id === editingItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
                              <div className="flex items-center gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    type="button"
+                                    onClick={() => {
+                                        setIsItemDialogOpen(false);
+                                        setIsSheetModalOpen(true);
+                                    }}
+                                    className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 text-xs gap-1.5"
+                                    title="Open Spreadsheet Sheet to paste multiple items"
+                                >
+                                    <FileSpreadsheet className="h-3.5 w-3.5" /> Sheet (Paste)
+                                </Button>
                                 <Button variant="outline" size="sm" onClick={handleExportTemplate}><Download className="mr-2 h-4 w-4" /> Template</Button>
                                 <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Import className="mr-2 h-4 w-4" /> Import</Button>
                                 <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
@@ -7246,6 +7295,21 @@ export default function JobOrdersPage() {
                         price: it.price || 0,
                     })) || []
                 }
+            />
+
+            <SheetPasteModal
+                isOpen={isSheetModalOpen}
+                onClose={() => setIsSheetModalOpen(false)}
+                onSave={handleSaveSheetItems}
+                existingItems={(editingJobOrder?.items || []).map((it, idx) => ({
+                    sn: it.serialNumber || String(idx + 1),
+                    description: it.description,
+                    unitPrice: it.price || 0,
+                    quantity: it.quantity || 1,
+                }))}
+                currency={activeJobCurrency}
+                title="Job Order Sheet Items (Spreadsheet Option)"
+                description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row."
             />
 
             <MergeJobOrdersDialog

@@ -177,6 +177,7 @@ import {
 import { MergeRequestsDialog } from "@/components/merge-requests-dialog";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { executeUnmergeJobOrder, executeUnmergeRequest, isUserAdmin, canUserViewFinancials } from "@/lib/merge-utils";
 
 const uid = () => `sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -697,6 +698,8 @@ export function AccountantWorkflowDesk() {
   const [invoiceInventoryPopoverOpen, setInvoiceInventoryPopoverOpen] = useState(false);
   const [invoiceInventorySearch, setInvoiceInventorySearch] = useState("");
   const [isInvoicePosOpen, setIsInvoicePosOpen] = useState(false);
+  const [isInvoiceSheetModalOpen, setIsInvoiceSheetModalOpen] = useState(false);
+  const [isExpenseSheetModalOpen, setIsExpenseSheetModalOpen] = useState(false);
 
   const handleOpenInvoiceItemDialog = (item: JobOrderItem | null) => {
     const serialNumber = ((invoiceItems?.length || 0) + 1).toString();
@@ -770,6 +773,49 @@ export function AccountantWorkflowDesk() {
     toast({ title: `Job Item ${existingIndex > -1 ? "Updated" : "Added"}` });
     setIsInvoiceItemDialogOpen(false);
     setEditingInvoiceItem(null);
+  };
+
+  const handleSaveInvoiceSheetItems = (sheetItems: SheetItemResult[]) => {
+    const isRental = invoiceType === "Rental";
+    const newItems: JobOrderItem[] = sheetItems.map((si, idx) => ({
+      id: uid(),
+      serialNumber: si.sn || String(idx + 1),
+      description: si.description,
+      quantity: 1,
+      price: si.unitPrice || 0,
+      rentalDays: isRental ? (invoiceRentalDays || 1) : undefined,
+      remark: isRental ? "For Rent" : "Pending",
+      inventoryItemId: undefined,
+    }));
+
+    setInvoiceItems(newItems);
+    setIsInvoiceSheetModalOpen(false);
+
+    toast({
+      title: "Sheet Items Applied!",
+      description: `Loaded ${newItems.length} line item(s) into invoice/job order.`,
+    });
+  };
+
+  const handleSaveExpenseSheetItems = (sheetItems: SheetItemResult[]) => {
+    const isFromStockItem = expenseRequestAssociation === "FROM_STOCK";
+    const mappedItems: RequestItem[] = sheetItems.map((si, idx) => ({
+      id: `expense-sheet-item-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+      name: si.description,
+      quantity: 1,
+      price: si.unitPrice || 0,
+      inventoryItemId: null,
+    }));
+
+    setExpenseItems(mappedItems);
+    const newTotalItem = isFromStockItem ? 0 : mappedItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    setExpenseTotalCost(newTotalItem);
+    setIsExpenseSheetModalOpen(false);
+
+    toast({
+      title: "Sheet Items Applied!",
+      description: `Loaded ${mappedItems.length} line item(s) into Fast Request.`,
+    });
   };
 
   const handleDeleteInvoiceItem = (itemId: string) => {
@@ -5833,6 +5879,17 @@ export function AccountantWorkflowDesk() {
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenInvoiceItemDialog(null)} title="Add Item">
                           <PlusCircle className="mr-0 lg:mr-1.5 h-3.5 w-3.5" /> <span className="hidden lg:inline">Add</span>
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          onClick={() => setIsInvoiceSheetModalOpen(true)}
+                          className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                          title="Sheet (Paste Multiple)"
+                        >
+                          <FileSpreadsheet className="mr-0 lg:mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                          <span className="hidden lg:inline">Sheet (Paste)</span>
+                        </Button>
                       </div>
                     </div>
 
@@ -6189,11 +6246,26 @@ export function AccountantWorkflowDesk() {
       <Dialog open={isInvoiceItemDialogOpen} onOpenChange={setIsInvoiceItemDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {editingInvoiceItem && invoiceItems.some((i) => i.id === editingInvoiceItem.id)
-                ? "Edit Item"
-                : "Add New Item"}
-            </DialogTitle>
+            <div className="flex justify-between items-center pr-6">
+              <DialogTitle>
+                {editingInvoiceItem && invoiceItems.some((i) => i.id === editingInvoiceItem.id)
+                  ? "Edit Item"
+                  : "Add New Item"}
+              </DialogTitle>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsInvoiceItemDialogOpen(false);
+                  setIsInvoiceSheetModalOpen(true);
+                }}
+                className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                title="Paste multiple items via Sheet"
+              >
+                <FileSpreadsheet className="mr-0 lg:mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                <span className="hidden lg:inline">Sheet (Paste)</span>
+              </Button>
+            </div>
           </DialogHeader>
           {editingInvoiceItem && (
             <div className="grid gap-4 py-4">
@@ -6786,15 +6858,28 @@ export function AccountantWorkflowDesk() {
                           <Store className="mr-0 lg:mr-1.5 h-4 w-4" /> <span className="hidden lg:inline">Pick (POS)</span>
                         </Button>
                         {!expenseIsDirectAmount && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            type="button"
-                            onClick={() => handleOpenExpenseItemDialog(null)}
-                            title="Add Item"
-                          >
-                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              type="button"
+                              onClick={() => handleOpenExpenseItemDialog(null)}
+                              title="Add Item"
+                            >
+                              <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              type="button"
+                              onClick={() => setIsExpenseSheetModalOpen(true)}
+                              className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                              title="Sheet (Paste Multiple)"
+                            >
+                              <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                              <span className="hidden lg:inline">Sheet (Paste)</span>
+                            </Button>
+                          </>
                         )}
                         <div className="flex items-center space-x-2 ml-1">
                           <Switch
@@ -6820,15 +6905,28 @@ export function AccountantWorkflowDesk() {
                           </Label>
                         </div>
                         {!expenseIsDirectAmount && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            type="button"
-                            onClick={() => handleOpenExpenseItemDialog(null)}
-                            title="Add Item"
-                          >
-                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              type="button"
+                              onClick={() => handleOpenExpenseItemDialog(null)}
+                              title="Add Item"
+                            >
+                              <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              type="button"
+                              onClick={() => setIsExpenseSheetModalOpen(true)}
+                              className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                              title="Sheet (Paste Multiple)"
+                            >
+                              <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                              <span className="hidden lg:inline">Sheet (Paste)</span>
+                            </Button>
+                          </>
                         )}
                       </>
                     )}
@@ -7243,11 +7341,26 @@ export function AccountantWorkflowDesk() {
       <Dialog open={isExpenseItemDialogOpen} onOpenChange={setIsExpenseItemDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {editingExpenseItem && expenseItems.some((i) => i.id === editingExpenseItem.id)
-                ? "Edit Requisition Item"
-                : "Add Requisition Item"}
-            </DialogTitle>
+            <div className="flex justify-between items-center pr-6">
+              <DialogTitle>
+                {editingExpenseItem && expenseItems.some((i) => i.id === editingExpenseItem.id)
+                  ? "Edit Requisition Item"
+                  : "Add Requisition Item"}
+              </DialogTitle>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsExpenseItemDialogOpen(false);
+                  setIsExpenseSheetModalOpen(true);
+                }}
+                className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                title="Paste multiple items via Sheet"
+              >
+                <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                <span className="hidden lg:inline">Sheet (Paste)</span>
+              </Button>
+            </div>
           </DialogHeader>
           {editingExpenseItem && (
             <div className="space-y-4 py-4">
@@ -9920,6 +10033,38 @@ export function AccountantWorkflowDesk() {
             price: it.price || 0,
           }))
         }
+      />
+
+      {/* Invoice / Job Order Sheet Paste Modal */}
+      <SheetPasteModal
+        isOpen={isInvoiceSheetModalOpen}
+        onClose={() => setIsInvoiceSheetModalOpen(false)}
+        onSave={handleSaveInvoiceSheetItems}
+        existingItems={invoiceItems.map((it, idx) => ({
+          sn: it.serialNumber || String(idx + 1),
+          description: it.description,
+          unitPrice: it.price || 0,
+          quantity: it.quantity || 1,
+        }))}
+        currency={invoiceCurrency || currency || "NGN"}
+        title="Invoice / Job Order Sheet Items (Spreadsheet Option)"
+        description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+      />
+
+      {/* Fast Request / Expense Sheet Paste Modal */}
+      <SheetPasteModal
+        isOpen={isExpenseSheetModalOpen}
+        onClose={() => setIsExpenseSheetModalOpen(false)}
+        onSave={handleSaveExpenseSheetItems}
+        existingItems={expenseItems.map((it, idx) => ({
+          sn: String(idx + 1),
+          description: it.name,
+          unitPrice: it.price || 0,
+          quantity: it.quantity || 1,
+        }))}
+        currency={expenseCurrency || currency || "NGN"}
+        title="Fast Request Sheet Items (Spreadsheet Option)"
+        description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
       />
     </div>
   );

@@ -32,6 +32,7 @@ import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch, query, where
 import { db } from "@/lib/firebase";
 import { PlusCircle, MoreHorizontal, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, ExternalLink, Check, ChevronsUpDown, ShoppingCart, Download, Import, Settings, RefreshCw, Eye, FileSpreadsheet, Store, PackagePlus, Clock, UserCheck, CheckCircle, FolderCheck, FolderUp, Unlink, Percent, History } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { Progress } from "@/components/ui/progress";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Separator } from "@/components/ui/separator";
@@ -181,6 +182,7 @@ export default function RequisitionsPage() {
   const [isManualItem, setIsManualItem] = useState(true);
   const [itemTotalPrice, setItemTotalPrice] = useState(0);
   const [isInventoryPosOpen, setIsInventoryPosOpen] = useState(false);
+  const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
 
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
   const [uploadContext, setUploadContext] = useState<{ jobOrder?: any, requisition?: any } | null>(null);
@@ -775,6 +777,36 @@ export default function RequisitionsPage() {
         items: updated,
         totalCost: newTotal,
     }));
+  };
+
+  const handleSaveSheetItems = (sheetItems: SheetItemResult[]) => {
+    if (!editingRequisition) return;
+
+    const isFromStock =
+      editingRequisition.requestAssociation === 'FROM_STOCK' ||
+      editingRequisition.jobOrderId === 'FROM_STOCK' ||
+      Boolean(editingRequisition.isStockRequisition);
+
+    const mappedItems: RequestItem[] = sheetItems.map((si, idx) => ({
+      id: `sheet-item-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+      name: si.description,
+      quantity: 1,
+      price: si.unitPrice || 0,
+      inventoryItemId: null,
+    }));
+
+    const newTotal = isFromStock ? 0 : mappedItems.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+
+    setEditingRequisition(prev => prev ? ({
+      ...prev,
+      items: mappedItems,
+      totalCost: newTotal,
+    }) : prev);
+
+    toast({
+      title: "Sheet Items Applied!",
+      description: `Loaded ${mappedItems.length} line item(s) into requisition.`,
+    });
   };
 
   const handleSetManualItem = (manual: boolean) => {
@@ -2573,10 +2605,16 @@ export default function RequisitionsPage() {
                                         <span className="hidden lg:inline">Pick (POS)</span>
                                     </Button>
                                     {!isDirectAmount && (
-                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
-                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
-                                            <span className="hidden lg:inline">Add</span>
-                                        </Button>
+                                        <>
+                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                                <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                                <span className="hidden lg:inline">Add</span>
+                                            </Button>
+                                            <Button size="sm" variant="outline" type="button" onClick={() => setIsSheetModalOpen(true)} className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" title="Sheet (Paste Multiple)">
+                                                <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-2 text-emerald-600" />
+                                                <span className="hidden lg:inline">Sheet (Paste)</span>
+                                            </Button>
+                                        </>
                                     )}
                                     <div className="flex items-center space-x-2 ml-1">
                                         <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
@@ -2590,10 +2628,16 @@ export default function RequisitionsPage() {
                                         <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
                                     </div>
                                     {!isDirectAmount && (
-                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
-                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
-                                            <span className="hidden lg:inline">Add</span>
-                                        </Button>
+                                        <>
+                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                                <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                                <span className="hidden lg:inline">Add</span>
+                                            </Button>
+                                            <Button size="sm" variant="outline" type="button" onClick={() => setIsSheetModalOpen(true)} className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" title="Sheet (Paste Multiple)">
+                                                <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-2 text-emerald-600" />
+                                                <span className="hidden lg:inline">Sheet (Paste)</span>
+                                            </Button>
+                                        </>
                                     )}
                                 </>
                             )}
@@ -2914,6 +2958,7 @@ export default function RequisitionsPage() {
                 <div className="flex justify-between items-center">
                     <DialogTitle>Add/Edit Requisition Item</DialogTitle>
                     <div className="flex items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => { setIsItemDialogOpen(false); setIsSheetModalOpen(true); }} className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" title="Paste multiple items via Sheet"><FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" /><span className="hidden lg:inline">Sheet (Paste)</span></Button>
                         <Button variant="outline" size="sm" onClick={handleExportTemplate} title="Export CSV Template"><Download className="mr-0 lg:mr-2 h-4 w-4" /><span className="hidden lg:inline">Template</span></Button>
                         <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} title="Import Items CSV"><Import className="mr-0 lg:mr-2 h-4 w-4" /><span className="hidden lg:inline">Import</span></Button>
                         <input type="file" ref={fileInputRef} className="hidden" accept=".csv" onChange={handleImportItems} />
@@ -3721,6 +3766,21 @@ export default function RequisitionsPage() {
                 editingRequisition?.requestAssociation === 'FOR_STOCK' || editingRequisition?.jobOrderId === 'FOR_STOCK' || Boolean(editingRequisition?.isPurchaseForStock)
             }
             initialItems={editingRequisition?.items || []}
+        />
+
+        <SheetPasteModal
+            isOpen={isSheetModalOpen}
+            onClose={() => setIsSheetModalOpen(false)}
+            onSave={handleSaveSheetItems}
+            existingItems={(editingRequisition?.items || []).map((it, idx) => ({
+                sn: String(idx + 1),
+                description: it.name,
+                unitPrice: it.price || 0,
+                quantity: it.quantity || 1,
+            }))}
+            currency={activeRequestCurrency}
+            title="Requisition Sheet Items (Spreadsheet Option)"
+            description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
         />
 
         {/* Master PDF Dossier Compilation Progress Dialog */}

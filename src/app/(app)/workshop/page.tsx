@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
+import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { Button } from "@/components/ui/button";
 import { getPublicUrl, uploadFile } from "@/lib/firebase-storage";
 import { useRouter, usePathname } from "next/navigation";
@@ -391,6 +392,7 @@ export default function WorkFlowPage() {
     };
 
     const [isWorkshopItemDialogOpen, setIsWorkshopItemDialogOpen] = useState(false);
+    const [isWorkshopSheetModalOpen, setIsWorkshopSheetModalOpen] = useState(false);
     const [editingWorkshopItem, setEditingWorkshopItem] = useState<JobOrderItem | null>(null);
     const [isWorkshopManualItem, setIsWorkshopManualItem] = useState(true);
     const [workshopInventoryPopoverOpen, setWorkshopInventoryPopoverOpen] = useState(false);
@@ -441,6 +443,27 @@ export default function WorkFlowPage() {
     const handleDeleteWorkshopItem = (itemId: string) => {
         setWorkshopItems(prev => prev.filter(i => i.id !== itemId));
         toast({ title: "Item Removed", variant: "destructive" });
+    };
+
+    const handleSaveWorkshopSheetItems = (sheetItems: SheetItemResult[]) => {
+        const defaultDays = (workshopRentalDays && workshopRentalDays > 0) ? workshopRentalDays : undefined;
+        const newItems: JobOrderItem[] = sheetItems.map((si, idx) => ({
+            id: uid(),
+            serialNumber: si.sn || String(idx + 1),
+            description: si.description,
+            quantity: 1,
+            remark: workshopJobType === 'Rental' ? "For Rent" : "In Fabrication / Workshop",
+            price: si.unitPrice || 0,
+            rentalDays: workshopJobType === 'Rental' ? defaultDays : undefined,
+        }));
+
+        setWorkshopItems(newItems);
+        setIsWorkshopSheetModalOpen(false);
+
+        toast({
+            title: "Sheet Items Applied!",
+            description: `Loaded ${newItems.length} line item(s) into workshop job.`,
+        });
     };
 
     const handleAddWorkshopItem = () => {
@@ -2317,9 +2340,22 @@ export default function WorkFlowPage() {
                                             <Label htmlFor="ws-direct-amount-mode" className="text-sm">Direct Amount</Label>
                                         </div>
                                         {!isWorkshopDirectAmount && (
-                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenWorkshopItemDialog(null)}>
-                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                            </Button>
+                                            <>
+                                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenWorkshopItemDialog(null)}>
+                                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    type="button"
+                                                    onClick={() => setIsWorkshopSheetModalOpen(true)}
+                                                    className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                                                    title="Sheet (Paste Multiple)"
+                                                >
+                                                    <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />
+                                                    <span className="hidden sm:inline">Sheet (Paste)</span>
+                                                </Button>
+                                            </>
                                         )}
                                     </div>
                                 </div>
@@ -2766,7 +2802,22 @@ export default function WorkFlowPage() {
             <Dialog open={isWorkshopItemDialogOpen} onOpenChange={setIsWorkshopItemDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{editingWorkshopItem && workshopItems.some(i => i.id === editingWorkshopItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                        <div className="flex justify-between items-center pr-6">
+                            <DialogTitle>{editingWorkshopItem && workshopItems.some(i => i.id === editingWorkshopItem.id) ? "Edit Item" : "Add New Item"}</DialogTitle>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setIsWorkshopItemDialogOpen(false);
+                                    setIsWorkshopSheetModalOpen(true);
+                                }}
+                                className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                                title="Paste multiple items via Sheet"
+                            >
+                                <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />
+                                <span className="hidden sm:inline">Sheet (Paste)</span>
+                            </Button>
+                        </div>
                     </DialogHeader>
                     {editingWorkshopItem && (
                         <div className="grid gap-4 py-4">
@@ -3011,6 +3062,21 @@ export default function WorkFlowPage() {
                     quantity: it.quantity,
                     price: it.price || 0,
                 }))}
+            />
+
+            <SheetPasteModal
+                isOpen={isWorkshopSheetModalOpen}
+                onClose={() => setIsWorkshopSheetModalOpen(false)}
+                onSave={handleSaveWorkshopSheetItems}
+                existingItems={workshopItems.map((it, idx) => ({
+                    sn: it.serialNumber || String(idx + 1),
+                    description: it.description,
+                    unitPrice: it.price || 0,
+                    quantity: it.quantity || 1,
+                }))}
+                currency={currency}
+                title="Workshop Job Sheet Items (Spreadsheet Option)"
+                description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
             />
         </div>
     );
