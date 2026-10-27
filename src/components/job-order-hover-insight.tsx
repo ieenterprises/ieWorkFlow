@@ -25,6 +25,7 @@ import {
   PackageCheck,
   FileSignature,
   History,
+  Mail,
 } from "lucide-react";
 import type { JobOrder } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,10 @@ export function JobOrderHoverInsight({
 }: JobOrderHoverInsightProps) {
   // Analyze complete Job Order lifecycle & fulfillment steps
   const analysis = useMemo(() => {
+    // 0. Client Mail / Work Request (RFQ, mail request, drawings, non-PO request)
+    const requestDocs = jobOrder.requestDocuments || [];
+    const hasMailRequest = requestDocs.length > 0;
+
     // 1. Price Quotation (Quote)
     const hasQuote = Boolean(
       jobOrder.type === "Quote" ||
@@ -137,8 +142,19 @@ export function JobOrderHoverInsight({
     const totalGeneratedDocs = jobOrder.generatedHistory?.length || 0;
     const hasGeneratedDocs = totalGeneratedDocs > 0;
 
-    // Itemized Checklist
+    // Itemized Checklist in exact business execution sequence:
     const steps = [
+      {
+        id: "mail-request",
+        title: "Client Mail / Work Request",
+        done: hasMailRequest,
+        icon: Mail,
+        detail: hasMailRequest
+          ? `${requestDocs.length} mail/request document(s) uploaded`
+          : "No client mail or request document uploaded yet",
+        urgency: "neutral",
+        optional: false,
+      },
       {
         id: "quote",
         title: "Price Quotation (Quote)",
@@ -176,17 +192,6 @@ export function JobOrderHoverInsight({
             : `PO: ${poNum}`
           : "Missing Client PO (Required before delivery)",
         urgency: !hasPo ? "high" : "neutral",
-        optional: false,
-      },
-      {
-        id: "documents",
-        title: "Uploaded Documents & Files",
-        done: hasDocuments,
-        icon: Paperclip,
-        detail: hasDocuments
-          ? `${totalDocs} document(s) uploaded (PO/drawings/slips)`
-          : "No documents attached to job",
-        urgency: "neutral",
         optional: false,
       },
       {
@@ -249,6 +254,17 @@ export function JobOrderHoverInsight({
           : isPartiallyPaid
           ? "Partially Paid"
           : "Payment Pending / Unpaid",
+        urgency: "neutral",
+        optional: false,
+      },
+      {
+        id: "documents",
+        title: "Uploaded Documents & Files",
+        done: hasDocuments,
+        icon: Paperclip,
+        detail: hasDocuments
+          ? `${totalDocs} document(s) uploaded (PO/drawings/slips)`
+          : "No documents attached to job",
         urgency: "neutral",
         optional: false,
       },
