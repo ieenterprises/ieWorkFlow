@@ -1285,7 +1285,7 @@ export default function JobOrdersPage() {
             remark: 'Pending',
         }));
 
-        setEditingJobOrder(prev => prev ? ({ ...prev, items: [...(prev.items || []), ...newItems] }) : prev);
+        setEditingJobOrder(prev => prev ? ({ ...prev, items: newItems }) : prev);
 
         toast({
             title: "Sheet Items Applied!",

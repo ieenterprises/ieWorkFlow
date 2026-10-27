@@ -807,12 +807,9 @@ export function AccountantWorkflowDesk() {
       inventoryItemId: null,
     }));
 
-    setExpenseItems(prev => {
-      const all = [...(prev || []), ...mappedItems];
-      const newTotalItem = isFromStockItem ? 0 : all.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-      setExpenseTotalCost(newTotalItem);
-      return all;
-    });
+    setExpenseItems(mappedItems);
+    const newTotalItem = isFromStockItem ? 0 : mappedItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+    setExpenseTotalCost(newTotalItem);
     setIsExpenseSheetModalOpen(false);
 
     toast({

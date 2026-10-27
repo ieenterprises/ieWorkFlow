@@ -203,14 +203,28 @@ export function SheetPasteModal({
   const [showDirectPasteBox, setShowDirectPasteBox] = useState(false);
   const pasteBoxRef = useRef<HTMLTextAreaElement>(null);
 
-  // Reset to empty blank rows whenever modal is opened
+  // Load existing items from form on open, or provide blank rows if none
   useEffect(() => {
     if (isOpen) {
-      setRows(createInitialBlankRows(8));
+      if (existingItems && existingItems.length > 0) {
+        const loadedRows: SheetRow[] = existingItems.map((item, idx) => ({
+          id: `existing_${idx}_${Date.now()}`,
+          sn: item.sn || item.serialNumber || String(idx + 1),
+          description: item.description || item.name || "",
+          quantity: typeof item.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
+          unitPrice: typeof item.unitPrice === "number" ? item.unitPrice : typeof item.price === "number" ? item.price : 0,
+        }));
+        // Add 2 blank rows at the end for easy continuation / pasting more below
+        loadedRows.push(createEmptyRow(""));
+        loadedRows.push(createEmptyRow(""));
+        setRows(loadedRows);
+      } else {
+        setRows(createInitialBlankRows(8));
+      }
       setPasteBoxText("");
       setShowDirectPasteBox(false);
     }
-  }, [isOpen]);
+  }, [isOpen, existingItems]);
 
   // Core handler to inject parsed rows into the sheet
   const applyParsedRows = useCallback(
@@ -353,7 +367,22 @@ export function SheetPasteModal({
   const handleClearAll = () => {
     setRows(createInitialBlankRows(8));
     setPasteBoxText("");
-    toast({ title: "Sheet Cleared", description: "All rows are now empty." });
+    toast({
+      title: "Sheet Cleared",
+      description: "Rows are cleared. Click 'Save (Clear All from Form)' to remove all items from the form.",
+    });
+  };
+
+  // Immediate clear and sync to form
+  const handleClearAndSyncToForm = () => {
+    setRows(createInitialBlankRows(8));
+    setPasteBoxText("");
+    onSave([]);
+    onClose();
+    toast({
+      title: "All Items Removed",
+      description: "All line items have been cleared from the form.",
+    });
   };
 
   // Auto-number S/N sequentially
@@ -420,6 +449,15 @@ export function SheetPasteModal({
     });
 
     if (validItems.length === 0) {
+      if (existingItems && existingItems.length > 0) {
+        onSave([]);
+        onClose();
+        toast({
+          title: "All Items Removed",
+          description: "All line items have been cleared from the form.",
+        });
+        return;
+      }
       toast({
         title: "No Line Items",
         description: "Please enter or paste at least one item description.",
@@ -429,6 +467,7 @@ export function SheetPasteModal({
     }
 
     onSave(validItems);
+    onClose();
   };
 
   return (
@@ -512,12 +551,12 @@ export function SheetPasteModal({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={handleLoadExisting}
-                  className="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                  title="Load items that were already in the form"
+                  onClick={handleClearAndSyncToForm}
+                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  title="Immediately remove all items from form"
                 >
-                  <Sparkles className="h-3.5 w-3.5 mr-1" />
-                  <span>Load Form Items ({existingItems.length})</span>
+                  <Trash2 className="h-3.5 w-3.5 mr-1" />
+                  <span>Clear All from Form</span>
                 </Button>
               )}
 
@@ -526,11 +565,11 @@ export function SheetPasteModal({
                 size="sm"
                 variant="ghost"
                 onClick={handleClearAll}
-                className="h-8 text-xs text-destructive hover:bg-destructive/10"
-                title="Clear all rows"
+                className="h-8 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                title="Clear all rows in the sheet"
               >
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                <span>Clear All</span>
+                <span>Clear Sheet</span>
               </Button>
             </div>
           </div>
@@ -706,10 +745,18 @@ export function SheetPasteModal({
               type="button"
               size="sm"
               onClick={handleSave}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs gap-1.5 shadow-xs"
+              className={
+                populatedCount === 0 && existingItems.length > 0
+                  ? "bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs gap-1.5 shadow-xs"
+                  : "bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs gap-1.5 shadow-xs"
+              }
             >
               <Check className="h-4 w-4" />
-              <span>Save & Apply to Form ({populatedCount})</span>
+              <span>
+                {populatedCount === 0 && existingItems.length > 0
+                  ? "Save (Clear All from Form)"
+                  : `Save & Apply to Form (${populatedCount})`}
+              </span>
             </Button>
           </div>
         </DialogFooter>
