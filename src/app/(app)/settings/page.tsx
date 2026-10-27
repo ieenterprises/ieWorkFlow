@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useSettings, type BranchType, type PaymentType, type Tax, type AccessCode, User, type WorkshopStage, type FeatureSettings, type CertificateStatusOption, type BankAccount } from "@/hooks/use-settings";
+import type { Business } from "@/lib/types";
 import { uploadFile, getPublicUrl } from "@/lib/firebase-storage";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
@@ -192,6 +193,8 @@ export default function SettingsPage() {
   const [editingBusinessEmail, setEditingBusinessEmail] = useState('');
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [headerBannerFile, setHeaderBannerFile] = useState<File | null>(null);
+  const [editingHeaderStyle, setEditingHeaderStyle] = useState<'standard' | 'banner'>('standard');
   const [editingBankAccounts, setEditingBankAccounts] = useState<BankAccount[]>([]);
   const [editingThemeColors, setEditingThemeColors] = useState<string[]>(['#000000', '#fef08a', '#fef08a', '#22c55e']);
 
@@ -218,6 +221,7 @@ export default function SettingsPage() {
       setEditingBusinessPhone(businessProfile.phone || '');
       setEditingBankAccounts(businessProfile.bankAccounts || []);
       setEditingThemeColors(businessProfile.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e']);
+      setEditingHeaderStyle(businessProfile.headerStyle || (businessProfile.headerBannerUrl ? 'banner' : 'standard'));
     }
   }, [businessProfile]);
   
@@ -241,7 +245,7 @@ export default function SettingsPage() {
     toast({ title: 'WorkFlow title updated' });
   };
   
-  const readFileAsOptimizedDataUrl = (file: File): Promise<string> => {
+  const readFileAsOptimizedDataUrl = (file: File, maxW: number = 800, maxH: number = 500): Promise<string> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = reject;
@@ -250,8 +254,8 @@ export default function SettingsPage() {
         const img = new window.Image();
         img.onerror = () => resolve(rawResult);
         img.onload = () => {
-          const MAX_WIDTH = 600;
-          const MAX_HEIGHT = 400;
+          const MAX_WIDTH = maxW;
+          const MAX_HEIGHT = maxH;
           let width = img.width;
           let height = img.height;
 
@@ -284,47 +288,74 @@ export default function SettingsPage() {
     });
   };
 
-  const handleSaveProfile = async (removeLogo: boolean = false) => {
+  const handleSaveProfile = async (options?: boolean | { removeLogo?: boolean; removeBanner?: boolean }) => {
     if (!loggedInUser?.businessId || !businessProfile) return;
     
     setIsSavingProfile(true);
+    const opts = typeof options === 'boolean' ? { removeLogo: options } : (options || {});
     let logoUrl = businessProfile.logoUrl;
+    let headerBannerUrl = businessProfile.headerBannerUrl;
     
-    if (removeLogo) {
+    if (opts.removeLogo) {
         logoUrl = null;
+    }
+    if (opts.removeBanner) {
+        headerBannerUrl = null;
     }
 
     try {
-      if (logoFile) {
-        setUploadProgress(20);
-        // 1. Convert to high-resolution, lightweight Base64 Data URL (bypasses Firebase storage quota & CORS in PDF generation)
-        logoUrl = await readFileAsOptimizedDataUrl(logoFile);
-        setUploadProgress(60);
-
-        // 2. Also try background sync to cloud storage if possible
+      if (logoFile && !opts.removeLogo) {
+        setUploadProgress(15);
+        logoUrl = await readFileAsOptimizedDataUrl(logoFile, 800, 500);
+        setUploadProgress(40);
         try {
           const filePath = `business_logos/${loggedInUser.businessId}/${logoFile.name}`;
-          await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(60 + p*0.35));
+          await uploadFile(loggedInUser.businessId, `business_logos/${loggedInUser.businessId}`, logoFile, p => setUploadProgress(40 + p*0.2));
         } catch (storageErr) {
           console.info("Using embedded optimized logo URL directly (storage skipped/offline):", storageErr);
         }
       }
+
+      if (headerBannerFile && !opts.removeBanner) {
+        setUploadProgress(50);
+        headerBannerUrl = await readFileAsOptimizedDataUrl(headerBannerFile, 1800, 600);
+        setUploadProgress(80);
+        try {
+          const filePath = `business_headers/${loggedInUser.businessId}/${headerBannerFile.name}`;
+          await uploadFile(loggedInUser.businessId, `business_headers/${loggedInUser.businessId}`, headerBannerFile, p => setUploadProgress(80 + p*0.2));
+        } catch (storageErr) {
+          console.info("Using embedded optimized header banner URL directly (storage skipped/offline):", storageErr);
+        }
+      }
       setUploadProgress(100);
 
-      const profileData = {
+      const targetHeaderStyle = opts.removeBanner
+        ? 'standard'
+        : (headerBannerFile || headerBannerUrl ? editingHeaderStyle : 'standard');
+
+      const profileData: Partial<Business> = {
         name: editingBusinessName,
         address: editingBusinessAddress,
         slogan: editingBusinessSlogan,
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
         logoUrl: logoUrl,
+        headerBannerUrl: headerBannerUrl,
+        headerStyle: targetHeaderStyle,
         bankAccounts: editingBankAccounts,
         themeColors: editingThemeColors,
       };
 
       await updateBusinessProfile(profileData);
-      toast({ title: removeLogo ? "Logo removed" : "Business Profile Updated" });
-      setLogoFile(null);
+      toast({ 
+        title: opts.removeLogo 
+          ? "Logo removed" 
+          : opts.removeBanner 
+          ? "Header banner removed" 
+          : "Business Profile Updated" 
+      });
+      if (opts.removeLogo || logoFile) setLogoFile(null);
+      if (opts.removeBanner || headerBannerFile) setHeaderBannerFile(null);
 
     } catch (error: any) {
       toast({ title: "Error saving profile", description: error.message, variant: "destructive" });
@@ -589,7 +620,7 @@ export default function SettingsPage() {
                             </div>
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="business-logo">Business Logo</Label>
+                            <Label htmlFor="business-logo">Business Logo (Option 1)</Label>
                             <div className="flex items-center gap-4 flex-wrap">
                             {(logoFile || businessProfile?.logoUrl) && (
                               <div className="relative h-16 w-28 border rounded-md p-1 bg-muted/20 flex items-center justify-center overflow-hidden">
@@ -608,10 +639,147 @@ export default function SettingsPage() {
                               )}
                             </div>
                             {businessProfile?.logoUrl && (
-                                <Button variant="destructive" size="sm" onClick={() => handleSaveProfile(true)}>
+                                <Button variant="destructive" size="sm" onClick={() => handleSaveProfile({ removeLogo: true })}>
                                     <Trash2 className="mr-2 h-4 w-4" /> Remove Logo
                                 </Button>
                             )}
+                            </div>
+                        </div>
+
+                        <Separator className="my-6" />
+
+                        {/* Document Header Design: Option 1 vs Option 2 */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-base font-semibold">Document Header Style (Option 1 vs Option 2)</h3>
+                                <p className="text-sm text-muted-foreground">
+                                    Configure how the top header looks across all generated documents (Purchase Requisitions, Quotes, Invoices, Waybills, etc.).
+                                </p>
+                            </div>
+
+                            {/* Header Options Cards */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div 
+                                    onClick={() => setEditingHeaderStyle('standard')}
+                                    className={`border rounded-xl p-4 cursor-pointer transition-all flex flex-col justify-between ${
+                                        editingHeaderStyle === 'standard' 
+                                            ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-xs' 
+                                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                    }`}
+                                >
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-semibold text-sm flex items-center gap-2">
+                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${editingHeaderStyle === 'standard' ? 'border-emerald-600' : 'border-slate-400'}`}>
+                                                    {editingHeaderStyle === 'standard' && <span className="w-2 h-2 rounded-full bg-emerald-600" />}
+                                                </span>
+                                                Option 1: Standard Side-by-Side Header
+                                            </span>
+                                            <Badge variant="outline" className="text-xs">Original Default</Badge>
+                                        </div>
+                                        <p className="text-xs text-muted-foreground leading-relaxed">
+                                            Logo & company details on the left; Document Title (Purchase Requisition, Quotation, etc.) & Date/Ref on the right.
+                                        </p>
+                                    </div>
+                                    <div className="mt-3 p-2 bg-slate-100 dark:bg-slate-900 border rounded text-[11px] flex justify-between items-center text-slate-500">
+                                        <span className="font-medium">🏢 [Logo] {editingBusinessName || 'Company'}</span>
+                                        <span className="font-bold uppercase tracking-wider text-[10px]">PURCHASE REQUISITION</span>
+                                    </div>
+                                </div>
+
+                                <div 
+                                    onClick={() => setEditingHeaderStyle('banner')}
+                                    className={`border rounded-xl p-4 cursor-pointer transition-all flex flex-col justify-between ${
+                                        editingHeaderStyle === 'banner' 
+                                            ? 'border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-xs' 
+                                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                    }`}
+                                >
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-semibold text-sm flex items-center gap-2">
+                                                <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${editingHeaderStyle === 'banner' ? 'border-emerald-600' : 'border-slate-400'}`}>
+                                                    {editingHeaderStyle === 'banner' && <span className="w-2 h-2 rounded-full bg-emerald-600" />}
+                                                </span>
+                                                Option 2: Full-Width Letterhead Banner
+                                            </span>
+                                            <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 text-xs">Official Banner</Badge>
+                                        </div>
+                                        <p className="text-xs text-muted-foreground leading-relaxed">
+                                            Uploaded header banner image takes over the top full width; Document Title and details appear cleanly beneath it.
+                                        </p>
+                                    </div>
+                                    <div className="mt-3 p-1.5 bg-slate-100 dark:bg-slate-900 border rounded text-[10px] space-y-1">
+                                        <div className="bg-slate-200 dark:bg-slate-800 rounded py-1 text-center font-bold text-slate-600 dark:text-slate-300 text-[10px]">
+                                            [ FULL-WIDTH HEADER BANNER IMAGE ]
+                                        </div>
+                                        <div className="flex justify-between items-center text-slate-500 px-1 pt-0.5">
+                                            <span>Initiator: Admin</span>
+                                            <span className="font-bold uppercase text-[9px]">PURCHASE REQUISITION</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Header Banner Upload for Option 2 */}
+                            <div className="p-4 border rounded-xl bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <Label htmlFor="header-banner" className="font-semibold text-sm">Upload Header Banner Image (Option 2)</Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Upload your company&apos;s wide top-banner / letterhead graphic (PNG, JPG, WEBP).
+                                        </p>
+                                    </div>
+                                    {(headerBannerFile || businessProfile?.headerBannerUrl) && (
+                                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs">
+                                            Banner Uploaded
+                                        </Badge>
+                                    )}
+                                </div>
+
+                                {(headerBannerFile || businessProfile?.headerBannerUrl) && (
+                                    <div className="relative border rounded-lg p-2 bg-white dark:bg-slate-950 flex flex-col items-center justify-center overflow-hidden max-h-36">
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                            src={headerBannerFile ? URL.createObjectURL(headerBannerFile) : businessProfile?.headerBannerUrl!}
+                                            alt="Header Banner Preview"
+                                            className="max-h-32 w-auto object-contain"
+                                        />
+                                    </div>
+                                )}
+
+                                <div className="flex items-center gap-4 flex-wrap">
+                                    <div className="flex flex-col gap-1">
+                                        <Input 
+                                            id="header-banner" 
+                                            type="file" 
+                                            accept="image/*" 
+                                            onChange={(e) => {
+                                                const file = e.target.files?.[0] || null;
+                                                setHeaderBannerFile(file);
+                                                if (file) setEditingHeaderStyle('banner');
+                                            }} 
+                                            className="max-w-xs" 
+                                        />
+                                        {headerBannerFile && (
+                                            <p className="text-[11px] text-amber-600 font-medium">
+                                                New header banner selected. Click &quot;Save Business Profile&quot; below to apply.
+                                            </p>
+                                        )}
+                                    </div>
+                                    {businessProfile?.headerBannerUrl && (
+                                        <Button 
+                                            variant="destructive" 
+                                            size="sm" 
+                                            onClick={() => handleSaveProfile({ removeBanner: true })}
+                                        >
+                                            <Trash2 className="mr-2 h-4 w-4" /> Remove Header Banner
+                                        </Button>
+                                    )}
+                                </div>
+                                <p className="text-[11px] text-slate-500 italic">
+                                    * If no header banner is uploaded, all documents will automatically use Option 1 (Standard Header).
+                                </p>
                             </div>
                         </div>
 

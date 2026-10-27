@@ -12,13 +12,16 @@ import { Separator } from "@/components/ui/separator";
 type PrintableA4ReceiptProps = {
   data: (Sale | OpenTicket) & { type: 'receipt' | 'ticket' };
   type: 'receipt' | 'ticket';
+  headerStyle?: 'standard' | 'banner';
 };
 
 export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4ReceiptProps>(
-  ({ data, type }, ref) => {
-    const { receiptSettings, currency, businessProfile } = useSettings();
+  ({ data, type, headerStyle }, ref) => {
+    const { receiptSettings, currency, businessProfile, loggedInUser } = useSettings();
     
     const isSale = (d: any): d is Sale => type === 'receipt' && 'order_number' in d;
+
+    const useBannerHeader = (headerStyle === 'banner' || (!headerStyle && businessProfile?.headerStyle === 'banner') || (!headerStyle && !businessProfile?.headerStyle && !!businessProfile?.headerBannerUrl)) && !!businessProfile?.headerBannerUrl;
 
     // Simplified logic, assumes single business entity
     const currentBranch = { name: businessProfile?.name, address: businessProfile?.address, slogan: businessProfile?.slogan, email: businessProfile?.email, phone: businessProfile?.phone };
@@ -43,36 +46,61 @@ export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4Re
 
     return (
       <div ref={ref} className="bg-white text-black p-8 font-sans w-[210mm] min-h-[297mm]">
-        <header className="flex justify-between items-start pb-4 border-b">
-          <div className="flex items-center gap-4">
-            {(businessProfile?.logoUrl || currentReceiptSettings.emailedLogo) && (
-              <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={businessProfile?.logoUrl || currentReceiptSettings.emailedLogo!}
-                  alt={`${currentBranch?.name || 'Branch'} Logo`}
-                  className="max-h-16 max-w-[120px] object-contain shrink-0"
-                  crossOrigin="anonymous"
-                  referrerPolicy="no-referrer"
-                />
+        {useBannerHeader ? (
+          <header className="pb-4 border-b mb-2">
+            <div className="w-full flex justify-center items-center mb-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={businessProfile!.headerBannerUrl!}
+                alt={`${currentBranch?.name || 'Company'} Header`}
+                className="w-full max-h-36 sm:max-h-40 object-contain object-top"
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="flex justify-between items-end pt-1">
+              <div className="text-xs space-y-0.5 text-gray-600">
+                <p><span className="font-semibold text-gray-700">Cashier:</span> {loggedInUser?.name || 'Staff'}</p>
               </div>
-            )}
-            <div>
-              <h1 className="text-2xl font-bold">{currentBranch?.name || "ieOrderFlow POS"}</h1>
-              {currentBranch.slogan && <p className="text-sm italic">{currentBranch.slogan}</p>}
-              <div className="text-xs space-y-px mt-1">
-                {currentBranch.address && <p>{currentBranch.address}</p>}
-                {currentBranch.email && <p>{currentBranch.email}</p>}
-                {currentBranch.phone && <p>{currentBranch.phone}</p>}
+              <div className="text-right">
+                <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+                <p className="text-sm">Order #{orderNumber}</p>
+                <p className="text-sm">Date: {format(new Date(data.created_at!), "LLL dd, y HH:mm")}</p>
               </div>
             </div>
-          </div>
-          <div className="text-right">
-            <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-sm">Order #{orderNumber}</p>
-            <p className="text-sm">Date: {format(new Date(data.created_at!), "LLL dd, y HH:mm")}</p>
-          </div>
-        </header>
+          </header>
+        ) : (
+          <header className="flex justify-between items-start pb-4 border-b">
+            <div className="flex items-center gap-4">
+              {(businessProfile?.logoUrl || currentReceiptSettings.emailedLogo) && (
+                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={businessProfile?.logoUrl || currentReceiptSettings.emailedLogo!}
+                    alt={`${currentBranch?.name || 'Branch'} Logo`}
+                    className="max-h-16 max-w-[120px] object-contain shrink-0"
+                    crossOrigin="anonymous"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              )}
+              <div>
+                <h1 className="text-2xl font-bold">{currentBranch?.name || "ieOrderFlow POS"}</h1>
+                {currentBranch.slogan && <p className="text-sm italic">{currentBranch.slogan}</p>}
+                <div className="text-xs space-y-px mt-1">
+                  {currentBranch.address && <p>{currentBranch.address}</p>}
+                  {currentBranch.email && <p>{currentBranch.email}</p>}
+                  {currentBranch.phone && <p>{currentBranch.phone}</p>}
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+              <p className="text-sm">Order #{orderNumber}</p>
+              <p className="text-sm">Date: {format(new Date(data.created_at!), "LLL dd, y HH:mm")}</p>
+            </div>
+          </header>
+        )}
 
         <section className="my-6 grid grid-cols-2 gap-4">
           <div>

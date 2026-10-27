@@ -148,6 +148,7 @@ export default function RequestsPage() {
   const [requisitionToPrint, setRequisitionToPrint] = useState<Request | null>(null);
   const [selectedPrintCurrency, setSelectedPrintCurrency] = useState<string>('NGN');
   const [splitPercentage, setSplitPercentage] = useState<number>(100);
+  const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
   const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord<RequestItem> | null>(null);
   const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
   const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -935,6 +936,7 @@ export default function RequestsPage() {
     setActiveHistoryRecord(null);
     setSessionHistoryId(null);
     setSplitPercentage(100);
+    setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
     setRequisitionToPrint(requisition);
     setSelectedPrintCurrency(requisition.currency || currency || 'NGN');
     setIsPrintDialogOpen(true);
@@ -1016,6 +1018,7 @@ export default function RequestsPage() {
     setSessionHistoryId(record.id);
     setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+    setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
     setRequisitionToPrint(req);
     setIsPreviewDialogOpen(false);
     setIsPrintDialogOpen(true);
@@ -3189,6 +3192,35 @@ export default function RequestsPage() {
                             </Badge>
                         )}
                     </div>
+
+                    {/* Header Design Selector */}
+                    {businessProfile?.headerBannerUrl && (
+                        <div className="flex items-center gap-3">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Header Design:</span>
+                            <div className="flex items-center gap-3 text-xs">
+                                <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                                    <input
+                                        type="radio"
+                                        name="reqPrintHeaderStyleChoice"
+                                        checked={printHeaderStyle === 'standard'}
+                                        onChange={() => setPrintHeaderStyle('standard')}
+                                        className="accent-emerald-600"
+                                    />
+                                    Option 1: Standard
+                                </label>
+                                <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                                    <input
+                                        type="radio"
+                                        name="reqPrintHeaderStyleChoice"
+                                        checked={printHeaderStyle === 'banner'}
+                                        onChange={() => setPrintHeaderStyle('banner')}
+                                        className="accent-emerald-600"
+                                    />
+                                    Option 2: Letterhead Banner
+                                </label>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -3204,6 +3236,7 @@ export default function RequestsPage() {
                             conversionRate={printConversion.rate}
                             originalCurrency={requisitionToPrint.currency || currency || 'NGN'}
                             splitPercentage={splitPercentage}
+                            headerStyle={printHeaderStyle}
                         />
                     )}
                 </div>

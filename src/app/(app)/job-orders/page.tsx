@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -207,6 +207,7 @@ export default function JobOrdersPage() {
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
+    const [printHeaderStyle, setPrintHeaderStyle] = useState<'standard' | 'banner'>('standard');
     const [historyFilterType, setHistoryFilterType] = useState<'All' | 'Quote' | 'Proforma Invoice' | 'Invoice' | 'Waybill' | 'Full Report'>('All');
 
     const printConversionRate = useMemo(() => {
@@ -2034,6 +2035,7 @@ export default function JobOrdersPage() {
       }
       setHidePricesInQuote(false); // Reset price toggle
       setSplitPercentage(100); // Default to 100% full valuation
+      setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
       if (type === 'Invoice') {
           const pastQuote = (selectedJobOrder.generatedHistory || [])
               .slice()
@@ -6809,6 +6811,40 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
+                            {/* Header Design Selector (Option 1 vs Option 2) */}
+                            {businessProfile?.headerBannerUrl && (
+                                <div className="p-2.5 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40 flex items-center justify-between flex-wrap gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <Building className="h-4 w-4 text-emerald-600" />
+                                        <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                            Header Design:
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center gap-4 text-xs">
+                                        <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                                            <input
+                                                type="radio"
+                                                name="printHeaderStyleChoice"
+                                                checked={printHeaderStyle === 'standard'}
+                                                onChange={() => setPrintHeaderStyle('standard')}
+                                                className="accent-emerald-600"
+                                            />
+                                            Option 1: Standard
+                                        </label>
+                                        <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                                            <input
+                                                type="radio"
+                                                name="printHeaderStyleChoice"
+                                                checked={printHeaderStyle === 'banner'}
+                                                onChange={() => setPrintHeaderStyle('banner')}
+                                                className="accent-emerald-600"
+                                            />
+                                            Option 2: Letterhead Banner
+                                        </label>
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Document Signatories Configuration (Quote, Waybill, Proforma Invoice, Invoice, Full Report) */}
                             <div className="p-3 rounded-lg border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200/80 space-y-2.5">
                                 <div className="flex items-center gap-2">
@@ -7006,6 +7042,7 @@ export default function JobOrdersPage() {
                                             authorizedSignatory={authorizedSignatory}
                                             authorizedSignatoryTitle={authorizedSignatoryTitle}
                                             customerSignatory={includeCustomerContactPerson ? customerSignatory : undefined}
+                                            headerStyle={printHeaderStyle}
                                         />
                                     )}
                                 </div>

@@ -111,6 +111,8 @@ export type Business = {
     created_at: string;
     address?: string;
     logoUrl?: string | null;
+    headerBannerUrl?: string | null;
+    headerStyle?: 'standard' | 'banner';
     slogan?: string;
     email?: string;
     phone?: string;
@@ -198,6 +200,8 @@ export type CustomSupplierProfile = {
     name: string;
     address?: string;
     logoUrl?: string | null;
+    headerBannerUrl?: string | null;
+    headerStyle?: 'standard' | 'banner';
     email?: string;
     phone?: string;
     slogan?: string;

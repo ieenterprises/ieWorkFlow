@@ -40,13 +40,16 @@ type PrintableDocumentProps = {
   authorizedSignatory?: string;
   authorizedSignatoryTitle?: string;
   customerSignatory?: string;
+  headerStyle?: 'standard' | 'banner';
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
+
+    const useBannerHeader = (headerStyle === 'banner' || (!headerStyle && businessProfile?.headerStyle === 'banner') || (!headerStyle && !businessProfile?.headerStyle && !!businessProfile?.headerBannerUrl)) && !!businessProfile?.headerBannerUrl;
 
     const activeCurrency = displayCurrency || jobOrder.currency || currency || 'NGN';
     const convRate = (conversionRate !== undefined && conversionRate > 0) ? conversionRate : 1;
@@ -270,40 +273,69 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
 
         return (
              <div ref={ref} className="bg-white text-black px-7 py-5 font-sans w-[210mm] min-h-[297mm] flex flex-col relative overflow-hidden box-border">
-                <header className="flex justify-between items-start pb-3 border-b">
-                    <div className="flex items-center gap-4">
-                        {businessProfile?.logoUrl && (
-                            <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                    src={businessProfile.logoUrl}
-                                    alt={`${businessProfile.name || 'Company'} Logo`}
-                                    className="max-h-16 max-w-[140px] object-contain shrink-0"
-                                    crossOrigin="anonymous"
-                                    referrerPolicy="no-referrer"
-                                />
+                {useBannerHeader ? (
+                    <header className="pb-3 border-b mb-1">
+                        <div className="w-full flex justify-center items-center mb-3">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                                src={businessProfile!.headerBannerUrl!}
+                                alt={`${businessProfile?.name || 'Company'} Header`}
+                                className="w-full max-h-36 sm:max-h-40 object-contain object-top"
+                                crossOrigin="anonymous"
+                                referrerPolicy="no-referrer"
+                            />
+                        </div>
+                        <div className="flex justify-between items-end pt-1">
+                            <div className="text-xs space-y-0.5 text-gray-600">
+                                <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
+                                <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
                             </div>
-                        )}
-                        <div>
-                            <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
-                            {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
-                            <div className="text-xs space-y-px mt-1">
-                                {businessProfile?.address && <p>{businessProfile.address}</p>}
-                                <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
-                                <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
-                                {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
+                            <div className="text-right">
+                                <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
+                                <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
+                                <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
+                                {!effectiveHidePrices && (
+                                    <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                                )}
                             </div>
                         </div>
-                    </div>
-                    <div className="text-right">
-                        <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
-                        <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
-                        <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
-                        {!effectiveHidePrices && (
-                            <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
-                        )}
-                    </div>
-                </header>
+                    </header>
+                ) : (
+                    <header className="flex justify-between items-start pb-3 border-b">
+                        <div className="flex items-center gap-4">
+                            {businessProfile?.logoUrl && (
+                                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                        src={businessProfile.logoUrl}
+                                        alt={`${businessProfile.name || 'Company'} Logo`}
+                                        className="max-h-16 max-w-[140px] object-contain shrink-0"
+                                        crossOrigin="anonymous"
+                                        referrerPolicy="no-referrer"
+                                    />
+                                </div>
+                            )}
+                            <div>
+                                <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
+                                {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
+                                <div className="text-xs space-y-px mt-1">
+                                    {businessProfile?.address && <p>{businessProfile.address}</p>}
+                                    <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
+                                    <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
+                                    {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="text-right">
+                            <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
+                            <p className="text-sm">Job #: {jobOrder.jobOrderNumber}</p>
+                            <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
+                            {!effectiveHidePrices && (
+                                <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                            )}
+                        </div>
+                    </header>
+                )}
 
                 <section className="my-2 text-xs break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                     <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Job Details</h3>
@@ -560,91 +592,171 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
         )}
 
-        <header className="flex justify-between items-start pb-3 border-b relative z-10">
-          <div className="flex items-center gap-4">
-            {businessProfile?.logoUrl && (
-                <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                        src={businessProfile.logoUrl}
-                        alt={`${businessProfile.name || 'Company'} Logo`}
-                        className="max-h-16 max-w-[140px] object-contain shrink-0"
-                        crossOrigin="anonymous"
-                        referrerPolicy="no-referrer"
-                    />
-                </div>
-            )}
-            <div>
-              <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
-               {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
-                <div className="text-xs space-y-px mt-1">
-                    {businessProfile?.address && <p>{businessProfile.address}</p>}
-                    <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
-                    <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
-                    {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
-                </div>
+        {useBannerHeader ? (
+          <header className="pb-3 border-b mb-1 relative z-10">
+            <div className="w-full flex justify-center items-center mb-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={businessProfile!.headerBannerUrl!}
+                alt={`${businessProfile?.name || 'Company'} Header`}
+                className="w-full max-h-36 sm:max-h-40 object-contain object-top"
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
+              />
             </div>
-          </div>
-          <div className="text-right">
-            <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            {type === 'Invoice' || type === 'Proforma Invoice' ? (
-                <>
-                    <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
-                    <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
-                    {effectivePoNumber && <p className="text-sm font-semibold text-gray-800">PO No: {effectivePoNumber}</p>}
-                    {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Delivery Waybill: #{activeWaybillNumber}</p>}
-                </>
-            ) : (
-                <>
-                    <p className="text-sm">Ref No: {documentNumber}</p>
-                    {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
-                    {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
-                </>
-            )}
-            <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
-            {type !== 'Waybill' && (
-                <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
-            )}
-            
-            {/* Invoice Payment Status Badge */}
-            {type === 'Invoice' && (
-                <div className="mt-2 flex justify-end">
-                    {effectivePaymentStatus === 'Fully Paid' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                            PAID IN FULL
-                        </span>
-                    ) : effectivePaymentStatus === 'Partially Paid' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-amber-50 text-amber-900 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
-                            <AlertTriangle className="h-3.5 w-3.5 stroke-[2.5]" />
-                            PARTIALLY PAID ({currencySymbol}{formatNumber(conv(totalPaid))} of {currencySymbol}{formatNumber(conv(finalGrandTotal))})
-                        </span>
-                    ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-800 border-2 border-rose-500 shadow-sm print:border-rose-700 print:text-rose-900 print:bg-rose-50">
-                            PAYMENT DUE / UNPAID
-                        </span>
-                    )}
-                </div>
-            )}
+            <div className="flex justify-between items-end pt-1">
+              <div className="text-xs space-y-0.5 text-gray-600">
+                <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
+                <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+              </div>
+              <div className="text-right">
+                <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+                {type === 'Invoice' || type === 'Proforma Invoice' ? (
+                    <>
+                        <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
+                        <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
+                        {effectivePoNumber && <p className="text-sm font-semibold text-gray-800">PO No: {effectivePoNumber}</p>}
+                        {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Delivery Waybill: #{activeWaybillNumber}</p>}
+                    </>
+                ) : (
+                    <>
+                        <p className="text-sm">Ref No: {documentNumber}</p>
+                        {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
+                        {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
+                    </>
+                )}
+                <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
+                {type !== 'Waybill' && (
+                    <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+                )}
+                
+                {/* Invoice Payment Status Badge */}
+                {type === 'Invoice' && (
+                    <div className="mt-2 flex justify-end">
+                        {effectivePaymentStatus === 'Fully Paid' ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
+                                <Check className="h-3.5 w-3.5 stroke-[3]" />
+                                PAID IN FULL
+                            </span>
+                        ) : effectivePaymentStatus === 'Partially Paid' ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-amber-50 text-amber-900 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                                <AlertTriangle className="h-3.5 w-3.5 stroke-[2.5]" />
+                                PARTIALLY PAID ({currencySymbol}{formatNumber(conv(totalPaid))} of {currencySymbol}{formatNumber(conv(finalGrandTotal))})
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-800 border-2 border-rose-500 shadow-sm print:border-rose-700 print:text-rose-900 print:bg-rose-50">
+                                PAYMENT DUE / UNPAID
+                            </span>
+                        )}
+                    </div>
+                )}
 
-            {/* Waybill Type Badge */}
-            {type === 'Waybill' && (
-                <div className="mt-2 flex justify-end">
-                    {effectiveRecipientType === 'Partner' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-amber-50 text-amber-950 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 stroke-[2.5]" />
-                            Waybill for Movement only and not Delivery
-                        </span>
-                    ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-emerald-50 text-emerald-950 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-950 print:bg-emerald-50">
-                            <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0 stroke-[2.5]" />
-                            Original waybill for delivery to Client
-                        </span>
-                    )}
-                </div>
-            )}
-          </div>
-        </header>
+                {/* Waybill Type Badge */}
+                {type === 'Waybill' && (
+                    <div className="mt-2 flex justify-end">
+                        {effectiveRecipientType === 'Partner' ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-amber-50 text-amber-950 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                                <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 stroke-[2.5]" />
+                                Waybill for Movement only and not Delivery
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-emerald-50 text-emerald-950 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-950 print:bg-emerald-50">
+                                <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0 stroke-[2.5]" />
+                                Original waybill for delivery to Client
+                            </span>
+                        )}
+                    </div>
+                )}
+              </div>
+            </div>
+          </header>
+        ) : (
+          <header className="flex justify-between items-start pb-3 border-b relative z-10">
+            <div className="flex items-center gap-4">
+              {businessProfile?.logoUrl && (
+                  <div className="relative h-16 w-auto shrink-0 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                          src={businessProfile.logoUrl}
+                          alt={`${businessProfile.name || 'Company'} Logo`}
+                          className="max-h-16 max-w-[140px] object-contain shrink-0"
+                          crossOrigin="anonymous"
+                          referrerPolicy="no-referrer"
+                      />
+                  </div>
+              )}
+              <div>
+                <h1 className="text-2xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
+                 {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
+                  <div className="text-xs space-y-px mt-1">
+                      {businessProfile?.address && <p>{businessProfile.address}</p>}
+                      <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
+                      <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
+                      {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
+                  </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+              {type === 'Invoice' || type === 'Proforma Invoice' ? (
+                  <>
+                      <p className="text-sm">Job Order No: {jobOrder.jobOrderNumber}</p>
+                      <p className="text-sm font-bold">{type === 'Proforma Invoice' ? 'Proforma Invoice No:' : 'Invoice No:'} {invoiceNumber}</p>
+                      {effectivePoNumber && <p className="text-sm font-semibold text-gray-800">PO No: {effectivePoNumber}</p>}
+                      {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Delivery Waybill: #{activeWaybillNumber}</p>}
+                  </>
+              ) : (
+                  <>
+                      <p className="text-sm">Ref No: {documentNumber}</p>
+                      {effectivePoNumber && <p className="text-sm font-semibold">PO No: {effectivePoNumber}</p>}
+                      {activeWaybillNumber && <p className="text-sm font-semibold text-emerald-800">Waybill Ref: #{activeWaybillNumber}</p>}
+                  </>
+              )}
+              <p className="text-sm">Date: {format(generatedDate ? new Date(generatedDate) : new Date(), "PPP")}</p>
+              {type !== 'Waybill' && (
+                  <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+              )}
+              
+              {/* Invoice Payment Status Badge */}
+              {type === 'Invoice' && (
+                  <div className="mt-2 flex justify-end">
+                      {effectivePaymentStatus === 'Fully Paid' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
+                              <Check className="h-3.5 w-3.5 stroke-[3]" />
+                              PAID IN FULL
+                          </span>
+                      ) : effectivePaymentStatus === 'Partially Paid' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-amber-50 text-amber-900 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                              <AlertTriangle className="h-3.5 w-3.5 stroke-[2.5]" />
+                              PARTIALLY PAID ({currencySymbol}{formatNumber(conv(totalPaid))} of {currencySymbol}{formatNumber(conv(finalGrandTotal))})
+                          </span>
+                      ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-800 border-2 border-rose-500 shadow-sm print:border-rose-700 print:text-rose-900 print:bg-rose-50">
+                              PAYMENT DUE / UNPAID
+                          </span>
+                      )}
+                  </div>
+              )}
+
+              {/* Waybill Type Badge */}
+              {type === 'Waybill' && (
+                  <div className="mt-2 flex justify-end">
+                      {effectiveRecipientType === 'Partner' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-amber-50 text-amber-950 border-2 border-amber-500 shadow-sm print:border-amber-700 print:text-amber-950 print:bg-amber-50">
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 stroke-[2.5]" />
+                              Waybill for Movement only and not Delivery
+                          </span>
+                      ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-emerald-50 text-emerald-950 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-950 print:bg-emerald-50">
+                              <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0 stroke-[2.5]" />
+                              Original waybill for delivery to Client
+                          </span>
+                      )}
+                  </div>
+              )}
+            </div>
+          </header>
+        )}
 
         {/* Waybill Prominent Full-Width Banner */}
         {type === 'Waybill' && (

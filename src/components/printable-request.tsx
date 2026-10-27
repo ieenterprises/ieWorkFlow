@@ -18,10 +18,11 @@ type PrintableRequestProps = {
   conversionRate?: number;
   originalCurrency?: string;
   splitPercentage?: number;
+  headerStyle?: 'standard' | 'banner';
 };
 
 export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableRequestProps>(
-  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage }, ref) => {
+  ({ data, type, displayCurrency, conversionRate, originalCurrency, splitPercentage, headerStyle }, ref) => {
     const { users, jobOrders, currency, businessProfile, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
 
@@ -39,6 +40,8 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
     const businessNameColor = themeColors[0];
     const tableHeaderBg = themeColors[1];
     const totalBg = themeColors[3];
+
+    const useBannerHeader = (headerStyle === 'banner' || (!headerStyle && businessProfile?.headerStyle === 'banner') || (!headerStyle && !businessProfile?.headerStyle && !!businessProfile?.headerBannerUrl)) && !!businessProfile?.headerBannerUrl;
 
     const formatNumber = (num: number) => {
       return new Intl.NumberFormat('en-US', {
@@ -127,38 +130,65 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
 
     return (
       <div ref={ref} className="bg-white text-black px-7 py-5 font-sans w-[210mm] min-h-[297mm] flex flex-col box-border">
-        <header className="flex justify-between items-start pb-3 border-b">
-          <div className="flex items-center gap-3">
-            {businessProfile?.logoUrl && (
-                <div className="relative h-14 w-auto shrink-0 flex items-center justify-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                        src={businessProfile.logoUrl}
-                        alt={`${businessProfile.name || 'Company'} Logo`}
-                        className="max-h-14 max-w-[130px] object-contain shrink-0"
-                        crossOrigin="anonymous"
-                        referrerPolicy="no-referrer"
-                    />
-                </div>
-            )}
-            <div>
-              <h1 className="text-xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
-              {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
-                <div className="text-[11px] space-y-0.5 mt-0.5 text-gray-600">
-                    {businessProfile?.address && <p>{businessProfile.address}</p>}
-                    <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
-                    <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
-                    {businessProfile?.phone && <p><span className="font-semibold text-gray-700">Phone:</span> {businessProfile.phone}</p>}
-                </div>
+        {useBannerHeader ? (
+          <header className="pb-3 border-b mb-2">
+            <div className="w-full flex justify-center items-center mb-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={businessProfile!.headerBannerUrl!}
+                alt={`${businessProfile?.name || 'Company'} Header`}
+                className="w-full max-h-36 sm:max-h-40 object-contain object-top shrink-0"
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
+              />
             </div>
-          </div>
-          <div className="text-right">
-            <h2 className="text-2xl font-bold uppercase text-gray-700">{documentTitle}</h2>
-            <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
-            <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
-            <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
-          </div>
-        </header>
+            <div className="flex justify-between items-end pt-1">
+              <div className="text-xs space-y-0.5 text-gray-600">
+                {loggedInUser?.name && <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser.name}</p>}
+                {loggedInUser?.email && <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser.email}</p>}
+              </div>
+              <div className="text-right">
+                <h2 className="text-2xl font-bold uppercase text-gray-800 tracking-wide">{documentTitle}</h2>
+                <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
+                <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
+                <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+              </div>
+            </div>
+          </header>
+        ) : (
+          <header className="flex justify-between items-start pb-3 border-b">
+            <div className="flex items-center gap-3">
+              {businessProfile?.logoUrl && (
+                  <div className="relative h-14 w-auto shrink-0 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                          src={businessProfile.logoUrl}
+                          alt={`${businessProfile.name || 'Company'} Logo`}
+                          className="max-h-14 max-w-[130px] object-contain shrink-0"
+                          crossOrigin="anonymous"
+                          referrerPolicy="no-referrer"
+                      />
+                  </div>
+              )}
+              <div>
+                <h1 className="text-xl font-bold" style={{ color: businessNameColor }}>{businessProfile?.name || 'Your Company'}</h1>
+                {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
+                  <div className="text-[11px] space-y-0.5 mt-0.5 text-gray-600">
+                      {businessProfile?.address && <p>{businessProfile.address}</p>}
+                      <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
+                      <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+                      {businessProfile?.phone && <p><span className="font-semibold text-gray-700">Phone:</span> {businessProfile.phone}</p>}
+                  </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <h2 className="text-2xl font-bold uppercase text-gray-700">{documentTitle}</h2>
+              <p className="text-xs font-mono font-semibold text-gray-800">Ref ID: {data.purchaseOrderNumber || data.id.substring(0, 8)}</p>
+              <p className="text-xs text-gray-600">Date: {format(new Date(data.date), "PPP")}</p>
+              <p className="text-xs font-semibold text-gray-700 mt-0.5">Currency: <span className="font-bold">{activeCurrency} ({currencySymbol})</span></p>
+            </div>
+          </header>
+        )}
 
         <section className="my-3 grid grid-cols-2 gap-6 text-xs">
             <div>
