@@ -138,15 +138,14 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     };
 
     const taxCalcs = useMemo(() => {
-        // Quotations and Waybills must NEVER carry VAT or taxes
-        if (type === 'Quote' || type === 'Waybill') {
+        // Waybills must NEVER carry VAT or taxes
+        if (type === 'Waybill') {
             return [];
         }
 
         const calcs: { id: string; name: string; rate: number; type: 'Included' | 'Added'; calculatedAmount: number }[] = [];
 
         // When selectedTaxes is controlled by Print Preview, use it as the single source of truth
-        // (Print Preview pre-selects the matching Settings tax if the Job Order form has VAT set)
         if (selectedTaxes !== undefined) {
             selectedTaxes.forEach(tax => {
                 const amount = Math.round(((totalCost * tax.rate) / 100) * 100) / 100;
@@ -174,8 +173,23 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             });
         }
 
+        if (Array.isArray(jobOrder.otherTaxes)) {
+            jobOrder.otherTaxes.forEach((ot, idx) => {
+                const amount = ot.amount !== undefined && ot.amount !== null
+                    ? (isSplit ? Math.round(ot.amount * splitFactor * 100) / 100 : ot.amount)
+                    : Math.round(((totalCost * (ot.rate || 0)) / 100) * 100) / 100;
+                calcs.push({
+                    id: ot.id || `saved-tax-${idx}`,
+                    name: ot.name || 'Tax',
+                    rate: ot.rate || 0,
+                    type: ot.type || 'Added',
+                    calculatedAmount: amount,
+                });
+            });
+        }
+
         return calcs;
-    }, [type, selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat, isSplit, splitFactor]);
+    }, [type, selectedTaxes, totalCost, jobOrder.vatPercentage, jobOrder.vat, jobOrder.otherTaxes, isSplit, splitFactor]);
 
     const finalGrandTotal = useMemo(() => {
         let total = totalCost;

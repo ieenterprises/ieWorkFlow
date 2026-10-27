@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck } from "lucide-react";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { useSettings } from "@/hooks/use-settings";
@@ -98,6 +98,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     discountPercentage: null,
     vat: null,
     vatPercentage: null,
+    otherTaxes: [],
     movements: [],
     generatedHistory: [],
     poNumber: '',
@@ -246,6 +247,10 @@ export default function JobOrdersPage() {
     const printRef = useRef<HTMLDivElement>(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
     const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
+    const [customPrintTaxes, setCustomPrintTaxes] = useState<Tax[]>([]);
+    const [isAddPrintTaxOpen, setIsAddPrintTaxOpen] = useState<boolean>(false);
+    const [newPrintTaxName, setNewPrintTaxName] = useState<string>('');
+    const [newPrintTaxRate, setNewPrintTaxRate] = useState<string>('');
 
     const [isCostingDialogOpen, setIsCostingDialogOpen] = useState(false);
     const [costingItems, setCostingItems] = useState<JobOrderItem[]>([]);
@@ -504,7 +509,13 @@ export default function JobOrdersPage() {
               const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
                   ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
                   : (editingJobOrder.vat || 0);
-              const calculatedFinal = Math.round((netAfterDisc + vatAmt) * 100) / 100;
+              const otherTaxesAmt = (editingJobOrder.otherTaxes || []).reduce((acc, t) => {
+                  const tAmt = t.amount !== undefined && t.amount !== null
+                      ? t.amount
+                      : Math.round(((netAfterDisc * (t.rate || 0)) / 100) * 100) / 100;
+                  return acc + tAmt;
+              }, 0);
+              const calculatedFinal = Math.round((netAfterDisc + vatAmt + otherTaxesAmt) * 100) / 100;
 
               setEditingJobOrder(prev => {
                   if (!prev) return null;
@@ -621,16 +632,26 @@ export default function JobOrdersPage() {
         return 0;
     }, [selectedJobOrder, selectedJobNetAfterDiscount]);
 
+    const selectedJobOtherTaxesAmount = useMemo((): number => {
+        if (!selectedJobOrder?.otherTaxes) return 0;
+        return selectedJobOrder.otherTaxes.reduce((acc, t) => {
+            const amt = t.amount !== undefined && t.amount !== null
+                ? t.amount
+                : Math.round(((selectedJobNetAfterDiscount * (t.rate || 0)) / 100) * 100) / 100;
+            return acc + amt;
+        }, 0);
+    }, [selectedJobOrder?.otherTaxes, selectedJobNetAfterDiscount]);
+
     const finalBilledCost = useMemo((): number => {
         if (!selectedJobOrder) return 0;
-        if (selectedJobDiscountAmount > 0 || selectedJobVatAmount > 0 || selectedJobOrder.discountPercentage || selectedJobOrder.vatPercentage) {
-            return Math.round((selectedJobNetAfterDiscount + selectedJobVatAmount) * 100) / 100;
+        if (selectedJobDiscountAmount > 0 || selectedJobVatAmount > 0 || selectedJobOtherTaxesAmount > 0 || selectedJobOrder.discountPercentage || selectedJobOrder.vatPercentage || (selectedJobOrder.otherTaxes && selectedJobOrder.otherTaxes.length > 0)) {
+            return Math.round((selectedJobNetAfterDiscount + selectedJobVatAmount + selectedJobOtherTaxesAmount) * 100) / 100;
         }
         if (selectedJobOrder.finalCost && selectedJobOrder.finalCost > 0) {
             return selectedJobOrder.finalCost;
         }
         return selectedJobGrossSubtotal || 0;
-    }, [selectedJobOrder, selectedJobGrossSubtotal, selectedJobDiscountAmount, selectedJobVatAmount, selectedJobNetAfterDiscount]);
+    }, [selectedJobOrder, selectedJobGrossSubtotal, selectedJobDiscountAmount, selectedJobVatAmount, selectedJobOtherTaxesAmount, selectedJobNetAfterDiscount]);
     
     const totalPaid = useMemo(() => {
         if (!selectedJobOrder?.payments) return 0;
@@ -778,6 +799,7 @@ export default function JobOrdersPage() {
             requestDocuments: job.requestDocuments || [],
             poDocuments: job.poDocuments || [],
             poNumbers: getJobOrderPOs(job),
+            otherTaxes: job.otherTaxes || [],
         } : {
             ...EMPTY_JOB_ORDER,
             jobOrderNumber: generateNewJobNumber(),
@@ -790,6 +812,7 @@ export default function JobOrdersPage() {
             requestDocuments: [],
             poDocuments: [],
             poNumbers: [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }],
+            otherTaxes: [],
         });
         setIsJobOrderDialogOpen(true);
     };
@@ -830,13 +853,20 @@ export default function JobOrdersPage() {
         const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
             ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
             : (editingJobOrder.vat || 0);
-        const finalCost = Math.round((netAfterDisc + vatAmt) * 100) / 100;
+
+        const updatedOtherTaxes = (editingJobOrder.otherTaxes || []).map(t => ({
+            ...t,
+            amount: Math.round(((netAfterDisc * (t.rate || 0)) / 100) * 100) / 100
+        }));
+        const otherTaxesTotal = updatedOtherTaxes.reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt + otherTaxesTotal) * 100) / 100;
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
             discountPercentage: pct !== undefined && !isNaN(pct) ? pct : undefined,
             discount: discountAmt !== undefined ? discountAmt : undefined,
             vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
+            otherTaxes: updatedOtherTaxes,
             finalCost: finalCost,
         }) : null);
     };
@@ -855,13 +885,20 @@ export default function JobOrdersPage() {
         const vatAmt = (vatPct !== undefined && vatPct !== null && vatPct > 0)
             ? Math.round(((netAfterDisc * vatPct) / 100) * 100) / 100
             : (editingJobOrder.vat || 0);
-        const finalCost = Math.round((netAfterDisc + vatAmt) * 100) / 100;
+
+        const updatedOtherTaxes = (editingJobOrder.otherTaxes || []).map(t => ({
+            ...t,
+            amount: Math.round(((netAfterDisc * (t.rate || 0)) / 100) * 100) / 100
+        }));
+        const otherTaxesTotal = updatedOtherTaxes.reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt + otherTaxesTotal) * 100) / 100;
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
             discount: amt !== undefined && !isNaN(amt) ? amt : undefined,
             discountPercentage: pct !== undefined ? pct : undefined,
             vat: vatPct !== undefined && vatPct !== null && vatPct > 0 ? vatAmt : prev.vat,
+            otherTaxes: updatedOtherTaxes,
             finalCost: finalCost,
         }) : null);
     };
@@ -877,7 +914,8 @@ export default function JobOrdersPage() {
             ? Math.round(((netAfterDisc * pct) / 100) * 100) / 100
             : undefined;
 
-        const finalCost = Math.round((netAfterDisc + (vatAmt || 0)) * 100) / 100;
+        const otherTaxesTotal = (editingJobOrder.otherTaxes || []).reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + (vatAmt || 0) + otherTaxesTotal) * 100) / 100;
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
@@ -898,13 +936,109 @@ export default function JobOrdersPage() {
             ? Math.round(((amt / netAfterDisc) * 100) * 100) / 100
             : undefined;
 
-        const finalCost = Math.round((netAfterDisc + (amt || 0)) * 100) / 100;
+        const otherTaxesTotal = (editingJobOrder.otherTaxes || []).reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + (amt || 0) + otherTaxesTotal) * 100) / 100;
 
         setEditingJobOrder(prev => prev ? ({
             ...prev,
             vat: amt !== undefined && !isNaN(amt) ? amt : undefined,
             vatPercentage: pct !== undefined ? pct : undefined,
             finalCost: finalCost,
+        }) : null);
+    };
+
+    const handleAddOtherTax = (defTax?: Tax) => {
+        if (!editingJobOrder) return;
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (subtotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+
+        const newTaxId = defTax?.id || `tax_${Date.now()}`;
+        const newTaxName = defTax?.name || 'Tax';
+        const newTaxRate = defTax?.rate ?? 5;
+        const newTaxAmt = Math.round(((netAfterDisc * newTaxRate) / 100) * 100) / 100;
+
+        const currentOther = editingJobOrder.otherTaxes || [];
+        if (defTax && currentOther.some(t => t.id === defTax.id || t.name.toLowerCase() === defTax.name.toLowerCase())) {
+            return;
+        }
+
+        const updated = [
+            ...currentOther,
+            {
+                id: newTaxId,
+                name: newTaxName,
+                rate: newTaxRate,
+                amount: newTaxAmt,
+                type: (defTax?.type || 'Added') as 'Included' | 'Added',
+            }
+        ];
+
+        const vatAmt = editingJobOrder.vat || (editingJobOrder.vatPercentage ? (netAfterDisc * editingJobOrder.vatPercentage) / 100 : 0);
+        const otherTotal = updated.reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt + otherTotal) * 100) / 100;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            otherTaxes: updated,
+            finalCost,
+        }) : null);
+    };
+
+    const handleRemoveOtherTax = (taxId: string) => {
+        if (!editingJobOrder) return;
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (subtotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+
+        const updated = (editingJobOrder.otherTaxes || []).filter(t => t.id !== taxId);
+        const vatAmt = editingJobOrder.vat || (editingJobOrder.vatPercentage ? (netAfterDisc * editingJobOrder.vatPercentage) / 100 : 0);
+        const otherTotal = updated.reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt + otherTotal) * 100) / 100;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            otherTaxes: updated,
+            finalCost,
+        }) : null);
+    };
+
+    const handleOtherTaxChange = (taxId: string, field: 'name' | 'rate' | 'amount', value: string) => {
+        if (!editingJobOrder) return;
+        const subtotal = calculateJobSubtotal(editingJobOrder);
+        const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (subtotal * editingJobOrder.discountPercentage) / 100 : 0);
+        const netAfterDisc = Math.max(0, subtotal - discountAmt);
+
+        const updated = (editingJobOrder.otherTaxes || []).map(t => {
+            if (t.id !== taxId) return t;
+            if (field === 'name') {
+                return { ...t, name: value };
+            }
+            if (field === 'rate') {
+                const rateNum = value === '' ? 0 : parseFloat(value);
+                const amt = (!isNaN(rateNum) && netAfterDisc > 0)
+                    ? Math.round(((netAfterDisc * rateNum) / 100) * 100) / 100
+                    : 0;
+                return { ...t, rate: !isNaN(rateNum) ? rateNum : 0, amount: amt };
+            }
+            if (field === 'amount') {
+                const amtNum = value === '' ? 0 : parseFloat(value);
+                const rate = (!isNaN(amtNum) && netAfterDisc > 0)
+                    ? Math.round(((amtNum / netAfterDisc) * 100) * 100) / 100
+                    : 0;
+                return { ...t, amount: !isNaN(amtNum) ? amtNum : 0, rate };
+            }
+            return t;
+        });
+
+        const vatAmt = editingJobOrder.vat || (editingJobOrder.vatPercentage ? (netAfterDisc * editingJobOrder.vatPercentage) / 100 : 0);
+        const otherTotal = updated.reduce((acc, t) => acc + (t.amount || 0), 0);
+        const finalCost = Math.round((netAfterDisc + vatAmt + otherTotal) * 100) / 100;
+
+        setEditingJobOrder(prev => prev ? ({
+            ...prev,
+            otherTaxes: updated,
+            finalCost,
         }) : null);
     };
 
@@ -953,7 +1087,8 @@ export default function JobOrdersPage() {
         const discountAmt = editingJobOrder.discount || (editingJobOrder.discountPercentage ? (calculatedGrossTotal * editingJobOrder.discountPercentage) / 100 : 0);
         const netAfterDiscount = Math.max(0, calculatedGrossTotal - discountAmt);
         const vatAmt = editingJobOrder.vat || (editingJobOrder.vatPercentage ? (netAfterDiscount * editingJobOrder.vatPercentage) / 100 : 0);
-        finalCost = Math.round((netAfterDiscount + vatAmt) * 100) / 100;
+        const otherTaxesTotal = (editingJobOrder.otherTaxes || []).reduce((acc, t) => acc + (t.amount || 0), 0);
+        finalCost = Math.round((netAfterDiscount + vatAmt + otherTaxesTotal) * 100) / 100;
 
         if (canViewFinancials && isDirectAmount) {
             const gross = finalItems[0]?.price || calculatedGrossTotal || (finalCost + discountAmt - vatAmt);
@@ -1035,6 +1170,13 @@ export default function JobOrdersPage() {
             discountPercentage: editingJobOrder.discountPercentage !== undefined ? editingJobOrder.discountPercentage : null,
             vat: editingJobOrder.vat !== undefined ? editingJobOrder.vat : null,
             vatPercentage: editingJobOrder.vatPercentage !== undefined ? editingJobOrder.vatPercentage : null,
+            otherTaxes: (editingJobOrder.otherTaxes || []).map(t => ({
+                id: t.id,
+                name: t.name,
+                rate: t.rate || 0,
+                amount: t.amount || 0,
+                type: t.type || 'Added',
+            })),
             movements: editingJobOrder.movements || [],
             generatedHistory: editingJobOrder.generatedHistory || [],
             poNumber: (editingJobOrder.poNumbers && editingJobOrder.poNumbers.length > 0)
@@ -1819,14 +1961,62 @@ export default function JobOrdersPage() {
                 });
             }
         }
+        if (job?.otherTaxes && Array.isArray(job.otherTaxes)) {
+            job.otherTaxes.forEach(ot => {
+                if (!baseTaxes.some(t => t.id === ot.id || (t.name.toLowerCase() === ot.name.toLowerCase() && Math.abs(t.rate - ot.rate) < 0.01))) {
+                    baseTaxes.push({
+                        id: ot.id,
+                        businessId: job?.businessId || '',
+                        name: ot.name,
+                        rate: ot.rate,
+                        type: ot.type || 'Added',
+                        is_default: false,
+                    });
+                }
+            });
+        }
+        customPrintTaxes.forEach(cpt => {
+            if (!baseTaxes.some(t => t.id === cpt.id)) {
+                baseTaxes.push(cpt);
+            }
+        });
         return baseTaxes;
-    }, [taxes, documentToPrint?.jobOrder, selectedJobOrder, getEffectiveJobVatRate]);
+    }, [taxes, documentToPrint?.jobOrder, selectedJobOrder, getEffectiveJobVatRate, customPrintTaxes]);
+
+    const handleAddCustomPrintTax = () => {
+        if (!newPrintTaxName.trim()) {
+            toast({ title: "Tax Name Required", description: "Please enter a tax name (e.g. WHT, NCD).", variant: "destructive" });
+            return;
+        }
+        const rateNum = parseFloat(newPrintTaxRate);
+        if (isNaN(rateNum) || rateNum <= 0) {
+            toast({ title: "Valid Rate Required", description: "Please enter a tax percentage greater than 0.", variant: "destructive" });
+            return;
+        }
+        const customTax: Tax = {
+            id: `cpt_${Date.now()}`,
+            name: newPrintTaxName.trim(),
+            rate: rateNum,
+            type: 'Added',
+            is_default: false,
+            businessId: loggedInUser?.businessId || '',
+        };
+        setCustomPrintTaxes(prev => [...prev, customTax]);
+        setSelectedTaxIds(prev => new Set([...prev, customTax.id]));
+        setNewPrintTaxName('');
+        setNewPrintTaxRate('');
+        setIsAddPrintTaxOpen(false);
+        toast({ title: "Tax Added", description: `${customTax.name} (${customTax.rate}%) added to preview.` });
+    };
 
     const handleOpenPrintDialog = (type: 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice') => {
       if (!selectedJobOrder) return;
       
       setActiveHistoryRecord(null);
       setSessionHistoryId(null);
+      setIsAddPrintTaxOpen(false);
+      setNewPrintTaxName('');
+      setNewPrintTaxRate('');
       
       // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
@@ -1858,18 +2048,22 @@ export default function JobOrdersPage() {
           setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
       }
 
-      // Quotations and Waybills NEVER carry VAT.
-      // For Invoice, Proforma Invoice, and Full Report, pre-check the matching Settings tax if the Job Order has VAT applied.
-      if (type === 'Invoice' || type === 'Proforma Invoice' || type === 'Full Report') {
+      // Pre-check any taxes applied to the job order for Quote, Invoice, Proforma Invoice, and Full Report
+      if (type !== 'Waybill') {
           const effectiveRate = getEffectiveJobVatRate(selectedJobOrder);
+          const initialTaxIds = new Set<string>();
           if (effectiveRate > 0) {
               const matchedByRate = (taxes || []).find(t => Math.abs(t.rate - effectiveRate) < 0.01);
               const matchedByVatName = (taxes || []).find(t => t.name.toLowerCase().includes('vat') || t.is_default);
               const matchedId = matchedByRate?.id || matchedByVatName?.id || 'job-form-vat';
-              setSelectedTaxIds(new Set([matchedId]));
-          } else {
-              setSelectedTaxIds(new Set());
+              initialTaxIds.add(matchedId);
           }
+          if (Array.isArray(selectedJobOrder.otherTaxes)) {
+              selectedJobOrder.otherTaxes.forEach(ot => {
+                  initialTaxIds.add(ot.id);
+              });
+          }
+          setSelectedTaxIds(initialTaxIds);
       } else {
           setSelectedTaxIds(new Set());
       }
@@ -3816,7 +4010,7 @@ export default function JobOrdersPage() {
     }, [businessProfile?.bankAccounts, selectedBankIds]);
 
     const selectedTaxesList = useMemo(() => {
-        if (documentToPrint?.type === 'Quote' || documentToPrint?.type === 'Waybill') {
+        if (documentToPrint?.type === 'Waybill') {
             return [];
         }
         return availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
@@ -4981,6 +5175,18 @@ export default function JobOrdersPage() {
                                                         </div>
                                                     )}
 
+                                                    {(selectedJobOrder.otherTaxes || []).map(tax => {
+                                                        const amt = tax.amount !== undefined && tax.amount !== null
+                                                            ? tax.amount
+                                                            : Math.round(((selectedJobNetAfterDiscount * (tax.rate || 0)) / 100) * 100) / 100;
+                                                        return (
+                                                            <div key={tax.id} className="flex justify-between items-center text-sm text-indigo-600 dark:text-indigo-400">
+                                                                <span>Add: {tax.name} {tax.rate ? `(${tax.rate}%)` : ''}</span>
+                                                                <span className="font-mono font-medium">+ {selectedJobSymbol}{amt.toFixed(2)}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+
                                                     {(selectedJobOrder.payments || []).length > 0 && (
                                                         <>
                                                         <Separator/>
@@ -5633,12 +5839,17 @@ export default function JobOrdersPage() {
                                             <div className="space-y-2 pt-1 border-t">
                                                 {taxes.length > 0 && (
                                                     <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                                                        <span className="text-[11px] font-medium text-muted-foreground">Apply Tax from Settings (Invoice Only):</span>
+                                                        <span className="text-[11px] font-medium text-muted-foreground">Apply Tax from Settings:</span>
                                                         <div className="flex flex-wrap items-center gap-3">
                                                             {taxes.map(defTax => {
-                                                                const isApplied = editingJobOrder.vatPercentage !== undefined &&
-                                                                    editingJobOrder.vatPercentage !== null &&
-                                                                    Math.abs(editingJobOrder.vatPercentage - defTax.rate) < 0.01;
+                                                                const isVatType = defTax.name.toLowerCase().includes('vat');
+                                                                const isApplied = isVatType
+                                                                    ? (editingJobOrder.vatPercentage !== undefined &&
+                                                                       editingJobOrder.vatPercentage !== null &&
+                                                                       Math.abs(editingJobOrder.vatPercentage - defTax.rate) < 0.01)
+                                                                    : (editingJobOrder.otherTaxes || []).some(
+                                                                       t => t.id === defTax.id || t.name.toLowerCase() === defTax.name.toLowerCase()
+                                                                    );
                                                                 const taxLabel = defTax.name.includes(`${defTax.rate}%`) ? defTax.name : `${defTax.name} (${defTax.rate}%)`;
                                                                 return (
                                                                     <div key={defTax.id} className="flex items-center space-x-1.5">
@@ -5646,7 +5857,18 @@ export default function JobOrdersPage() {
                                                                             id={`job-form-tax-${defTax.id}`}
                                                                             checked={isApplied}
                                                                             onCheckedChange={(checked) => {
-                                                                                handleJobVatPercentageChange(checked ? String(defTax.rate) : '');
+                                                                                if (isVatType) {
+                                                                                    handleJobVatPercentageChange(checked ? String(defTax.rate) : '');
+                                                                                } else {
+                                                                                    if (checked) {
+                                                                                        handleAddOtherTax(defTax);
+                                                                                    } else {
+                                                                                        const existing = (editingJobOrder.otherTaxes || []).find(
+                                                                                            t => t.id === defTax.id || t.name.toLowerCase() === defTax.name.toLowerCase()
+                                                                                        );
+                                                                                        if (existing) handleRemoveOtherTax(existing.id);
+                                                                                    }
+                                                                                }
                                                                             }}
                                                                         />
                                                                         <Label
@@ -5701,13 +5923,76 @@ export default function JobOrdersPage() {
                                                         />
                                                     </div>
                                                 </div>
+
+                                                {/* Other Taxes (e.g. WHT, NCD, etc.) */}
+                                                {(editingJobOrder.otherTaxes || []).map((tax) => (
+                                                    <div key={tax.id} className="p-2 rounded-md border bg-muted/20 space-y-1.5">
+                                                        <div className="flex items-center justify-between">
+                                                            <div className="flex items-center gap-1.5 flex-1 max-w-[200px]">
+                                                                <Label className="text-[11px] text-muted-foreground shrink-0 font-medium">Tax Name:</Label>
+                                                                <Input
+                                                                    value={tax.name}
+                                                                    onChange={(e) => handleOtherTaxChange(tax.id, 'name', e.target.value)}
+                                                                    placeholder="e.g. WHT, NCD"
+                                                                    className="h-6 text-xs px-2 py-0 font-medium bg-background"
+                                                                />
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveOtherTax(tax.id)}
+                                                                className="text-[10px] text-destructive hover:underline flex items-center gap-1"
+                                                            >
+                                                                <Trash2 className="h-3 w-3" /> Remove Tax
+                                                            </button>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            <div className="space-y-1">
+                                                                <Label className="text-xs flex items-center gap-1">
+                                                                    <Percent className="h-3 w-3 text-muted-foreground" /> {tax.name || 'Tax'} Rate (%)
+                                                                </Label>
+                                                                <Input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    max="100"
+                                                                    step="0.01"
+                                                                    placeholder="0.00"
+                                                                    value={tax.rate !== undefined && tax.rate !== null ? tax.rate : ''}
+                                                                    onChange={(e) => handleOtherTaxChange(tax.id, 'rate', e.target.value)}
+                                                                    className="h-8 text-xs font-mono bg-background"
+                                                                />
+                                                            </div>
+                                                            <div className="space-y-1">
+                                                                <Label className="text-xs">{tax.name || 'Tax'} Amount ({activeJobSymbol})</Label>
+                                                                <Input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    step="0.01"
+                                                                    placeholder="0.00"
+                                                                    value={tax.amount !== undefined && tax.amount !== null ? tax.amount : ''}
+                                                                    onChange={(e) => handleOtherTaxChange(tax.id, 'amount', e.target.value)}
+                                                                    className="h-8 text-xs font-mono bg-background"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+
+                                                <div className="flex items-center justify-between pt-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAddOtherTax()}
+                                                        className="text-xs text-primary hover:underline font-medium flex items-center gap-1"
+                                                    >
+                                                        <Plus className="h-3.5 w-3.5" /> Add Other Tax (WHT, NCD, etc.)
+                                                    </button>
+                                                </div>
                                             </div>
                                             <div className="flex items-center justify-between pt-1 border-t text-sm font-bold">
                                                 <span>Net Job Total:</span>
                                                 <span className="text-base text-primary font-mono">
                                                     {activeJobSymbol}{(editingJobOrder.finalCost !== undefined && editingJobOrder.finalCost !== null 
                                                         ? editingJobOrder.finalCost 
-                                                        : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0) + (editingJobOrder.vat || 0))
+                                                        : Math.max(0, calculateJobSubtotal(editingJobOrder) - (editingJobOrder.discount || 0) + (editingJobOrder.vat || 0) + ((editingJobOrder.otherTaxes || []).reduce((acc, t) => acc + (t.amount || 0), 0)))
                                                     ).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                 </span>
                                             </div>
@@ -6414,26 +6699,86 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice' || documentToPrint?.type === 'Full Report') && availablePrintTaxes.length > 0 && (
+                            {documentToPrint?.type !== 'Waybill' && (
                                 <div className="space-y-2">
-                                    <Label className="font-semibold text-xs">Select Tax(es) to apply:</Label>
-                                    <div className="flex flex-wrap gap-4">
-                                        {availablePrintTaxes.map(tax => {
-                                            const taxLabel = tax.name.includes(`${tax.rate}%`) ? tax.name : `${tax.name} (${tax.rate}%)`;
-                                            return (
-                                                <div key={tax.id} className="flex items-center space-x-2">
-                                                    <Checkbox 
-                                                        id={`tax-${tax.id}`}
-                                                        checked={selectedTaxIds.has(tax.id)}
-                                                        onCheckedChange={(checked) => handleTogglePrintTax(tax.id, Boolean(checked))}
-                                                    />
-                                                    <Label htmlFor={`tax-${tax.id}`} className="text-xs font-normal cursor-pointer">
-                                                        {taxLabel}
-                                                    </Label>
-                                                </div>
-                                            );
-                                        })}
+                                    <div className="flex items-center justify-between">
+                                        <Label className="font-semibold text-xs">
+                                            {documentToPrint?.type === 'Quote' ? 'Select Tax(es) for Quotation (Optional):' : 'Select Tax(es) to apply:'}
+                                        </Label>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-6 px-2 text-[11px] text-primary hover:text-primary gap-1"
+                                            onClick={() => setIsAddPrintTaxOpen(prev => !prev)}
+                                        >
+                                            <Plus className="h-3 w-3" /> Add Custom Tax
+                                        </Button>
                                     </div>
+
+                                    {isAddPrintTaxOpen && (
+                                        <div className="flex flex-wrap items-center gap-2 p-2 rounded-md bg-muted/40 border">
+                                            <Input
+                                                placeholder="Tax Name (e.g. WHT, NCD)"
+                                                value={newPrintTaxName}
+                                                onChange={(e) => setNewPrintTaxName(e.target.value)}
+                                                className="h-7 text-xs w-44 bg-background"
+                                            />
+                                            <div className="flex items-center gap-1">
+                                                <Input
+                                                    type="number"
+                                                    placeholder="Rate %"
+                                                    value={newPrintTaxRate}
+                                                    onChange={(e) => setNewPrintTaxRate(e.target.value)}
+                                                    className="h-7 text-xs w-20 font-mono bg-background"
+                                                    step="0.01"
+                                                    min="0"
+                                                />
+                                                <span className="text-xs text-muted-foreground">%</span>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="h-7 px-2.5 text-xs"
+                                                onClick={handleAddCustomPrintTax}
+                                            >
+                                                Add Tax
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-7 px-2 text-xs text-muted-foreground"
+                                                onClick={() => {
+                                                    setIsAddPrintTaxOpen(false);
+                                                    setNewPrintTaxName('');
+                                                    setNewPrintTaxRate('');
+                                                }}
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                    {availablePrintTaxes.length > 0 && (
+                                        <div className="flex flex-wrap gap-4">
+                                            {availablePrintTaxes.map(tax => {
+                                                const taxLabel = tax.name.includes(`${tax.rate}%`) ? tax.name : `${tax.name} (${tax.rate}%)`;
+                                                return (
+                                                    <div key={tax.id} className="flex items-center space-x-2">
+                                                        <Checkbox 
+                                                            id={`tax-${tax.id}`}
+                                                            checked={selectedTaxIds.has(tax.id)}
+                                                            onCheckedChange={(checked) => handleTogglePrintTax(tax.id, Boolean(checked))}
+                                                        />
+                                                        <Label htmlFor={`tax-${tax.id}`} className="text-xs font-normal cursor-pointer">
+                                                            {taxLabel}
+                                                        </Label>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
                             )}
 

@@ -2704,16 +2704,22 @@ export function AccountantWorkflowDesk() {
         : job.vat && job.vat > 0 && netBeforeTax > 0
         ? parseFloat(((job.vat / netBeforeTax) * 100).toFixed(2))
         : 0;
+    const initialTaxIds = new Set<string>();
     if (effectiveRate && effectiveRate > 0 && taxes && taxes.length > 0) {
       const matched = taxes.filter((t) => Math.abs(t.rate - effectiveRate) < 0.01);
       if (matched.length > 0) {
-        setSelectedTaxIds(new Set([matched[0].id]));
+        initialTaxIds.add(matched[0].id);
       } else {
-        setSelectedTaxIds(new Set([taxes[0].id]));
+        initialTaxIds.add(taxes[0].id);
       }
-    } else {
-      setSelectedTaxIds(new Set());
     }
+    if (Array.isArray(job.otherTaxes)) {
+      job.otherTaxes.forEach((ot) => {
+        const matched = (taxes || []).find((t) => t.id === ot.id || t.name.toLowerCase() === ot.name.toLowerCase());
+        if (matched) initialTaxIds.add(matched.id);
+      });
+    }
+    setSelectedTaxIds(initialTaxIds);
     setSessionHistoryId(null);
     setIsPrintModalOpen(true);
   };

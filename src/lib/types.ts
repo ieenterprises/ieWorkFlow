@@ -349,6 +349,14 @@ export function getJobOrderPOs(jobOrder?: Partial<JobOrder> | null): ClientPurch
     return [];
 }
 
+export interface AppliedJobTax {
+    id: string;
+    name: string;
+    rate: number;
+    amount?: number | null;
+    type?: 'Included' | 'Added';
+}
+
 export type JobOrder = {
     id: string;
     jobOrderNumber: string;
@@ -378,6 +386,7 @@ export type JobOrder = {
     discountPercentage?: number | null;
     vat?: number | null;
     vatPercentage?: number | null;
+    otherTaxes?: AppliedJobTax[] | null;
     isTreated?: boolean;
     treatedAt?: string;
     isFiled?: boolean;
