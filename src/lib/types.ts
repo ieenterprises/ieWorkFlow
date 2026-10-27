@@ -695,6 +695,7 @@ export type Customer = {
   contactPerson?: string | null;
   companyCode?: string | null;
   defaultBankAccountId?: string | null;
+  defaultBankAccountIds?: string[] | null;
   businessId: string;
   created_at: string;
 };

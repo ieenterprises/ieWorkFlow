@@ -275,6 +275,9 @@ export default function WorkFlowPage() {
             setWorkshopCustomerId(customer.id);
             setWorkshopCustomerName(customer.name);
             setWorkshopCustomerAddress(customer.address || "");
+            if (customer.contactPerson) {
+                setWorkshopContactPerson(customer.contactPerson);
+            }
             const nextNum = generateJobOrderNumber({
                 businessName: businessProfile?.name,
                 customerName: customer.name,

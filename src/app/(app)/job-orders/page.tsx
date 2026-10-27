@@ -1828,13 +1828,17 @@ export default function JobOrdersPage() {
       setActiveHistoryRecord(null);
       setSessionHistoryId(null);
       
-      // Auto-select client default bank account if configured
+      // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
         (selectedJobOrder.customerId && (c.id === selectedJobOrder.customerId || selectedJobOrder.customerId.split(',').map(s=>s.trim()).includes(c.id))) ||
         (selectedJobOrder.customerName && c.name?.trim().toLowerCase() === selectedJobOrder.customerName?.trim().toLowerCase())
       );
-      if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some(b => b.id === matchedCust.defaultBankAccountId)) {
-        setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+      const custBankIds = (Array.isArray(matchedCust?.defaultBankAccountIds) && matchedCust.defaultBankAccountIds.length > 0)
+        ? matchedCust.defaultBankAccountIds
+        : (matchedCust?.defaultBankAccountId ? [matchedCust.defaultBankAccountId] : []);
+      const validBankIds = custBankIds.filter(id => (businessProfile?.bankAccounts || []).some(b => b.id === id));
+      if (validBankIds.length > 0) {
+        setSelectedBankIds(new Set(validBankIds));
       } else {
         setSelectedBankIds(new Set());
       }
@@ -1929,13 +1933,17 @@ export default function JobOrdersPage() {
         setActiveHistoryRecord(null);
         setSessionHistoryId(null);
 
-        // Auto-select client default bank account if configured
+        // Auto-select client default bank accounts if configured
         const matchedCust = (customers || []).find(c =>
             (jobOrder.customerId && (c.id === jobOrder.customerId || jobOrder.customerId.split(',').map(s=>s.trim()).includes(c.id))) ||
             (jobOrder.customerName && c.name?.trim().toLowerCase() === jobOrder.customerName?.trim().toLowerCase())
         );
-        if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some(b => b.id === matchedCust.defaultBankAccountId)) {
-            setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+        const custBankIds = (Array.isArray(matchedCust?.defaultBankAccountIds) && matchedCust.defaultBankAccountIds.length > 0)
+            ? matchedCust.defaultBankAccountIds
+            : (matchedCust?.defaultBankAccountId ? [matchedCust.defaultBankAccountId] : []);
+        const validBankIds = custBankIds.filter(id => (businessProfile?.bankAccounts || []).some(b => b.id === id));
+        if (validBankIds.length > 0) {
+            setSelectedBankIds(new Set(validBankIds));
         } else {
             setSelectedBankIds(new Set());
         }
@@ -2801,6 +2809,7 @@ export default function JobOrdersPage() {
                     customerId: newIds.join(','),
                     customerName: updatedCustomerName,
                     customerAddress: isAlreadySelected ? prev.customerAddress : (prev.customerAddress || customer.address || null),
+                    contactPerson: !isAlreadySelected && customer.contactPerson ? customer.contactPerson : (prev.contactPerson || ''),
                     jobOrderNumber: updatedJobNumber,
                 };
             });
@@ -2816,6 +2825,7 @@ export default function JobOrdersPage() {
                     customerId: customer.id, 
                     customerName: customer.name, 
                     customerAddress: customer.address || null,
+                    contactPerson: customer.contactPerson || '',
                     jobOrderNumber: updatedJobNumber 
                 };
             });
@@ -2856,7 +2866,9 @@ export default function JobOrdersPage() {
         const address = formData.get("address") as string;
         const contactPerson = formData.get("contactPerson") as string;
         const companyCode = (formData.get("companyCode") as string)?.trim().toUpperCase() || undefined;
-        const defaultBankAccountId = (formData.get("defaultBankAccountId") as string) || undefined;
+        const rawBankIds = formData.getAll("defaultBankAccountIds").map(String).filter(Boolean);
+        const defaultBankAccountId = rawBankIds[0] || null;
+        const defaultBankAccountIds = rawBankIds.length > 0 ? rawBankIds : null;
 
         if (!name) {
             toast({ title: "Name is required", variant: "destructive" });
@@ -2870,7 +2882,8 @@ export default function JobOrdersPage() {
               address: address || null,
               contactPerson: contactPerson || null,
               companyCode: companyCode || null,
-              defaultBankAccountId: defaultBankAccountId === "none" ? null : defaultBankAccountId || null,
+              defaultBankAccountId,
+              defaultBankAccountIds,
             });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
             
@@ -2882,6 +2895,7 @@ export default function JobOrdersPage() {
                     customerId: `cust_${Date.now()}`,
                     customerName: name,
                     customerAddress: address || null,
+                    contactPerson: contactPerson || '',
                     jobOrderNumber: updatedJobNum,
                 };
             });
@@ -7214,22 +7228,33 @@ export default function JobOrdersPage() {
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="new-customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
-                      <select
-                        id="new-customer-bank"
-                        name="defaultBankAccountId"
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
-                        defaultValue="none"
-                      >
-                        <option value="none">None (Use default)</option>
-                        {(businessProfile?.bankAccounts || []).map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.bankName} - {b.accountNumber} ({b.accountName})
-                          </option>
-                        ))}
-                      </select>
+                      <Label className="text-xs">Default Bank Account(s) for Invoices</Label>
+                      <div className="rounded-md border p-2 space-y-1.5 max-h-36 overflow-y-auto bg-muted/20">
+                        {(!businessProfile?.bankAccounts || businessProfile.bankAccounts.length === 0) ? (
+                          <p className="text-xs text-muted-foreground p-1">No company bank accounts configured.</p>
+                        ) : (
+                          businessProfile.bankAccounts.map((b) => (
+                            <label
+                              key={b.id}
+                              className="flex items-start gap-2 p-1.5 rounded-sm border cursor-pointer hover:bg-muted/50 border-transparent bg-background text-xs"
+                            >
+                              <input
+                                type="checkbox"
+                                name="defaultBankAccountIds"
+                                value={b.id}
+                                className="mt-0.5 rounded border-gray-300 text-primary focus:ring-primary"
+                              />
+                              <div className="leading-snug">
+                                <span className="font-medium text-foreground">{b.bankName}</span>
+                                <span className="text-muted-foreground font-mono text-[11px] ml-1">({b.accountNumber})</span>
+                                {b.accountName && <p className="text-[10px] text-muted-foreground">{b.accountName}</p>}
+                              </div>
+                            </label>
+                          ))
+                        )}
+                      </div>
                       <p className="text-[10px] text-muted-foreground">
-                        Pre-selected by default on invoice print previews for this client.
+                        Select one or more accounts to be pre-selected on invoices by default.
                       </p>
                     </div>
                     <div className="space-y-2">

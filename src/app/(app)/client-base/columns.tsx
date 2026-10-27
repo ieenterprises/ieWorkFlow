@@ -73,21 +73,29 @@ export const getCustomerColumns = (
   },
   {
     accessorKey: "defaultBankAccountId",
-    header: "Default Bank Account",
+    header: "Default Bank Accounts",
     cell: ({ row }) => {
-      const bankId = row.original.defaultBankAccountId;
-      if (!bankId || !bankAccounts || bankAccounts.length === 0) {
+      const rawBankIds = (Array.isArray(row.original.defaultBankAccountIds) && row.original.defaultBankAccountIds.length > 0)
+        ? row.original.defaultBankAccountIds
+        : (row.original.defaultBankAccountId ? [row.original.defaultBankAccountId] : []);
+
+      if (rawBankIds.length === 0 || !bankAccounts || bankAccounts.length === 0) {
         return <span className="text-muted-foreground text-xs">—</span>;
       }
-      const bank = bankAccounts.find(b => b.id === bankId);
-      if (!bank) return <span className="text-muted-foreground text-xs">—</span>;
+      const matchedBanks = bankAccounts.filter((b) => rawBankIds.includes(b.id));
+      if (matchedBanks.length === 0) return <span className="text-muted-foreground text-xs">—</span>;
+
       return (
-        <div className="text-xs flex items-center gap-1.5">
-          <Landmark className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
-          <div className="leading-tight">
-            <span className="font-medium block">{bank.bankName}</span>
-            <span className="text-muted-foreground font-mono text-[11px]">{bank.accountNumber}</span>
-          </div>
+        <div className="flex flex-col gap-1 py-0.5">
+          {matchedBanks.map((bank) => (
+            <div key={bank.id} className="text-xs flex items-center gap-1.5 leading-tight">
+              <Landmark className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <div>
+                <span className="font-medium text-foreground">{bank.bankName}</span>
+                <span className="text-muted-foreground font-mono text-[11px] ml-1">({bank.accountNumber})</span>
+              </div>
+            </div>
+          ))}
         </div>
       );
     },

@@ -369,7 +369,7 @@ export function AccountantWorkflowDesk() {
   const [newCustomerContactPerson, setNewCustomerContactPerson] = useState("");
   const [newCustomerEmail, setNewCustomerEmail] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
-  const [newCustomerDefaultBankAccountId, setNewCustomerDefaultBankAccountId] = useState("none");
+  const [newCustomerDefaultBankAccountIds, setNewCustomerDefaultBankAccountIds] = useState<string[]>([]);
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
   const [invoiceCustomerSearch, setInvoiceCustomerSearch] = useState("");
 
@@ -962,7 +962,7 @@ export function AccountantWorkflowDesk() {
       setInvoiceCustomerId(customer.id);
       setInvoiceCustomerName(customer.name);
       setInvoiceCustomerAddress(customer.address || "");
-      if (customer.contactPerson && !invoiceContactPerson) {
+      if (customer.contactPerson) {
         setInvoiceContactPerson(customer.contactPerson);
       }
       if (!editingInvoiceId) {
@@ -1472,7 +1472,8 @@ export function AccountantWorkflowDesk() {
         address: newCustomerAddress.trim() || null,
         contactPerson: newCustomerContactPerson.trim() || null,
         companyCode: cleanedCode,
-        defaultBankAccountId: newCustomerDefaultBankAccountId === "none" ? null : newCustomerDefaultBankAccountId || null,
+        defaultBankAccountId: newCustomerDefaultBankAccountIds[0] || null,
+        defaultBankAccountIds: newCustomerDefaultBankAccountIds.length > 0 ? newCustomerDefaultBankAccountIds : null,
       });
       setInvoiceCustomerId(custId);
       setInvoiceCustomerName(newCustomerName.trim());
@@ -1489,7 +1490,7 @@ export function AccountantWorkflowDesk() {
       setNewCustomerContactPerson("");
       setNewCustomerEmail("");
       setNewCustomerPhone("");
-      setNewCustomerDefaultBankAccountId("none");
+      setNewCustomerDefaultBankAccountIds([]);
       setNewCustomerAddress("");
       toast({ title: "Customer Created", description: `"${newCustomerName}" was added and selected.` });
     } catch (err: any) {
@@ -2673,14 +2674,19 @@ export function AccountantWorkflowDesk() {
       setInvoiceCustomerSignatory('');
     }
 
-    // Auto-select client default bank account if configured, or select all by default
+    // Auto-select client default bank accounts if configured, or select all by default
     const matchedCust = (customers || []).find((c) =>
       (job.customerId && (c.id === job.customerId || job.customerId.split(',').map((s) => s.trim()).includes(c.id))) ||
       (job.customerName && c.name?.trim().toLowerCase() === job.customerName?.trim().toLowerCase())
     );
 
-    if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some((b) => b.id === matchedCust.defaultBankAccountId)) {
-      setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+    const custBankIds = (Array.isArray(matchedCust?.defaultBankAccountIds) && matchedCust.defaultBankAccountIds.length > 0)
+      ? matchedCust.defaultBankAccountIds
+      : (matchedCust?.defaultBankAccountId ? [matchedCust.defaultBankAccountId] : []);
+    const validBankIds = custBankIds.filter((id) => (businessProfile?.bankAccounts || []).some((b) => b.id === id));
+
+    if (validBankIds.length > 0) {
+      setSelectedBankIds(new Set(validBankIds));
     } else if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
@@ -9552,22 +9558,41 @@ export function AccountantWorkflowDesk() {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="desk-customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
-                <select
-                  id="desk-customer-bank"
-                  value={newCustomerDefaultBankAccountId}
-                  onChange={(e) => setNewCustomerDefaultBankAccountId(e.target.value)}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <option value="none">None (Use default)</option>
-                  {(businessProfile?.bankAccounts || []).map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.bankName} - {b.accountNumber} ({b.accountName})
-                    </option>
-                  ))}
-                </select>
+                <Label className="text-xs">Default Bank Account(s) for Invoices</Label>
+                <div className="rounded-md border p-2 space-y-1.5 max-h-36 overflow-y-auto bg-muted/20">
+                  {(!businessProfile?.bankAccounts || businessProfile.bankAccounts.length === 0) ? (
+                    <p className="text-xs text-muted-foreground p-1">No company bank accounts configured.</p>
+                  ) : (
+                    businessProfile.bankAccounts.map((b) => {
+                      const isChecked = newCustomerDefaultBankAccountIds.includes(b.id);
+                      return (
+                        <label
+                          key={b.id}
+                          className="flex items-start gap-2 p-1.5 rounded-sm border cursor-pointer hover:bg-muted/50 border-transparent bg-background text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setNewCustomerDefaultBankAccountIds((prev) =>
+                                checked ? [...prev, b.id] : prev.filter((id) => id !== b.id)
+                              );
+                            }}
+                            className="mt-0.5 rounded border-gray-300 text-primary focus:ring-primary"
+                          />
+                          <div className="leading-snug">
+                            <span className="font-medium text-foreground">{b.bankName}</span>
+                            <span className="text-muted-foreground font-mono text-[11px] ml-1">({b.accountNumber})</span>
+                            {b.accountName && <p className="text-[10px] text-muted-foreground">{b.accountName}</p>}
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
                 <p className="text-[10px] text-muted-foreground">
-                  Pre-selected by default on invoice print previews for this client.
+                  Select one or more accounts to be pre-selected on invoices by default.
                 </p>
               </div>
               <div className="space-y-2">

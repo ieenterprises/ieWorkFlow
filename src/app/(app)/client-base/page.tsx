@@ -11,7 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Customer, Supplier } from "@/lib/types";
-import { PlusCircle } from "lucide-react";
+import { PlusCircle, Landmark } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable } from "@/components/data-table";
 import { DataTableToolbar } from "@/components/data-table-toolbar";
 import { getCustomerColumns, getSupplierColumns } from "./columns";
@@ -28,6 +29,7 @@ const EMPTY_CUSTOMER: Partial<Customer> = {
   contactPerson: "",
   companyCode: "",
   defaultBankAccountId: "",
+  defaultBankAccountIds: [],
 };
 const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "", address: "" };
 
@@ -36,12 +38,12 @@ export default function ClientBasePage() {
     customers, 
     addCustomer, 
     updateCustomer, 
-    deleteCustomer,
-    suppliers,
-    addSupplier,
-    updateSupplier,
-    deleteSupplier,
-    businessProfile,
+    deleteCustomer, 
+    suppliers, 
+    addSupplier, 
+    updateSupplier, 
+    deleteSupplier, 
+    businessProfile, 
     loggedInUser 
   } = useSettings();
 
@@ -55,7 +57,21 @@ export default function ClientBasePage() {
 
   // Customer Handlers
   const handleOpenCustomerDialog = (customer: Partial<Customer> | null) => {
-    setEditingCustomer(customer ? { ...customer } : { ...EMPTY_CUSTOMER });
+    if (!customer) {
+      setEditingCustomer({ ...EMPTY_CUSTOMER, defaultBankAccountIds: [] });
+    } else {
+      let ids: string[] = [];
+      if (Array.isArray(customer.defaultBankAccountIds) && customer.defaultBankAccountIds.length > 0) {
+        ids = customer.defaultBankAccountIds;
+      } else if (customer.defaultBankAccountId) {
+        ids = [customer.defaultBankAccountId];
+      }
+      setEditingCustomer({
+        ...customer,
+        defaultBankAccountIds: ids,
+        defaultBankAccountId: ids[0] || null,
+      });
+    }
     setIsCustomerDialogOpen(true);
   };
   
@@ -65,6 +81,10 @@ export default function ClientBasePage() {
         return;
     }
 
+    const bankIds = (editingCustomer.defaultBankAccountIds && editingCustomer.defaultBankAccountIds.length > 0)
+      ? editingCustomer.defaultBankAccountIds
+      : (editingCustomer.defaultBankAccountId ? [editingCustomer.defaultBankAccountId] : []);
+
     const customerData = { 
         name: editingCustomer.name, 
         email: editingCustomer.email || null, 
@@ -72,7 +92,8 @@ export default function ClientBasePage() {
         address: editingCustomer.address || null,
         contactPerson: editingCustomer.contactPerson || null,
         companyCode: editingCustomer.companyCode ? editingCustomer.companyCode.trim().toUpperCase() : null,
-        defaultBankAccountId: editingCustomer.defaultBankAccountId || null,
+        defaultBankAccountId: bankIds[0] || null,
+        defaultBankAccountIds: bankIds.length > 0 ? bankIds : null,
     };
 
     try {
@@ -310,26 +331,96 @@ export default function ClientBasePage() {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
-                <Select
-                  value={editingCustomer.defaultBankAccountId || "none"}
-                  onValueChange={(val) => setEditingCustomer(p => ({ ...p, defaultBankAccountId: val === "none" ? null : val }))}
-                >
-                  <SelectTrigger id="customer-bank" className="text-xs">
-                    <SelectValue placeholder="Select default bank account (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None (Use default)</SelectItem>
-                    {(businessProfile?.bankAccounts || []).map(b => (
-                      <SelectItem key={b.id} value={b.id} className="text-xs">
-                        {b.bankName} - {b.accountNumber} ({b.accountName})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium">Default Bank Account(s) for Invoices</Label>
+                  {(businessProfile?.bankAccounts || []).length > 1 && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="text-[11px] text-primary hover:underline font-medium"
+                        onClick={() => {
+                          const allIds = (businessProfile?.bankAccounts || []).map((b) => b.id);
+                          setEditingCustomer((p) => ({
+                            ...p,
+                            defaultBankAccountIds: allIds,
+                            defaultBankAccountId: allIds[0] || null,
+                          }));
+                        }}
+                      >
+                        Select All
+                      </button>
+                      <span className="text-muted-foreground text-xs">•</span>
+                      <button
+                        type="button"
+                        className="text-[11px] text-muted-foreground hover:underline"
+                        onClick={() => {
+                          setEditingCustomer((p) => ({
+                            ...p,
+                            defaultBankAccountIds: [],
+                            defaultBankAccountId: null,
+                          }));
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-md border p-2 space-y-1.5 max-h-48 overflow-y-auto bg-muted/20">
+                  {(!businessProfile?.bankAccounts || businessProfile.bankAccounts.length === 0) ? (
+                    <p className="text-xs text-muted-foreground p-2 text-center">
+                      No company bank accounts configured. You can add them in Settings.
+                    </p>
+                  ) : (
+                    businessProfile.bankAccounts.map((b) => {
+                      const selectedIds = editingCustomer.defaultBankAccountIds || (editingCustomer.defaultBankAccountId ? [editingCustomer.defaultBankAccountId] : []);
+                      const isChecked = selectedIds.includes(b.id);
+                      return (
+                        <label
+                          key={b.id}
+                          className={`flex items-start gap-2.5 p-2 rounded-sm border cursor-pointer transition-colors text-xs ${
+                            isChecked
+                              ? "bg-primary/5 border-primary/40 font-medium"
+                              : "hover:bg-muted/50 border-transparent bg-background"
+                          }`}
+                        >
+                          <Checkbox
+                            checked={isChecked}
+                            onCheckedChange={(checked) => {
+                              const current = new Set(editingCustomer.defaultBankAccountIds || (editingCustomer.defaultBankAccountId ? [editingCustomer.defaultBankAccountId] : []));
+                              if (checked) {
+                                current.add(b.id);
+                              } else {
+                                current.delete(b.id);
+                              }
+                              const updated = Array.from(current);
+                              setEditingCustomer((p) => ({
+                                ...p,
+                                defaultBankAccountIds: updated,
+                                defaultBankAccountId: updated[0] || null,
+                              }));
+                            }}
+                            className="mt-0.5"
+                          />
+                          <div className="flex-1 leading-snug">
+                            <div className="flex items-center gap-1.5">
+                              <Landmark className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                              <span className="font-semibold text-foreground">{b.bankName}</span>
+                              <span className="text-muted-foreground font-mono text-[11px]">({b.accountNumber})</span>
+                            </div>
+                            {b.accountName && (
+                              <p className="text-[10px] text-muted-foreground mt-0.5">{b.accountName}</p>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
                 <p className="text-[10px] text-muted-foreground">
-                  By default, this bank account will be automatically pre-selected when generating or printing invoices for this customer, unless unchecked.
+                  Select one, two, or more accounts. They will be automatically checked by default when generating or printing invoices for this customer.
                 </p>
               </div>
 
