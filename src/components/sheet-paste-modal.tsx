@@ -434,7 +434,7 @@ export function SheetPasteModal({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-w-5xl w-[96vw] max-h-[92vh] flex flex-col p-4 sm:p-6"
+        className="max-w-6xl w-[98vw] max-h-[94vh] flex flex-col p-4 sm:p-6"
         data-sheet-container="true"
       >
         <DialogHeader className="pb-2 border-b">
@@ -558,31 +558,38 @@ export function SheetPasteModal({
         </div>
 
         {/* Spreadsheet Table Grid */}
-        <div className="flex-1 min-h-[300px] border rounded-lg mt-3 overflow-hidden flex flex-col bg-background shadow-inner">
-          <ScrollArea className="flex-1 h-[340px] max-h-[46vh]">
-            <Table className="w-full border-collapse">
-              <TableHeader className="bg-muted/50 sticky top-0 z-10 select-none">
+        <div className="flex-1 min-h-[320px] border rounded-lg mt-3 overflow-hidden flex flex-col bg-background shadow-inner">
+          <div
+            className="flex-1 overflow-x-auto overflow-y-auto max-h-[52vh] min-h-[320px] select-text"
+            style={{
+              overflowX: "auto",
+              overflowY: "auto",
+              scrollbarWidth: "auto",
+            }}
+          >
+            <Table className="min-w-[920px] w-full border-collapse">
+              <TableHeader className="bg-muted sticky top-0 z-20 select-none shadow-xs">
                 <TableRow className="border-b">
-                  <TableHead className="w-16 text-center font-bold text-xs uppercase tracking-wider border-r">
+                  <TableHead className="w-16 min-w-[60px] text-center font-bold text-xs uppercase tracking-wider border-r bg-muted">
                     1. SN
                   </TableHead>
-                  <TableHead className="min-w-[280px] font-bold text-xs uppercase tracking-wider border-r">
+                  <TableHead className="min-w-[480px] font-bold text-xs uppercase tracking-wider border-r bg-muted">
                     2. Item Description
                   </TableHead>
-                  <TableHead className="w-28 text-center font-bold text-xs uppercase tracking-wider border-r">
+                  <TableHead className="w-28 min-w-[100px] text-center font-bold text-xs uppercase tracking-wider border-r bg-muted">
                     3. Quantity
                   </TableHead>
-                  <TableHead className="w-36 text-right font-bold text-xs uppercase tracking-wider border-r">
+                  <TableHead className="w-40 min-w-[150px] text-right font-bold text-xs uppercase tracking-wider border-r bg-muted">
                     4. Unit Price ({currency})
                   </TableHead>
-                  <TableHead className="w-12 text-center font-bold text-xs"></TableHead>
+                  <TableHead className="w-14 min-w-[50px] text-center font-bold text-xs bg-muted"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row, index) => (
                   <TableRow key={row.id} className="hover:bg-muted/30 border-b transition-colors">
                     {/* Column 1: SN */}
-                    <TableCell className="p-1 text-center border-r">
+                    <TableCell className="p-1 text-center border-r w-16 min-w-[60px]">
                       <Input
                         type="text"
                         value={row.sn}
@@ -593,12 +600,12 @@ export function SheetPasteModal({
                     </TableCell>
 
                     {/* Column 2: Item Description */}
-                    <TableCell className="p-1 border-r">
+                    <TableCell className="p-1 border-r min-w-[480px]">
                       <Input
                         type="text"
                         value={row.description}
                         onChange={(e) => handleRowChange(row.id, "description", e.target.value)}
-                        className="h-8 text-xs p-2 bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
+                        className="h-8 text-xs p-2 min-w-[460px] w-full bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
                         placeholder="Type or paste item description..."
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && index === rows.length - 1) {
@@ -610,7 +617,7 @@ export function SheetPasteModal({
                     </TableCell>
 
                     {/* Column 3: Quantity */}
-                    <TableCell className="p-1 text-center border-r">
+                    <TableCell className="p-1 text-center border-r w-28 min-w-[100px]">
                       <Input
                         type="number"
                         min="1"
@@ -629,7 +636,7 @@ export function SheetPasteModal({
                     </TableCell>
 
                     {/* Column 4: Unit Price */}
-                    <TableCell className="p-1 text-right border-r">
+                    <TableCell className="p-1 text-right border-r w-40 min-w-[150px]">
                       <Input
                         type="number"
                         step="any"
@@ -647,7 +654,7 @@ export function SheetPasteModal({
                     </TableCell>
 
                     {/* Actions */}
-                    <TableCell className="p-1 text-center">
+                    <TableCell className="p-1 text-center w-14 min-w-[50px]">
                       <Button
                         type="button"
                         size="sm"
@@ -663,7 +670,7 @@ export function SheetPasteModal({
                 ))}
               </TableBody>
             </Table>
-          </ScrollArea>
+          </div>
 
           {/* Quick Metrics & Tips Footer */}
           <div className="p-2.5 border-t bg-muted/20 flex flex-wrap items-center justify-between text-xs text-muted-foreground gap-2">
