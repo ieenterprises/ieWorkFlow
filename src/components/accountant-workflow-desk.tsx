@@ -769,7 +769,7 @@ export function AccountantWorkflowDesk() {
     } else {
       newItems.push(editingInvoiceItem);
     }
-    setInvoiceItems(newItems);
+    setInvoiceItems(prev => [...(prev || []), ...newItems]);
     toast({ title: `Job Item ${existingIndex > -1 ? "Updated" : "Added"}` });
     setIsInvoiceItemDialogOpen(false);
     setEditingInvoiceItem(null);
@@ -781,7 +781,7 @@ export function AccountantWorkflowDesk() {
       id: uid(),
       serialNumber: si.sn || String(idx + 1),
       description: si.description,
-      quantity: 1,
+      quantity: si.quantity || 1,
       price: si.unitPrice || 0,
       rentalDays: isRental ? (invoiceRentalDays || 1) : undefined,
       remark: isRental ? "For Rent" : "Pending",
@@ -802,14 +802,17 @@ export function AccountantWorkflowDesk() {
     const mappedItems: RequestItem[] = sheetItems.map((si, idx) => ({
       id: `expense-sheet-item-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
       name: si.description,
-      quantity: 1,
+      quantity: si.quantity || 1,
       price: si.unitPrice || 0,
       inventoryItemId: null,
     }));
 
-    setExpenseItems(mappedItems);
-    const newTotalItem = isFromStockItem ? 0 : mappedItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
-    setExpenseTotalCost(newTotalItem);
+    setExpenseItems(prev => {
+      const all = [...(prev || []), ...mappedItems];
+      const newTotalItem = isFromStockItem ? 0 : all.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+      setExpenseTotalCost(newTotalItem);
+      return all;
+    });
     setIsExpenseSheetModalOpen(false);
 
     toast({
@@ -10048,7 +10051,7 @@ export function AccountantWorkflowDesk() {
         }))}
         currency={invoiceCurrency || currency || "NGN"}
         title="Invoice / Job Order Sheet Items (Spreadsheet Option)"
-        description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+        description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
       />
 
       {/* Fast Request / Expense Sheet Paste Modal */}
@@ -10064,7 +10067,7 @@ export function AccountantWorkflowDesk() {
         }))}
         currency={expenseCurrency || currency || "NGN"}
         title="Fast Request Sheet Items (Spreadsheet Option)"
-        description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+        description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
       />
     </div>
   );

@@ -3797,7 +3797,7 @@ export default function RequestsPage() {
             }))}
             currency={activeRequestCurrency}
             title="Request Sheet Items (Spreadsheet Option)"
-            description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+            description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
         />
 
         {/* Master PDF Dossier Compilation Progress Dialog */}

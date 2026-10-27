@@ -1279,13 +1279,13 @@ export default function JobOrdersPage() {
             id: uid(),
             serialNumber: si.sn || String(idx + 1),
             description: si.description,
-            quantity: 1,
+            quantity: si.quantity || 1,
             price: si.unitPrice || 0,
             rentalDays: defaultDays,
             remark: 'Pending',
         }));
 
-        setEditingJobOrder(prev => prev ? ({ ...prev, items: newItems }) : prev);
+        setEditingJobOrder(prev => prev ? ({ ...prev, items: [...(prev.items || []), ...newItems] }) : prev);
 
         toast({
             title: "Sheet Items Applied!",
@@ -7309,7 +7309,7 @@ export default function JobOrdersPage() {
                 }))}
                 currency={activeJobCurrency}
                 title="Job Order Sheet Items (Spreadsheet Option)"
-                description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row."
+                description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row."
             />
 
             <MergeJobOrdersDialog

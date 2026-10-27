@@ -434,7 +434,7 @@ export default function WorkFlowPage() {
         } else {
             newItems.push(itemToSave);
         }
-        setWorkshopItems(newItems);
+        setWorkshopItems(prev => [...(prev || []), ...newItems]);
         toast({ title: `Item ${existingIndex > -1 ? 'Updated' : 'Added'}` });
         setIsWorkshopItemDialogOpen(false);
         setEditingWorkshopItem(null);
@@ -451,7 +451,7 @@ export default function WorkFlowPage() {
             id: uid(),
             serialNumber: si.sn || String(idx + 1),
             description: si.description,
-            quantity: 1,
+            quantity: si.quantity || 1,
             remark: workshopJobType === 'Rental' ? "For Rent" : "In Fabrication / Workshop",
             price: si.unitPrice || 0,
             rentalDays: workshopJobType === 'Rental' ? defaultDays : undefined,
@@ -3076,7 +3076,7 @@ export default function WorkFlowPage() {
                 }))}
                 currency={currency}
                 title="Workshop Job Sheet Items (Spreadsheet Option)"
-                description="Paste multiple items from Excel or Google Sheets (SN, Equipment Description, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
+                description="Paste multiple items from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row. Existing items are displayed so you can paste more below."
             />
         </div>
     );

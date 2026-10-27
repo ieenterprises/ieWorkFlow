@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Dialog,
   DialogContent,
@@ -25,20 +25,22 @@ import {
   RotateCcw,
   Sparkles,
   Info,
-  ChevronDown,
-  ChevronUp,
+  Hash,
+  Copy,
 } from "lucide-react";
 
 export type SheetRow = {
   id: string;
   sn: string;
   description: string;
+  quantity: number | string;
   unitPrice: number | string;
 };
 
 export type SheetItemResult = {
   sn: string;
   description: string;
+  quantity: number;
   unitPrice: number;
 };
 
@@ -51,38 +53,59 @@ interface SheetPasteModalProps {
     serialNumber?: string;
     description?: string;
     name?: string;
+    quantity?: number;
     unitPrice?: number;
     price?: number;
-    quantity?: number;
   }[];
   currency?: string;
   title?: string;
   description?: string;
 }
 
-const createBlankRow = (sn: number): SheetRow => ({
-  id: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${sn}`,
-  sn: String(sn),
+const createEmptyRow = (snValue: string = ""): SheetRow => ({
+  id: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${Math.random().toString(36).substring(2, 5)}`,
+  sn: snValue,
   description: "",
+  quantity: "",
   unitPrice: "",
 });
 
-export function parsePastedSpreadsheetText(rawText: string, startSn: number = 1): SheetRow[] {
+const createInitialBlankRows = (count: number = 8): SheetRow[] => {
+  return Array.from({ length: count }, () => createEmptyRow(""));
+};
+
+/**
+ * Clean numeric string by removing currency symbols (₦, $, €, £), spaces, and commas
+ */
+function cleanNumeric(val: string): number {
+  if (!val) return 0;
+  const cleaned = val.replace(/[^0-9.-]+/g, "");
+  const num = parseFloat(cleaned);
+  return isNaN(num) ? 0 : num;
+}
+
+/**
+ * Parse text copied from Excel / Google Sheets (Tab-separated or Comma-separated)
+ * Supports 4 columns: SN, Item Description, Quantity, Unit Price
+ * Also intelligently handles 3 columns (Description, Quantity, Unit Price) or other variants.
+ */
+export function parseSpreadsheetData(rawText: string): SheetRow[] {
   if (!rawText || !rawText.trim()) return [];
 
-  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const rows: SheetRow[] = [];
+  const rawLines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const parsedRows: SheetRow[] = [];
 
-  lines.forEach((line, index) => {
-    // Skip header line if user copied Excel table with headers
+  rawLines.forEach((line, lineIdx) => {
+    // Detect and skip header row if user copied headers from Excel
     const lower = line.toLowerCase();
     if (
-      index === 0 &&
+      lineIdx === 0 &&
       (lower.includes("description") ||
         lower.includes("unit price") ||
-        lower.includes("item") ||
+        lower.includes("quantity") ||
+        lower.includes("qty") ||
         lower.includes("s/n") ||
-        lower.includes("serial"))
+        lower.includes("item"))
     ) {
       return;
     }
@@ -101,47 +124,67 @@ export function parsePastedSpreadsheetText(rawText: string, startSn: number = 1)
 
     let sn = "";
     let description = "";
-    let unitPrice = 0;
+    let quantity: number = 1;
+    let unitPrice: number = 0;
 
-    if (parts.length >= 3) {
-      // Column 1: SN, Column 2: Description, Column 3: Unit Price
-      sn = parts[0] || String(startSn + rows.length);
-      description = parts[1] || "";
-      const rawPrice = parts[2].replace(/[^0-9.-]+/g, "");
-      unitPrice = parseFloat(rawPrice) || 0;
-    } else if (parts.length === 2) {
-      // 2 Columns: check if Column 1 is SN or Description
-      const firstIsNumeric = /^\d+$/.test(parts[0]);
-      const secondIsPrice = /^[₦$€£\s]*[0-9,.]+[₦$€£\s]*$/.test(parts[1]);
+    if (parts.length >= 4) {
+      // 4 Columns: [0] SN, [1] Description, [2] Quantity, [3] Unit Price
+      sn = parts[0];
+      description = parts[1];
+      const q = cleanNumeric(parts[2]);
+      quantity = q > 0 ? q : 1;
+      unitPrice = cleanNumeric(parts[3]);
+    } else if (parts.length === 3) {
+      // 3 Columns: Could be [Description, Qty, Price] OR [SN, Description, Price]
+      const col0IsNum = /^\d+$/.test(parts[0]);
+      const col1IsNum = /^\d+$/.test(parts[1]);
 
-      if (firstIsNumeric && !secondIsPrice) {
+      if (!col0IsNum) {
+        // [Description, Quantity, Unit Price]
+        sn = String(parsedRows.length + 1);
+        description = parts[0];
+        const q = cleanNumeric(parts[1]);
+        quantity = q > 0 ? q : 1;
+        unitPrice = cleanNumeric(parts[2]);
+      } else if (col0IsNum && !col1IsNum) {
+        // [SN, Description, Unit Price] -> Quantity defaults to 1
         sn = parts[0];
         description = parts[1];
-        unitPrice = 0;
+        quantity = 1;
+        unitPrice = cleanNumeric(parts[2]);
       } else {
-        sn = String(startSn + rows.length);
-        description = parts[0];
-        const rawPrice = parts[1].replace(/[^0-9.-]+/g, "");
-        unitPrice = parseFloat(rawPrice) || 0;
+        sn = parts[0];
+        description = parts[1];
+        quantity = cleanNumeric(parts[2]) || 1;
+        unitPrice = 0;
       }
-    } else {
-      // 1 Column: Description
-      sn = String(startSn + rows.length);
+    } else if (parts.length === 2) {
+      // 2 Columns: [Description, Unit Price] or [Description, Quantity]
       description = parts[0];
+      const val = cleanNumeric(parts[1]);
+      sn = String(parsedRows.length + 1);
+      quantity = 1;
+      unitPrice = val;
+    } else {
+      // 1 Column: [Description]
+      description = parts[0];
+      sn = String(parsedRows.length + 1);
+      quantity = 1;
       unitPrice = 0;
     }
 
-    if (description || unitPrice > 0) {
-      rows.push({
-        id: `pasted_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${rows.length}`,
-        sn: sn || String(startSn + rows.length),
-        description,
-        unitPrice: isNaN(unitPrice) ? 0 : unitPrice,
+    if (description || unitPrice > 0 || quantity > 0) {
+      parsedRows.push({
+        id: `pasted_${Date.now()}_${lineIdx}_${Math.random().toString(36).substring(2, 6)}`,
+        sn: sn || String(parsedRows.length + 1),
+        description: description || "",
+        quantity: quantity > 0 ? quantity : 1,
+        unitPrice: unitPrice > 0 ? unitPrice : 0,
       });
     }
   });
 
-  return rows;
+  return parsedRows;
 }
 
 export function SheetPasteModal({
@@ -150,164 +193,235 @@ export function SheetPasteModal({
   onSave,
   existingItems = [],
   currency = "NGN",
-  title = "Sheet Items Editor (Spreadsheet Option)",
-  description = "Paste multiple line items directly from Excel or Google Sheets (SN, Description, Unit Price), or enter them row by row.",
+  title = "Spreadsheet Line Items (Sheet Option)",
+  description = "Paste multiple line items directly from Excel or Google Sheets (SN, Item Description, Quantity, Unit Price), or enter them row by row.",
 }: SheetPasteModalProps) {
   const { toast } = useToast();
-  const [rows, setRows] = useState<SheetRow[]>([]);
-  const [showRawPasteBox, setShowRawPasteBox] = useState(false);
-  const [rawText, setRawText] = useState("");
-  const tableRef = useRef<HTMLDivElement>(null);
+  // All columns and rows start completely empty as requested
+  const [rows, setRows] = useState<SheetRow[]>(() => createInitialBlankRows(8));
+  const [pasteBoxText, setPasteBoxText] = useState("");
+  const [showDirectPasteBox, setShowDirectPasteBox] = useState(false);
+  const pasteBoxRef = useRef<HTMLTextAreaElement>(null);
 
-  // Sync existing items when modal opens
+  // Reset to empty blank rows whenever modal is opened
   useEffect(() => {
     if (isOpen) {
-      if (existingItems && existingItems.length > 0) {
-        const initialRows: SheetRow[] = existingItems.map((item, idx) => ({
-          id: `existing_${idx}_${Date.now()}`,
-          sn: item.sn || item.serialNumber || String(idx + 1),
-          description: item.description || item.name || "",
-          unitPrice: typeof item.unitPrice === "number" ? item.unitPrice : typeof item.price === "number" ? item.price : "",
-        }));
-        setRows(initialRows);
-      } else {
-        // Start with 5 clean rows
-        setRows([
-          createBlankRow(1),
-          createBlankRow(2),
-          createBlankRow(3),
-          createBlankRow(4),
-          createBlankRow(5),
-        ]);
-      }
-      setShowRawPasteBox(false);
-      setRawText("");
+      setRows(createInitialBlankRows(8));
+      setPasteBoxText("");
+      setShowDirectPasteBox(false);
     }
-  }, [isOpen, existingItems]);
+  }, [isOpen]);
 
-  const handleRowChange = (id: string, field: keyof SheetRow, value: string) => {
+  // Core handler to inject parsed rows into the sheet
+  const applyParsedRows = useCallback(
+    (newParsedRows: SheetRow[], mode: "replace" | "append" = "replace") => {
+      if (newParsedRows.length === 0) {
+        toast({
+          title: "No Items Found",
+          description: "Could not parse any items from the pasted text.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      setRows((prev) => {
+        // If mode is replace or if previous rows are all empty:
+        const prevHasContent = prev.some((r) => r.description.trim() || r.unitPrice !== "" || r.quantity !== "");
+        let combined: SheetRow[];
+
+        if (mode === "append" && prevHasContent) {
+          const filledPrev = prev.filter((r) => r.description.trim() || r.unitPrice !== "" || r.quantity !== "");
+          combined = [...filledPrev, ...newParsedRows];
+        } else {
+          combined = [...newParsedRows];
+        }
+
+        // Add 2 blank rows at the end for easy continuation
+        combined.push(createEmptyRow(""));
+        combined.push(createEmptyRow(""));
+
+        return combined;
+      });
+
+      toast({
+        title: "Pasted Successfully!",
+        description: `Loaded ${newParsedRows.length} item(s) from spreadsheet.`,
+      });
+    },
+    [toast]
+  );
+
+  // Global window paste event listener during modal open
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      // If user is pasting into the dedicated textarea, let textarea handle it
+      const target = e.target as HTMLElement;
+      if (target && target.id === "sheet-direct-paste-textarea") {
+        return;
+      }
+
+      const clipboardData = e.clipboardData;
+      if (!clipboardData) return;
+
+      const pastedText = clipboardData.getData("text/plain");
+      if (!pastedText || !pastedText.trim()) return;
+
+      // If it contains tabs, newlines, or multiple columns/lines, intercept and parse as spreadsheet
+      const isMultiCell = pastedText.includes("\t") || pastedText.includes("\n") || pastedText.includes("\r");
+
+      if (isMultiCell) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const parsed = parseSpreadsheetData(pastedText);
+        applyParsedRows(parsed, "replace");
+      }
+    };
+
+    window.addEventListener("paste", handleWindowPaste, true);
+    return () => {
+      window.removeEventListener("paste", handleWindowPaste, true);
+    };
+  }, [isOpen, applyParsedRows]);
+
+  // Button handler for "Paste from Clipboard"
+  const handlePasteFromClipboardBtn = async () => {
+    try {
+      if (navigator?.clipboard?.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          const parsed = parseSpreadsheetData(text);
+          if (parsed.length > 0) {
+            applyParsedRows(parsed, "replace");
+            return;
+          }
+        }
+      }
+      // If clipboard API is blocked or returned empty, open direct paste box
+      setShowDirectPasteBox(true);
+      setTimeout(() => pasteBoxRef.current?.focus(), 100);
+      toast({
+        title: "Paste Box Opened",
+        description: "Please press Ctrl+V inside the paste box below to paste your spreadsheet data.",
+      });
+    } catch {
+      setShowDirectPasteBox(true);
+      setTimeout(() => pasteBoxRef.current?.focus(), 100);
+      toast({
+        title: "Clipboard Access Restricted",
+        description: "Please press Ctrl+V inside the paste box below to paste your data.",
+      });
+    }
+  };
+
+  // Handler for direct textarea paste
+  const handleDirectPasteBoxChange = (text: string) => {
+    setPasteBoxText(text);
+    if (text && text.trim()) {
+      const parsed = parseSpreadsheetData(text);
+      if (parsed.length > 0) {
+        applyParsedRows(parsed, "replace");
+        setPasteBoxText("");
+        setShowDirectPasteBox(false);
+      }
+    }
+  };
+
+  // Row field change
+  const handleRowChange = (id: string, field: keyof SheetRow, value: any) => {
     setRows((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, [field]: value } : r))
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
     );
   };
 
+  // Add blank row
   const handleAddRow = () => {
-    const nextSn = rows.length + 1;
-    setRows((prev) => [...prev, createBlankRow(nextSn)]);
+    setRows((prev) => [...prev, createEmptyRow("")]);
   };
 
+  // Delete row
   const handleDeleteRow = (id: string) => {
     setRows((prev) => {
-      const filtered = prev.filter((r) => r.id !== id);
-      // Re-number empty or auto SNs if desirable, or preserve
-      return filtered.length > 0 ? filtered : [createBlankRow(1)];
+      const remaining = prev.filter((r) => r.id !== id);
+      return remaining.length > 0 ? remaining : createInitialBlankRows(4);
     });
   };
 
+  // Clear all rows back to empty
   const handleClearAll = () => {
-    setRows([
-      createBlankRow(1),
-      createBlankRow(2),
-      createBlankRow(3),
-      createBlankRow(4),
-      createBlankRow(5),
-    ]);
-    toast({ title: "Sheet Cleared", description: "All rows have been reset." });
+    setRows(createInitialBlankRows(8));
+    setPasteBoxText("");
+    toast({ title: "Sheet Cleared", description: "All rows are now empty." });
   };
 
-  // Append new parsed rows below the existing populated rows
-  const appendRows = (newRows: SheetRow[]) => {
-    if (newRows.length === 0) {
-      toast({
-        title: "No Items Found",
-        description: "Clipboard does not contain recognizable line item rows.",
-        variant: "destructive",
+  // Auto-number S/N sequentially
+  const handleAutoNumberSn = () => {
+    setRows((prev) => {
+      let counter = 1;
+      return prev.map((r) => {
+        if (r.description.trim() || r.unitPrice !== "" || r.quantity !== "") {
+          const updated = { ...r, sn: String(counter) };
+          counter++;
+          return updated;
+        }
+        return r;
       });
+    });
+    toast({ title: "S/N Numbered", description: "Serial numbers auto-assigned." });
+  };
+
+  // Optional: load existing items from parent form if user explicitly requests it
+  const handleLoadExisting = () => {
+    if (!existingItems || existingItems.length === 0) {
+      toast({ title: "No Existing Items", description: "There are no existing items in the form." });
       return;
     }
-
-    setRows((prev) => {
-      // Remove trailing completely blank rows
-      const nonEmpty = prev.filter((r) => r.description.trim() || Number(r.unitPrice) > 0);
-      return [...nonEmpty, ...newRows];
-    });
-
-    toast({
-      title: "Rows Pasted Successfully!",
-      description: `Added ${newRows.length} item(s) to the sheet below existing rows.`,
-    });
+    const mapped: SheetRow[] = existingItems.map((item, idx) => ({
+      id: `existing_${idx}_${Date.now()}`,
+      sn: item.sn || item.serialNumber || String(idx + 1),
+      description: item.description || item.name || "",
+      quantity: typeof item.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
+      unitPrice: typeof item.unitPrice === "number" ? item.unitPrice : typeof item.price === "number" ? item.price : 0,
+    }));
+    mapped.push(createEmptyRow(""));
+    setRows(mapped);
+    toast({ title: "Loaded Existing Items", description: `Loaded ${existingItems.length} items from form.` });
   };
 
-  // Global paste handler when modal is open
-  const handleContainerPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    // If the user is typing in the raw textarea or an input cell, standard behavior applies
-    const target = e.target as HTMLElement;
-    if (target.tagName === "TEXTAREA") return;
+  // Count populated rows
+  const populatedRows = rows.filter(
+    (r) => r.description.trim() !== "" || Number(r.unitPrice) > 0 || Number(r.quantity) > 0
+  );
+  const populatedCount = populatedRows.length;
 
-    const pasted = e.clipboardData.getData("text");
-    if (pasted && (pasted.includes("\n") || pasted.includes("\t"))) {
-      e.preventDefault();
-      const nextSn = rows.filter((r) => r.description.trim() || Number(r.unitPrice) > 0).length + 1;
-      const parsed = parsePastedSpreadsheetText(pasted, nextSn);
-      appendRows(parsed);
-    }
-  };
+  const totalCalculated = populatedRows.reduce((sum, r) => {
+    const q = Number(r.quantity) > 0 ? Number(r.quantity) : 1;
+    const p = Number(r.unitPrice) || 0;
+    return sum + q * p;
+  }, 0);
 
-  // "Paste from Clipboard" button handler
-  const handleReadClipboard = async () => {
-    try {
-      if (!navigator.clipboard?.readText) {
-        setShowRawPasteBox(true);
-        toast({
-          title: "Clipboard Access Required",
-          description: "Paste your spreadsheet rows into the text area below.",
-        });
-        return;
-      }
-      const text = await navigator.clipboard.readText();
-      if (!text || !text.trim()) {
-        setShowRawPasteBox(true);
-        toast({
-          title: "Clipboard is Empty",
-          description: "Copy cells from Excel or Google Sheets first, then click paste.",
-        });
-        return;
-      }
-      const nextSn = rows.filter((r) => r.description.trim() || Number(r.unitPrice) > 0).length + 1;
-      const parsed = parsePastedSpreadsheetText(text, nextSn);
-      appendRows(parsed);
-    } catch {
-      // If permission is denied by browser, open the raw paste box fallback
-      setShowRawPasteBox(true);
-      toast({
-        title: "Direct Paste Box Opened",
-        description: "Press Ctrl+V to paste your spreadsheet cells into the box below.",
-      });
-    }
-  };
+  const totalQuantity = populatedRows.reduce((sum, r) => {
+    const q = Number(r.quantity) > 0 ? Number(r.quantity) : 1;
+    return sum + q;
+  }, 0);
 
-  const handleApplyRawText = () => {
-    if (!rawText.trim()) return;
-    const nextSn = rows.filter((r) => r.description.trim() || Number(r.unitPrice) > 0).length + 1;
-    const parsed = parsePastedSpreadsheetText(rawText, nextSn);
-    appendRows(parsed);
-    setRawText("");
-    setShowRawPasteBox(false);
-  };
-
-  // Save items and close
+  // Save & Apply
   const handleSave = () => {
-    const validItems: SheetItemResult[] = rows
-      .filter((r) => r.description.trim() || Number(r.unitPrice) > 0)
-      .map((r, idx) => ({
+    const validItems: SheetItemResult[] = populatedRows.map((r, idx) => {
+      const q = Number(r.quantity);
+      return {
         sn: r.sn.trim() || String(idx + 1),
-        description: r.description.trim() || `Item ${idx + 1}`,
-        unitPrice: typeof r.unitPrice === "number" ? r.unitPrice : parseFloat(String(r.unitPrice).replace(/[^0-9.-]+/g, "")) || 0,
-      }));
+        description: r.description.trim(),
+        quantity: q > 0 ? q : 1,
+        unitPrice: Number(r.unitPrice) || 0,
+      };
+    });
 
     if (validItems.length === 0) {
       toast({
-        title: "Empty Sheet",
+        title: "No Line Items",
         description: "Please enter or paste at least one item description.",
         variant: "destructive",
       });
@@ -315,179 +429,177 @@ export function SheetPasteModal({
     }
 
     onSave(validItems);
-    onClose();
   };
-
-  const totalCalculated = rows.reduce((acc, r) => {
-    const p = typeof r.unitPrice === "number" ? r.unitPrice : parseFloat(String(r.unitPrice).replace(/[^0-9.-]+/g, "")) || 0;
-    return acc + (p > 0 ? p : 0);
-  }, 0);
-
-  const populatedCount = rows.filter((r) => r.description.trim() || Number(r.unitPrice) > 0).length;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-w-4xl max-h-[92vh] flex flex-col p-4 sm:p-6"
-        onPaste={handleContainerPaste}
+        className="max-w-5xl w-[96vw] max-h-[92vh] flex flex-col p-4 sm:p-6"
+        data-sheet-container="true"
       >
         <DialogHeader className="pb-2 border-b">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                <FileSpreadsheet className="h-5 w-5" />
-              </div>
-              <div>
-                <DialogTitle className="text-base sm:text-lg flex items-center gap-2">
-                  <span>{title}</span>
-                  <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300">
-                    Excel Paste
-                  </Badge>
-                </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                  {description}
-                </DialogDescription>
-              </div>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <DialogTitle className="flex items-center gap-2 text-lg sm:text-xl font-bold text-emerald-800 dark:text-emerald-400">
+                <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
+                <span>{title}</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                {description}
+              </DialogDescription>
             </div>
-            <div className="flex items-center gap-1.5 self-end sm:self-auto">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleReadClipboard}
-                className="h-8 text-xs font-semibold bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 gap-1.5"
-                title="Paste cells copied from Excel, Google Sheets, or CSV"
-              >
-                <ClipboardPaste className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Paste from Clipboard</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setShowRawPasteBox((prev) => !prev)}
-                className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1 px-2"
-                title="Open raw text paste box"
-              >
-                <span>Raw Text</span>
-                {showRawPasteBox ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-mono text-xs">
+                4 Columns: SN | Item Description | Quantity | Unit Price
+              </Badge>
             </div>
           </div>
         </DialogHeader>
 
-        {/* Collapsible Direct Paste Textarea */}
-        {showRawPasteBox && (
-          <div className="p-3 bg-muted/40 rounded-lg border border-dashed border-emerald-300 dark:border-emerald-800 space-y-2 mt-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-foreground flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-                Direct Clipboard Paste Box:
-              </span>
-              <span className="text-muted-foreground text-[11px]">
-                Copy columns from Excel (SN, Description, Unit Price) and press Ctrl+V here
-              </span>
-            </div>
-            <Textarea
-              rows={3}
-              placeholder="Paste Excel or Google Sheet rows here (Tab or Comma separated)..."
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              className="text-xs font-mono bg-background"
-            />
-            <div className="flex justify-end gap-2">
+        {/* Toolbar & Quick Paste Area */}
+        <div className="space-y-3 pt-2">
+          {/* Main Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60 dark:bg-emerald-950/20 p-2.5 rounded-lg border border-emerald-200/80 dark:border-emerald-800/50">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handlePasteFromClipboardBtn}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs gap-1.5 h-8 text-xs"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                <span>Paste from Clipboard (Ctrl+V)</span>
+              </Button>
+
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
-                onClick={() => {
-                  setRawText("");
-                  setShowRawPasteBox(false);
-                }}
+                onClick={() => setShowDirectPasteBox(!showDirectPasteBox)}
+                className="h-8 text-xs gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:text-emerald-300"
               >
-                Cancel
+                <Copy className="h-3.5 w-3.5" />
+                <span>{showDirectPasteBox ? "Hide Paste Box" : "Direct Paste Box"}</span>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1"
-                onClick={handleApplyRawText}
-                disabled={!rawText.trim()}
-              >
-                <Check className="h-3.5 w-3.5" />
-                <span>Parse & Append Rows</span>
-              </Button>
-            </div>
-          </div>
-        )}
 
-        {/* Spreadsheet Sheet Grid */}
-        <div className="flex-1 overflow-hidden flex flex-col mt-2 border rounded-lg bg-card">
-          <div className="p-2.5 bg-muted/50 border-b flex flex-wrap justify-between items-center text-xs gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-foreground">Sheet Grid (3 Columns)</span>
-              <Badge variant="secondary" className="text-[10px] font-mono">
-                {populatedCount} Populated / {rows.length} Rows
-              </Badge>
-              <span className="hidden md:inline text-[11px] text-muted-foreground italic">
-                (Click any cell to edit or press Ctrl+V to paste)
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={handleAddRow}
-                className="h-7 text-xs gap-1"
+                className="h-8 text-xs gap-1"
               >
-                <Plus className="h-3 w-3" />
+                <Plus className="h-3.5 w-3.5" />
                 <span>Add Row</span>
               </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleAutoNumberSn}
+                className="h-8 text-xs gap-1 text-muted-foreground"
+                title="Auto-number S/N column 1, 2, 3..."
+              >
+                <Hash className="h-3.5 w-3.5" />
+                <span>Number S/N</span>
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {existingItems && existingItems.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleLoadExisting}
+                  className="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                  title="Load items that were already in the form"
+                >
+                  <Sparkles className="h-3.5 w-3.5 mr-1" />
+                  <span>Load Form Items ({existingItems.length})</span>
+                </Button>
+              )}
+
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 onClick={handleClearAll}
-                className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1 px-2"
+                className="h-8 text-xs text-destructive hover:bg-destructive/10"
                 title="Clear all rows"
               >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
+                <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                <span>Clear All</span>
               </Button>
             </div>
           </div>
 
-          <ScrollArea className="flex-1 max-h-[50vh] overflow-y-auto" ref={tableRef}>
-            <Table className="w-full text-xs">
-              <TableHeader className="bg-muted/30 sticky top-0 z-10">
-                <TableRow>
-                  <TableHead className="w-16 text-center font-bold">1. SN</TableHead>
-                  <TableHead className="min-w-[280px] font-bold">2. Item Description</TableHead>
-                  <TableHead className="w-40 text-right font-bold">3. Unit Price ({currency})</TableHead>
-                  <TableHead className="w-12 text-center"></TableHead>
+          {/* Collapsible / Direct Paste Box */}
+          {showDirectPasteBox && (
+            <div className="p-3 bg-muted/30 border-2 border-dashed border-emerald-400 rounded-lg space-y-2 animate-in fade-in">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <ClipboardPaste className="h-4 w-4" />
+                  Excel / Google Sheets Direct Paste Box:
+                </span>
+                <span className="text-muted-foreground">Click below and press Ctrl+V</span>
+              </div>
+              <Textarea
+                id="sheet-direct-paste-textarea"
+                ref={pasteBoxRef}
+                value={pasteBoxText}
+                onChange={(e) => handleDirectPasteBoxChange(e.target.value)}
+                placeholder="Click here and press Ctrl+V to paste your Excel rows directly. It will automatically populate the table below..."
+                className="text-xs font-mono h-20 bg-background resize-none border-emerald-200"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Spreadsheet Table Grid */}
+        <div className="flex-1 min-h-[300px] border rounded-lg mt-3 overflow-hidden flex flex-col bg-background shadow-inner">
+          <ScrollArea className="flex-1 h-[340px] max-h-[46vh]">
+            <Table className="w-full border-collapse">
+              <TableHeader className="bg-muted/50 sticky top-0 z-10 select-none">
+                <TableRow className="border-b">
+                  <TableHead className="w-16 text-center font-bold text-xs uppercase tracking-wider border-r">
+                    1. SN
+                  </TableHead>
+                  <TableHead className="min-w-[280px] font-bold text-xs uppercase tracking-wider border-r">
+                    2. Item Description
+                  </TableHead>
+                  <TableHead className="w-28 text-center font-bold text-xs uppercase tracking-wider border-r">
+                    3. Quantity
+                  </TableHead>
+                  <TableHead className="w-36 text-right font-bold text-xs uppercase tracking-wider border-r">
+                    4. Unit Price ({currency})
+                  </TableHead>
+                  <TableHead className="w-12 text-center font-bold text-xs"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row, index) => (
-                  <TableRow key={row.id} className="hover:bg-muted/20">
-                    <TableCell className="p-1.5 text-center">
+                  <TableRow key={row.id} className="hover:bg-muted/30 border-b transition-colors">
+                    {/* Column 1: SN */}
+                    <TableCell className="p-1 text-center border-r">
                       <Input
                         type="text"
                         value={row.sn}
                         onChange={(e) => handleRowChange(row.id, "sn", e.target.value)}
-                        className="h-8 text-xs text-center font-mono font-medium p-1 bg-background"
+                        className="h-8 text-xs text-center font-mono font-medium p-1 bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
                         placeholder={String(index + 1)}
                       />
                     </TableCell>
-                    <TableCell className="p-1.5">
+
+                    {/* Column 2: Item Description */}
+                    <TableCell className="p-1 border-r">
                       <Input
                         type="text"
                         value={row.description}
                         onChange={(e) => handleRowChange(row.id, "description", e.target.value)}
-                        className="h-8 text-xs p-2 bg-background"
-                        placeholder="Enter equipment or item description..."
+                        className="h-8 text-xs p-2 bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
+                        placeholder="Type or paste item description..."
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && index === rows.length - 1) {
                             e.preventDefault();
@@ -496,13 +608,34 @@ export function SheetPasteModal({
                         }}
                       />
                     </TableCell>
-                    <TableCell className="p-1.5 text-right">
+
+                    {/* Column 3: Quantity */}
+                    <TableCell className="p-1 text-center border-r">
+                      <Input
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={row.quantity}
+                        onChange={(e) => handleRowChange(row.id, "quantity", e.target.value)}
+                        className="h-8 text-xs text-center font-mono font-medium p-1 bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
+                        placeholder="1"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && index === rows.length - 1) {
+                            e.preventDefault();
+                            handleAddRow();
+                          }
+                        }}
+                      />
+                    </TableCell>
+
+                    {/* Column 4: Unit Price */}
+                    <TableCell className="p-1 text-right border-r">
                       <Input
                         type="number"
                         step="any"
                         value={row.unitPrice}
                         onChange={(e) => handleRowChange(row.id, "unitPrice", e.target.value)}
-                        className="h-8 text-xs text-right font-mono font-semibold p-2 bg-background"
+                        className="h-8 text-xs text-right font-mono font-semibold p-2 bg-transparent border-0 focus-visible:ring-1 focus-visible:ring-emerald-500 rounded-none shadow-none"
                         placeholder="0.00"
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && index === rows.length - 1) {
@@ -512,12 +645,14 @@ export function SheetPasteModal({
                         }}
                       />
                     </TableCell>
-                    <TableCell className="p-1.5 text-center">
+
+                    {/* Actions */}
+                    <TableCell className="p-1 text-center">
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-full"
                         onClick={() => handleDeleteRow(row.id)}
                         title="Delete this row"
                       >
@@ -530,22 +665,32 @@ export function SheetPasteModal({
             </Table>
           </ScrollArea>
 
-          {/* Quick Tip Bar */}
-          <div className="p-2 border-t bg-muted/20 flex flex-wrap items-center justify-between text-[11px] text-muted-foreground gap-2">
-            <span className="flex items-center gap-1.5">
-              <Info className="h-3.5 w-3.5 text-blue-500" />
-              Tip: You can highlight 3 columns in Excel (SN, Description, Unit Price), copy them, and press Ctrl+V anywhere in this modal.
-            </span>
-            <div className="flex items-center gap-3 font-medium">
-              <span>Items: <strong className="text-foreground">{populatedCount}</strong></span>
+          {/* Quick Metrics & Tips Footer */}
+          <div className="p-2.5 border-t bg-muted/20 flex flex-wrap items-center justify-between text-xs text-muted-foreground gap-2">
+            <span className="flex items-center gap-1.5 text-[11px]">
+              <Info className="h-3.5 w-3.5 text-emerald-600 flex-shrink-0" />
               <span>
-                Total: <strong className="text-foreground font-mono">{currency} {totalCalculated.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                Copy from Excel / Google Sheets and press <strong>Ctrl+V</strong> anywhere to populate rows automatically.
+              </span>
+            </span>
+            <div className="flex items-center gap-4 font-medium text-xs">
+              <span>
+                Rows: <strong className="text-foreground">{populatedCount}</strong>
+              </span>
+              <span>
+                Total Units: <strong className="text-foreground font-mono">{totalQuantity}</strong>
+              </span>
+              <span>
+                Subtotal:{" "}
+                <strong className="text-emerald-700 dark:text-emerald-400 font-mono text-sm">
+                  {currency} {totalCalculated.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
               </span>
             </div>
           </div>
         </div>
 
-        <DialogFooter className="mt-4 pt-3 border-t flex flex-row items-center justify-between sm:justify-between w-full">
+        <DialogFooter className="mt-3 pt-3 border-t flex flex-row items-center justify-between sm:justify-between w-full">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
