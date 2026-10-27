@@ -365,8 +365,11 @@ export function AccountantWorkflowDesk() {
   // Customer Quick Creation
   const [isNewCustomerDialogOpen, setIsNewCustomerDialogOpen] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerCompanyCode, setNewCustomerCompanyCode] = useState("");
+  const [newCustomerContactPerson, setNewCustomerContactPerson] = useState("");
   const [newCustomerEmail, setNewCustomerEmail] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerDefaultBankAccountId, setNewCustomerDefaultBankAccountId] = useState("none");
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
   const [invoiceCustomerSearch, setInvoiceCustomerSearch] = useState("");
 
@@ -487,15 +490,23 @@ export function AccountantWorkflowDesk() {
 
   // 1. Job Order & Invoice Number Pattern: ${ourInitials}-${custInitials}-${MM}-${YY}-${SN}
   const generateNewJobNumber = useCallback(
-    (targetCustomerName?: string, targetDate?: string) => {
+    (targetCustomerName?: string, targetDate?: string, targetCustomerCode?: string) => {
+      let resolvedCode = targetCustomerCode;
+      if (!resolvedCode && targetCustomerName) {
+        const matched = (customers || []).find(
+          (c) => c.name?.trim().toLowerCase() === targetCustomerName.trim().toLowerCase()
+        );
+        resolvedCode = matched?.companyCode || undefined;
+      }
       return generateJobOrderNumber({
         businessName: businessProfile?.name || (loggedInUser as any)?.businessName,
         customerName: targetCustomerName,
+        customerCode: resolvedCode,
         date: targetDate,
         existingJobOrders: jobOrders,
       });
     },
-    [businessProfile?.name, loggedInUser, jobOrders]
+    [businessProfile?.name, loggedInUser, jobOrders, customers]
   );
 
   // 2. Requisition / Purchase Number Pattern: PO-${currentYear}-${SN}
@@ -945,14 +956,17 @@ export function AccountantWorkflowDesk() {
         setInvoiceCustomerAddress(customer.address);
       }
       if (!editingInvoiceId && updatedCustomerName) {
-        setInvoiceNumber(generateNewJobNumber(updatedCustomerName, invoiceDate));
+        setInvoiceNumber(generateNewJobNumber(updatedCustomerName, invoiceDate, customer.companyCode || undefined));
       }
     } else {
       setInvoiceCustomerId(customer.id);
       setInvoiceCustomerName(customer.name);
       setInvoiceCustomerAddress(customer.address || "");
+      if (customer.contactPerson && !invoiceContactPerson) {
+        setInvoiceContactPerson(customer.contactPerson);
+      }
       if (!editingInvoiceId) {
-        setInvoiceNumber(generateNewJobNumber(customer.name, invoiceDate));
+        setInvoiceNumber(generateNewJobNumber(customer.name, invoiceDate, customer.companyCode || undefined));
       }
       setCustomerPopoverOpen(false);
     }
@@ -1450,22 +1464,32 @@ export function AccountantWorkflowDesk() {
     }
     try {
       const custId = `cust_${Date.now()}`;
+      const cleanedCode = newCustomerCompanyCode.trim().toUpperCase() || null;
       await addCustomer({
         name: newCustomerName.trim(),
         email: newCustomerEmail.trim() || null,
         phone: newCustomerPhone.trim() || null,
         address: newCustomerAddress.trim() || null,
+        contactPerson: newCustomerContactPerson.trim() || null,
+        companyCode: cleanedCode,
+        defaultBankAccountId: newCustomerDefaultBankAccountId === "none" ? null : newCustomerDefaultBankAccountId || null,
       });
       setInvoiceCustomerId(custId);
       setInvoiceCustomerName(newCustomerName.trim());
       setInvoiceCustomerAddress(newCustomerAddress.trim());
-      const updatedJobNum = generateNewJobNumber(newCustomerName.trim(), invoiceDate);
+      if (newCustomerContactPerson.trim()) {
+        setInvoiceContactPerson(newCustomerContactPerson.trim());
+      }
+      const updatedJobNum = generateNewJobNumber(newCustomerName.trim(), invoiceDate, cleanedCode || undefined);
       setInvoiceNumber(updatedJobNum);
       setIsNewCustomerDialogOpen(false);
       setCustomerPopoverOpen(false);
       setNewCustomerName("");
+      setNewCustomerCompanyCode("");
+      setNewCustomerContactPerson("");
       setNewCustomerEmail("");
       setNewCustomerPhone("");
+      setNewCustomerDefaultBankAccountId("none");
       setNewCustomerAddress("");
       toast({ title: "Customer Created", description: `"${newCustomerName}" was added and selected.` });
     } catch (err: any) {
@@ -2649,7 +2673,15 @@ export function AccountantWorkflowDesk() {
       setInvoiceCustomerSignatory('');
     }
 
-    if (businessProfile?.bankAccounts) {
+    // Auto-select client default bank account if configured, or select all by default
+    const matchedCust = (customers || []).find((c) =>
+      (job.customerId && (c.id === job.customerId || job.customerId.split(',').map((s) => s.trim()).includes(c.id))) ||
+      (job.customerName && c.name?.trim().toLowerCase() === job.customerName?.trim().toLowerCase())
+    );
+
+    if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some((b) => b.id === matchedCust.defaultBankAccountId)) {
+      setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+    } else if (businessProfile?.bankAccounts) {
       setSelectedBankIds(new Set(businessProfile.bankAccounts.map((b) => b.id)));
     }
     if (job.items) {
@@ -9464,7 +9496,7 @@ export function AccountantWorkflowDesk() {
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="desk-customer-name">Name *</Label>
+                <Label htmlFor="desk-customer-name">Company / Client Name *</Label>
                 <Input
                   id="desk-customer-name"
                   value={newCustomerName}
@@ -9473,24 +9505,70 @@ export function AccountantWorkflowDesk() {
                   required
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="desk-customer-email">Email</Label>
-                <Input
-                  id="desk-customer-email"
-                  type="email"
-                  value={newCustomerEmail}
-                  onChange={(e) => setNewCustomerEmail(e.target.value)}
-                  placeholder="contact@customer.com"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="desk-customer-code" className="text-xs">Company Code (Short Name)</Label>
+                  <Input
+                    id="desk-customer-code"
+                    value={newCustomerCompanyCode}
+                    onChange={(e) => setNewCustomerCompanyCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. MEL, MIL"
+                    className="font-mono uppercase text-xs"
+                  />
+                  <p className="text-[10px] text-muted-foreground">Used in Quote & Invoice numbers (replaces -CUST-)</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="desk-customer-contact" className="text-xs">Contact Person</Label>
+                  <Input
+                    id="desk-customer-contact"
+                    value={newCustomerContactPerson}
+                    onChange={(e) => setNewCustomerContactPerson(e.target.value)}
+                    placeholder="e.g. Engr. David"
+                    className="text-xs"
+                  />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="desk-customer-phone">Phone</Label>
-                <Input
-                  id="desk-customer-phone"
-                  value={newCustomerPhone}
-                  onChange={(e) => setNewCustomerPhone(e.target.value)}
-                  placeholder="080 1234 5678"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="desk-customer-email" className="text-xs">Email</Label>
+                  <Input
+                    id="desk-customer-email"
+                    type="email"
+                    value={newCustomerEmail}
+                    onChange={(e) => setNewCustomerEmail(e.target.value)}
+                    placeholder="contact@customer.com"
+                    className="text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="desk-customer-phone" className="text-xs">Phone</Label>
+                  <Input
+                    id="desk-customer-phone"
+                    value={newCustomerPhone}
+                    onChange={(e) => setNewCustomerPhone(e.target.value)}
+                    placeholder="080 1234 5678"
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="desk-customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
+                <select
+                  id="desk-customer-bank"
+                  value={newCustomerDefaultBankAccountId}
+                  onChange={(e) => setNewCustomerDefaultBankAccountId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="none">None (Use default)</option>
+                  {(businessProfile?.bankAccounts || []).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.bankName} - {b.accountNumber} ({b.accountName})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted-foreground">
+                  Pre-selected by default on invoice print previews for this client.
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="desk-customer-address">Address</Label>
@@ -9499,6 +9577,7 @@ export function AccountantWorkflowDesk() {
                   value={newCustomerAddress}
                   onChange={(e) => setNewCustomerAddress(e.target.value)}
                   placeholder="Customer physical address..."
+                  className="text-xs min-h-[60px]"
                 />
               </div>
             </div>

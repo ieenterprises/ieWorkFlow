@@ -265,6 +265,7 @@ export default function WorkFlowPage() {
                 const nextNum = generateJobOrderNumber({
                     businessName: businessProfile?.name,
                     customerName: updatedCustomerName,
+                    customerCode: customer.companyCode || null,
                     date: workshopDate,
                     existingJobOrders: jobOrders,
                 });
@@ -277,6 +278,7 @@ export default function WorkFlowPage() {
             const nextNum = generateJobOrderNumber({
                 businessName: businessProfile?.name,
                 customerName: customer.name,
+                customerCode: customer.companyCode || null,
                 date: workshopDate,
                 existingJobOrders: jobOrders,
             });

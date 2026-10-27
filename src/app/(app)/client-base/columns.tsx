@@ -1,22 +1,24 @@
 "use client"
 
 import { ColumnDef } from "@tanstack/react-table"
-import { MoreHorizontal, Edit, Trash2 } from "lucide-react"
+import { MoreHorizontal, Edit, Trash2, Building2, Landmark } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Customer, Supplier } from "@/lib/types"
+import { Customer, Supplier, BankAccount } from "@/lib/types"
 
 export const getCustomerColumns = (
     handleOpenDialog: (customer: Customer) => void,
-    handleDelete: (id: string) => void
+    handleDelete: (id: string) => void,
+    bankAccounts: BankAccount[] = []
 ): ColumnDef<Customer>[] => [
-    {
+  {
     id: "select",
     header: ({ table }) => (
       <Checkbox
@@ -41,20 +43,71 @@ export const getCustomerColumns = (
   {
     accessorKey: "name",
     header: "Name",
+    cell: ({ row }) => (
+      <div className="font-medium text-xs sm:text-sm">
+        {row.original.name}
+      </div>
+    ),
+  },
+  {
+    accessorKey: "companyCode",
+    header: "Company Code",
+    cell: ({ row }) => {
+      const code = row.original.companyCode;
+      if (!code) return <span className="text-muted-foreground text-xs">—</span>;
+      return (
+        <Badge variant="outline" className="font-mono text-xs uppercase bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {code}
+        </Badge>
+      );
+    },
+  },
+  {
+    accessorKey: "contactPerson",
+    header: "Contact Person",
+    cell: ({ row }) => {
+      const contact = row.original.contactPerson;
+      if (!contact) return <span className="text-muted-foreground text-xs">—</span>;
+      return <span className="text-xs font-medium">{contact}</span>;
+    },
+  },
+  {
+    accessorKey: "defaultBankAccountId",
+    header: "Default Bank Account",
+    cell: ({ row }) => {
+      const bankId = row.original.defaultBankAccountId;
+      if (!bankId || !bankAccounts || bankAccounts.length === 0) {
+        return <span className="text-muted-foreground text-xs">—</span>;
+      }
+      const bank = bankAccounts.find(b => b.id === bankId);
+      if (!bank) return <span className="text-muted-foreground text-xs">—</span>;
+      return (
+        <div className="text-xs flex items-center gap-1.5">
+          <Landmark className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+          <div className="leading-tight">
+            <span className="font-medium block">{bank.bankName}</span>
+            <span className="text-muted-foreground font-mono text-[11px]">{bank.accountNumber}</span>
+          </div>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "email",
     header: "Email",
     meta: { className: "hidden md:table-cell" },
+    cell: ({ row }) => row.original.email || <span className="text-muted-foreground text-xs">—</span>,
   },
   {
     accessorKey: "phone",
     header: "Phone",
+    cell: ({ row }) => row.original.phone || <span className="text-muted-foreground text-xs">—</span>,
   },
   {
     accessorKey: "address",
     header: "Address",
     meta: { className: "hidden lg:table-cell" },
+    cell: ({ row }) => row.original.address || <span className="text-muted-foreground text-xs">—</span>,
   },
   {
     id: "actions",

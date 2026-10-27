@@ -3,10 +3,11 @@
 import { useState, useMemo } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSettings } from "@/hooks/use-settings";
 import { Customer, Supplier } from "@/lib/types";
@@ -19,7 +20,15 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { writeBatch, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
-const EMPTY_CUSTOMER: Partial<Customer> = { name: "", email: "", phone: "", address: "" };
+const EMPTY_CUSTOMER: Partial<Customer> = {
+  name: "",
+  email: "",
+  phone: "",
+  address: "",
+  contactPerson: "",
+  companyCode: "",
+  defaultBankAccountId: "",
+};
 const EMPTY_SUPPLIER: Partial<Supplier> = { name: "", email: "", phone: "", address: "" };
 
 export default function ClientBasePage() {
@@ -32,6 +41,7 @@ export default function ClientBasePage() {
     addSupplier,
     updateSupplier,
     deleteSupplier,
+    businessProfile,
     loggedInUser 
   } = useSettings();
 
@@ -57,9 +67,12 @@ export default function ClientBasePage() {
 
     const customerData = { 
         name: editingCustomer.name, 
-        email: editingCustomer.email, 
-        phone: editingCustomer.phone,
-        address: editingCustomer.address,
+        email: editingCustomer.email || null, 
+        phone: editingCustomer.phone || null,
+        address: editingCustomer.address || null,
+        contactPerson: editingCustomer.contactPerson || null,
+        companyCode: editingCustomer.companyCode ? editingCustomer.companyCode.trim().toUpperCase() : null,
+        defaultBankAccountId: editingCustomer.defaultBankAccountId || null,
     };
 
     try {
@@ -162,7 +175,10 @@ export default function ClientBasePage() {
   };
 
 
-  const customerColumns = useMemo(() => getCustomerColumns(handleOpenCustomerDialog, handleDeleteCustomer), []);
+  const customerColumns = useMemo(
+    () => getCustomerColumns(handleOpenCustomerDialog, handleDeleteCustomer, businessProfile?.bankAccounts || []),
+    [handleOpenCustomerDialog, handleDeleteCustomer, businessProfile?.bankAccounts]
+  );
   const supplierColumns = useMemo(() => getSupplierColumns(handleOpenSupplierDialog, handleDeleteSupplier), []);
 
   const canBulkDelete = loggedInUser?.permissions.includes('BULK_DELETE_RECORDS');
@@ -222,27 +238,110 @@ export default function ClientBasePage() {
 
       {/* Customer Dialog */}
       <Dialog open={isCustomerDialogOpen} onOpenChange={setIsCustomerDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingCustomer?.id ? "Edit Customer" : "Add New Customer"}</DialogTitle>
+            <DialogDescription>
+              Manage client details, contact person, custom short code, and default billing bank account.
+            </DialogDescription>
           </DialogHeader>
           {editingCustomer && (
-            <div className="space-y-4 py-4">
+            <div className="space-y-4 py-3">
               <div className="space-y-2">
-                  <Label htmlFor="customer-name">Name</Label>
-                  <Input id="customer-name" value={editingCustomer.name || ""} onChange={(e) => setEditingCustomer(p => ({...p, name: e.target.value}))} required />
+                <Label htmlFor="customer-name">Company / Client Name <span className="text-destructive">*</span></Label>
+                <Input
+                  id="customer-name"
+                  placeholder="e.g. MELVON NIGERIA LIMITED"
+                  value={editingCustomer.name || ""}
+                  onChange={(e) => setEditingCustomer(p => ({ ...p, name: e.target.value }))}
+                  required
+                />
               </div>
-              <div className="space-y-2">
-                  <Label htmlFor="customer-email">Email</Label>
-                  <Input id="customer-email" type="email" value={editingCustomer.email || ""} onChange={(e) => setEditingCustomer(p => ({...p, email: e.target.value}))} />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="customer-code" className="text-xs">Company Code (Short Name)</Label>
+                  </div>
+                  <Input
+                    id="customer-code"
+                    placeholder="e.g. MEL, STG, MIL"
+                    value={editingCustomer.companyCode || ""}
+                    onChange={(e) => setEditingCustomer(p => ({ ...p, companyCode: e.target.value.toUpperCase() }))}
+                    className="font-mono uppercase text-xs"
+                  />
+                  <p className="text-[10px] text-muted-foreground">Used in Quote & Invoice numbers (replaces -CUST-)</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="customer-contact" className="text-xs">Contact Person</Label>
+                  <Input
+                    id="customer-contact"
+                    placeholder="e.g. Engr. David Okon"
+                    value={editingCustomer.contactPerson || ""}
+                    onChange={(e) => setEditingCustomer(p => ({ ...p, contactPerson: e.target.value }))}
+                    className="text-xs"
+                  />
+                  <p className="text-[10px] text-muted-foreground">Primary representative or focal person</p>
+                </div>
               </div>
-              <div className="space-y-2">
-                  <Label htmlFor="customer-phone">Phone</Label>
-                  <Input id="customer-phone" value={editingCustomer.phone || ""} onChange={(e) => setEditingCustomer(p => ({...p, phone: e.target.value}))} />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="customer-email" className="text-xs">Email</Label>
+                  <Input
+                    id="customer-email"
+                    type="email"
+                    placeholder="contact@company.com"
+                    value={editingCustomer.email || ""}
+                    onChange={(e) => setEditingCustomer(p => ({ ...p, email: e.target.value }))}
+                    className="text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="customer-phone" className="text-xs">Phone</Label>
+                  <Input
+                    id="customer-phone"
+                    placeholder="+234..."
+                    value={editingCustomer.phone || ""}
+                    onChange={(e) => setEditingCustomer(p => ({ ...p, phone: e.target.value }))}
+                    className="text-xs"
+                  />
+                </div>
               </div>
-               <div className="space-y-2">
-                  <Label htmlFor="customer-address">Address</Label>
-                  <Textarea id="customer-address" value={editingCustomer.address || ""} onChange={(e) => setEditingCustomer(p => ({...p, address: e.target.value}))} />
+
+              <div className="space-y-1.5">
+                <Label htmlFor="customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
+                <Select
+                  value={editingCustomer.defaultBankAccountId || "none"}
+                  onValueChange={(val) => setEditingCustomer(p => ({ ...p, defaultBankAccountId: val === "none" ? null : val }))}
+                >
+                  <SelectTrigger id="customer-bank" className="text-xs">
+                    <SelectValue placeholder="Select default bank account (optional)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None (Use default)</SelectItem>
+                    {(businessProfile?.bankAccounts || []).map(b => (
+                      <SelectItem key={b.id} value={b.id} className="text-xs">
+                        {b.bankName} - {b.accountNumber} ({b.accountName})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] text-muted-foreground">
+                  By default, this bank account will be automatically pre-selected when generating or printing invoices for this customer, unless unchecked.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="customer-address" className="text-xs">Address</Label>
+                <Textarea
+                  id="customer-address"
+                  placeholder="Physical or mailing address..."
+                  value={editingCustomer.address || ""}
+                  onChange={(e) => setEditingCustomer(p => ({ ...p, address: e.target.value }))}
+                  className="text-xs min-h-[60px]"
+                />
               </div>
             </div>
           )}

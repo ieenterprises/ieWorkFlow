@@ -30,6 +30,7 @@ export function extractInitials(name?: string | null, fallback = "IE", maxChars 
 export function generateJobOrderNumber(options: {
   businessName?: string | null;
   customerName?: string | null;
+  customerCode?: string | null;
   date?: string | Date | null;
   existingJobOrders?: JobOrder[];
 } = {}): string {
@@ -39,7 +40,9 @@ export function generateJobOrderNumber(options: {
   const yy = format(validDate, "yy");
 
   const businessInitials = extractInitials(options?.businessName, "IE", 3);
-  const customerInitials = extractInitials(options?.customerName, "CUST", 4);
+  const customerInitials = options?.customerCode && options.customerCode.trim()
+    ? options.customerCode.trim().toUpperCase()
+    : extractInitials(options?.customerName, "CUST", 4);
 
   const allSerials = (options?.existingJobOrders || [])
     .map((jo) => {

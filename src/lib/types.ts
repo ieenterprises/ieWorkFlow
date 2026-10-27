@@ -692,6 +692,9 @@ export type Customer = {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  contactPerson?: string | null;
+  companyCode?: string | null;
+  defaultBankAccountId?: string | null;
   businessId: string;
   created_at: string;
 };

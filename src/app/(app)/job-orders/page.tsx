@@ -690,14 +690,21 @@ export default function JobOrdersPage() {
         setSelectedJobOrder(jobOrder);
     };
 
-    const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string) => {
+    const generateNewJobNumber = useCallback((targetCustomerName?: string, targetDate?: string, targetCustomerCode?: string) => {
+        const custName = targetCustomerName !== undefined ? targetCustomerName : (editingJobOrder?.customerName || '');
+        const matchedCust = (customers || []).find(c =>
+            (c.name && custName && c.name.trim().toLowerCase() === custName.trim().toLowerCase()) ||
+            (editingJobOrder?.customerId && c.id === editingJobOrder.customerId)
+        );
+        const resolvedCode = targetCustomerCode || matchedCust?.companyCode || null;
         return generateJobOrderNumber({
             businessName: businessProfile?.name || (loggedInUser as any)?.businessName,
-            customerName: targetCustomerName !== undefined ? targetCustomerName : (editingJobOrder?.customerName || ''),
+            customerName: custName,
+            customerCode: resolvedCode,
             date: targetDate,
             existingJobOrders: jobOrders,
         });
-    }, [businessProfile?.name, loggedInUser, editingJobOrder?.customerName, jobOrders]);
+    }, [businessProfile?.name, loggedInUser, editingJobOrder?.customerName, editingJobOrder?.customerId, jobOrders, customers]);
 
     const handleGenerateJobNumber = useCallback(() => {
         setEditingJobOrder(prev => ({
@@ -1820,7 +1827,17 @@ export default function JobOrdersPage() {
       
       setActiveHistoryRecord(null);
       setSessionHistoryId(null);
-      setSelectedBankIds(new Set()); // Reset selections when opening
+      
+      // Auto-select client default bank account if configured
+      const matchedCust = (customers || []).find(c =>
+        (selectedJobOrder.customerId && (c.id === selectedJobOrder.customerId || selectedJobOrder.customerId.split(',').map(s=>s.trim()).includes(c.id))) ||
+        (selectedJobOrder.customerName && c.name?.trim().toLowerCase() === selectedJobOrder.customerName?.trim().toLowerCase())
+      );
+      if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some(b => b.id === matchedCust.defaultBankAccountId)) {
+        setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+      } else {
+        setSelectedBankIds(new Set());
+      }
       setHidePricesInQuote(false); // Reset price toggle
       setSplitPercentage(100); // Default to 100% full valuation
       if (type === 'Invoice') {
@@ -1911,7 +1928,17 @@ export default function JobOrdersPage() {
 
         setActiveHistoryRecord(null);
         setSessionHistoryId(null);
-        setSelectedBankIds(new Set());
+
+        // Auto-select client default bank account if configured
+        const matchedCust = (customers || []).find(c =>
+            (jobOrder.customerId && (c.id === jobOrder.customerId || jobOrder.customerId.split(',').map(s=>s.trim()).includes(c.id))) ||
+            (jobOrder.customerName && c.name?.trim().toLowerCase() === jobOrder.customerName?.trim().toLowerCase())
+        );
+        if (matchedCust?.defaultBankAccountId && (businessProfile?.bankAccounts || []).some(b => b.id === matchedCust.defaultBankAccountId)) {
+            setSelectedBankIds(new Set([matchedCust.defaultBankAccountId]));
+        } else {
+            setSelectedBankIds(new Set());
+        }
         setHidePricesInQuote(false);
         setSplitPercentage(100);
         setSelectedPrintCurrency(waybill.displayCurrency || jobOrder.currency || currency || 'NGN');
@@ -2766,7 +2793,7 @@ export default function JobOrdersPage() {
                 const updatedCustomerName = newNames.join(', ');
                 let updatedJobNumber = prev.jobOrderNumber;
                 if (!prev.id && updatedCustomerName) {
-                    updatedJobNumber = generateNewJobNumber(updatedCustomerName, prev.date);
+                    updatedJobNumber = generateNewJobNumber(updatedCustomerName, prev.date, customer.companyCode || undefined);
                 }
 
                 return {
@@ -2782,7 +2809,7 @@ export default function JobOrdersPage() {
                 if (!prev) return null;
                 let updatedJobNumber = prev.jobOrderNumber;
                 if (!prev.id) {
-                    updatedJobNumber = generateNewJobNumber(customer.name, prev.date);
+                    updatedJobNumber = generateNewJobNumber(customer.name, prev.date, customer.companyCode || undefined);
                 }
                 return { 
                     ...prev, 
@@ -2827,18 +2854,29 @@ export default function JobOrdersPage() {
         const email = formData.get("email") as string;
         const phone = formData.get("phone") as string;
         const address = formData.get("address") as string;
+        const contactPerson = formData.get("contactPerson") as string;
+        const companyCode = (formData.get("companyCode") as string)?.trim().toUpperCase() || undefined;
+        const defaultBankAccountId = (formData.get("defaultBankAccountId") as string) || undefined;
 
         if (!name) {
             toast({ title: "Name is required", variant: "destructive" });
             return;
         }
         try {
-            await addCustomer({ name, email, phone, address });
+            await addCustomer({
+              name,
+              email: email || null,
+              phone: phone || null,
+              address: address || null,
+              contactPerson: contactPerson || null,
+              companyCode: companyCode || null,
+              defaultBankAccountId: defaultBankAccountId === "none" ? null : defaultBankAccountId || null,
+            });
             toast({ title: "Customer Created", description: `"${name}" has been added to your client base.` });
             
             setEditingJobOrder(prev => {
                 if (!prev) return null;
-                const updatedJobNum = !prev.id ? generateNewJobNumber(name, prev.date) : prev.jobOrderNumber;
+                const updatedJobNum = !prev.id ? generateNewJobNumber(name, prev.date, companyCode) : prev.jobOrderNumber;
                 return {
                     ...prev,
                     customerId: `cust_${Date.now()}`,
@@ -7151,20 +7189,52 @@ export default function JobOrdersPage() {
                   </DialogHeader>
                   <div className="space-y-4 py-4">
                     <div className="space-y-2">
-                        <Label htmlFor="new-customer-name">Name</Label>
+                        <Label htmlFor="new-customer-name">Company / Client Name <span className="text-destructive">*</span></Label>
                         <Input id="new-customer-name" name="name" defaultValue={newCustomerName} required />
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-email">Email</Label>
-                        <Input id="new-customer-email" name="email" type="email" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                          <Label htmlFor="new-customer-code" className="text-xs">Company Code (Short Name)</Label>
+                          <Input id="new-customer-code" name="companyCode" placeholder="e.g. MEL, MIL" className="font-mono uppercase text-xs" />
+                          <p className="text-[10px] text-muted-foreground">Used in Quote & Invoice numbers (replaces -CUST-)</p>
+                      </div>
+                      <div className="space-y-1.5">
+                          <Label htmlFor="new-customer-contact" className="text-xs">Contact Person</Label>
+                          <Input id="new-customer-contact" name="contactPerson" placeholder="e.g. Engr. David" className="text-xs" />
+                      </div>
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="new-customer-phone">Phone</Label>
-                        <Input id="new-customer-phone" name="phone" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                          <Label htmlFor="new-customer-email" className="text-xs">Email</Label>
+                          <Input id="new-customer-email" name="email" type="email" className="text-xs" />
+                      </div>
+                      <div className="space-y-1.5">
+                          <Label htmlFor="new-customer-phone" className="text-xs">Phone</Label>
+                          <Input id="new-customer-phone" name="phone" className="text-xs" />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="new-customer-bank" className="text-xs">Default Bank Account for Invoices</Label>
+                      <select
+                        id="new-customer-bank"
+                        name="defaultBankAccountId"
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+                        defaultValue="none"
+                      >
+                        <option value="none">None (Use default)</option>
+                        {(businessProfile?.bankAccounts || []).map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.bankName} - {b.accountNumber} ({b.accountName})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[10px] text-muted-foreground">
+                        Pre-selected by default on invoice print previews for this client.
+                      </p>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="new-customer-address">Address</Label>
-                        <Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." />
+                        <Textarea id="new-customer-address" name="address" placeholder="Customer physical address..." className="text-xs min-h-[60px]" />
                     </div>
                   </div>
                   <DialogFooter>
