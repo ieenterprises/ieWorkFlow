@@ -2608,16 +2608,10 @@ export default function RequisitionsPage() {
                                         <span className="hidden lg:inline">Pick (POS)</span>
                                     </Button>
                                     {!isDirectAmount && (
-                                        <>
-                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
-                                                <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
-                                                <span className="hidden lg:inline">Add</span>
-                                            </Button>
-                                            <Button size="sm" variant="outline" type="button" onClick={() => setIsSheetModalOpen(true)} className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" title="Sheet (Paste Multiple)">
-                                                <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-2 text-emerald-600" />
-                                                <span className="hidden lg:inline">Sheet (Paste)</span>
-                                            </Button>
-                                        </>
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
                                     )}
                                     <div className="flex items-center space-x-2 ml-1">
                                         <Switch id="direct-amount-mode" checked={isDirectAmount} onCheckedChange={setIsDirectAmount} />
@@ -2631,16 +2625,10 @@ export default function RequisitionsPage() {
                                         <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
                                     </div>
                                     {!isDirectAmount && (
-                                        <>
-                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
-                                                <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
-                                                <span className="hidden lg:inline">Add</span>
-                                            </Button>
-                                            <Button size="sm" variant="outline" type="button" onClick={() => setIsSheetModalOpen(true)} className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800" title="Sheet (Paste Multiple)">
-                                                <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-2 text-emerald-600" />
-                                                <span className="hidden lg:inline">Sheet (Paste)</span>
-                                            </Button>
-                                        </>
+                                        <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)} title="Add Item">
+                                            <PlusCircle className="h-4 w-4 mr-0 lg:mr-2" />
+                                            <span className="hidden lg:inline">Add</span>
+                                        </Button>
                                     )}
                                 </>
                             )}

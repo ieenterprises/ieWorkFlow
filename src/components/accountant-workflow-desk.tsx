@@ -5923,17 +5923,6 @@ export function AccountantWorkflowDesk() {
                         <Button size="sm" variant="outline" type="button" onClick={() => handleOpenInvoiceItemDialog(null)} title="Add Item">
                           <PlusCircle className="mr-0 lg:mr-1.5 h-3.5 w-3.5" /> <span className="hidden lg:inline">Add</span>
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          type="button"
-                          onClick={() => setIsInvoiceSheetModalOpen(true)}
-                          className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                          title="Sheet (Paste Multiple)"
-                        >
-                          <FileSpreadsheet className="mr-0 lg:mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-                          <span className="hidden lg:inline">Sheet (Paste)</span>
-                        </Button>
                       </div>
                     </div>
 
@@ -6902,28 +6891,15 @@ export function AccountantWorkflowDesk() {
                           <Store className="mr-0 lg:mr-1.5 h-4 w-4" /> <span className="hidden lg:inline">Pick (POS)</span>
                         </Button>
                         {!expenseIsDirectAmount && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              onClick={() => handleOpenExpenseItemDialog(null)}
-                              title="Add Item"
-                            >
-                              <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              onClick={() => setIsExpenseSheetModalOpen(true)}
-                              className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                              title="Sheet (Paste Multiple)"
-                            >
-                              <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
-                              <span className="hidden lg:inline">Sheet (Paste)</span>
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => handleOpenExpenseItemDialog(null)}
+                            title="Add Item"
+                          >
+                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                          </Button>
                         )}
                         <div className="flex items-center space-x-2 ml-1">
                           <Switch
@@ -6949,28 +6925,15 @@ export function AccountantWorkflowDesk() {
                           </Label>
                         </div>
                         {!expenseIsDirectAmount && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              onClick={() => handleOpenExpenseItemDialog(null)}
-                              title="Add Item"
-                            >
-                              <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              type="button"
-                              onClick={() => setIsExpenseSheetModalOpen(true)}
-                              className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                              title="Sheet (Paste Multiple)"
-                            >
-                              <FileSpreadsheet className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
-                              <span className="hidden lg:inline">Sheet (Paste)</span>
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => handleOpenExpenseItemDialog(null)}
+                            title="Add Item"
+                          >
+                            <PlusCircle className="mr-0 lg:mr-2 h-4 w-4" /> <span className="hidden lg:inline">Add</span>
+                          </Button>
                         )}
                       </>
                     )}

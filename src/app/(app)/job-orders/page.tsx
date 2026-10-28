@@ -6229,22 +6229,9 @@ export default function JobOrdersPage() {
                                                 <Label htmlFor="direct-amount-mode" className="text-sm">Direct Amount</Label>
                                             </div>
                                             {!isDirectAmount && (
-                                                <>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        type="button"
-                                                        onClick={() => setIsSheetModalOpen(true)}
-                                                        className="bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800"
-                                                        title="Sheet Option: Paste multiple line items from Excel (SN, Description, Unit Price)"
-                                                    >
-                                                        <FileSpreadsheet className="h-4 w-4 mr-0 lg:mr-1.5" />
-                                                        <span className="hidden sm:inline">Sheet (Paste)</span>
-                                                    </Button>
-                                                    <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
-                                                        <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                                    </Button>
-                                                </>
+                                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenItemDialog(null)}>
+                                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                                </Button>
                                             )}
                                         </div>
                                     </div>

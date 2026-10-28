@@ -2345,22 +2345,9 @@ export default function WorkFlowPage() {
                                             <Label htmlFor="ws-direct-amount-mode" className="text-sm">Direct Amount</Label>
                                         </div>
                                         {!isWorkshopDirectAmount && (
-                                            <>
-                                                <Button size="sm" variant="outline" type="button" onClick={() => handleOpenWorkshopItemDialog(null)}>
-                                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Item
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    type="button"
-                                                    onClick={() => setIsWorkshopSheetModalOpen(true)}
-                                                    className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                                                    title="Sheet (Paste Multiple)"
-                                                >
-                                                    <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-600" />
-                                                    <span className="hidden sm:inline">Sheet (Paste)</span>
-                                                </Button>
-                                            </>
+                                            <Button size="sm" variant="outline" type="button" onClick={() => handleOpenWorkshopItemDialog(null)}>
+                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Item
+                                            </Button>
                                         )}
                                     </div>
                                 </div>
