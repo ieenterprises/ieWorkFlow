@@ -93,8 +93,8 @@ function createEmptyRow(snVal: string = ""): SheetRow {
     id: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${Math.random().toString(36).substring(2, 5)}`,
     sn: snVal,
     description: "",
-    quantity: 1,
-    unitPrice: 0,
+    quantity: "",
+    unitPrice: "",
   };
 }
 
@@ -224,8 +224,8 @@ function isHeaderRow(row: string[]): boolean {
   if (!row || row.length === 0) return false;
 
   const headerKeywords = [
-    "sn", "s/n", "no", "item", "description", "qty", "quantity",
-    "price", "unit price", "rate", "amount", "total", "cost", "serial", "name", "equipment"
+    "sn", "s/n", "no", "description", "qty", "quantity",
+    "price", "unit price", "rate", "amount", "total", "cost", "serial", "equipment"
   ];
 
   let matchCount = 0;
@@ -355,37 +355,40 @@ export function SheetPasteModal({
   const gridContainerRef = useRef<HTMLDivElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
 
-  // Load existing items or initialize rows
+  // Track if modal was already opened so parent re-renders never wipe user rows
+  const prevIsOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!isOpen) return;
-
-    if (existingItems && existingItems.length > 0) {
-      const mapped: SheetRow[] = existingItems.map((item, idx) => ({
-        id: `existing_${idx}_${Date.now()}`,
-        sn: item.sn || item.serialNumber || String(idx + 1),
-        description: item.description || item.name || "",
-        quantity: typeof item.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
-        unitPrice:
-          typeof item.unitPrice === "number"
-            ? item.unitPrice
-            : typeof item.price === "number"
-            ? item.price
-            : 0,
-      }));
-      while (mapped.length < 8) {
-        mapped.push(createEmptyRow(String(mapped.length + 1)));
+    if (isOpen && !prevIsOpenRef.current) {
+      if (existingItems && existingItems.length > 0) {
+        const mapped: SheetRow[] = existingItems.map((item, idx) => ({
+          id: `existing_${idx}_${Date.now()}`,
+          sn: item.sn || item.serialNumber || String(idx + 1),
+          description: item.description || item.name || "",
+          quantity: typeof item.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
+          unitPrice:
+            typeof item.unitPrice === "number"
+              ? item.unitPrice
+              : typeof item.price === "number"
+              ? item.price
+              : 0,
+        }));
+        while (mapped.length < 8) {
+          mapped.push(createEmptyRow(String(mapped.length + 1)));
+        }
+        setRows(mapped);
+      } else {
+        setRows(createInitialBlankRows(8));
       }
-      setRows(mapped);
-    } else {
-      setRows(createInitialBlankRows(8));
-    }
 
-    setActiveCell({ row: 0, col: 0 });
-    setSelectedRange({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
-    setEditingCell(null);
-    setEditValue("");
-    setShowDirectPasteBox(false);
-    setDirectPasteText("");
+      setActiveCell({ row: 0, col: 0 });
+      setSelectedRange({ startRow: 0, startCol: 0, endRow: 0, endCol: 0 });
+      setEditingCell(null);
+      setEditValue("");
+      setShowDirectPasteBox(false);
+      setDirectPasteText("");
+    }
+    prevIsOpenRef.current = isOpen;
   }, [isOpen, existingItems]);
 
   // Focus editor input when editing starts
@@ -450,7 +453,6 @@ export function SheetPasteModal({
     }
 
     if (e.shiftKey) {
-      // Expand selection range
       setSelectedRange({
         startRow: activeCell.row,
         startCol: activeCell.col,
@@ -470,7 +472,6 @@ export function SheetPasteModal({
       endCol: c,
     });
 
-    // Keep grid container focused so keyboard events register
     gridContainerRef.current?.focus();
   };
 
@@ -533,20 +534,7 @@ export function SheetPasteModal({
       if (grid.length === 0) return;
 
       const numRowsPasted = grid.length;
-      let actualStartCol = targetColIndex;
       const numCols = Math.max(...grid.map((r) => r.length));
-
-      // Intelligent mapping if user starts at column 0 (SN):
-      // If col 0 of pasted data is text (not a number) and pasted <= 3 columns, start at Col 1 (Description)
-      if (actualStartCol === 0) {
-        const firstCellIsNumber = /^\d+$/.test(grid[0]?.[0]?.trim() || "");
-        if (!firstCellIsNumber && numCols <= 3) {
-          actualStartCol = 1;
-        }
-      }
-      if (actualStartCol === 0 && numCols === 2) {
-        actualStartCol = 1;
-      }
 
       setRows((prev) => {
         const newRows = [...prev];
@@ -562,17 +550,10 @@ export function SheetPasteModal({
           const existingRow = newRows[targetRow];
           const updatedRow = { ...existingRow };
 
-          // Case 1: 4 or more columns (SN, Description, Quantity, Unit Price)
-          if (numCols >= 4 && actualStartCol === 0) {
-            updatedRow.sn = rowData[0] || String(targetRow + 1);
-            updatedRow.description = rowData[1] || "";
-            const q = cleanNumeric(rowData[2]);
-            updatedRow.quantity = q > 0 ? q : 1;
-            updatedRow.unitPrice = cleanNumeric(rowData[3]);
-          } else if (numCols >= 4 && actualStartCol === 1) {
-            const col0IsNum = /^\d+$/.test(rowData[0]?.trim() || "");
-            if (col0IsNum) {
-              updatedRow.sn = rowData[0];
+          if (numCols >= 4) {
+            // 4+ Columns: SN, Description, Quantity, Unit Price
+            if (targetColIndex === 0) {
+              updatedRow.sn = rowData[0] || String(targetRow + 1);
               updatedRow.description = rowData[1] || "";
               const q = cleanNumeric(rowData[2]);
               updatedRow.quantity = q > 0 ? q : 1;
@@ -584,47 +565,44 @@ export function SheetPasteModal({
               updatedRow.unitPrice = cleanNumeric(rowData[2]);
               if (!updatedRow.sn) updatedRow.sn = String(targetRow + 1);
             }
-          }
-          // Case 2: 3 columns (Description, Quantity, Unit Price)
-          else if (numCols === 3) {
+          } else if (numCols === 3) {
             const col0IsNum = /^\d+$/.test(rowData[0]?.trim() || "");
-            if (actualStartCol === 0 && col0IsNum) {
+            if (targetColIndex === 0 && col0IsNum) {
+              // [SN, Description, Price]
               updatedRow.sn = rowData[0];
               updatedRow.description = rowData[1] || "";
               updatedRow.unitPrice = cleanNumeric(rowData[2]);
               if (!updatedRow.quantity || Number(updatedRow.quantity) <= 0) updatedRow.quantity = 1;
             } else {
+              // [Description, Quantity, Unit Price]
               updatedRow.description = rowData[0] || "";
               const q = cleanNumeric(rowData[1]);
               updatedRow.quantity = q > 0 ? q : 1;
               updatedRow.unitPrice = cleanNumeric(rowData[2]);
               if (!updatedRow.sn) updatedRow.sn = String(targetRow + 1);
             }
-          }
-          // Case 3: 2 columns (Description and Price)
-          else if (numCols === 2) {
-            if (actualStartCol === 2) {
+          } else if (numCols === 2) {
+            if (targetColIndex === 2) {
               const q = cleanNumeric(rowData[0]);
               updatedRow.quantity = q > 0 ? q : 1;
               updatedRow.unitPrice = cleanNumeric(rowData[1]);
-            } else if (actualStartCol === 3) {
+            } else if (targetColIndex === 3) {
               updatedRow.unitPrice = cleanNumeric(rowData[0]);
             } else {
+              // [Description, Price]
               updatedRow.description = rowData[0] || "";
               updatedRow.unitPrice = cleanNumeric(rowData[1]);
               if (!updatedRow.quantity || Number(updatedRow.quantity) <= 0) updatedRow.quantity = 1;
               if (!updatedRow.sn) updatedRow.sn = String(targetRow + 1);
             }
-          }
-          // Case 4: 1 column
-          else if (numCols === 1) {
+          } else if (numCols === 1) {
             const val = rowData[0] || "";
-            if (actualStartCol === 3) {
+            if (targetColIndex === 3) {
               updatedRow.unitPrice = cleanNumeric(val);
-            } else if (actualStartCol === 2) {
+            } else if (targetColIndex === 2) {
               const q = cleanNumeric(val);
               updatedRow.quantity = q > 0 ? q : 1;
-            } else if (actualStartCol === 0) {
+            } else if (targetColIndex === 0 && /^\d+$/.test(val.trim())) {
               updatedRow.sn = val;
             } else {
               updatedRow.description = val;
@@ -636,7 +614,7 @@ export function SheetPasteModal({
           newRows[targetRow] = updatedRow;
         }
 
-        // Add 2 blank rows at the end for easy expansion
+        // Add 2 blank rows at the end for easy continuation
         newRows.push(createEmptyRow(String(newRows.length + 1)));
         newRows.push(createEmptyRow(String(newRows.length + 2)));
 
@@ -645,11 +623,11 @@ export function SheetPasteModal({
 
       // Highlight the pasted rectangular range on the sheet
       const endR = targetRowIndex + numRowsPasted - 1;
-      const endC = Math.min(COLUMNS.length - 1, actualStartCol + numCols - 1);
-      setActiveCell({ row: targetRowIndex, col: actualStartCol });
+      const endC = Math.min(COLUMNS.length - 1, targetColIndex + numCols - 1);
+      setActiveCell({ row: targetRowIndex, col: targetColIndex });
       setSelectedRange({
         startRow: targetRowIndex,
-        startCol: actualStartCol,
+        startCol: targetColIndex,
         endRow: endR,
         endCol: endC,
       });
@@ -659,7 +637,6 @@ export function SheetPasteModal({
         description: `Loaded ${numRowsPasted} row(s) and displayed them on the sheet.`,
       });
 
-      // Refocus grid container
       setTimeout(() => {
         gridContainerRef.current?.focus();
       }, 50);
@@ -717,8 +694,8 @@ export function SheetPasteModal({
         for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
           const key = COLUMNS[c].key;
           if (key === "description") updated.description = "";
-          else if (key === "quantity") updated.quantity = 1;
-          else if (key === "unitPrice") updated.unitPrice = 0;
+          else if (key === "quantity") updated.quantity = "";
+          else if (key === "unitPrice") updated.unitPrice = "";
           else if (key === "sn") updated.sn = "";
         }
         next[r] = updated;
@@ -731,7 +708,7 @@ export function SheetPasteModal({
 
   // Global keydown on spreadsheet grid container
   const handleGridKeyDown = (e: React.KeyboardEvent) => {
-    if (editingCell) return; // Handled by input
+    if (editingCell) return;
 
     // Ctrl+C: Copy
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
@@ -785,14 +762,12 @@ export function SheetPasteModal({
       if (e.key === "ArrowRight") deltaC = 1;
 
       if (e.shiftKey) {
-        // Expand selection range
         setSelectedRange((prev) => {
           const newEndR = Math.max(0, Math.min(rows.length - 1, prev.endRow + deltaR));
           const newEndC = Math.max(0, Math.min(COLUMNS.length - 1, prev.endCol + deltaC));
           return { ...prev, endRow: newEndR, endCol: newEndC };
         });
       } else {
-        // Move active cell
         const newR = Math.max(0, Math.min(rows.length - 1, activeCell.row + deltaR));
         const newC = Math.max(0, Math.min(COLUMNS.length - 1, activeCell.col + deltaC));
         setActiveCell({ row: newR, col: newC });
@@ -812,7 +787,6 @@ export function SheetPasteModal({
     if (e.key === "Enter") {
       e.preventDefault();
       commitEdit();
-      // Move to cell below
       const nextR = activeCell.row + 1;
       if (nextR >= rows.length) {
         handleAddRow();
@@ -823,7 +797,6 @@ export function SheetPasteModal({
     } else if (e.key === "Tab") {
       e.preventDefault();
       commitEdit();
-      // Move to cell right
       let nextCol = activeCell.col + (e.shiftKey ? -1 : 1);
       let nextRow = activeCell.row;
       if (nextCol >= COLUMNS.length) {
@@ -852,7 +825,6 @@ export function SheetPasteModal({
 
     const handleWindowPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement;
-      // If user is pasting inside the direct textarea or editing input, let it handle directly
       if (target && target.id === "sheet-direct-paste-textarea") {
         return;
       }
@@ -893,7 +865,6 @@ export function SheetPasteModal({
           }
         }
       }
-      // If clipboard API blocked, open direct paste box
       setShowDirectPasteBox(true);
       setTimeout(() => pasteBoxRef.current?.focus(), 100);
       toast({
@@ -943,7 +914,7 @@ export function SheetPasteModal({
     setRows((prev) => {
       let counter = 1;
       return prev.map((r) => {
-        if (r.description.trim() || Number(r.unitPrice) > 0 || Number(r.quantity) > 0) {
+        if (r.description && r.description.trim()) {
           const updated = { ...r, sn: String(counter) };
           counter++;
           return updated;
@@ -976,15 +947,15 @@ export function SheetPasteModal({
     });
   };
 
-  // Summary counts
+  // Summary counts: ONLY items that have a non-empty description count!
   const populatedRows = rows.filter(
-    (r) => r.description.trim() !== "" || Number(r.unitPrice) > 0 || Number(r.quantity) > 0
+    (r) => r.description && r.description.trim() !== ""
   );
   const populatedCount = populatedRows.length;
 
   const totalCalculated = populatedRows.reduce((sum, r) => {
     const q = Number(r.quantity) > 0 ? Number(r.quantity) : 1;
-    const p = Number(r.unitPrice) || 0;
+    const p = cleanNumeric(r.unitPrice);
     return sum + q * p;
   }, 0);
 
@@ -993,17 +964,17 @@ export function SheetPasteModal({
     return sum + q;
   }, 0);
 
-  // Save to form
+  // Save to form: ONLY saves valid populated rows
   const handleSave = () => {
     if (editingCell) commitEdit();
 
     const validItems: SheetItemResult[] = populatedRows.map((r, idx) => {
-      const q = Number(r.quantity);
+      const q = cleanNumeric(r.quantity);
       return {
-        sn: r.sn.trim() || String(idx + 1),
+        sn: r.sn?.trim() || String(idx + 1),
         description: r.description.trim(),
         quantity: q > 0 ? q : 1,
-        unitPrice: Number(r.unitPrice) || 0,
+        unitPrice: cleanNumeric(r.unitPrice),
       };
     });
 
@@ -1188,7 +1159,7 @@ export function SheetPasteModal({
                 ◢
               </button>
 
-              {COLUMNS.map((col, cIdx) => (
+              {COLUMNS.map((col) => (
                 <div
                   key={col.key}
                   className={cn(
@@ -1234,7 +1205,8 @@ export function SheetPasteModal({
                     const isSelected = isCellSelected(rIdx, cIdx);
                     const isActive = isCellActive(rIdx, cIdx);
                     const isEditing = editingCell?.row === rIdx && editingCell?.col === cIdx;
-                    const cellValue = String(row[col.key] ?? "");
+                    const rawValue = row[col.key];
+                    const cellValue = rawValue !== undefined && rawValue !== null ? String(rawValue) : "";
 
                     return (
                       <div
@@ -1254,7 +1226,7 @@ export function SheetPasteModal({
                         {isEditing ? (
                           <input
                             ref={editInputRef}
-                            type={col.key === "quantity" || col.key === "unitPrice" ? "text" : "text"}
+                            type="text"
                             value={editValue}
                             onChange={(e) => setEditValue(e.target.value)}
                             onKeyDown={handleEditorKeyDown}
@@ -1270,16 +1242,35 @@ export function SheetPasteModal({
                                 ? "font-mono font-semibold text-emerald-700 dark:text-emerald-400"
                                 : "",
                               col.key === "quantity" && "font-mono",
-                              col.key === "sn" && "font-mono text-muted-foreground",
-                              !cellValue && "text-muted-foreground/30 italic text-[11px]"
+                              col.key === "sn" && "font-mono text-muted-foreground"
                             )}
                           >
-                            {col.key === "unitPrice" && cellValue !== ""
-                              ? Number(cellValue).toLocaleString("en-NG", {
+                            {col.key === "unitPrice" ? (
+                              cellValue !== "" && Number(cellValue) > 0 ? (
+                                Number(cellValue).toLocaleString("en-NG", {
                                   minimumFractionDigits: 2,
                                   maximumFractionDigits: 2,
                                 })
-                              : cellValue || (col.key === "description" ? "Empty cell..." : "")}
+                              ) : (
+                                <span className="text-muted-foreground/30 text-[11px]">0.00</span>
+                              )
+                            ) : col.key === "quantity" ? (
+                              cellValue !== "" && Number(cellValue) > 0 ? (
+                                cellValue
+                              ) : (
+                                <span className="text-muted-foreground/30 text-[11px]">1</span>
+                              )
+                            ) : col.key === "description" ? (
+                              cellValue ? (
+                                <span className="text-foreground font-medium">{cellValue}</span>
+                              ) : (
+                                <span className="text-muted-foreground/30 italic text-[11px]">
+                                  Type or paste description...
+                                </span>
+                              )
+                            ) : (
+                              cellValue || <span className="text-muted-foreground/40 text-[11px]">{rIdx + 1}</span>
+                            )}
                           </div>
                         )}
 

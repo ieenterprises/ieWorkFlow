@@ -774,7 +774,7 @@ export default function RequestsPage() {
     const mappedItems: RequestItem[] = sheetItems.map((si, idx) => ({
       id: `sheet-item-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
       name: si.description,
-      quantity: 1,
+      quantity: si.quantity > 0 ? si.quantity : 1,
       price: si.unitPrice || 0,
       inventoryItemId: null,
     }));
