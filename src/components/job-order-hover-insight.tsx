@@ -49,7 +49,9 @@ export function JobOrderHoverInsight({
   // Analyze complete Job Order lifecycle & fulfillment steps
   const analysis = useMemo(() => {
     // 0. Client Mail / Work Request (RFQ, mail request, drawings, non-PO request)
-    const requestDocs = jobOrder.requestDocuments || [];
+    const requestDocs = (jobOrder.customerRequestDocuments && jobOrder.customerRequestDocuments.length > 0)
+      ? jobOrder.customerRequestDocuments
+      : (jobOrder.requestDocuments || []);
     const hasMailRequest = requestDocs.length > 0;
 
     // 1. Price Quotation (Quote)

@@ -387,6 +387,7 @@ export type JobOrder = {
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: DocumentReference[];
+    customerRequestDocuments?: DocumentReference[];
     deadline?: string;
     finalCost?: number;
     discount?: number | null;
@@ -537,6 +538,7 @@ export type Request = {
     discountPercentage?: number | null;
     businessId: string;
     requestDocuments?: DocumentReference[];
+    customerRequestDocuments?: DocumentReference[];
     description?: string;
     isMovedToInventory?: boolean;
     isStockRequisition?: boolean;

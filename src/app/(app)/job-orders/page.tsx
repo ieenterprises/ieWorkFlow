@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail } from "lucide-react";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -104,6 +104,7 @@ const EMPTY_JOB_ORDER: Partial<JobOrder> = {
     generatedHistory: [],
     poNumber: '',
     poDocuments: [],
+    customerRequestDocuments: [],
     contactPerson: '',
 };
 
@@ -180,6 +181,12 @@ export default function JobOrdersPage() {
     const [jobForUpload, setJobForUpload] = useState<JobOrder | null>(null);
     const poFileInputRef = useRef<HTMLInputElement>(null);
     const [isUploadingPo, setIsUploadingPo] = useState(false);
+    const customerRequestFileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploadingCustomerRequest, setIsUploadingCustomerRequest] = useState(false);
+    const modalRequestFileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploadingModalRequest, setIsUploadingModalRequest] = useState(false);
+    const modalPoFileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploadingModalPo, setIsUploadingModalPo] = useState(false);
     
     const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
     
@@ -860,6 +867,7 @@ export default function JobOrdersPage() {
             rentalRatePerDay: job.rentalRatePerDay || (job.items && job.items[0]?.price) || 0,
             rentalCharges: job.rentalCharges || [],
             requestDocuments: job.requestDocuments || [],
+            customerRequestDocuments: (job as any).customerRequestDocuments || job.requestDocuments || [],
             poDocuments: job.poDocuments || [],
             poNumbers: getJobOrderPOs(job),
             otherTaxes: job.otherTaxes || [],
@@ -873,6 +881,7 @@ export default function JobOrdersPage() {
             rentalRatePerDay: 0,
             rentalCharges: [],
             requestDocuments: [],
+            customerRequestDocuments: [],
             poDocuments: [],
             poNumbers: [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }],
             otherTaxes: [],
@@ -1228,7 +1237,8 @@ export default function JobOrdersPage() {
             payments: finalPayments,
             items: sanitizedItems,
             businessId: loggedInUser.businessId,
-            requestDocuments: editingJobOrder.requestDocuments || [],
+            requestDocuments: editingJobOrder.requestDocuments || editingJobOrder.customerRequestDocuments || [],
+            customerRequestDocuments: editingJobOrder.customerRequestDocuments || editingJobOrder.requestDocuments || [],
             finalCost: finalCost,
             discount: editingJobOrder.discount !== undefined ? editingJobOrder.discount : null,
             discountPercentage: editingJobOrder.discountPercentage !== undefined ? editingJobOrder.discountPercentage : null,
@@ -1860,6 +1870,190 @@ export default function JobOrdersPage() {
                 variant: "destructive",
             });
         }
+    };
+
+    const handleUploadCustomerRequestDocument = async (event: React.ChangeEvent<HTMLInputElement>, targetJobOrder?: JobOrder | null) => {
+        const job = targetJobOrder || selectedJobOrder;
+        if (!job || !loggedInUser?.businessId) return;
+        const files = event.target.files;
+        if (!files || files.length === 0) return;
+
+        setIsUploadingCustomerRequest(true);
+        const folder = `customer_requests/${job.jobOrderNumber}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({
+                    path: `${folder}/${file.name}`,
+                    name: file.name,
+                    isPrivate: false,
+                    source: 'upload',
+                });
+            }
+
+            const currentDocs = (job.customerRequestDocuments && job.customerRequestDocuments.length > 0)
+                ? job.customerRequestDocuments
+                : (job.requestDocuments || []);
+            const updatedRequestDocs = [...currentDocs, ...uploaded];
+
+            await updateDoc(doc(db, 'job_orders', job.id), {
+                customerRequestDocuments: updatedRequestDocs,
+                requestDocuments: updatedRequestDocs,
+            });
+
+            const updatedJob = { ...job, customerRequestDocuments: updatedRequestDocs, requestDocuments: updatedRequestDocs };
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+
+            toast({
+                title: "Customer Request Uploaded",
+                description: `${files.length} request / mail document(s) uploaded. Pre-quote audit evidence on file.`,
+            });
+        } catch (err: any) {
+            console.error("Customer request upload error:", err);
+            toast({
+                title: "Request Upload Failed",
+                description: err.message,
+                variant: "destructive",
+            });
+        } finally {
+            setIsUploadingCustomerRequest(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleDeleteCustomerRequestDocument = async (docPath: string, targetJobOrder?: JobOrder | null) => {
+        const job = targetJobOrder || selectedJobOrder;
+        if (!job || !loggedInUser?.businessId) return;
+
+        try {
+            try {
+                await deleteItem(loggedInUser.businessId, { name: docPath, type: 'file', metadata: { size: 0, updated: '', timeCreated: '' } }, '');
+            } catch (storageErr) {
+                console.warn("Storage deletion warning:", storageErr);
+            }
+
+            const currentDocs = (job.customerRequestDocuments && job.customerRequestDocuments.length > 0)
+                ? job.customerRequestDocuments
+                : (job.requestDocuments || []);
+            const updatedRequestDocs = currentDocs.filter(doc => (typeof doc === 'string' ? doc : doc.path) !== docPath);
+
+            await updateDoc(doc(db, 'job_orders', job.id), {
+                customerRequestDocuments: updatedRequestDocs,
+                requestDocuments: updatedRequestDocs,
+            });
+
+            const updatedJob = { ...job, customerRequestDocuments: updatedRequestDocs, requestDocuments: updatedRequestDocs };
+            setSelectedJobOrder(prev => prev && prev.id === job.id ? updatedJob : prev);
+            setJobOrders(prev => prev.map(j => j.id === job.id ? updatedJob : j));
+
+            toast({
+                title: "Request Document Removed",
+                description: "Customer request document has been removed.",
+            });
+        } catch (error: any) {
+            console.error("Error deleting request document:", error);
+            toast({
+                title: "Error Removing Request Document",
+                description: error.message,
+                variant: "destructive",
+            });
+        }
+    };
+
+    const handleModalCustomerRequestUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+
+        setIsUploadingModalRequest(true);
+        const folder = `customer_requests/${editingJobOrder?.jobOrderNumber || 'drafts'}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({ path: `${folder}/${file.name}`, name: file.name, isPrivate: false, source: 'upload' });
+            }
+            setEditingJobOrder(prev => {
+                if (!prev) return null;
+                const existing = (prev.customerRequestDocuments && prev.customerRequestDocuments.length > 0)
+                    ? prev.customerRequestDocuments
+                    : (prev.requestDocuments || []);
+                const combined = [...existing, ...uploaded];
+                return {
+                    ...prev,
+                    customerRequestDocuments: combined,
+                    requestDocuments: combined,
+                };
+            });
+            toast({ title: "Request Attached", description: `${files.length} customer request document(s) attached.` });
+        } catch (err: any) {
+            toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+        } finally {
+            setIsUploadingModalRequest(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleRemoveModalCustomerRequest = (index: number) => {
+        setEditingJobOrder(prev => {
+            if (!prev) return null;
+            const existing = (prev.customerRequestDocuments && prev.customerRequestDocuments.length > 0)
+                ? prev.customerRequestDocuments
+                : (prev.requestDocuments || []);
+            const filtered = existing.filter((_, i) => i !== index);
+            return {
+                ...prev,
+                customerRequestDocuments: filtered,
+                requestDocuments: filtered,
+            };
+        });
+    };
+
+    const handleModalPoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0 || !loggedInUser?.businessId) return;
+
+        setIsUploadingModalPo(true);
+        const folder = `purchase_orders/${editingJobOrder?.jobOrderNumber || 'drafts'}`;
+        const uploaded: DocumentReference[] = [];
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                await uploadFile(loggedInUser.businessId, folder, file, () => {});
+                uploaded.push({ path: `${folder}/${file.name}`, name: file.name, isPrivate: false, source: 'upload' });
+            }
+            setEditingJobOrder(prev => {
+                if (!prev) return null;
+                const existing = prev.poDocuments || [];
+                return {
+                    ...prev,
+                    poDocuments: [...existing, ...uploaded],
+                };
+            });
+            toast({ title: "PO Document Attached", description: `${files.length} client PO document(s) attached.` });
+        } catch (err: any) {
+            toast({ title: "Upload Failed", description: err.message, variant: "destructive" });
+        } finally {
+            setIsUploadingModalPo(false);
+            if (event.target) event.target.value = '';
+        }
+    };
+
+    const handleRemoveModalPoDocument = (index: number) => {
+        setEditingJobOrder(prev => {
+            if (!prev) return null;
+            const existing = prev.poDocuments || [];
+            return {
+                ...prev,
+                poDocuments: existing.filter((_, i) => i !== index),
+            };
+        });
     };
 
     const handleOpenPoBypassDialog = (job: JobOrder) => {
@@ -3425,7 +3619,29 @@ export default function JobOrdersPage() {
                         }).join(" | ")
                         : (f.paid > 0 ? `${joCurrency} ${f.paid.toLocaleString()} (Paid)` : "No payments recorded");
 
-                    // Generated Document History
+                    // Customer Request Evidence (Mail / RFQ) - Pre-Quote Audit Evidence
+                    const reqDocs = ((jo as any).customerRequestDocuments && (jo as any).customerRequestDocuments.length > 0)
+                        ? (jo as any).customerRequestDocuments
+                        : (jo.requestDocuments || []);
+                    const requestLinks = await Promise.all(reqDocs.map(async (d: any) => {
+                        const pathOrUrl = typeof d === 'string' ? d : (d.url || d.path);
+                        const resolved = await resolveUrl(pathOrUrl);
+                        const fileName = (typeof d === 'object' && d.name) || (pathOrUrl ? pathOrUrl.split('/').pop() : 'Request');
+                        return resolved ? `${resolved} (${fileName})` : (pathOrUrl || '');
+                    }));
+                    const customerRequestEvidenceColumn = requestLinks.filter(Boolean).join(" | ");
+
+                    // Client Purchase Order (PO) Documents
+                    const poDocs = jo.poDocuments || [];
+                    const poLinks = await Promise.all(poDocs.map(async (d: any) => {
+                        const pathOrUrl = typeof d === 'string' ? d : (d.url || d.path);
+                        const resolved = await resolveUrl(pathOrUrl);
+                        const fileName = (typeof d === 'object' && d.name) || (pathOrUrl ? pathOrUrl.split('/').pop() : 'PO Doc');
+                        return resolved ? `${resolved} (${fileName})` : (pathOrUrl || '');
+                    }));
+                    const clientPoDocumentsColumn = poLinks.filter(Boolean).join(" | ");
+
+                    // Generated Document History (Quote, Proforma, Waybill, Invoice)
                     const historyRecords = jo.generatedHistory || [];
                     const historyLinks = await Promise.all(historyRecords.map(async (h) => {
                         const url = await resolveUrl(h.pdfUrl || h.pdfPath);
@@ -3480,7 +3696,9 @@ export default function JobOrdersPage() {
                         [`Converted Balance Due (${currency})`]: convBalance.baseAmount.toFixed(2),
                         "Payment Status": jo.paymentStatus || "Unpaid",
                         "Payment History": paymentDetails,
+                        "Customer Request Evidence (Mail/RFQ - Pre-Quote)": customerRequestEvidenceColumn || "—",
                         "Generated Document History": generatedHistoryColumn || "—",
+                        "Client PO Documents": clientPoDocumentsColumn || (jo.poBypass?.bypassed ? `Bypassed by ${jo.poBypass.authorizedByName}` : "—"),
                         "Attached Files": attachedFilesColumn || "—",
                     };
                 })
@@ -3813,11 +4031,88 @@ export default function JobOrdersPage() {
                     }
                 }
 
-                // 2a. Compile each key document dynamically with current compact layout
-                for (let dIdx = 0; dIdx < docsToCompile.length; dIdx++) {
-                    if (cancelDossierRef.current) break;
-                    const docSpec = docsToCompile[dIdx];
+                // Helper to fetch and append an attached document (PDF pages or image) into masterPdf
+                const appendAttachedDocToMasterPdf = async (docItem: DocumentReference | string, docCategoryLabel: string) => {
+                    if (cancelDossierRef.current) return;
+                    const docPath = typeof docItem === 'string' ? docItem : docItem.path;
+                    const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
+                    const targetUrl = docUrl || await resolveUrl(docPath);
+                    if (!targetUrl) return;
 
+                    try {
+                        let buffer: ArrayBuffer | null = null;
+
+                        // 1. Try direct fetch
+                        try {
+                            const directRes = await fetch(targetUrl);
+                            if (directRes.ok) {
+                                buffer = await directRes.arrayBuffer();
+                            }
+                        } catch (directErr) {
+                            console.warn(`Direct attachment fetch failed for ${docCategoryLabel}, trying server proxy...`, directErr);
+                        }
+
+                        // 2. Fallback to /api/download-proxy to bypass browser CORS
+                        if (!buffer) {
+                            try {
+                                const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
+                                const proxyRes = await fetch(proxyUrl);
+                                if (proxyRes.ok) {
+                                    buffer = await proxyRes.arrayBuffer();
+                                }
+                            } catch (proxyErr) {
+                                console.warn(`Proxy fetch failed for ${docCategoryLabel}:`, proxyErr);
+                            }
+                        }
+
+                        // 3. Re-resolve fresh URL if needed
+                        if (!buffer && docPath) {
+                            try {
+                                const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
+                                if (freshUrl && freshUrl !== targetUrl) {
+                                    const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
+                                    const freshRes = await fetch(freshProxyUrl);
+                                    if (freshRes.ok) {
+                                        buffer = await freshRes.arrayBuffer();
+                                    }
+                                }
+                            } catch (freshErr) {
+                                console.warn(`Re-resolving fresh attachment URL failed for ${docCategoryLabel}:`, freshErr);
+                            }
+                        }
+
+                        if (!buffer) {
+                            console.warn(`Could not retrieve file bytes for ${docCategoryLabel} on job order ${joNumber}:`, targetUrl);
+                            return;
+                        }
+
+                        const header = new Uint8Array(buffer.slice(0, 4));
+                        const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
+
+                        if (isPdf) {
+                            try {
+                                const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                                const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
+                                attachedPages.forEach(p => masterPdf.addPage(p));
+                            } catch (pdfErr) {
+                                console.warn(`Could not load attached PDF for ${docCategoryLabel}:`, pdfErr);
+                            }
+                        } else {
+                            // Image (JPG, PNG, email screenshot, etc.)
+                            try {
+                                await embedImageIntoPdfDoc(masterPdf, buffer);
+                            } catch (imgErr) {
+                                console.warn(`Could not embed attached image for ${docCategoryLabel}:`, imgErr);
+                            }
+                        }
+                    } catch (fetchErr) {
+                        console.warn(`Could not fetch attachment for ${joNumber}:`, fetchErr);
+                    }
+                };
+
+                // Helper to render and compile an offscreen document
+                const compileOffscreenDoc = async (docSpec: JobDocSpec) => {
+                    if (cancelDossierRef.current) return;
                     setDossierProgress({
                         current: i + 1,
                         total: activeDossierJobOrders.length,
@@ -3825,7 +4120,6 @@ export default function JobOrdersPage() {
                         percent: basePercent,
                     });
 
-                    // Live offscreen render with latest up-to-date compact template
                     setDossierActiveDocument({
                         jobOrder: jo,
                         type: docSpec.type,
@@ -3858,6 +4152,25 @@ export default function JobOrdersPage() {
                             console.warn(`Failed to render offscreen ${docSpec.title}:`, err);
                         }
                     }
+                };
+
+                // AUDIT SEQUENCE IN MASTER PDF DOSSIER:
+                // 1. Customer Request Evidence (Mail / RFQ) COMES FIRST - evidence before quotation
+                const customerReqDocs = ((jo as any).customerRequestDocuments && (jo as any).customerRequestDocuments.length > 0)
+                    ? (jo as any).customerRequestDocuments
+                    : (jo.requestDocuments || []);
+
+                if (customerReqDocs.length > 0) {
+                    setDossierProgress({
+                        current: i + 1,
+                        total: activeDossierJobOrders.length,
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Compiling Customer Request Evidence (Pre-Quote)...`,
+                        percent: basePercent,
+                    });
+                    for (const reqDoc of customerReqDocs) {
+                        if (cancelDossierRef.current) break;
+                        await appendAttachedDocToMasterPdf(reqDoc, 'Customer Request Evidence');
+                    }
                 }
 
                 if (cancelDossierRef.current) {
@@ -3865,102 +4178,66 @@ export default function JobOrdersPage() {
                     return;
                 }
 
-                // 2b. Attached/uploaded client PO documents, request documents, and return waybills
-                const rawDocs: (DocumentReference | string)[] = [
-                    ...(jo.poDocuments || []),
-                    ...(jo.requestDocuments || []),
-                ];
-                (jo.items || []).forEach(it => {
-                    if (it.returnDocumentPath) {
-                        rawDocs.push({ path: it.returnDocumentPath, name: `Return Waybill - ${it.description || it.serialNumber}` } as DocumentReference);
-                    }
-                });
+                // 2. Generated Quotation (Quote) - comes immediately after customer request evidence
+                const quoteDocs = docsToCompile.filter(d => d.type === 'Quote');
+                for (const docSpec of quoteDocs) {
+                    if (cancelDossierRef.current) break;
+                    await compileOffscreenDoc(docSpec);
+                }
 
-                if (rawDocs.length > 0) {
+                // 3. Proforma Invoice
+                const proformaDocs = docsToCompile.filter(d => d.type === 'Proforma Invoice');
+                for (const docSpec of proformaDocs) {
+                    if (cancelDossierRef.current) break;
+                    await compileOffscreenDoc(docSpec);
+                }
+
+                // 4. Client Purchase Order (PO) Attached Documents
+                const clientPoDocs = jo.poDocuments || [];
+                if (clientPoDocs.length > 0) {
                     setDossierProgress({
                         current: i + 1,
                         total: activeDossierJobOrders.length,
-                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Fetching attached client POs & files...`,
-                        percent: Math.min(95, basePercent + Math.round(90 / activeDossierJobOrders.length / 2)),
+                        stepText: `Job Order ${i + 1} of ${activeDossierJobOrders.length} (#${joNumber}): Compiling Client PO Documents...`,
+                        percent: Math.min(95, basePercent + 2),
                     });
-
-                    for (const docItem of rawDocs) {
+                    for (const poDoc of clientPoDocs) {
                         if (cancelDossierRef.current) break;
-                        const docPath = typeof docItem === 'string' ? docItem : docItem.path;
-                        const docUrl = typeof docItem === 'object' && docItem.url ? docItem.url : '';
-                        const targetUrl = docUrl || await resolveUrl(docPath);
-                        if (!targetUrl) continue;
-
-                        try {
-                            let buffer: ArrayBuffer | null = null;
-
-                            // 1. Try direct fetch
-                            try {
-                                const directRes = await fetch(targetUrl);
-                                if (directRes.ok) {
-                                    buffer = await directRes.arrayBuffer();
-                                }
-                            } catch (directErr) {
-                                console.warn("Direct attachment fetch failed, trying server proxy...", directErr);
-                            }
-
-                            // 2. Fallback to /api/download-proxy to bypass browser CORS
-                            if (!buffer) {
-                                try {
-                                    const proxyUrl = `/api/download-proxy?url=${encodeURIComponent(targetUrl)}`;
-                                    const proxyRes = await fetch(proxyUrl);
-                                    if (proxyRes.ok) {
-                                        buffer = await proxyRes.arrayBuffer();
-                                    }
-                                } catch (proxyErr) {
-                                    console.warn("Proxy fetch failed:", proxyErr);
-                                }
-                            }
-
-                            // 3. Re-resolve fresh URL if needed
-                            if (!buffer && docPath) {
-                                try {
-                                    const freshUrl = await getPublicUrl(loggedInUser.businessId, docPath);
-                                    if (freshUrl && freshUrl !== targetUrl) {
-                                        const freshProxyUrl = `/api/download-proxy?url=${encodeURIComponent(freshUrl)}`;
-                                        const freshRes = await fetch(freshProxyUrl);
-                                        if (freshRes.ok) {
-                                            buffer = await freshRes.arrayBuffer();
-                                        }
-                                    }
-                                } catch (freshErr) {
-                                    console.warn("Re-resolving fresh attachment URL failed:", freshErr);
-                                }
-                            }
-
-                            if (!buffer) {
-                                console.warn(`Could not retrieve file bytes for attachment on job order ${joNumber}:`, targetUrl);
-                                continue;
-                            }
-
-                            const header = new Uint8Array(buffer.slice(0, 4));
-                            const isPdf = header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46; // %PDF
-
-                            if (isPdf) {
-                                try {
-                                    const attachedPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
-                                    const attachedPages = await masterPdf.copyPages(attachedPdf, attachedPdf.getPageIndices());
-                                    attachedPages.forEach(p => masterPdf.addPage(p));
-                                } catch (pdfErr) {
-                                    console.warn("Could not load attached PDF:", pdfErr);
-                                }
-                            } else {
-                                // Image
-                                try {
-                                    await embedImageIntoPdfDoc(masterPdf, buffer);
-                                } catch (imgErr) {
-                                    console.warn("Could not embed attached image:", imgErr);
-                                }
-                            }
-                        } catch (fetchErr) {
-                            console.warn(`Could not fetch attachment for ${joNumber}:`, fetchErr);
-                        }
+                        await appendAttachedDocToMasterPdf(poDoc, 'Client Purchase Order');
                     }
+                }
+
+                // 5. Waybill(s) to Customer / Workshop
+                const waybillDocs = docsToCompile.filter(d => d.type === 'Waybill');
+                for (const docSpec of waybillDocs) {
+                    if (cancelDossierRef.current) break;
+                    await compileOffscreenDoc(docSpec);
+                }
+
+                // 6. Commercial Invoice(s)
+                const invoiceDocs = docsToCompile.filter(d => d.type === 'Invoice');
+                for (const docSpec of invoiceDocs) {
+                    if (cancelDossierRef.current) break;
+                    await compileOffscreenDoc(docSpec);
+                }
+
+                // 7. Any remaining other documents (e.g. Full Report)
+                const otherDocs = docsToCompile.filter(d => !['Quote', 'Proforma Invoice', 'Waybill', 'Invoice'].includes(d.type));
+                for (const docSpec of otherDocs) {
+                    if (cancelDossierRef.current) break;
+                    await compileOffscreenDoc(docSpec);
+                }
+
+                // 8. Return waybills
+                const returnDocs: DocumentReference[] = [];
+                (jo.items || []).forEach(it => {
+                    if (it.returnDocumentPath) {
+                        returnDocs.push({ path: it.returnDocumentPath, name: `Return Waybill - ${it.description || it.serialNumber}` } as DocumentReference);
+                    }
+                });
+                for (const rDoc of returnDocs) {
+                    if (cancelDossierRef.current) break;
+                    await appendAttachedDocToMasterPdf(rDoc, 'Return Waybill');
                 }
             }
 
@@ -5003,152 +5280,266 @@ export default function JobOrdersPage() {
 
                                     <Separator className="my-6" />
 
-                                    {/* Customer Purchase Order (PO) Section */}
-                                    <div className="border rounded-lg p-4 bg-muted/20 space-y-3">
-                                        <div className="flex items-center justify-between flex-wrap gap-2">
-                                            <div className="flex items-center gap-2">
-                                                <FileCheck className="h-5 w-5 text-sky-600" />
-                                                <h3 className="text-lg font-semibold">Customer Purchase Order (PO)</h3>
-                                                {(selectedJobOrder.poDocuments || []).length > 0 ? (
-                                                    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold flex items-center gap-1 text-xs">
-                                                        <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
-                                                        <span>{(selectedJobOrder.poDocuments || []).length} PO Attached • Customer Waybill Unlocked</span>
-                                                    </Badge>
-                                                ) : selectedJobOrder.poBypass?.bypassed ? (
-                                                    <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-semibold flex items-center gap-1 text-xs">
-                                                        <ShieldAlert className="h-3.5 w-3.5 text-blue-600" />
-                                                        <span>PO Bypassed by {selectedJobOrder.poBypass.authorizedByName} • Customer Waybill Unlocked</span>
-                                                    </Badge>
-                                                ) : (
-                                                    <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-semibold flex items-center gap-1 text-xs">
-                                                        <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
-                                                        <span>PO Required for Customer Waybill</span>
-                                                    </Badge>
-                                                )}
-                                            </div>
-                                            <div className="flex items-center gap-2">
-                                                <input 
-                                                    type="file" 
-                                                    ref={poFileInputRef} 
-                                                    className="hidden" 
-                                                    accept=".pdf,image/*,.doc,.docx" 
-                                                    onChange={(e) => handleUploadPoDocument(e)} 
-                                                    multiple 
-                                                />
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-8 text-xs gap-1.5"
-                                                    disabled={isUploadingPo}
-                                                    onClick={() => poFileInputRef.current?.click()}
-                                                    title="Upload Customer Purchase Order (PO) document"
-                                                >
-                                                    {isUploadingPo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-sky-600" />}
-                                                    <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO"}</span>
-                                                </Button>
-                                                {selectedJobOrder.poBypass?.bypassed ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-8 text-xs gap-1.5 border-blue-300 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40"
-                                                        onClick={() => handleRevokePoBypass(selectedJobOrder)}
-                                                        title="Revoke Admin PO Bypass"
-                                                    >
-                                                        <ShieldAlert className="h-3.5 w-3.5 text-blue-600" />
-                                                        <span>Revoke Bypass</span>
-                                                    </Button>
-                                                ) : (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-8 text-xs gap-1.5 border-amber-500 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40"
-                                                        onClick={() => handleOpenPoBypassDialog(selectedJobOrder)}
-                                                        title="Authorize Customer PO Bypass by an Admin"
-                                                    >
-                                                        <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
-                                                        <span>Bypass PO</span>
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {/* Active PO Bypass Banner */}
-                                        {selectedJobOrder.poBypass?.bypassed && (
-                                            <div className="flex items-start gap-2.5 p-3 bg-blue-50 border border-blue-300 dark:bg-blue-950/40 dark:border-blue-800 rounded-md text-xs text-blue-900 dark:text-blue-200">
-                                                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-blue-600" />
-                                                <div className="flex-1">
-                                                    <div className="font-semibold flex items-center justify-between">
-                                                        <span>Customer PO Requirement Bypassed by Management</span>
-                                                        <span className="text-[11px] font-normal text-blue-700 dark:text-blue-300">
-                                                            {format(new Date(selectedJobOrder.poBypass.bypassedAt), 'PPp')}
-                                                        </span>
-                                                    </div>
-                                                    <div className="text-[11px] text-blue-800 dark:text-blue-300 mt-1">
-                                                        Authorized by <span className="font-semibold">{selectedJobOrder.poBypass.authorizedByName}</span>.
-                                                        {selectedJobOrder.poBypass.reason && ` Reason: "${selectedJobOrder.poBypass.reason}".`}
-                                                        {' '}Customer delivery waybill generation is unlocked for this Job Order.
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {selectedJobOrder.poNumber && (
-                                            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                                                <span>Customer PO Number Reference:</span>
-                                                <span className="font-semibold text-foreground font-mono">{selectedJobOrder.poNumber}</span>
-                                            </div>
-                                        )}
-
-                                        {(selectedJobOrder.poDocuments || []).length > 0 ? (
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                                                {(selectedJobOrder.poDocuments || []).map((doc, idx) => {
-                                                    const docPath = typeof doc === 'string' ? doc : doc.path;
-                                                    const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `PO Document ${idx + 1}`;
-                                                    return (
-                                                        <div key={docPath} className="flex items-center justify-between p-2.5 border rounded-md bg-background shadow-xs">
-                                                            <div className="flex items-center gap-2 text-sm overflow-hidden min-w-0">
-                                                                <FileCheck className="h-4 w-4 text-sky-600 shrink-0" />
-                                                                <div className="flex flex-col truncate">
-                                                                    <span className="truncate font-medium text-xs" title={fileName}>{fileName}</span>
-                                                                    <span className="text-[10px] text-muted-foreground">PO Document</span>
+                                    {/* Customer Request & Customer PO Section (Two-Column Layout) */}
+                                    <div className="border rounded-lg p-4 bg-muted/20 space-y-4">
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 divide-y lg:divide-y-0 lg:divide-x divide-border">
+                                            {/* LEFT SIDE: Customer Request (RFQ / Mail Evidence) */}
+                                            {(() => {
+                                                const customerReqs = (selectedJobOrder.customerRequestDocuments && selectedJobOrder.customerRequestDocuments.length > 0)
+                                                    ? selectedJobOrder.customerRequestDocuments
+                                                    : (selectedJobOrder.requestDocuments || []);
+                                                return (
+                                                    <div className="space-y-3 pr-0 lg:pr-4">
+                                                        <div className="flex items-center justify-between flex-wrap gap-2">
+                                                            <div className="flex items-center gap-2">
+                                                                <Mail className="h-5 w-5 text-indigo-600" />
+                                                                <div>
+                                                                    <h3 className="text-base font-semibold">Customer Request (RFQ / Mail)</h3>
+                                                                    <p className="text-[11px] text-muted-foreground">Pre-quote audit evidence (saved email, RFQ, inquiry)</p>
                                                                 </div>
                                                             </div>
-                                                            <div className="flex items-center gap-1 shrink-0">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <input 
+                                                                    type="file" 
+                                                                    ref={customerRequestFileInputRef} 
+                                                                    className="hidden" 
+                                                                    accept=".pdf,image/*,.doc,.docx,.msg,.eml,.txt" 
+                                                                    onChange={(e) => handleUploadCustomerRequestDocument(e)} 
+                                                                    multiple 
+                                                                />
                                                                 <Button
-                                                                    variant="ghost"
                                                                     size="sm"
-                                                                    className="h-7 px-2 text-xs gap-1"
-                                                                    onClick={() => handlePreviewDocument(doc)}
-                                                                    title="Preview PO Document"
+                                                                    variant="outline"
+                                                                    className="h-8 text-xs gap-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                                                                    disabled={isUploadingCustomerRequest}
+                                                                    onClick={() => customerRequestFileInputRef.current?.click()}
+                                                                    title="Upload Customer Request (Saved Mail, RFQ, or Inquiry) to document client requested quote"
                                                                 >
-                                                                    <Eye className="h-3.5 w-3.5" />
-                                                                    <span>Preview</span>
-                                                                </Button>
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    className="h-7 w-7 text-destructive hover:bg-destructive/10"
-                                                                    onClick={() => handleDeletePoDocument(docPath)}
-                                                                    title="Delete PO Document"
-                                                                >
-                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                    {isUploadingCustomerRequest ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-indigo-600" />}
+                                                                    <span>{isUploadingCustomerRequest ? "Uploading..." : "Upload Request / Mail"}</span>
                                                                 </Button>
                                                             </div>
                                                         </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        ) : (
-                                            <div className="border border-dashed rounded-md p-4 text-center bg-background/50">
-                                                <p className="text-xs text-muted-foreground">
-                                                    {selectedJobOrder.poBypass?.bypassed ? (
-                                                        <>No physical customer PO uploaded. Customer waybill is authorized via the Admin Bypass above.</>
+
+                                                        {/* Status Badge */}
+                                                        <div className="flex items-center gap-2">
+                                                            {customerReqs.length > 0 ? (
+                                                                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold flex items-center gap-1 text-xs">
+                                                                    <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                                                    <span>{customerReqs.length} Request Document(s) on File • Audit Trail Verified</span>
+                                                                </Badge>
+                                                            ) : (
+                                                                <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-300 dark:bg-slate-900/40 dark:text-slate-400 font-normal flex items-center gap-1 text-xs">
+                                                                    <AlertCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                                                                    <span>No Request Attached (Upload evidence before quote)</span>
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+
+                                                        {customerReqs.length > 0 ? (
+                                                            <div className="grid grid-cols-1 gap-2 pt-1 max-h-[260px] overflow-y-auto">
+                                                                {customerReqs.map((doc, idx) => {
+                                                                    const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                                    const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `Customer Request ${idx + 1}`;
+                                                                    return (
+                                                                        <div key={docPath} className="flex items-center justify-between p-2.5 border rounded-md bg-background shadow-xs">
+                                                                            <div className="flex items-center gap-2 text-sm overflow-hidden min-w-0">
+                                                                                <Mail className="h-4 w-4 text-indigo-600 shrink-0" />
+                                                                                <div className="flex flex-col truncate">
+                                                                                    <span className="truncate font-medium text-xs" title={fileName}>{fileName}</span>
+                                                                                    <span className="text-[10px] text-muted-foreground">Pre-Quote Mail / RFQ Evidence</span>
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                                <Button
+                                                                                    variant="ghost"
+                                                                                    size="sm"
+                                                                                    className="h-7 px-2 text-xs gap-1"
+                                                                                    onClick={() => handlePreviewDocument(doc)}
+                                                                                    title="Preview Customer Request Document"
+                                                                                >
+                                                                                    <Eye className="h-3.5 w-3.5" />
+                                                                                    <span>Preview</span>
+                                                                                </Button>
+                                                                                <Button
+                                                                                    variant="ghost"
+                                                                                    size="icon"
+                                                                                    className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                                                                    onClick={() => handleDeleteCustomerRequestDocument(docPath)}
+                                                                                    title="Delete Customer Request Document"
+                                                                                >
+                                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                                </Button>
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="border border-dashed rounded-md p-4 text-center bg-background/50">
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    No customer request evidence uploaded yet. Attach the customer's email request, RFQ, or message so you have evidence the customer asked for quotation before issuance.
+                                                                </p>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
+
+                                            {/* RIGHT SIDE: Customer Purchase Order (PO) */}
+                                            <div className="space-y-3 pt-4 lg:pt-0 pl-0 lg:pl-4">
+                                                <div className="flex items-center justify-between flex-wrap gap-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <FileCheck className="h-5 w-5 text-sky-600" />
+                                                        <div>
+                                                            <h3 className="text-base font-semibold">Customer Purchase Order (PO)</h3>
+                                                            <p className="text-[11px] text-muted-foreground">Client authorization & delivery waybill lock</p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <input 
+                                                            type="file" 
+                                                            ref={poFileInputRef} 
+                                                            className="hidden" 
+                                                            accept=".pdf,image/*,.doc,.docx" 
+                                                            onChange={(e) => handleUploadPoDocument(e)} 
+                                                            multiple 
+                                                        />
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-8 text-xs gap-1.5"
+                                                            disabled={isUploadingPo}
+                                                            onClick={() => poFileInputRef.current?.click()}
+                                                            title="Upload Customer Purchase Order (PO) document"
+                                                        >
+                                                            {isUploadingPo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 text-sky-600" />}
+                                                            <span>{isUploadingPo ? "Uploading PO..." : "Upload Customer PO"}</span>
+                                                        </Button>
+                                                        {selectedJobOrder.poBypass?.bypassed ? (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-8 text-xs gap-1.5 border-blue-300 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                                                                onClick={() => handleRevokePoBypass(selectedJobOrder)}
+                                                                title="Revoke Admin PO Bypass"
+                                                            >
+                                                                <ShieldAlert className="h-3.5 w-3.5 text-blue-600" />
+                                                                <span>Revoke Bypass</span>
+                                                            </Button>
+                                                        ) : (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-8 text-xs gap-1.5 border-amber-500 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                                                                onClick={() => handleOpenPoBypassDialog(selectedJobOrder)}
+                                                                title="Authorize Customer PO Bypass by an Admin"
+                                                            >
+                                                                <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
+                                                                <span>Bypass PO</span>
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2">
+                                                    {(selectedJobOrder.poDocuments || []).length > 0 ? (
+                                                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold flex items-center gap-1 text-xs">
+                                                            <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                                            <span>{(selectedJobOrder.poDocuments || []).length} PO Attached • Customer Waybill Unlocked</span>
+                                                        </Badge>
+                                                    ) : selectedJobOrder.poBypass?.bypassed ? (
+                                                        <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 font-semibold flex items-center gap-1 text-xs">
+                                                            <ShieldAlert className="h-3.5 w-3.5 text-blue-600" />
+                                                            <span>PO Bypassed by {selectedJobOrder.poBypass.authorizedByName} • Customer Waybill Unlocked</span>
+                                                        </Badge>
                                                     ) : (
-                                                        <>No customer PO document uploaded yet. Upload the customer's official Purchase Order or click <strong className="text-foreground">Bypass PO</strong> with Admin authorization to permit customer goods delivery.</>
+                                                        <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 font-semibold flex items-center gap-1 text-xs">
+                                                            <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                                                            <span>PO Required for Customer Waybill</span>
+                                                        </Badge>
                                                     )}
-                                                </p>
+                                                </div>
+
+                                                {/* Active PO Bypass Banner */}
+                                                {selectedJobOrder.poBypass?.bypassed && (
+                                                    <div className="flex items-start gap-2.5 p-3 bg-blue-50 border border-blue-300 dark:bg-blue-950/40 dark:border-blue-800 rounded-md text-xs text-blue-900 dark:text-blue-200">
+                                                        <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-blue-600" />
+                                                        <div className="flex-1">
+                                                            <div className="font-semibold flex items-center justify-between">
+                                                                <span>Customer PO Requirement Bypassed by Management</span>
+                                                                <span className="text-[11px] font-normal text-blue-700 dark:text-blue-300">
+                                                                    {format(new Date(selectedJobOrder.poBypass.bypassedAt), 'PPp')}
+                                                                </span>
+                                                            </div>
+                                                            <div className="text-[11px] text-blue-800 dark:text-blue-300 mt-1">
+                                                                Authorized by <span className="font-semibold">{selectedJobOrder.poBypass.authorizedByName}</span>.
+                                                                {selectedJobOrder.poBypass.reason && ` Reason: "${selectedJobOrder.poBypass.reason}".`}
+                                                                {' '}Customer delivery waybill generation is unlocked for this Job Order.
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {selectedJobOrder.poNumber && (
+                                                    <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                                                        <span>Customer PO Number Reference:</span>
+                                                        <span className="font-semibold text-foreground font-mono">{selectedJobOrder.poNumber}</span>
+                                                    </div>
+                                                )}
+
+                                                {(selectedJobOrder.poDocuments || []).length > 0 ? (
+                                                    <div className="grid grid-cols-1 gap-2 pt-1 max-h-[260px] overflow-y-auto">
+                                                        {(selectedJobOrder.poDocuments || []).map((doc, idx) => {
+                                                            const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                            const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `PO Document ${idx + 1}`;
+                                                            return (
+                                                                <div key={docPath} className="flex items-center justify-between p-2.5 border rounded-md bg-background shadow-xs">
+                                                                    <div className="flex items-center gap-2 text-sm overflow-hidden min-w-0">
+                                                                        <FileCheck className="h-4 w-4 text-sky-600 shrink-0" />
+                                                                        <div className="flex flex-col truncate">
+                                                                            <span className="truncate font-medium text-xs" title={fileName}>{fileName}</span>
+                                                                            <span className="text-[10px] text-muted-foreground">PO Document</span>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-1 shrink-0">
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="sm"
+                                                                            className="h-7 px-2 text-xs gap-1"
+                                                                            onClick={() => handlePreviewDocument(doc)}
+                                                                            title="Preview PO Document"
+                                                                        >
+                                                                            <Eye className="h-3.5 w-3.5" />
+                                                                            <span>Preview</span>
+                                                                        </Button>
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="icon"
+                                                                            className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                                                            onClick={() => handleDeletePoDocument(docPath)}
+                                                                            title="Delete PO Document"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </Button>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <div className="border border-dashed rounded-md p-4 text-center bg-background/50">
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {selectedJobOrder.poBypass?.bypassed ? (
+                                                                <>No physical customer PO uploaded. Customer waybill is authorized via the Admin Bypass above.</>
+                                                            ) : (
+                                                                <>No customer PO document uploaded yet. Upload the customer's official Purchase Order or click <strong className="text-foreground">Bypass PO</strong> with Admin authorization to permit customer goods delivery.</>
+                                                            )}
+                                                        </p>
+                                                    </div>
+                                                )}
                                             </div>
-                                        )}
+                                        </div>
                                     </div>
 
                                     <Separator className="my-6" />
@@ -5572,97 +5963,225 @@ export default function JobOrdersPage() {
                                         placeholder="e.g. Engr. Johnson / Mrs. Sarah"
                                     />
                                 </div>
-                                <div className="grid grid-cols-4 items-start gap-4 pt-1">
-                                    <div className="text-right pt-1.5">
-                                        <Label className="text-right font-medium text-xs">Client PO No(s)</Label>
-                                        <p className="text-[10px] text-muted-foreground mt-0.5">Suffix: -A, -B, -C</p>
-                                    </div>
-                                    <div className="col-span-3 space-y-2">
-                                        {(() => {
-                                            const rawPOs = (editingJobOrder?.poNumbers && editingJobOrder.poNumbers.length > 0)
-                                                ? editingJobOrder.poNumbers
-                                                : (editingJobOrder?.poNumber 
-                                                    ? [{ id: 'po_0', poNumber: editingJobOrder.poNumber, suffix: 'A', percentage: null }]
-                                                    : [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
-                                            
-                                            return (
-                                                <div className="space-y-2">
-                                                    {rawPOs.map((entry, idx) => {
-                                                        const suffix = String.fromCharCode(65 + idx);
-                                                        return (
-                                                            <div key={entry.id || idx} className="flex items-center gap-1.5">
-                                                                <Badge variant="outline" className="h-8 px-2 text-[11px] font-mono font-bold bg-muted shrink-0 text-foreground">
-                                                                    PO {idx + 1} (-{suffix})
-                                                                </Badge>
-                                                                <Input
-                                                                    value={entry.poNumber || ''}
-                                                                    onChange={(e) => {
-                                                                        const newVal = e.target.value;
-                                                                        const updated = rawPOs.map((p, i) => i === idx ? { ...p, poNumber: newVal, suffix } : p);
-                                                                        setEditingJobOrder(prev => prev ? ({
-                                                                            ...prev,
-                                                                            poNumber: updated[0]?.poNumber || '',
-                                                                            poNumbers: updated
-                                                                        }) : null);
-                                                                    }}
-                                                                    placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)} (Client Purchase Order No.)`}
-                                                                    className="flex-1 font-mono text-xs h-8"
-                                                                />
-                                                                {rawPOs.length > 1 && (
+                                <div className="border rounded-lg p-3 bg-muted/20 space-y-3">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 divide-y md:divide-y-0 md:divide-x divide-border">
+                                        {/* SIDE 1: Customer Request (Pre-Quote Evidence) */}
+                                        <div className="space-y-2.5 pr-0 md:pr-3">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1.5">
+                                                    <Mail className="h-4 w-4 text-indigo-600" />
+                                                    <div>
+                                                        <Label className="text-xs font-semibold text-foreground">Customer Request</Label>
+                                                        <p className="text-[10px] text-muted-foreground">Pre-quote inquiry / saved mail</p>
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <input
+                                                        type="file"
+                                                        ref={modalRequestFileInputRef}
+                                                        className="hidden"
+                                                        accept=".pdf,image/*,.doc,.docx,.msg,.eml,.txt"
+                                                        onChange={handleModalCustomerRequestUpload}
+                                                        multiple
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 text-xs gap-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300"
+                                                        disabled={isUploadingModalRequest}
+                                                        onClick={() => modalRequestFileInputRef.current?.click()}
+                                                        title="Upload Customer Request (Saved Mail, RFQ, or Inquiry)"
+                                                    >
+                                                        {isUploadingModalRequest ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-indigo-600" />}
+                                                        <span>Upload</span>
+                                                    </Button>
+                                                </div>
+                                            </div>
+
+                                            {/* Request file list in modal */}
+                                            {(() => {
+                                                const reqDocs = (editingJobOrder?.customerRequestDocuments && editingJobOrder.customerRequestDocuments.length > 0)
+                                                    ? editingJobOrder.customerRequestDocuments
+                                                    : (editingJobOrder?.requestDocuments || []);
+                                                return reqDocs.length > 0 ? (
+                                                    <div className="space-y-1.5 max-h-[140px] overflow-y-auto">
+                                                        {reqDocs.map((doc, idx) => {
+                                                            const docPath = typeof doc === 'string' ? doc : doc.path;
+                                                            const fileName = (typeof doc === 'object' && doc.name) || docPath.split('/').pop() || `Request ${idx + 1}`;
+                                                            return (
+                                                                <div key={idx} className="flex items-center justify-between text-xs p-1.5 bg-background rounded border">
+                                                                    <span className="truncate max-w-[150px] font-mono text-[11px]" title={fileName}>
+                                                                        {fileName}
+                                                                    </span>
                                                                     <Button
                                                                         type="button"
                                                                         variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0"
-                                                                        onClick={() => {
-                                                                            const updated = rawPOs.filter((_, i) => i !== idx).map((p, i) => ({
-                                                                                ...p,
-                                                                                suffix: String.fromCharCode(65 + i)
-                                                                            }));
+                                                                        size="sm"
+                                                                        className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/10 shrink-0"
+                                                                        onClick={() => handleRemoveModalCustomerRequest(idx)}
+                                                                        title="Remove this request document"
+                                                                    >
+                                                                        <Trash2 className="h-3 w-3" />
+                                                                    </Button>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-[11px] text-muted-foreground p-2 border border-dashed rounded bg-background/50 text-center">
+                                                        No request attached. Upload saved email, RFQ, or message to prove customer asked for quote.
+                                                    </p>
+                                                );
+                                            })()}
+                                        </div>
+
+                                        {/* SIDE 2: Customer Purchase Order (PO) */}
+                                        <div className="space-y-2.5 pt-3 md:pt-0 pl-0 md:pl-3">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1.5">
+                                                    <FileCheck className="h-4 w-4 text-sky-600" />
+                                                    <div>
+                                                        <Label className="text-xs font-semibold text-foreground">Customer PO</Label>
+                                                        <p className="text-[10px] text-muted-foreground">PO No(s) & client PO file</p>
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <input
+                                                        type="file"
+                                                        ref={modalPoFileInputRef}
+                                                        className="hidden"
+                                                        accept=".pdf,image/*,.doc,.docx"
+                                                        onChange={handleModalPoUpload}
+                                                        multiple
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 text-xs gap-1"
+                                                        disabled={isUploadingModalPo}
+                                                        onClick={() => modalPoFileInputRef.current?.click()}
+                                                        title="Attach Client PO Document"
+                                                    >
+                                                        {isUploadingModalPo ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3 text-sky-600" />}
+                                                        <span>Upload</span>
+                                                    </Button>
+                                                </div>
+                                            </div>
+
+                                            {/* PO numbers */}
+                                            {(() => {
+                                                const rawPOs = (editingJobOrder?.poNumbers && editingJobOrder.poNumbers.length > 0)
+                                                    ? editingJobOrder.poNumbers
+                                                    : (editingJobOrder?.poNumber 
+                                                        ? [{ id: 'po_0', poNumber: editingJobOrder.poNumber, suffix: 'A', percentage: null }]
+                                                        : [{ id: 'po_0', poNumber: '', suffix: 'A', percentage: null }]);
+                                                
+                                                return (
+                                                    <div className="space-y-1.5">
+                                                        {rawPOs.map((entry, idx) => {
+                                                            const suffix = String.fromCharCode(65 + idx);
+                                                            return (
+                                                                <div key={entry.id || idx} className="flex items-center gap-1.5">
+                                                                    <Badge variant="outline" className="h-7 px-1.5 text-[10px] font-mono font-bold bg-muted shrink-0 text-foreground">
+                                                                        PO {idx + 1} (-{suffix})
+                                                                    </Badge>
+                                                                    <Input
+                                                                        value={entry.poNumber || ''}
+                                                                        onChange={(e) => {
+                                                                            const newVal = e.target.value;
+                                                                            const updated = rawPOs.map((p, i) => i === idx ? { ...p, poNumber: newVal, suffix } : p);
                                                                             setEditingJobOrder(prev => prev ? ({
                                                                                 ...prev,
                                                                                 poNumber: updated[0]?.poNumber || '',
                                                                                 poNumbers: updated
                                                                             }) : null);
                                                                         }}
-                                                                        title="Remove this PO"
-                                                                    >
-                                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                                    </Button>
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    })}
+                                                                        placeholder={`e.g. ${idx === 0 ? 'PO-9824' : 'PO-' + (9824 + idx)}`}
+                                                                        className="flex-1 font-mono text-xs h-7"
+                                                                    />
+                                                                    {rawPOs.length > 1 && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="ghost"
+                                                                            size="icon"
+                                                                            className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0"
+                                                                            onClick={() => {
+                                                                                const updated = rawPOs.filter((_, i) => i !== idx).map((p, i) => ({
+                                                                                    ...p,
+                                                                                    suffix: String.fromCharCode(65 + i)
+                                                                                }));
+                                                                                setEditingJobOrder(prev => prev ? ({
+                                                                                    ...prev,
+                                                                                    poNumber: updated[0]?.poNumber || '',
+                                                                                    poNumbers: updated
+                                                                                }) : null);
+                                                                            }}
+                                                                            title="Remove this PO"
+                                                                        >
+                                                                            <Trash2 className="h-3 w-3" />
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
 
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-7 text-xs gap-1.5 text-primary border-dashed hover:border-primary"
-                                                        onClick={() => {
-                                                            const nextIdx = rawPOs.length;
-                                                            const nextSuffix = String.fromCharCode(65 + nextIdx);
-                                                            const updated = [
-                                                                ...rawPOs,
-                                                                {
-                                                                    id: `po_${Date.now()}_${nextIdx}`,
-                                                                    poNumber: '',
-                                                                    suffix: nextSuffix,
-                                                                    percentage: null
-                                                                }
-                                                            ];
-                                                            setEditingJobOrder(prev => prev ? ({
-                                                                ...prev,
-                                                                poNumbers: updated
-                                                            }) : null);
-                                                        }}
-                                                    >
-                                                        <PlusCircle className="h-3.5 w-3.5" />
-                                                        <span>Add PO Number (PO {rawPOs.length + 1} -{String.fromCharCode(65 + rawPOs.length)})</span>
-                                                    </Button>
-                                                </div>
-                                            );
-                                        })()}
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-6 text-[11px] gap-1 text-primary border-dashed hover:border-primary w-full"
+                                                            onClick={() => {
+                                                                const nextIdx = rawPOs.length;
+                                                                const nextSuffix = String.fromCharCode(65 + nextIdx);
+                                                                const updated = [
+                                                                    ...rawPOs,
+                                                                    {
+                                                                        id: `po_${Date.now()}_${nextIdx}`,
+                                                                        poNumber: '',
+                                                                        suffix: nextSuffix,
+                                                                        percentage: null
+                                                                    }
+                                                                ];
+                                                                setEditingJobOrder(prev => prev ? ({
+                                                                    ...prev,
+                                                                    poNumbers: updated
+                                                                }) : null);
+                                                            }}
+                                                        >
+                                                            <PlusCircle className="h-3 w-3" />
+                                                            <span>Add PO (-{String.fromCharCode(65 + rawPOs.length)})</span>
+                                                        </Button>
+
+                                                        {/* Attached PO files in modal */}
+                                                        {(editingJobOrder.poDocuments || []).length > 0 && (
+                                                            <div className="space-y-1 pt-1 max-h-[100px] overflow-y-auto">
+                                                                {(editingJobOrder.poDocuments || []).map((pDoc, pIdx) => {
+                                                                    const pDocPath = typeof pDoc === 'string' ? pDoc : pDoc.path;
+                                                                    const pFileName = (typeof pDoc === 'object' && pDoc.name) || pDocPath.split('/').pop() || `PO Doc ${pIdx + 1}`;
+                                                                    return (
+                                                                        <div key={pIdx} className="flex items-center justify-between text-xs p-1 bg-background rounded border">
+                                                                            <span className="truncate max-w-[150px] font-mono text-[11px]" title={pFileName}>{pFileName}</span>
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="sm"
+                                                                                className="h-5 px-1 text-xs text-destructive hover:bg-destructive/10"
+                                                                                onClick={() => handleRemoveModalPoDocument(pIdx)}
+                                                                                title="Remove this PO file"
+                                                                            >
+                                                                                <Trash2 className="h-3 w-3" />
+                                                                            </Button>
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
+                                        </div>
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-4 items-start gap-4 pt-2">
