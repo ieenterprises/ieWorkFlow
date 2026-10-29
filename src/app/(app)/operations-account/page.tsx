@@ -11,7 +11,9 @@ import { useSettings } from "@/hooks/use-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal, CheckCircle } from "lucide-react";
+import { PlusCircle, FileSpreadsheet, Printer, Trash2, Loader2, ArrowUpCircle, ArrowDownCircle, Search, Calendar as CalendarIcon, FileText, X, ArrowRightLeft, MoreHorizontal, CheckCircle, FileDown } from "lucide-react";
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -471,22 +473,18 @@ export default function OperationsAccountPage() {
         setIsPrintDialogOpen(true);
     };
 
+    const handlePrintDocument = () => {
+        if (!printRef.current || !requisitionToPrint) return;
+        const docTitle = `expenditure-${requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)}`;
+        printHtmlElement(printRef.current, docTitle);
+    };
+
     const handleGeneratePdf = async () => {
         if (!printRef.current || !requisitionToPrint || !loggedInUser?.businessId) return;
         setIsGeneratingPdf(true);
         try {
             const content = printRef.current;
-            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-            const margin = 12.7; // 0.5 inch
-            const usableWidth = pdfWidth - (margin * 2);
-            const imgProps = pdf.getImageProperties(imgData);
-            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-            
-            pdf.addImage(imgData, 'PNG', margin, margin, usableWidth, imgHeight);
+            const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
             const pdfBlob = pdf.output('blob');
             const fileName = `expenditure-${requisitionToPrint.id.substring(0, 7)}.pdf`;
             await uploadFile(loggedInUser.businessId, 'generated_documents', new File([pdfBlob], fileName, { type: 'application/pdf' }), () => {});
@@ -829,10 +827,16 @@ export default function OperationsAccountPage() {
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileText className="mr-2 h-4 w-4"/>}
-                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-                        </Button>
+                        <div className="flex gap-2">
+                            <Button variant="secondary" onClick={handlePrintDocument}>
+                                <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                                Print
+                            </Button>
+                            <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                            </Button>
+                        </div>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

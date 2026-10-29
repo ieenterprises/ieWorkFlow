@@ -32,6 +32,8 @@ import { GeneralJournalLedgerEntry, Request, RequestItem, DocumentReference, Pay
 import { collection, addDoc, updateDoc, deleteDoc, doc, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { PlusCircle, Edit, Trash2, XCircle, UploadCloud, Loader2, Paperclip, Printer, FileDown, Check, ChevronsUpDown, Eye, ExternalLink, Download, Import, Send, RefreshCw } from "lucide-react";
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { getColumns, type GeneralJournalLedgerRow } from "./columns";
@@ -473,55 +475,19 @@ export default function GeneralJournalLedgerPage() {
   };
 
 
+  const handlePrintDocument = () => {
+    if (!printRef.current || !entryToPrint) return;
+    const docTitle = `general-journal-ledger-${entryToPrint.id.substring(0, 7)}`;
+    printHtmlElement(printRef.current, docTitle);
+  };
+
   const handleGeneratePdf = async () => {
     if (!printRef.current || !entryToPrint || !loggedInUser?.businessId) return;
 
     setIsGeneratingPdf(true);
     try {
         const content = printRef.current;
-        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const imgData = canvas.toDataURL('image/png');
-            
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        
-        const margin = 12.7; // 0.5 inch
-        const usableWidth = pdfWidth - (margin * 2);
-        const usableHeight = pdfHeight - (margin * 2);
-        
-        const imgProps = pdf.getImageProperties(imgData);
-        const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-        
-        let heightLeft = imgHeight;
-        let position = margin;
-        let page = 1;
-
-        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-        
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(0, 0, pdfWidth, margin, 'F');
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-        pdf.rect(0, 0, margin, pdfHeight, 'F');
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-        heightLeft -= usableHeight;
-
-        while (heightLeft > 0) {
-            position = margin - (page * usableHeight);
-            pdf.addPage();
-            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-            
-            pdf.setFillColor(255, 255, 255);
-            pdf.rect(0, 0, pdfWidth, margin, 'F');
-            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-            pdf.rect(0, 0, margin, pdfHeight, 'F');
-            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-            
-            heightLeft -= usableHeight;
-            page++;
-        }
-
+        const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
         const pdfBlob = pdf.output('blob');
         
         const fileName = `general-journal-ledger-${entryToPrint.id.substring(0, 7)}.pdf`;
@@ -1093,10 +1059,16 @@ export default function GeneralJournalLedgerPage() {
             </div>
             <DialogFooter>
                 <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                    {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                    {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-                </Button>
+                <div className="flex gap-2">
+                    <Button variant="secondary" onClick={handlePrintDocument}>
+                        <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                        Print
+                    </Button>
+                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                        {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                        {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                    </Button>
+                </div>
             </DialogFooter>
             </DialogContent>
       </Dialog>

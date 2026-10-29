@@ -46,6 +46,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { PDFDocument } from 'pdf-lib';
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
@@ -1068,55 +1069,19 @@ export default function RequisitionsPage() {
     }
   };
 
+  const handlePrintDocument = () => {
+    if (!printRef.current || !requisitionToPrint) return;
+    const docTitle = `Requisition-${requisitionToPrint.purchaseOrderNumber || requisitionToPrint.id.substring(0, 7)}`;
+    printHtmlElement(printRef.current, docTitle);
+  };
+
   const handleGeneratePdf = async () => {
     if (!printRef.current || !requisitionToPrint || !loggedInUser?.businessId) return;
 
     setIsGeneratingPdf(true);
     try {
         const content = printRef.current;
-        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const imgData = canvas.toDataURL('image/png');
-            
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        
-        const margin = 12.7; // 0.5 inch
-        const usableWidth = pdfWidth - (margin * 2);
-        const usableHeight = pdfHeight - (margin * 2);
-        
-        const imgProps = pdf.getImageProperties(imgData);
-        const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-        
-        let heightLeft = imgHeight;
-        let position = margin;
-        let page = 1;
-
-        pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-        
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(0, 0, pdfWidth, margin, 'F');
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-        pdf.rect(0, 0, margin, pdfHeight, 'F');
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-        heightLeft -= usableHeight;
-
-        while (heightLeft > 0) {
-            position = margin - (page * usableHeight);
-            pdf.addPage();
-            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-            
-            pdf.setFillColor(255, 255, 255);
-            pdf.rect(0, 0, pdfWidth, margin, 'F');
-            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-            pdf.rect(0, 0, margin, pdfHeight, 'F');
-            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-            
-            heightLeft -= usableHeight;
-            page++;
-        }
-
+        const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
         const pdfBlob = pdf.output('blob');
         
         const fileName = `request-${requisitionToPrint.id.substring(0, 7)}.pdf`;
@@ -3228,10 +3193,16 @@ export default function RequisitionsPage() {
                         <span className="hidden lg:inline">Download Excel</span>
                     </Button>
                 </div>
-                <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf} title="Download PDF">
-                    {isGeneratingPdf ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-0 lg:mr-2 h-4 w-4"/>}
-                    <span className="hidden lg:inline">{isGeneratingPdf ? 'Generating...' : 'Download PDF'}</span>
-                </Button>
+                <div className="flex gap-2">
+                    <Button variant="secondary" onClick={handlePrintDocument} title="Print Document">
+                        <Printer className="mr-0 lg:mr-2 h-4 w-4 text-emerald-600" />
+                        <span className="hidden lg:inline">Print</span>
+                    </Button>
+                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf} title="Download PDF">
+                        {isGeneratingPdf ? <Loader2 className="mr-0 lg:mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-0 lg:mr-2 h-4 w-4"/>}
+                        <span className="hidden lg:inline">{isGeneratingPdf ? 'Generating...' : 'Download PDF'}</span>
+                    </Button>
+                </div>
             </DialogFooter>
             </DialogContent>
       </Dialog>

@@ -46,6 +46,7 @@ import jsPDF from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -2725,6 +2726,12 @@ export default function JobOrdersPage() {
 
     const renderElementToSmartJsPdfLocal = async (element: HTMLElement, margin = 10, scale = 2): Promise<jsPDF> => {
         return renderElementToSmartJsPdf(element, { margin, scale });
+    };
+
+    const handlePrintDocument = () => {
+        if (!printRef.current || !documentToPrint) return;
+        const docTitle = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}`;
+        printHtmlElement(printRef.current, docTitle);
     };
 
     const handleGeneratePdf = async () => {
@@ -7682,10 +7689,16 @@ export default function JobOrdersPage() {
                                 Download Excel
                             </Button>
                         </div>
-                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-                        </Button>
+                        <div className="flex gap-2">
+                            <Button variant="secondary" onClick={handlePrintDocument}>
+                                <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                                Print
+                            </Button>
+                            <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                            </Button>
+                        </div>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

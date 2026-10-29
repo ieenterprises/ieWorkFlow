@@ -18,6 +18,7 @@ import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "fire
 import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
+import { printHtmlElement } from '@/lib/print-utils';
 
 
 const storage = getStorage(app);
@@ -119,6 +120,11 @@ export function PrintPreviewDialog() {
             setIsGenerating(false);
             handleClose();
         }
+    };
+
+    const handlePrintReceipt = () => {
+        if (!printRef.current || !printableData) return;
+        printHtmlElement(printRef.current, `Receipt-${printableData.order_number}`);
     };
     
     const handleBluetoothPrint = async () => {
@@ -231,7 +237,11 @@ export function PrintPreviewDialog() {
                        <Button variant="outline" onClick={handleClose}>
                             Close
                         </Button>
-                        <Button onClick={handleBluetoothPrint} disabled={isBluetoothPrinting} variant="secondary">
+                        <Button variant="secondary" onClick={handlePrintReceipt}>
+                            <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                            Print
+                        </Button>
+                        <Button onClick={handleBluetoothPrint} disabled={isBluetoothPrinting} variant="outline">
                             {isBluetoothPrinting ? (
                                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                             ) : (

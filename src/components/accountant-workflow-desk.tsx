@@ -179,6 +179,8 @@ import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { executeUnmergeJobOrder, executeUnmergeRequest, isUserAdmin, canUserViewFinancials } from "@/lib/merge-utils";
+import { renderElementToSmartJsPdf } from "@/lib/pdf-smart-slice";
+import { printHtmlElement } from "@/lib/print-utils";
 
 const uid = () => `sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -2829,44 +2831,7 @@ export function AccountantWorkflowDesk() {
   // Print Window Helper with all styles preserved
   const handlePrintElement = (element: HTMLElement | null, title: string) => {
     if (!element) return;
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) return;
-
-    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-      .map((el) => el.outerHTML)
-      .join("\n");
-
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>${title}</title>
-          ${styles}
-          <style>
-            @page { size: A4; margin: 10mm; }
-            body { 
-              background-color: #ffffff !important; 
-              color: #000000 !important;
-              margin: 0 !important;
-              padding: 0 !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-          </style>
-        </head>
-        <body class="bg-white text-black p-4 flex justify-center">
-          ${element.outerHTML}
-          <script>
-            window.onload = function() {
-              window.focus();
-              window.print();
-              window.close();
-            };
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
+    printHtmlElement(element, title);
   };
 
   // Browser Print for Invoice
@@ -2886,49 +2851,7 @@ export function AccountantWorkflowDesk() {
     setIsGeneratingPdf(true);
     try {
       const content = printContainerRef.current;
-      const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-      const imgData = canvas.toDataURL("image/png");
-
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-
-      const margin = 12.7; // 0.5 inch
-      const usableWidth = pdfWidth - margin * 2;
-      const usableHeight = pdfHeight - margin * 2;
-
-      const imgProps = pdf.getImageProperties(imgData);
-      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-
-      let heightLeft = imgHeight;
-      let position = margin;
-      let page = 1;
-
-      pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
-
-      // Mask margins for professional finish
-      pdf.setFillColor(255, 255, 255);
-      pdf.rect(0, 0, pdfWidth, margin, "F");
-      pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
-      pdf.rect(0, 0, margin, pdfHeight, "F");
-      pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
-
-      heightLeft -= usableHeight;
-
-      while (heightLeft > 0) {
-        position = margin - page * usableHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
-
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(0, 0, pdfWidth, margin, "F");
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
-        pdf.rect(0, 0, margin, pdfHeight, "F");
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
-
-        heightLeft -= usableHeight;
-        page++;
-      }
+      const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
 
       await saveInvoiceToGeneratedHistory('PDF');
       pdf.save(`Invoice-${customInvoiceNumber || selectedJobOrder.jobOrderNumber}.pdf`);
@@ -2947,49 +2870,7 @@ export function AccountantWorkflowDesk() {
     setIsGeneratingPdf(true);
     try {
       const content = printVoucherRef.current;
-      const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-      const imgData = canvas.toDataURL("image/png");
-
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-
-      const margin = 12.7; // 0.5 inch
-      const usableWidth = pdfWidth - margin * 2;
-      const usableHeight = pdfHeight - margin * 2;
-
-      const imgProps = pdf.getImageProperties(imgData);
-      const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-
-      let heightLeft = imgHeight;
-      let position = margin;
-      let page = 1;
-
-      pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
-
-      // Mask margins
-      pdf.setFillColor(255, 255, 255);
-      pdf.rect(0, 0, pdfWidth, margin, "F");
-      pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
-      pdf.rect(0, 0, margin, pdfHeight, "F");
-      pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
-
-      heightLeft -= usableHeight;
-
-      while (heightLeft > 0) {
-        position = margin - page * usableHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", margin, position, usableWidth, imgHeight);
-
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(0, 0, pdfWidth, margin, "F");
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, "F");
-        pdf.rect(0, 0, margin, pdfHeight, "F");
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, "F");
-
-        heightLeft -= usableHeight;
-        page++;
-      }
+      const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
 
       pdf.save(`Requisition-${selectedExpense.purchaseOrderNumber || selectedExpense.id}.pdf`);
       toast({ title: "PDF Downloaded", description: "Official Voucher PDF downloaded successfully." });

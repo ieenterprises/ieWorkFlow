@@ -13,7 +13,10 @@ import { DataTable } from "@/components/data-table"
 import { useToast } from "@/hooks/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, UploadCloud, Loader2, Paperclip, FileDown, ChevronsUpDown, Check } from "lucide-react";
+import { PlusCircle, ChevronDown, Edit, MoreHorizontal, Trash2, XCircle, UploadCloud, Loader2, Paperclip, FileDown, ChevronsUpDown, Check, Printer } from "lucide-react";
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
+import { uploadFile, getPublicUrl } from '@/lib/firebase-storage';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -450,7 +453,7 @@ export default function FinancialsPage() {
   
   const handleOpenSaleDialog = (asset: Expenditure) => {
     setAssetToSell(asset);
-    const accumulatedDepreciation = (asset.depreciationEntries || []).reduce((acc, entry) => acc + entry.amount, 0);
+    const accumulatedDepreciation = (asset.depreciationEntries || []).reduce((acc: number, entry: any) => acc + entry.amount, 0);
     const netBookValue = asset.totalCost - accumulatedDepreciation;
     
     setSaleDetails({
@@ -593,35 +596,19 @@ export default function FinancialsPage() {
     setIsPrintDialogOpen(true);
   };
   
+  const handlePrintDocument = () => {
+    if (!printRef.current || !documentToPrint) return;
+    const docTitle = `invoice-assetsale-${documentToPrint.data.jobOrderNumber}`;
+    printHtmlElement(printRef.current, docTitle);
+  };
+
   const handleGeneratePdf = async () => {
     if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
 
     setIsGeneratingPdf(true);
     try {
         const content = printRef.current;
-        const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-        const imgData = canvas.toDataURL('image/png');
-        
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pdfHeight = pdf.internal.pageSize.getHeight();
-        
-        const imgProps = pdf.getImageProperties(imgData);
-        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
-        
-        let heightLeft = imgHeight;
-        let position = 0;
-        
-        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-        heightLeft -= pdfHeight;
-
-        while (heightLeft > 0) {
-            position = heightLeft - imgHeight;
-            pdf.addPage();
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-            heightLeft -= pdfHeight;
-        }
-
+        const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
         const pdfBlob = pdf.output('blob');
 
         const fileName = `invoice-assetsale-${documentToPrint.data.jobOrderNumber}.pdf`;
@@ -684,7 +671,7 @@ export default function FinancialsPage() {
   
   const totalFilteredAccountsPayable = useMemo(() => {
     return accountsPayableData.reduce((acc, row) => {
-        const amountPaid = (row.payments || []).reduce((pAcc, p) => pAcc + p.amount, 0);
+        const amountPaid = (row.payments || []).reduce((pAcc: number, p: any) => pAcc + p.amount, 0);
         return acc + (row.totalCost - amountPaid);
     }, 0);
   }, [accountsPayableData]);
@@ -1346,10 +1333,16 @@ export default function FinancialsPage() {
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={() => setIsPrintDialogOpen(false)}>Cancel</Button>
-                    <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                        {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                        {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-                    </Button>
+                    <div className="flex gap-2">
+                        <Button variant="secondary" onClick={handlePrintDocument}>
+                            <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                            Print
+                        </Button>
+                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                        </Button>
+                    </div>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

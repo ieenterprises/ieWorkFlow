@@ -10,7 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download } from "lucide-react";
+import { Paperclip, Link as LinkIcon, Loader2, FolderOpen, FileText, DollarSign, Edit, Edit2, MoreHorizontal, CheckCircle, UploadCloud, Upload, Check, X, Truck, ListChecks, RotateCcw, FileDown, FileSpreadsheet, MapPin, History, PlusCircle, Plus, Trash2, ChevronsUpDown, RefreshCw, XCircle, Store, Calendar, Wrench, Percent, CheckSquare, Download, Printer } from "lucide-react";
+import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
+import { printHtmlElement } from '@/lib/print-utils';
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { SheetPasteModal, SheetItemResult } from "@/components/sheet-paste-modal";
 import { Button } from "@/components/ui/button";
@@ -1203,46 +1205,18 @@ export default function WorkFlowPage() {
         }
     };
 
+    const handlePrintDocument = () => {
+        if (!printRef.current || !documentToPrint) return;
+        const docTitle = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}`;
+        printHtmlElement(printRef.current, docTitle);
+    };
+
     const handleGeneratePdf = async () => {
         if (!printRef.current || !documentToPrint || !loggedInUser?.businessId) return;
         setIsGeneratingPdf(true);
         try {
             const content = printRef.current;
-            const canvas = await html2canvas(content, { scale: 2, useCORS: true });
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-            const margin = 12.7;
-            const usableWidth = pdfWidth - (margin * 2);
-            const imgProps = pdf.getImageProperties(imgData);
-            const imgHeight = (imgProps.height * usableWidth) / imgProps.width;
-            
-            let heightLeft = imgHeight;
-            let position = margin;
-            let page = 1;
-            pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-            
-            pdf.setFillColor(255, 255, 255);
-            pdf.rect(0, 0, pdfWidth, margin, 'F');
-            pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-            pdf.rect(0, 0, margin, pdfHeight, 'F');
-            pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-
-            heightLeft -= (pdfHeight - margin * 2);
-            while (heightLeft > 0) {
-                position = margin - (page * (pdfHeight - margin * 2));
-                pdf.addPage();
-                pdf.addImage(imgData, 'PNG', margin, position, usableWidth, imgHeight);
-                pdf.setFillColor(255, 255, 255);
-                pdf.rect(0, 0, pdfWidth, margin, 'F');
-                pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F');
-                pdf.rect(0, 0, margin, pdfHeight, 'F');
-                pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F');
-                heightLeft -= (pdfHeight - margin * 2);
-                page++;
-            }
-
+            const pdf = await renderElementToSmartJsPdf(content, { margin: 10, scale: 2 });
             const pdfBlob = pdf.output('blob');
             const fileName = `${documentToPrint.type}-${documentToPrint.jobOrder.jobOrderNumber}.pdf`;
             const filePath = `generated_documents/${fileName}`;
@@ -2043,10 +2017,16 @@ export default function WorkFlowPage() {
                                 Download Excel
                             </Button>
                         </div>
-                        <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
-                            {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
-                            {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
-                        </Button>
+                        <div className="flex gap-2">
+                            <Button variant="secondary" onClick={handlePrintDocument}>
+                                <Printer className="mr-2 h-4 w-4 text-emerald-600" />
+                                Print
+                            </Button>
+                            <Button onClick={handleGeneratePdf} disabled={isGeneratingPdf}>
+                                {isGeneratingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : <FileDown className="mr-2 h-4 w-4"/>}
+                                {isGeneratingPdf ? 'Generating...' : 'Download PDF'}
+                            </Button>
+                        </div>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
