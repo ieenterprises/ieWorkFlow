@@ -502,7 +502,7 @@ export function MergeJobOrdersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 pr-3 -mr-3 max-h-[66vh] space-y-4">
+        <ScrollArea className="flex-1 min-h-0 pr-3 -mr-3 max-h-[72vh] overflow-y-auto space-y-4">
           <div className="space-y-4 pt-1">
             {!isAdmin && (
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs flex items-center gap-2">
@@ -692,13 +692,13 @@ export function MergeJobOrdersDialog({
             {/* Combined Items Table */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <div>
+                <div className="flex items-center gap-2">
                   <Label className="text-xs font-semibold">
                     Consolidated Items List ({items.length} total items)
                   </Label>
-                  <p className="text-[11px] text-muted-foreground">
-                    All items from the selected job orders have been combined into this single list.
-                  </p>
+                  <Badge variant="secondary" className="text-[10px] py-0 h-4 bg-muted text-muted-foreground">
+                    Scrollable
+                  </Badge>
                 </div>
                 <Button
                   type="button"
@@ -710,10 +710,13 @@ export function MergeJobOrdersDialog({
                   <Plus className="h-3 w-3" /> Add Item
                 </Button>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                All items from the selected job orders have been combined below. Scroll within the table to review or edit all items.
+              </p>
 
-              <div className="border rounded-md overflow-x-auto bg-card">
+              <div className="border rounded-md overflow-x-auto overflow-y-auto max-h-[340px] bg-card relative shadow-inner">
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="sticky top-0 bg-muted/95 backdrop-blur z-10 shadow-sm">
                     <TableRow className="bg-muted/40 text-xs">
                       <TableHead className="w-[50px]">#</TableHead>
                       <TableHead className="min-w-[240px]">Description</TableHead>
