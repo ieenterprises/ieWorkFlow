@@ -436,16 +436,6 @@ export default function JobOrdersPage() {
             });
             return;
         }
-        const selectedJobs = jobOrders.filter(j => selectedJobOrderIds.has(j.id));
-        const uncompletedJobs = selectedJobs.filter(j => j.status !== 'Completed');
-        if (uncompletedJobs.length > 0) {
-            toast({
-                title: "Only Completed Job Orders Can Be Merged",
-                description: `The following job order(s) are not completed: ${uncompletedJobs.map(j => `#${j.jobOrderNumber} (${j.status})`).join(', ')}. All selected job orders must be Completed before merging.`,
-                variant: "destructive",
-            });
-            return;
-        }
         setIsMergeDialogOpen(true);
     };
 

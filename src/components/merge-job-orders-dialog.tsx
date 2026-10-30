@@ -56,6 +56,7 @@ import { uploadFile } from "@/lib/firebase-storage";
 import { Switch } from "@/components/ui/switch";
 import { isUserAdmin } from "@/lib/merge-utils";
 import { getCurrencySymbol, convertToBaseCurrency } from "@/lib/currency";
+import { sanitizeFirestoreData } from "@/lib/utils";
 
 const uid = () => `item_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -212,8 +213,14 @@ export function MergeJobOrdersDialog({
       setPaymentStatus("Unpaid");
     }
 
-    const hasCompleted = selectedJobOrders.some((j) => j.status === "Completed");
-    setStatus(hasCompleted ? "Completed" : (primary.status || "In Progress"));
+    const allNotStarted = selectedJobOrders.every((j) => j.status === "Not Started");
+    const allCompleted = selectedJobOrders.every((j) => j.status === "Completed");
+    const initialStatus: JobOrder["status"] = allNotStarted
+      ? "Not Started"
+      : allCompleted
+      ? "Completed"
+      : (primary.status || "In Progress");
+    setStatus(initialStatus);
 
     // Existing documents
     const docMap = new Map<string, DocumentReference>();
@@ -243,13 +250,8 @@ export function MergeJobOrdersDialog({
     return payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
   }, [payments]);
 
-  // Authorization and completion checks
+  // Authorization check
   const isAdmin = useMemo(() => isUserAdmin(loggedInUser), [loggedInUser]);
-  const uncompletedJobs = useMemo(
-    () => selectedJobOrders.filter((j) => j.status !== "Completed"),
-    [selectedJobOrders]
-  );
-  const hasUncompleted = uncompletedJobs.length > 0;
 
   const primaryJob = useMemo(
     () => selectedJobOrders.find((j) => j.id === targetJobId) || selectedJobOrders[0],
@@ -317,15 +319,6 @@ export function MergeJobOrdersDialog({
       toast({
         title: "Access Restricted",
         description: "Only Administrators are permitted to merge job orders.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (hasUncompleted) {
-      toast({
-        title: "Only Completed Job Orders Can Be Merged",
-        description: `Cannot merge uncompleted orders: ${uncompletedJobs.map((j) => `#${j.jobOrderNumber} (${j.status})`).join(", ")}. All selected jobs must be Completed.`,
         variant: "destructive",
       });
       return;
@@ -446,7 +439,8 @@ export function MergeJobOrdersDialog({
       const batch = writeBatch(db);
 
       // Update target job doc
-      batch.update(doc(db, "job_orders", targetJobId), sanitizedPayload);
+      const safePayload = sanitizeFirestoreData(sanitizedPayload);
+      batch.update(doc(db, "job_orders", targetJobId), safePayload);
 
       // Delete the other absorbed jobs
       for (const job of selectedJobOrders) {
@@ -510,15 +504,6 @@ export function MergeJobOrdersDialog({
 
         <ScrollArea className="flex-1 pr-3 -mr-3 max-h-[66vh] space-y-4">
           <div className="space-y-4 pt-1">
-            {hasUncompleted && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center gap-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-                <span>
-                  <strong>Only Completed Job Orders can be merged!</strong> One or more selected job orders are not completed:{" "}
-                  {uncompletedJobs.map((j) => `#${j.jobOrderNumber} (${j.status})`).join(", ")}. Please mark them as Completed before merging.
-                </span>
-              </div>
-            )}
             {!isAdmin && (
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
@@ -625,7 +610,7 @@ export function MergeJobOrdersDialog({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Contact Person</Label>
                 <div className="relative">
@@ -658,6 +643,22 @@ export function MergeJobOrdersDialog({
                   <SelectContent>
                     <SelectItem value="Order">Non-Rental Order</SelectItem>
                     <SelectItem value="Rental">Rental Order</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Consolidated Status</Label>
+                <Select value={status} onValueChange={(val: JobOrder["status"]) => setStatus(val)}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Not Started">Not Started</SelectItem>
+                    <SelectItem value="In Progress">In Progress</SelectItem>
+                    <SelectItem value="Completed">Completed</SelectItem>
+                    <SelectItem value="Billed">Billed</SelectItem>
+                    <SelectItem value="Rented Out">Rented Out</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -965,7 +966,7 @@ export function MergeJobOrdersDialog({
             <Button
               type="button"
               onClick={handleConfirmMerge}
-              disabled={isSubmitting || hasUncompleted || !isAdmin}
+              disabled={isSubmitting || !isAdmin}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium gap-1.5"
             >
               {isSubmitting ? (

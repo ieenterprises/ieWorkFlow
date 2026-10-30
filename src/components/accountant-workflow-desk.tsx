@@ -254,16 +254,6 @@ export function AccountantWorkflowDesk() {
       });
       return;
     }
-    const selectedJobs = jobOrders.filter((j) => selectedInvoiceIds.includes(j.id));
-    const hasUncompleted = selectedJobs.some((j) => j.status !== "Completed");
-    if (hasUncompleted) {
-      toast({
-        title: "Completed Jobs Only",
-        description: "Only completed Job Orders can be merged into a single consolidated invoice.",
-        variant: "destructive",
-      });
-      return;
-    }
     setIsMergeJobOrderDialogOpen(true);
   };
 
