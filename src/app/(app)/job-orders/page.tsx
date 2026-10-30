@@ -2491,10 +2491,6 @@ export default function JobOrdersPage() {
         }
         setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
-        setSelectedPrintItemIds(new Set((record.items || []).map(i => i.id)));
-        if (record.recipientType) {
-            setWaybillRecipientType(record.recipientType);
-        }
 
         // Restore Signatories from Snapshot
         setAuthorizedSignatory(record.authorizedSignatory || '');
@@ -2502,13 +2498,66 @@ export default function JobOrdersPage() {
         setCustomerSignatory(record.customerSignatory || '');
         setIncludeCustomerContactPerson(Boolean(record.customerSignatory));
 
+        // Reconstruct historical Job Order snapshot so preview NEVER reflects subsequent edits to live job order
+        const snap = record.jobOrderSnapshot || {};
+        const snapshotItems: JobOrderItem[] = (record.items && record.items.length > 0) 
+            ? record.items 
+            : (snap.items || selectedJobOrder.items || []);
+
+        // Resolve historical rentalDays:
+        // Priority 1: explicitly stored in jobOrderSnapshot.rentalDays
+        // Priority 2: explicitly stored in record.rentalDays
+        // Priority 3: for rental orders without explicit snapshot, check if any item in snapshotItems had rentalDays > 0.
+        // If items had no rentalDays > 0 (or rentalDays is 0/null/undefined), it was open-ended/empty when originally quoted!
+        let historicalRentalDays: number | null | undefined = undefined;
+        if (snap.rentalDays !== undefined) {
+            historicalRentalDays = snap.rentalDays;
+        } else if (record.rentalDays !== undefined) {
+            historicalRentalDays = record.rentalDays;
+        } else if (selectedJobOrder.type === 'Rental') {
+            const hasItemDays = snapshotItems.some(it => it.rentalDays && it.rentalDays > 0);
+            if (hasItemDays) {
+                historicalRentalDays = snapshotItems.find(it => it.rentalDays && it.rentalDays > 0)?.rentalDays;
+            } else {
+                historicalRentalDays = null; // Undetermined / empty rental days when quote was first saved
+            }
+        }
+
+        const historicalJobOrder: JobOrder = {
+            ...selectedJobOrder,
+            ...snap,
+            id: selectedJobOrder.id,
+            jobOrderNumber: snap.jobOrderNumber || selectedJobOrder.jobOrderNumber,
+            type: snap.type || selectedJobOrder.type,
+            items: snapshotItems,
+            rentalDays: historicalRentalDays !== undefined 
+                ? (historicalRentalDays && historicalRentalDays > 0 ? historicalRentalDays : undefined) 
+                : undefined,
+            rentalStartDate: snap.rentalStartDate !== undefined ? snap.rentalStartDate : (record.rentalStartDate || (historicalRentalDays ? selectedJobOrder.rentalStartDate : undefined)),
+            rentalEndDate: snap.rentalEndDate !== undefined ? snap.rentalEndDate : (record.rentalEndDate || (historicalRentalDays ? selectedJobOrder.rentalEndDate : undefined)),
+            rentalCharges: snap.rentalCharges ?? record.rentalCharges ?? (record.type === 'Quote' && !record.jobOrderSnapshot ? [] : (selectedJobOrder.rentalCharges || [])),
+            discount: snap.discount ?? record.discount ?? selectedJobOrder.discount,
+            discountPercentage: snap.discountPercentage ?? record.discountPercentage ?? selectedJobOrder.discountPercentage,
+            vat: snap.vat ?? record.vat ?? selectedJobOrder.vat,
+            vatPercentage: snap.vatPercentage ?? record.vatPercentage ?? selectedJobOrder.vatPercentage,
+            finalCost: snap.finalCost ?? record.finalCost ?? selectedJobOrder.finalCost,
+            customerName: record.recipientName || snap.customerName || selectedJobOrder.customerName,
+            customerAddress: record.recipientAddress || snap.customerAddress || selectedJobOrder.customerAddress,
+            poNumber: record.poNumber || snap.poNumber || selectedJobOrder.poNumber,
+        };
+
+        setSelectedPrintItemIds(new Set(snapshotItems.map(i => i.id)));
+        if (record.recipientType) {
+            setWaybillRecipientType(record.recipientType);
+        }
+
         setDocumentToPrint({
-            jobOrder: selectedJobOrder,
+            jobOrder: historicalJobOrder,
             type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
-            items: record.items || [],
+            items: snapshotItems,
             recipientType: record.recipientType || undefined,
-            recipientName: record.recipientName || undefined,
-            recipientAddress: record.recipientAddress || undefined,
+            recipientName: record.recipientName || historicalJobOrder.customerName || undefined,
+            recipientAddress: record.recipientAddress || historicalJobOrder.customerAddress || undefined,
             remark: record.remark || undefined,
             generatedDate: record.date,
         });
@@ -2553,13 +2602,49 @@ export default function JobOrdersPage() {
             ? (customInvoiceNumber || `QUOTE-${latestJob.jobOrderNumber}`)
             : `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`;
 
+        const snapshotRentalDays = (latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental')
+            ? (documentToPrint.jobOrder.rentalDays && documentToPrint.jobOrder.rentalDays > 0 
+                ? documentToPrint.jobOrder.rentalDays 
+                : (latestJob.rentalDays && latestJob.rentalDays > 0 ? latestJob.rentalDays : null))
+            : null;
+
         const sanitizedSnapshotItems: JobOrderItem[] = (documentToPrint.items || []).map(it => {
             const clean: Record<string, any> = { ...it };
+            if (latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental') {
+                clean.rentalDays = (it.rentalDays !== undefined && it.rentalDays !== null)
+                    ? it.rentalDays
+                    : (snapshotRentalDays || null);
+            }
             for (const [k, v] of Object.entries(clean)) {
                 if (v === undefined) clean[k] = null;
             }
             return clean as JobOrderItem;
         });
+
+        const jobSnapshot: Partial<JobOrder> = {
+            id: latestJob.id,
+            jobOrderNumber: latestJob.jobOrderNumber,
+            type: documentToPrint.jobOrder.type || latestJob.type,
+            status: latestJob.status,
+            date: latestJob.date,
+            customerName: documentToPrint.recipientName || latestJob.customerName || undefined,
+            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || undefined,
+            customerId: latestJob.customerId || undefined,
+            contactPerson: latestJob.contactPerson || undefined,
+            rentalDays: snapshotRentalDays || undefined,
+            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || undefined,
+            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || undefined,
+            rentalCharges: documentToPrint.jobOrder.rentalCharges ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []),
+            discount: documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0,
+            discountPercentage: documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0,
+            vat: documentToPrint.jobOrder.vat ?? latestJob.vat ?? 0,
+            vatPercentage: documentToPrint.jobOrder.vatPercentage ?? latestJob.vatPercentage ?? 0,
+            finalCost: documentToPrint.jobOrder.finalCost ?? latestJob.finalCost ?? 0,
+            currency: documentToPrint.jobOrder.currency || latestJob.currency || currency || 'NGN',
+            exchangeRate: documentToPrint.jobOrder.exchangeRate ?? latestJob.exchangeRate ?? 1,
+            poNumber: activePoNumber || latestJob.poNumber || undefined,
+            items: sanitizedSnapshotItems,
+        };
 
         const newRecord: GeneratedDocumentRecord = {
             id: recordId,
@@ -2569,6 +2654,7 @@ export default function JobOrdersPage() {
             generatedByName: loggedInUser?.name || 'Staff',
             documentNumber: docNum,
             items: sanitizedSnapshotItems,
+            totalItemsInJob: (documentToPrint.jobOrder.items || latestJob.items || []).length,
             selectedTaxes: currentSelectedTaxes.map(t => ({
                 id: t.id,
                 name: t.name,
@@ -2599,6 +2685,16 @@ export default function JobOrdersPage() {
             authorizedSignatory: authorizedSignatory || null,
             authorizedSignatoryTitle: authorizedSignatoryTitle || null,
             customerSignatory: includeCustomerContactPerson && customerSignatory ? customerSignatory : null,
+            jobOrderSnapshot: jobSnapshot,
+            rentalDays: snapshotRentalDays,
+            rentalStartDate: jobSnapshot.rentalStartDate,
+            rentalEndDate: jobSnapshot.rentalEndDate,
+            rentalCharges: jobSnapshot.rentalCharges,
+            discount: jobSnapshot.discount,
+            discountPercentage: jobSnapshot.discountPercentage,
+            vat: jobSnapshot.vat,
+            vatPercentage: jobSnapshot.vatPercentage,
+            finalCost: jobSnapshot.finalCost,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -2670,8 +2766,18 @@ export default function JobOrdersPage() {
         };
         setSelectedJobOrder(updatedJob);
         setJobOrders(prev => prev.map(j => j.id === latestJob.id ? updatedJob : j));
-        setDocumentToPrint(prev => prev ? { ...prev, jobOrder: updatedJob } : null);
+        setDocumentToPrint(prev => {
+            if (!prev) return null;
+            if (activeHistoryRecord && !extra?.forceNew) {
+                return prev;
+            }
+            return {
+                ...prev,
+                jobOrder: newRecord.jobOrderSnapshot ? ({ ...updatedJob, ...newRecord.jobOrderSnapshot } as JobOrder) : updatedJob
+            };
+        });
         setSessionHistoryId(recordId);
+        setActiveHistoryRecord(newRecord);
         return newRecord;
     };
 

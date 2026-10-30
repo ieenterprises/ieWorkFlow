@@ -975,6 +975,18 @@ export default function RequisitionsPage() {
       return clean as RequestItem;
     });
 
+    const reqSnapshot: Partial<Request> = {
+      id: targetRequest.id,
+      purchaseOrderNumber: targetRequest.purchaseOrderNumber,
+      date: targetRequest.date,
+      totalCost: targetRequest.totalCost,
+      currency: targetRequest.currency,
+      items: sanitizedSnapshotItems,
+      requestedById: targetRequest.requestedById,
+      assignedToIds: targetRequest.assignedToIds,
+      approvals: targetRequest.approvals,
+    };
+
     const newRecord: GeneratedDocumentRecord<RequestItem> = {
       id: recordId,
       type: 'Requisition',
@@ -990,6 +1002,7 @@ export default function RequisitionsPage() {
       conversionRate: printConversion.rate,
       splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
       totalItemsInJob: (targetRequest.items || []).length,
+      requestSnapshot: reqSnapshot,
     };
 
     const existingHistory = targetRequest.generatedHistory || [];
@@ -1036,7 +1049,25 @@ export default function RequisitionsPage() {
     setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
     setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
-    setRequisitionToPrint(req);
+
+    // Reconstruct the exact historical requisition snapshot
+    const snap = record.requestSnapshot || {};
+    const snapshotItems: RequestItem[] = (record.items && record.items.length > 0)
+      ? record.items
+      : (snap.items || req.items || []);
+    const snapshotTotalCost = snap.totalCost !== undefined 
+      ? snap.totalCost 
+      : snapshotItems.reduce((acc, it) => acc + (it.price || 0) * (it.quantity || 1), 0);
+
+    const historicalReq: Request = {
+      ...req,
+      ...snap,
+      items: snapshotItems,
+      totalCost: snapshotTotalCost,
+      purchaseOrderNumber: record.documentNumber || snap.purchaseOrderNumber || req.purchaseOrderNumber,
+    };
+
+    setRequisitionToPrint(historicalReq);
     setIsPreviewDialogOpen(false);
     setIsPrintDialogOpen(true);
   };

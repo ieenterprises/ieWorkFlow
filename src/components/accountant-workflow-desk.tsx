@@ -2771,6 +2771,31 @@ export function AccountantWorkflowDesk() {
       return cleanItem as JobOrderItem;
     });
 
+    const jobSnapshot: Partial<JobOrder> = {
+      id: selectedJobOrder.id,
+      jobOrderNumber: selectedJobOrder.jobOrderNumber,
+      type: selectedJobOrder.type,
+      status: selectedJobOrder.status,
+      date: selectedJobOrder.date,
+      customerName: selectedJobOrder.customerName || undefined,
+      customerAddress: selectedJobOrder.customerAddress || undefined,
+      customerId: selectedJobOrder.customerId || undefined,
+      contactPerson: selectedJobOrder.contactPerson || undefined,
+      rentalDays: selectedJobOrder.rentalDays ?? undefined,
+      rentalStartDate: selectedJobOrder.rentalStartDate || undefined,
+      rentalEndDate: selectedJobOrder.rentalEndDate || undefined,
+      rentalCharges: selectedJobOrder.rentalCharges ? JSON.parse(JSON.stringify(selectedJobOrder.rentalCharges)) : [],
+      discount: selectedJobOrder.discount ?? 0,
+      discountPercentage: selectedJobOrder.discountPercentage ?? 0,
+      vat: selectedJobOrder.vat ?? 0,
+      vatPercentage: selectedJobOrder.vatPercentage ?? 0,
+      finalCost: selectedJobOrder.finalCost ?? 0,
+      currency: selectedJobOrder.currency || currency || 'NGN',
+      exchangeRate: selectedJobOrder.exchangeRate ?? 1,
+      poNumber: invoiceActivePoNumber || selectedJobOrder.poNumber || undefined,
+      items: sanitizedItems,
+    };
+
     const newRecord: GeneratedDocumentRecord = {
       id: recordId,
       type: 'Invoice',
@@ -2796,6 +2821,16 @@ export function AccountantWorkflowDesk() {
       conversionRate: invoicePrintConversion.rate,
       rateDate: selectedJobOrder.rateDate || nowIso,
       isRateLocked: true,
+      jobOrderSnapshot: jobSnapshot,
+      rentalDays: selectedJobOrder.rentalDays ?? null,
+      rentalStartDate: selectedJobOrder.rentalStartDate || null,
+      rentalEndDate: selectedJobOrder.rentalEndDate || null,
+      rentalCharges: selectedJobOrder.rentalCharges ? JSON.parse(JSON.stringify(selectedJobOrder.rentalCharges)) : [],
+      discount: selectedJobOrder.discount ?? 0,
+      discountPercentage: selectedJobOrder.discountPercentage ?? 0,
+      vat: selectedJobOrder.vat ?? 0,
+      vatPercentage: selectedJobOrder.vatPercentage ?? 0,
+      finalCost: selectedJobOrder.finalCost ?? 0,
     };
 
     try {

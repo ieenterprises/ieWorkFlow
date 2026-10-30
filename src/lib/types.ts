@@ -306,6 +306,17 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     authorizedSignatory?: string | null;
     authorizedSignatoryTitle?: string | null;
     customerSignatory?: string | null;
+    jobOrderSnapshot?: Partial<JobOrder> | null;
+    requestSnapshot?: Partial<Request> | null;
+    rentalDays?: number | null;
+    rentalStartDate?: string | null;
+    rentalEndDate?: string | null;
+    rentalCharges?: RentalCharge[] | null;
+    discount?: number | null;
+    discountPercentage?: number | null;
+    vat?: number | null;
+    vatPercentage?: number | null;
+    finalCost?: number | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {

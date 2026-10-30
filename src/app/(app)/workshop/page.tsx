@@ -1093,13 +1093,52 @@ export default function WorkFlowPage() {
         if (record.recipientType) {
             setWaybillRecipientType(record.recipientType);
         }
+
+        const snap = record.jobOrderSnapshot || {};
+        const snapshotItems: JobOrderItem[] = (record.items && record.items.length > 0)
+            ? record.items
+            : (snap.items || job.items || []);
+
+        let historicalRentalDays: number | null | undefined = undefined;
+        if (snap.rentalDays !== undefined) {
+            historicalRentalDays = snap.rentalDays;
+        } else if (record.rentalDays !== undefined) {
+            historicalRentalDays = record.rentalDays;
+        } else if (job.type === 'Rental') {
+            const hasItemDays = snapshotItems.some(it => it.rentalDays && it.rentalDays > 0);
+            historicalRentalDays = hasItemDays ? snapshotItems.find(it => it.rentalDays && it.rentalDays > 0)?.rentalDays : null;
+        }
+
+        const historicalJobOrder: JobOrder = {
+            ...job,
+            ...snap,
+            id: job.id,
+            jobOrderNumber: snap.jobOrderNumber || job.jobOrderNumber,
+            type: snap.type || job.type,
+            items: snapshotItems,
+            rentalDays: historicalRentalDays !== undefined 
+                ? (historicalRentalDays && historicalRentalDays > 0 ? historicalRentalDays : undefined) 
+                : undefined,
+            rentalStartDate: snap.rentalStartDate !== undefined ? snap.rentalStartDate : (record.rentalStartDate || (historicalRentalDays ? job.rentalStartDate : undefined)),
+            rentalEndDate: snap.rentalEndDate !== undefined ? snap.rentalEndDate : (record.rentalEndDate || (historicalRentalDays ? job.rentalEndDate : undefined)),
+            rentalCharges: snap.rentalCharges ?? record.rentalCharges ?? (record.type === 'Quote' && !record.jobOrderSnapshot ? [] : (job.rentalCharges || [])),
+            discount: snap.discount ?? record.discount ?? job.discount,
+            discountPercentage: snap.discountPercentage ?? record.discountPercentage ?? job.discountPercentage,
+            vat: snap.vat ?? record.vat ?? job.vat,
+            vatPercentage: snap.vatPercentage ?? record.vatPercentage ?? job.vatPercentage,
+            finalCost: snap.finalCost ?? record.finalCost ?? job.finalCost,
+            customerName: record.recipientName || snap.customerName || job.customerName,
+            customerAddress: record.recipientAddress || snap.customerAddress || job.customerAddress,
+            poNumber: record.poNumber || snap.poNumber || job.poNumber,
+        };
+
         setDocumentToPrint({
-            jobOrder: job,
+            jobOrder: historicalJobOrder,
             type: record.type as 'Invoice' | 'Waybill' | 'Quote' | 'Full Report' | 'Proforma Invoice',
-            items: record.items || [],
+            items: snapshotItems,
             recipientType: record.recipientType || undefined,
-            recipientName: record.recipientName || undefined,
-            recipientAddress: record.recipientAddress || undefined,
+            recipientName: record.recipientName || historicalJobOrder.customerName || undefined,
+            recipientAddress: record.recipientAddress || historicalJobOrder.customerAddress || undefined,
             remark: record.remark || undefined,
             generatedDate: record.date,
         });
@@ -1115,13 +1154,48 @@ export default function WorkFlowPage() {
         const isFirstSaveInSession = !sessionHistoryId && !activeHistoryRecord;
         const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
+        const snapshotRentalDays = (latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental')
+            ? (documentToPrint.jobOrder.rentalDays && documentToPrint.jobOrder.rentalDays > 0 
+                ? documentToPrint.jobOrder.rentalDays 
+                : (latestJob.rentalDays && latestJob.rentalDays > 0 ? latestJob.rentalDays : null))
+            : null;
+
         const sanitizedSnapshotItems: JobOrderItem[] = (documentToPrint.items || []).map(it => {
             const clean: Record<string, any> = { ...it };
+            if (latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental') {
+                clean.rentalDays = (it.rentalDays !== undefined && it.rentalDays !== null)
+                    ? it.rentalDays
+                    : (snapshotRentalDays || null);
+            }
             for (const [k, v] of Object.entries(clean)) {
                 if (v === undefined) clean[k] = null;
             }
             return clean as JobOrderItem;
         });
+
+        const jobSnapshot: Partial<JobOrder> = {
+            id: latestJob.id,
+            jobOrderNumber: latestJob.jobOrderNumber,
+            type: documentToPrint.jobOrder.type || latestJob.type,
+            status: latestJob.status,
+            date: latestJob.date,
+            customerName: documentToPrint.recipientName || latestJob.customerName || undefined,
+            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || undefined,
+            customerId: latestJob.customerId || undefined,
+            contactPerson: latestJob.contactPerson || undefined,
+            rentalDays: snapshotRentalDays || undefined,
+            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || undefined,
+            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || undefined,
+            rentalCharges: documentToPrint.jobOrder.rentalCharges ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []),
+            discount: documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0,
+            discountPercentage: documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0,
+            vat: documentToPrint.jobOrder.vat ?? latestJob.vat ?? 0,
+            vatPercentage: documentToPrint.jobOrder.vatPercentage ?? latestJob.vatPercentage ?? 0,
+            finalCost: documentToPrint.jobOrder.finalCost ?? latestJob.finalCost ?? 0,
+            currency: documentToPrint.jobOrder.currency || latestJob.currency || 'NGN',
+            exchangeRate: documentToPrint.jobOrder.exchangeRate ?? latestJob.exchangeRate ?? 1,
+            items: sanitizedSnapshotItems,
+        };
 
         const newRecord: GeneratedDocumentRecord = {
             id: recordId,
@@ -1131,7 +1205,7 @@ export default function WorkFlowPage() {
             generatedByName: loggedInUser?.name || 'Staff',
             documentNumber: `${documentToPrint.type.toUpperCase()}-${latestJob.jobOrderNumber}`,
             items: sanitizedSnapshotItems,
-            totalItemsInJob: (latestJob.items || []).length,
+            totalItemsInJob: (documentToPrint.jobOrder.items || latestJob.items || []).length,
             recipientType: documentToPrint.type === 'Waybill' ? (documentToPrint.recipientType || waybillRecipientType || 'Customer') : null,
             recipientName: documentToPrint.recipientName || latestJob.customerName || null,
             recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || null,
@@ -1139,6 +1213,16 @@ export default function WorkFlowPage() {
             action: actionType,
             pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
+            jobOrderSnapshot: jobSnapshot,
+            rentalDays: snapshotRentalDays,
+            rentalStartDate: jobSnapshot.rentalStartDate,
+            rentalEndDate: jobSnapshot.rentalEndDate,
+            rentalCharges: jobSnapshot.rentalCharges,
+            discount: jobSnapshot.discount,
+            discountPercentage: jobSnapshot.discountPercentage,
+            vat: jobSnapshot.vat,
+            vatPercentage: jobSnapshot.vatPercentage,
+            finalCost: jobSnapshot.finalCost,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
