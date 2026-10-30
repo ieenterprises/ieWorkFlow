@@ -120,6 +120,8 @@ export type Business = {
     subscriptionStartDate?: string | null;
     bankAccounts?: BankAccount[];
     themeColors?: string[]; // Array of 4 hex colors: Business Name, Table Header BG, Quote Total BG, Invoice Total BG
+    registrationNumber?: string | null; // e.g. RC-38989
+    taxIdentificationNumber?: string | null; // e.g. TIN-119398843894
 }
 
 export type SubscriptionRequest = {

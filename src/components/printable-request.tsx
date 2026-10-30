@@ -190,6 +190,14 @@ export const PrintableRequest = React.forwardRef<HTMLDivElement, PrintableReques
           </header>
         )}
 
+        {/* Business Registration Number Bar */}
+        {businessProfile?.registrationNumber && (
+            <div className="mt-2 mb-1 py-1 px-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 flex items-center gap-1.5 z-10 relative break-inside-avoid print:bg-gray-50" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                <span className="font-semibold text-gray-800">Business Reg. No:</span>
+                <span className="font-mono font-semibold text-black">{businessProfile.registrationNumber}</span>
+            </div>
+        )}
+
         <section className="my-3 grid grid-cols-2 gap-6 text-xs">
             <div>
                 <h3 className="font-bold mb-1 text-xs text-gray-500 uppercase tracking-wider">Details:</h3>

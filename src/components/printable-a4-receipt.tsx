@@ -102,6 +102,13 @@ export const PrintableA4Receipt = React.forwardRef<HTMLDivElement, PrintableA4Re
           </header>
         )}
 
+        {businessProfile?.registrationNumber && (
+            <div className="mt-2 mb-1 py-1 px-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 flex items-center gap-1.5 break-inside-avoid print:bg-gray-50" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                <span className="font-semibold text-gray-800">Business Reg. No:</span>
+                <span className="font-mono font-semibold text-black">{businessProfile.registrationNumber}</span>
+            </div>
+        )}
+
         <section className="my-6 grid grid-cols-2 gap-4">
           <div>
             <h3 className="font-semibold mb-1">Billed To:</h3>

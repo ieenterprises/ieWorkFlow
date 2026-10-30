@@ -102,6 +102,13 @@ export const PrintableCertificate = React.forwardRef<HTMLDivElement, PrintableCe
             )}
         </header>
 
+        {businessProfile?.registrationNumber && (
+            <div className="mt-1 mb-2 py-1 px-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 flex items-center gap-1.5 break-inside-avoid print:bg-gray-50" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                <span className="font-semibold text-gray-800">Business Reg. No:</span>
+                <span className="font-mono font-semibold text-black">{businessProfile.registrationNumber}</span>
+            </div>
+        )}
+
         <h2 className="text-center font-bold text-lg border-y-2 border-black py-1 my-2">CERTIFICATE OF CONFORMITY</h2>
         
         {/* Meta Info */}

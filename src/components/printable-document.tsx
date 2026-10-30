@@ -337,6 +337,13 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     </header>
                 )}
 
+                {businessProfile?.registrationNumber && (
+                    <div className="mt-2 mb-2 py-1 px-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 flex items-center gap-1.5 break-inside-avoid print:bg-gray-50" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                        <span className="font-semibold text-gray-800">Business Reg. No:</span>
+                        <span className="font-mono font-semibold text-black">{businessProfile.registrationNumber}</span>
+                    </div>
+                )}
+
                 <section className="my-2 text-xs break-inside-avoid" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
                     <h3 className="font-semibold text-xs mb-1 border-b pb-0.5">Job Details</h3>
                     <div className="grid grid-cols-2 gap-4 text-xs">
@@ -756,6 +763,24 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
               )}
             </div>
           </header>
+        )}
+
+        {/* Business Registration Number & Tax Identification Number Bar */}
+        {(businessProfile?.registrationNumber || ((type === 'Invoice' || type === 'Proforma Invoice') && businessProfile?.taxIdentificationNumber)) && (
+            <div className="mt-2 mb-1 py-1 px-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 flex flex-wrap items-center justify-between gap-2 z-10 relative break-inside-avoid print:bg-gray-50" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                {businessProfile?.registrationNumber ? (
+                    <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-gray-800">Business Reg. No:</span>
+                        <span className="font-mono font-semibold text-black">{businessProfile.registrationNumber}</span>
+                    </div>
+                ) : <div />}
+                {(type === 'Invoice' || type === 'Proforma Invoice') && businessProfile?.taxIdentificationNumber && (
+                    <div className="flex items-center gap-1.5 ml-auto">
+                        <span className="font-semibold text-gray-800">Tax ID (TIN):</span>
+                        <span className="font-mono font-semibold text-black">{businessProfile.taxIdentificationNumber}</span>
+                    </div>
+                )}
+            </div>
         )}
 
         {/* Waybill Prominent Full-Width Banner */}

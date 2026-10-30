@@ -192,6 +192,8 @@ export default function SettingsPage() {
   const [editingBusinessSlogan, setEditingBusinessSlogan] = useState('');
   const [editingBusinessEmail, setEditingBusinessEmail] = useState('');
   const [editingBusinessPhone, setEditingBusinessPhone] = useState('');
+  const [editingRegistrationNumber, setEditingRegistrationNumber] = useState('');
+  const [editingTaxIdentificationNumber, setEditingTaxIdentificationNumber] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [headerBannerFile, setHeaderBannerFile] = useState<File | null>(null);
   const [editingHeaderStyle, setEditingHeaderStyle] = useState<'standard' | 'banner'>('standard');
@@ -219,6 +221,8 @@ export default function SettingsPage() {
       setEditingBusinessSlogan(businessProfile.slogan || '');
       setEditingBusinessEmail(businessProfile.email || '');
       setEditingBusinessPhone(businessProfile.phone || '');
+      setEditingRegistrationNumber(businessProfile.registrationNumber || '');
+      setEditingTaxIdentificationNumber(businessProfile.taxIdentificationNumber || '');
       setEditingBankAccounts(businessProfile.bankAccounts || []);
       setEditingThemeColors(businessProfile.themeColors || ['#000000', '#fef08a', '#fef08a', '#22c55e']);
       setEditingHeaderStyle(businessProfile.headerStyle || (businessProfile.headerBannerUrl ? 'banner' : 'standard'));
@@ -339,6 +343,8 @@ export default function SettingsPage() {
         slogan: editingBusinessSlogan,
         email: editingBusinessEmail,
         phone: editingBusinessPhone,
+        registrationNumber: editingRegistrationNumber.trim() || null,
+        taxIdentificationNumber: editingTaxIdentificationNumber.trim() || null,
         logoUrl: logoUrl,
         headerBannerUrl: headerBannerUrl,
         headerStyle: targetHeaderStyle,
@@ -617,6 +623,28 @@ export default function SettingsPage() {
                             <div className="space-y-2">
                                 <Label htmlFor="business-phone">Business Phone</Label>
                                 <Input id="business-phone" type="tel" value={editingBusinessPhone} onChange={(e) => setEditingBusinessPhone(e.target.value)} />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                                <Label htmlFor="business-reg-no">Business Registration Number (RC/BN)</Label>
+                                <Input 
+                                    id="business-reg-no" 
+                                    placeholder="e.g. RC-38989" 
+                                    value={editingRegistrationNumber} 
+                                    onChange={(e) => setEditingRegistrationNumber(e.target.value)} 
+                                />
+                                <p className="text-xs text-muted-foreground">Appears immediately after the header across all printable documents.</p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="business-tin">Business Tax Identification Number (TIN)</Label>
+                                <Input 
+                                    id="business-tin" 
+                                    placeholder="e.g. TIN-119398843894" 
+                                    value={editingTaxIdentificationNumber} 
+                                    onChange={(e) => setEditingTaxIdentificationNumber(e.target.value)} 
+                                />
+                                <p className="text-xs text-muted-foreground">Appears immediately after the header on Proforma Invoices and Invoices.</p>
                             </div>
                         </div>
                         <div className="space-y-2">
