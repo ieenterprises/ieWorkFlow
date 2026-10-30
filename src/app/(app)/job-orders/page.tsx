@@ -38,7 +38,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { DateRange } from "react-day-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
-import { cn } from "@/lib/utils";
+import { cn, sanitizeFirestoreData } from "@/lib/utils";
 import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -2621,19 +2621,19 @@ export default function JobOrdersPage() {
             return clean as JobOrderItem;
         });
 
-        const jobSnapshot: Partial<JobOrder> = {
+        const jobSnapshot: any = {
             id: latestJob.id,
             jobOrderNumber: latestJob.jobOrderNumber,
             type: documentToPrint.jobOrder.type || latestJob.type,
             status: latestJob.status,
             date: latestJob.date,
-            customerName: documentToPrint.recipientName || latestJob.customerName || undefined,
-            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || undefined,
-            customerId: latestJob.customerId || undefined,
-            contactPerson: latestJob.contactPerson || undefined,
-            rentalDays: snapshotRentalDays || undefined,
-            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || undefined,
-            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || undefined,
+            customerName: documentToPrint.recipientName || latestJob.customerName || null,
+            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || null,
+            customerId: latestJob.customerId || null,
+            contactPerson: latestJob.contactPerson || null,
+            rentalDays: snapshotRentalDays ?? null,
+            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || null,
+            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || null,
             rentalCharges: documentToPrint.jobOrder.rentalCharges ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []),
             discount: documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0,
             discountPercentage: documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0,
@@ -2642,7 +2642,7 @@ export default function JobOrdersPage() {
             finalCost: documentToPrint.jobOrder.finalCost ?? latestJob.finalCost ?? 0,
             currency: documentToPrint.jobOrder.currency || latestJob.currency || currency || 'NGN',
             exchangeRate: documentToPrint.jobOrder.exchangeRate ?? latestJob.exchangeRate ?? 1,
-            poNumber: activePoNumber || latestJob.poNumber || undefined,
+            poNumber: activePoNumber || latestJob.poNumber || null,
             items: sanitizedSnapshotItems,
         };
 
@@ -2686,15 +2686,15 @@ export default function JobOrdersPage() {
             authorizedSignatoryTitle: authorizedSignatoryTitle || null,
             customerSignatory: includeCustomerContactPerson && customerSignatory ? customerSignatory : null,
             jobOrderSnapshot: jobSnapshot,
-            rentalDays: snapshotRentalDays,
-            rentalStartDate: jobSnapshot.rentalStartDate,
-            rentalEndDate: jobSnapshot.rentalEndDate,
-            rentalCharges: jobSnapshot.rentalCharges,
-            discount: jobSnapshot.discount,
-            discountPercentage: jobSnapshot.discountPercentage,
-            vat: jobSnapshot.vat,
-            vatPercentage: jobSnapshot.vatPercentage,
-            finalCost: jobSnapshot.finalCost,
+            rentalDays: snapshotRentalDays ?? null,
+            rentalStartDate: jobSnapshot.rentalStartDate ?? null,
+            rentalEndDate: jobSnapshot.rentalEndDate ?? null,
+            rentalCharges: jobSnapshot.rentalCharges || [],
+            discount: jobSnapshot.discount ?? 0,
+            discountPercentage: jobSnapshot.discountPercentage ?? 0,
+            vat: jobSnapshot.vat ?? 0,
+            vatPercentage: jobSnapshot.vatPercentage ?? 0,
+            finalCost: jobSnapshot.finalCost ?? 0,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -2758,11 +2758,12 @@ export default function JobOrdersPage() {
             }
         }
 
-        await updateDoc(doc(db, 'job_orders', latestJob.id), updateData);
+        const safeUpdateData = sanitizeFirestoreData(updateData);
+        await updateDoc(doc(db, 'job_orders', latestJob.id), safeUpdateData);
 
         const updatedJob: JobOrder = {
             ...latestJob,
-            ...updateData,
+            ...safeUpdateData,
         };
         setSelectedJobOrder(updatedJob);
         setJobOrders(prev => prev.map(j => j.id === latestJob.id ? updatedJob : j));

@@ -32,7 +32,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList, CommandItem } from "@/components/ui/command";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { cn } from "@/lib/utils";
+import { cn, sanitizeFirestoreData } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
@@ -1173,19 +1173,19 @@ export default function WorkFlowPage() {
             return clean as JobOrderItem;
         });
 
-        const jobSnapshot: Partial<JobOrder> = {
+        const jobSnapshot: any = {
             id: latestJob.id,
             jobOrderNumber: latestJob.jobOrderNumber,
             type: documentToPrint.jobOrder.type || latestJob.type,
             status: latestJob.status,
             date: latestJob.date,
-            customerName: documentToPrint.recipientName || latestJob.customerName || undefined,
-            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || undefined,
-            customerId: latestJob.customerId || undefined,
-            contactPerson: latestJob.contactPerson || undefined,
-            rentalDays: snapshotRentalDays || undefined,
-            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || undefined,
-            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || undefined,
+            customerName: documentToPrint.recipientName || latestJob.customerName || null,
+            customerAddress: documentToPrint.recipientAddress || latestJob.customerAddress || null,
+            customerId: latestJob.customerId || null,
+            contactPerson: latestJob.contactPerson || null,
+            rentalDays: snapshotRentalDays ?? null,
+            rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || null,
+            rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || null,
             rentalCharges: documentToPrint.jobOrder.rentalCharges ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []),
             discount: documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0,
             discountPercentage: documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0,
@@ -1214,15 +1214,15 @@ export default function WorkFlowPage() {
             pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
             jobOrderSnapshot: jobSnapshot,
-            rentalDays: snapshotRentalDays,
-            rentalStartDate: jobSnapshot.rentalStartDate,
-            rentalEndDate: jobSnapshot.rentalEndDate,
-            rentalCharges: jobSnapshot.rentalCharges,
-            discount: jobSnapshot.discount,
-            discountPercentage: jobSnapshot.discountPercentage,
-            vat: jobSnapshot.vat,
-            vatPercentage: jobSnapshot.vatPercentage,
-            finalCost: jobSnapshot.finalCost,
+            rentalDays: snapshotRentalDays ?? null,
+            rentalStartDate: jobSnapshot.rentalStartDate ?? null,
+            rentalEndDate: jobSnapshot.rentalEndDate ?? null,
+            rentalCharges: jobSnapshot.rentalCharges || [],
+            discount: jobSnapshot.discount ?? 0,
+            discountPercentage: jobSnapshot.discountPercentage ?? 0,
+            vat: jobSnapshot.vat ?? 0,
+            vatPercentage: jobSnapshot.vatPercentage ?? 0,
+            finalCost: jobSnapshot.finalCost ?? 0,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -1260,8 +1260,9 @@ export default function WorkFlowPage() {
             }
         }
 
-        await updateDoc(doc(db, 'job_orders', latestJob.id), updateData);
-        setJobOrders(prev => prev.map(j => j.id === latestJob.id ? { ...j, ...updateData } : j));
+        const safeUpdateData = sanitizeFirestoreData(updateData);
+        await updateDoc(doc(db, 'job_orders', latestJob.id), safeUpdateData);
+        setJobOrders(prev => prev.map(j => j.id === latestJob.id ? { ...j, ...safeUpdateData } : j));
         setSessionHistoryId(recordId);
         return newRecord;
     };
