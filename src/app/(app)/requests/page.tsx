@@ -48,6 +48,7 @@ import { PDFDocument } from 'pdf-lib';
 import html2canvas from 'html2canvas';
 import { renderElementToSmartJsPdf } from '@/lib/pdf-smart-slice';
 import { printHtmlElement } from '@/lib/print-utils';
+import { sanitizeFirestoreData } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { DocumentUploadDialog } from '@/components/document-upload-dialog';
@@ -986,6 +987,7 @@ export default function RequestsPage() {
       conversionRate: printConversion.rate,
       splitPercentage: (splitPercentage && splitPercentage > 0 && splitPercentage !== 100) ? splitPercentage : null,
       totalItemsInJob: (targetRequest.items || []).length,
+      headerStyle: printHeaderStyle,
       requestSnapshot: reqSnapshot,
     };
 
@@ -995,9 +997,10 @@ export default function RequestsPage() {
       : [...existingHistory, newRecord];
 
     try {
-      await updateDoc(doc(db, 'requests', targetRequest.id), {
+      const safeData = sanitizeFirestoreData({
         generatedHistory: updatedHistory,
       });
+      await updateDoc(doc(db, 'requests', targetRequest.id), safeData);
       const updatedReq = { ...targetRequest, generatedHistory: updatedHistory };
       setRequisitionToPrint(updatedReq);
       if (requestToPreview && requestToPreview.id === targetRequest.id) {
@@ -1032,7 +1035,13 @@ export default function RequestsPage() {
     setSessionHistoryId(record.id);
     setSelectedPrintCurrency(record.displayCurrency || req.currency || currency || 'NGN');
     setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
-    setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
+
+    // Restore Header Style faithfully from snapshot
+    if (record.headerStyle) {
+      setPrintHeaderStyle(record.headerStyle);
+    } else {
+      setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
+    }
 
     // Reconstruct the exact historical request snapshot
     const snap = record.requestSnapshot || {};

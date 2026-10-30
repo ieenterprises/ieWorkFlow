@@ -1121,12 +1121,12 @@ export default function WorkFlowPage() {
                 : undefined,
             rentalStartDate: snap.rentalStartDate !== undefined ? snap.rentalStartDate : (record.rentalStartDate || (historicalRentalDays ? job.rentalStartDate : undefined)),
             rentalEndDate: snap.rentalEndDate !== undefined ? snap.rentalEndDate : (record.rentalEndDate || (historicalRentalDays ? job.rentalEndDate : undefined)),
-            rentalCharges: snap.rentalCharges ?? record.rentalCharges ?? (record.type === 'Quote' && !record.jobOrderSnapshot ? [] : (job.rentalCharges || [])),
-            discount: snap.discount ?? record.discount ?? job.discount,
-            discountPercentage: snap.discountPercentage ?? record.discountPercentage ?? job.discountPercentage,
-            vat: snap.vat ?? record.vat ?? job.vat,
-            vatPercentage: snap.vatPercentage ?? record.vatPercentage ?? job.vatPercentage,
-            finalCost: snap.finalCost ?? record.finalCost ?? job.finalCost,
+            rentalCharges: (snap.rentalCharges !== undefined && snap.rentalCharges !== null) ? snap.rentalCharges : ((record.rentalCharges !== undefined && record.rentalCharges !== null) ? record.rentalCharges : (record.type === 'Quote' ? [] : (job.rentalCharges || []))),
+            discount: snap.discount !== undefined ? snap.discount : (record.discount !== undefined ? record.discount : 0),
+            discountPercentage: snap.discountPercentage !== undefined ? snap.discountPercentage : (record.discountPercentage !== undefined ? record.discountPercentage : 0),
+            vat: snap.vat !== undefined ? snap.vat : (record.vat !== undefined ? record.vat : null),
+            vatPercentage: snap.vatPercentage !== undefined ? snap.vatPercentage : (record.vatPercentage !== undefined ? record.vatPercentage : null),
+            finalCost: (snap.finalCost !== undefined && snap.finalCost !== null) ? snap.finalCost : (record.finalCost ?? 0),
             customerName: record.recipientName || snap.customerName || job.customerName,
             customerAddress: record.recipientAddress || snap.customerAddress || job.customerAddress,
             poNumber: record.poNumber || snap.poNumber || job.poNumber,
@@ -1213,6 +1213,7 @@ export default function WorkFlowPage() {
             action: actionType,
             pdfUrl: extra?.pdfUrl || activeHistoryRecord?.pdfUrl || null,
             pdfPath: extra?.pdfPath || activeHistoryRecord?.pdfPath || null,
+            headerStyle: (businessProfile?.headerStyle || 'standard') as 'standard' | 'banner',
             jobOrderSnapshot: jobSnapshot,
             rentalDays: snapshotRentalDays ?? null,
             rentalStartDate: jobSnapshot.rentalStartDate ?? null,
@@ -2072,7 +2073,7 @@ export default function WorkFlowPage() {
                                         customInvoiceNumber={activeHistoryRecord?.documentNumber || undefined}
                                         selectedBankAccounts={activeHistoryRecord?.selectedBankAccounts as any}
                                         selectedTaxes={
-                                            documentToPrint.type === 'Quote' || documentToPrint.type === 'Waybill'
+                                            documentToPrint.type === 'Waybill'
                                                 ? []
                                                 : (activeHistoryRecord?.selectedTaxes as any)
                                         }
@@ -2081,6 +2082,7 @@ export default function WorkFlowPage() {
                                         recipientAddress={documentToPrint.recipientAddress}
                                         waybillRemark={documentToPrint.remark}
                                         generatedDate={documentToPrint.generatedDate}
+                                        headerStyle={activeHistoryRecord?.headerStyle || undefined}
                                     />
                                 )}
                             </div>

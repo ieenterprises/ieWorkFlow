@@ -308,6 +308,7 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     authorizedSignatory?: string | null;
     authorizedSignatoryTitle?: string | null;
     customerSignatory?: string | null;
+    headerStyle?: 'standard' | 'banner' | null;
     jobOrderSnapshot?: Partial<JobOrder> | null;
     requestSnapshot?: Partial<Request> | null;
     rentalDays?: number | null;
@@ -397,6 +398,7 @@ export type JobOrder = {
     exchangeRate?: number;
     rateDate?: string;
     isRateLocked?: boolean;
+    headerStyle?: 'standard' | 'banner' | null;
     items: JobOrderItem[];
     businessId: string;
     requestDocuments?: DocumentReference[];

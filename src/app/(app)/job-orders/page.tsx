@@ -2470,6 +2470,16 @@ export default function JobOrdersPage() {
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+
+        // Restore Header Style exactly as it was when captured
+        if (record.headerStyle) {
+            setPrintHeaderStyle(record.headerStyle);
+        } else if (record.jobOrderSnapshot?.headerStyle) {
+            setPrintHeaderStyle(record.jobOrderSnapshot.headerStyle as 'standard' | 'banner');
+        } else {
+            setPrintHeaderStyle(businessProfile?.headerStyle || (businessProfile?.headerBannerUrl ? 'banner' : 'standard'));
+        }
+
         if (record.type === 'Invoice') {
             setSelectedPoSuffix(record.poSuffix || '');
             setActivePoNumber(record.poNumber || '');
@@ -2489,7 +2499,22 @@ export default function JobOrdersPage() {
             setSelectedWaybillTrancheSuffix('');
             setActiveWaybillNumber('');
         }
-        setSelectedTaxIds(record.type === 'Quote' || record.type === 'Waybill' ? new Set() : new Set((record.selectedTaxes || []).map(t => t.id)));
+
+        // Restore Taxes faithfully for all non-waybill documents (Quote, Proforma Invoice, Invoice, Full Report)
+        if (record.type === 'Waybill') {
+            setSelectedTaxIds(new Set());
+        } else {
+            if (record.selectedTaxes && record.selectedTaxes.length > 0) {
+                setCustomPrintTaxes(prev => {
+                    const existingIds = new Set(prev.map(t => t.id));
+                    const missing = record.selectedTaxes!.filter(t => !existingIds.has(t.id));
+                    return missing.length > 0 ? [...prev, ...missing] : prev;
+                });
+                setSelectedTaxIds(new Set(record.selectedTaxes.map(t => t.id)));
+            } else {
+                setSelectedTaxIds(new Set());
+            }
+        }
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
 
         // Restore Signatories from Snapshot
@@ -2505,10 +2530,6 @@ export default function JobOrdersPage() {
             : (snap.items || selectedJobOrder.items || []);
 
         // Resolve historical rentalDays:
-        // Priority 1: explicitly stored in jobOrderSnapshot.rentalDays
-        // Priority 2: explicitly stored in record.rentalDays
-        // Priority 3: for rental orders without explicit snapshot, check if any item in snapshotItems had rentalDays > 0.
-        // If items had no rentalDays > 0 (or rentalDays is 0/null/undefined), it was open-ended/empty when originally quoted!
         let historicalRentalDays: number | null | undefined = undefined;
         if (snap.rentalDays !== undefined) {
             historicalRentalDays = snap.rentalDays;
@@ -2535,12 +2556,12 @@ export default function JobOrdersPage() {
                 : undefined,
             rentalStartDate: snap.rentalStartDate !== undefined ? snap.rentalStartDate : (record.rentalStartDate || (historicalRentalDays ? selectedJobOrder.rentalStartDate : undefined)),
             rentalEndDate: snap.rentalEndDate !== undefined ? snap.rentalEndDate : (record.rentalEndDate || (historicalRentalDays ? selectedJobOrder.rentalEndDate : undefined)),
-            rentalCharges: snap.rentalCharges ?? record.rentalCharges ?? (record.type === 'Quote' && !record.jobOrderSnapshot ? [] : (selectedJobOrder.rentalCharges || [])),
-            discount: snap.discount ?? record.discount ?? selectedJobOrder.discount,
-            discountPercentage: snap.discountPercentage ?? record.discountPercentage ?? selectedJobOrder.discountPercentage,
-            vat: snap.vat ?? record.vat ?? selectedJobOrder.vat,
-            vatPercentage: snap.vatPercentage ?? record.vatPercentage ?? selectedJobOrder.vatPercentage,
-            finalCost: snap.finalCost ?? record.finalCost ?? selectedJobOrder.finalCost,
+            rentalCharges: (snap.rentalCharges !== undefined && snap.rentalCharges !== null) ? snap.rentalCharges : ((record.rentalCharges !== undefined && record.rentalCharges !== null) ? record.rentalCharges : (record.type === 'Quote' ? [] : (selectedJobOrder.rentalCharges || []))),
+            discount: snap.discount !== undefined ? snap.discount : (record.discount !== undefined ? record.discount : 0),
+            discountPercentage: snap.discountPercentage !== undefined ? snap.discountPercentage : (record.discountPercentage !== undefined ? record.discountPercentage : 0),
+            vat: snap.vat !== undefined ? snap.vat : (record.vat !== undefined ? record.vat : null),
+            vatPercentage: snap.vatPercentage !== undefined ? snap.vatPercentage : (record.vatPercentage !== undefined ? record.vatPercentage : null),
+            finalCost: (snap.finalCost !== undefined && snap.finalCost !== null) ? snap.finalCost : (record.finalCost ?? 0),
             customerName: record.recipientName || snap.customerName || selectedJobOrder.customerName,
             customerAddress: record.recipientAddress || snap.customerAddress || selectedJobOrder.customerAddress,
             poNumber: record.poNumber || snap.poNumber || selectedJobOrder.poNumber,
@@ -2590,7 +2611,7 @@ export default function JobOrdersPage() {
         const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
         const currentSelectedBanks = (businessProfile?.bankAccounts || []).filter(acc => selectedBankIds.has(acc.id));
-        const currentSelectedTaxes = (documentToPrint.type === 'Quote' || documentToPrint.type === 'Waybill')
+        const currentSelectedTaxes = documentToPrint.type === 'Waybill'
             ? []
             : availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
 
@@ -2621,6 +2642,34 @@ export default function JobOrdersPage() {
             return clean as JobOrderItem;
         });
 
+        const addedTaxRate = currentSelectedTaxes
+            .filter(t => t.type === 'Added')
+            .reduce((acc, t) => acc + (t.rate || 0), 0);
+
+        const snapshotRentalCharges = documentToPrint.jobOrder.rentalCharges 
+            ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) 
+            : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []);
+        
+        const isJobRental = latestJob.type === 'Rental' || documentToPrint.jobOrder.type === 'Rental';
+        const snapshotItemsGross = sanitizedSnapshotItems.reduce((acc, item) => {
+            const days = isJobRental
+                ? ((item.rentalDays && item.rentalDays > 0) ? item.rentalDays : (snapshotRentalDays && snapshotRentalDays > 0 ? snapshotRentalDays : 1))
+                : 1;
+            return acc + (item.price || 0) * item.quantity * days;
+        }, 0);
+        const snapshotChargesGross = isJobRental
+            ? snapshotRentalCharges.reduce((acc: number, ch: any) => acc + (ch.amount || 0), 0)
+            : 0;
+        const snapshotGross = snapshotItemsGross + snapshotChargesGross;
+        const snapshotDiscountPct = documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0;
+        const snapshotDiscountVal = documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0;
+        const snapshotDiscountAmt = snapshotDiscountPct > 0
+            ? Math.round(((snapshotGross * snapshotDiscountPct) / 100) * 100) / 100
+            : Math.min(snapshotGross, snapshotDiscountVal);
+        const snapshotNetAfterDisc = Math.max(0, snapshotGross - snapshotDiscountAmt);
+        const snapshotVat = addedTaxRate > 0 ? Math.round(((snapshotNetAfterDisc * addedTaxRate) / 100) * 100) / 100 : null;
+        const snapshotFinalCost = Math.round((snapshotNetAfterDisc + (snapshotVat || 0)) * 100) / 100;
+
         const jobSnapshot: any = {
             id: latestJob.id,
             jobOrderNumber: latestJob.jobOrderNumber,
@@ -2634,16 +2683,17 @@ export default function JobOrdersPage() {
             rentalDays: snapshotRentalDays ?? null,
             rentalStartDate: documentToPrint.jobOrder.rentalStartDate || latestJob.rentalStartDate || null,
             rentalEndDate: documentToPrint.jobOrder.rentalEndDate || latestJob.rentalEndDate || null,
-            rentalCharges: documentToPrint.jobOrder.rentalCharges ? JSON.parse(JSON.stringify(documentToPrint.jobOrder.rentalCharges)) : (latestJob.rentalCharges ? JSON.parse(JSON.stringify(latestJob.rentalCharges)) : []),
-            discount: documentToPrint.jobOrder.discount ?? latestJob.discount ?? 0,
-            discountPercentage: documentToPrint.jobOrder.discountPercentage ?? latestJob.discountPercentage ?? 0,
-            vat: documentToPrint.jobOrder.vat ?? latestJob.vat ?? 0,
-            vatPercentage: documentToPrint.jobOrder.vatPercentage ?? latestJob.vatPercentage ?? 0,
-            finalCost: documentToPrint.jobOrder.finalCost ?? latestJob.finalCost ?? 0,
+            rentalCharges: snapshotRentalCharges,
+            discount: snapshotDiscountAmt,
+            discountPercentage: snapshotDiscountPct,
+            vat: snapshotVat,
+            vatPercentage: addedTaxRate > 0 ? addedTaxRate : null,
+            finalCost: snapshotFinalCost,
             currency: documentToPrint.jobOrder.currency || latestJob.currency || currency || 'NGN',
             exchangeRate: documentToPrint.jobOrder.exchangeRate ?? latestJob.exchangeRate ?? 1,
             poNumber: activePoNumber || latestJob.poNumber || null,
             items: sanitizedSnapshotItems,
+            headerStyle: printHeaderStyle,
         };
 
         const newRecord: GeneratedDocumentRecord = {
@@ -2685,16 +2735,17 @@ export default function JobOrdersPage() {
             authorizedSignatory: authorizedSignatory || null,
             authorizedSignatoryTitle: authorizedSignatoryTitle || null,
             customerSignatory: includeCustomerContactPerson && customerSignatory ? customerSignatory : null,
+            headerStyle: printHeaderStyle,
             jobOrderSnapshot: jobSnapshot,
             rentalDays: snapshotRentalDays ?? null,
             rentalStartDate: jobSnapshot.rentalStartDate ?? null,
             rentalEndDate: jobSnapshot.rentalEndDate ?? null,
-            rentalCharges: jobSnapshot.rentalCharges || [],
-            discount: jobSnapshot.discount ?? 0,
-            discountPercentage: jobSnapshot.discountPercentage ?? 0,
-            vat: jobSnapshot.vat ?? 0,
-            vatPercentage: jobSnapshot.vatPercentage ?? 0,
-            finalCost: jobSnapshot.finalCost ?? 0,
+            rentalCharges: snapshotRentalCharges,
+            discount: snapshotDiscountAmt,
+            discountPercentage: snapshotDiscountPct,
+            vat: snapshotVat,
+            vatPercentage: addedTaxRate > 0 ? addedTaxRate : null,
+            finalCost: snapshotFinalCost,
         };
 
         const existingHistory = latestJob.generatedHistory || [];

@@ -2793,6 +2793,7 @@ export function AccountantWorkflowDesk() {
       currency: selectedJobOrder.currency || currency || 'NGN',
       exchangeRate: selectedJobOrder.exchangeRate ?? 1,
       poNumber: invoiceActivePoNumber || selectedJobOrder.poNumber || null,
+      headerStyle: (businessProfile?.headerStyle || 'standard') as 'standard' | 'banner',
       items: sanitizedItems,
     };
 
@@ -2817,6 +2818,7 @@ export function AccountantWorkflowDesk() {
       authorizedSignatory: invoiceAuthorizedSignatory || null,
       authorizedSignatoryTitle: invoiceAuthorizedSignatoryTitle || null,
       customerSignatory: invoiceIncludeCustomerContactPerson && invoiceCustomerSignatory ? invoiceCustomerSignatory : null,
+      headerStyle: (businessProfile?.headerStyle || 'standard') as 'standard' | 'banner',
       displayCurrency: selectedInvoicePrintCurrency,
       conversionRate: invoicePrintConversion.rate,
       rateDate: selectedJobOrder.rateDate || nowIso,
