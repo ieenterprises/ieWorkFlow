@@ -701,6 +701,7 @@ export default function WorkFlowPage() {
     const [isWaybillDialogOpen, setIsWaybillDialogOpen] = useState(false);
     const [waybillJobOrder, setWaybillJobOrder] = useState<JobOrder | null>(null);
     const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
+    const [waybillItemQuantities, setWaybillItemQuantities] = useState<Record<string, number>>({});
     const [waybillRecipientType, setWaybillRecipientType] = useState<'Customer' | 'Partner'>('Customer');
     const [waybillPartnerName, setWaybillPartnerName] = useState('');
     const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
@@ -869,11 +870,11 @@ export default function WorkFlowPage() {
         setJobOrders(prev => prev.map(j => j.id === jobId ? {...j, items: updatedItems} : j));
     };
 
-    const handleCompleteItem = async (jobId: string, itemId: string) => {
+    const handleUpdateCompletedQuantity = async (jobId: string, itemId: string, targetCompletedQty: number) => {
         if (!canAdvanceStages) {
             toast({
                 title: "Permission Denied",
-                description: "Your role does not have permission to complete workshop items.",
+                description: "Your role does not have permission to update workshop item completion.",
                 variant: "destructive",
             });
             return;
@@ -881,12 +882,29 @@ export default function WorkFlowPage() {
         const job = jobOrders.find(j => j.id === jobId);
         if (!job) return;
 
-        const updatedItems = job.items.map(i => 
-            i.id === itemId ? { ...i, isCompleted: true } : i
-        );
+        const updatedItems = (job.items || []).map(i => {
+            if (i.id === itemId) {
+                const newQty = Math.max(0, Math.min(i.quantity, targetCompletedQty));
+                return {
+                    ...i,
+                    completedQuantity: newQty,
+                    isCompleted: newQty >= i.quantity,
+                };
+            }
+            return i;
+        });
 
+        const safeData = sanitizeFirestoreData({ items: updatedItems });
         const jobRef = doc(db, 'job_orders', jobId);
-        await updateDoc(jobRef, { items: updatedItems });
+        await updateDoc(jobRef, safeData);
+        setJobOrders(prev => prev.map(j => j.id === jobId ? { ...j, items: updatedItems } : j));
+    };
+
+    const handleCompleteItem = async (jobId: string, itemId: string) => {
+        const job = jobOrders.find(j => j.id === jobId);
+        const item = job?.items?.find(i => i.id === itemId);
+        if (!item) return;
+        await handleUpdateCompletedQuantity(jobId, itemId, item.quantity);
     };
 
     const handleJobAction = async (jobId: string, newStatus: JobOrder['status']) => {
@@ -1044,7 +1062,22 @@ export default function WorkFlowPage() {
 
     const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
         setWaybillJobOrder(jobOrder);
-        setSelectedWaybillItems({});
+        const initialSelected: Record<string, boolean> = {};
+        const initialQuantities: Record<string, number> = {};
+        (jobOrder.items || []).forEach(item => {
+            const completedUnits = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
+            const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+            const available = Math.max(0, completedUnits - delivered);
+            if (available > 0) {
+                initialSelected[item.id] = true;
+                initialQuantities[item.id] = available;
+            } else {
+                initialSelected[item.id] = false;
+                initialQuantities[item.id] = item.quantity;
+            }
+        });
+        setSelectedWaybillItems(initialSelected);
+        setWaybillItemQuantities(initialQuantities);
         setWaybillRecipientType('Customer');
         setWaybillPartnerName('');
         setWaybillPartnerAddress('');
@@ -1061,7 +1094,20 @@ export default function WorkFlowPage() {
 
     const handleConfirmWaybillGeneration = () => {
         if (!waybillJobOrder) return;
-        const itemsToWaybill = waybillJobOrder.items.filter(item => selectedWaybillItems[item.id]);
+        const itemsToWaybill = (waybillJobOrder.items || [])
+            .filter(item => selectedWaybillItems[item.id])
+            .map(item => {
+                const completedUnits = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
+                const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+                const available = Math.max(0, completedUnits - delivered);
+                const requestedQty = waybillItemQuantities[item.id] ?? available;
+                const finalQty = Math.max(1, Math.min(requestedQty, available > 0 ? available : item.quantity));
+                return {
+                    ...item,
+                    quantity: finalQty
+                };
+            });
+
         if (itemsToWaybill.length === 0) {
             toast({ title: "No Items Selected", description: "Please select at least one item to generate a waybill.", variant: "destructive" });
             return;
@@ -1237,8 +1283,17 @@ export default function WorkFlowPage() {
 
         if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
             const updatedItems = (latestJob.items || []).map(jobItem => {
-                if ((documentToPrint.items || []).some(waybillItem => waybillItem.id === jobItem.id)) {
-                    return { ...jobItem, waybilled: true };
+                const waybillLine = (documentToPrint.items || []).find(wbItem => wbItem.id === jobItem.id);
+                if (waybillLine) {
+                    const prevDelivered = jobItem.waybilledQuantity ?? (jobItem.waybilled ? jobItem.quantity : 0);
+                    const trancheQty = waybillLine.quantity || 1;
+                    const newDelivered = Math.min(jobItem.quantity, prevDelivered + trancheQty);
+                    const isFullyDelivered = newDelivered >= jobItem.quantity;
+                    return {
+                        ...jobItem,
+                        waybilledQuantity: newDelivered,
+                        waybilled: isFullyDelivered,
+                    };
                 }
                 return jobItem;
             });
@@ -1251,13 +1306,16 @@ export default function WorkFlowPage() {
                 recipientName: documentToPrint.recipientName || latestJob.customerName,
                 recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
                 details: documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
-                items: (documentToPrint.items || []).map(i => i.description),
+                items: (documentToPrint.items || []).map(i => `${i.description} (Qty: ${i.quantity})`),
             };
 
             updateData.items = updatedItems;
             updateData.movements = [...(latestJob.movements || []), movement];
             if (effRecipientType === 'Customer') {
-                updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                const allItemsFullyDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
+                if (allItemsFullyDelivered) {
+                    updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                }
             }
         }
 
@@ -1386,8 +1444,8 @@ export default function WorkFlowPage() {
             <div className="space-y-6">
                 {jobOrderDetails.length > 0 ? (
                     jobOrderDetails.map(job => {
-                        const allItemsIndividuallyCompleted = job.items.every(item => item.isCompleted);
-                        const hasCompletedItems = job.items.some(item => item.isCompleted);
+                        const allItemsIndividuallyCompleted = job.items.every(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity);
+                        const hasCompletedItems = job.items.some(item => (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) > 0);
                         const lastMovement = job.movements && job.movements.length > 0 ? job.movements[job.movements.length - 1] : null;
 
                         return (
@@ -1503,24 +1561,49 @@ export default function WorkFlowPage() {
                                         <h3 className="text-lg font-semibold mb-3">WorkFlow Status</h3>
                                         <div className="space-y-4">
                                             {job.items.map(item => {
+                                                const completedQty = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
+                                                const deliveredQty = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
                                                 const allStagesChecked = (item.completedStages?.length || 0) === sortedWorkshopStages.length;
+                                                const isMultiQty = item.quantity > 1;
+
                                                 return (
-                                                    <div key={item.id} className="p-4 border rounded-lg">
-                                                        <p className="font-medium mb-3">{item.description} (Qty: {item.quantity})</p>
-                                                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                                                            <div className="flex flex-wrap items-center gap-4 sm:gap-8">
+                                                    <div key={item.id} className="p-4 border rounded-lg bg-card">
+                                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-2 border-b">
+                                                            <div>
+                                                                <p className="font-semibold text-base">{item.description}</p>
+                                                                <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-muted-foreground">
+                                                                    <span>Total: <strong className="text-foreground">{item.quantity}</strong></span>
+                                                                    <span>•</span>
+                                                                    <span>Workshop: <strong className={completedQty >= item.quantity ? "text-green-600 dark:text-green-400 font-semibold" : completedQty > 0 ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-foreground"}>{completedQty} of {item.quantity} Completed</strong></span>
+                                                                    <span>•</span>
+                                                                    <span>Waybilled: <strong className={deliveredQty >= item.quantity ? "text-blue-600 dark:text-blue-400 font-semibold" : "text-foreground"}>{deliveredQty} of {item.quantity} Delivered</strong></span>
+                                                                </div>
+                                                            </div>
+                                                            <div>
+                                                                {completedQty >= item.quantity ? (
+                                                                    <Badge variant="default" className="bg-green-600 hover:bg-green-700 text-white font-medium"><CheckCircle className="mr-1.5 h-3.5 w-3.5" />Item Completed ({item.quantity}/{item.quantity})</Badge>
+                                                                ) : completedQty > 0 ? (
+                                                                    <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 font-medium">Partially Completed ({completedQty}/{item.quantity})</Badge>
+                                                                ) : (
+                                                                    <Badge variant="outline" className="text-muted-foreground">In Production (0/{item.quantity})</Badge>
+                                                                )}
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                                            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
                                                                 {sortedWorkshopStages.map((stage) => (
                                                                     <div key={stage.id} className="flex items-center space-x-2">
                                                                         <Checkbox
                                                                             id={`${job.id}-${item.id}-${stage.id}`}
                                                                             checked={(item.completedStages || []).includes(stage.id)}
                                                                             onCheckedChange={(checked) => handleStageToggle(job.id, item.id, stage.id, !!checked)}
-                                                                            disabled={item.isCompleted || !canAdvanceStages}
+                                                                            disabled={completedQty >= item.quantity || !canAdvanceStages}
                                                                             title={!canAdvanceStages ? "Permission required: Advance WorkFlow Production Stages" : undefined}
                                                                         />
                                                                         <label
                                                                             htmlFor={`${job.id}-${item.id}-${stage.id}`}
-                                                                            className={`text-sm font-medium leading-none ${item.isCompleted || !canAdvanceStages ? 'text-muted-foreground' : ''}`}
+                                                                            className={`text-sm font-medium leading-none ${completedQty >= item.quantity || !canAdvanceStages ? 'text-muted-foreground' : ''}`}
                                                                         >
                                                                             {stage.name}
                                                                         </label>
@@ -1528,13 +1611,54 @@ export default function WorkFlowPage() {
                                                                 ))}
                                                             </div>
                                                             <div>
-                                                                {item.isCompleted ? (
-                                                                    <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />Item Completed</Badge>
-                                                                ) : allStagesChecked ? (
-                                                                    <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
-                                                                        Complete Item
-                                                                    </Button>
-                                                                ) : null}
+                                                                {!isMultiQty ? (
+                                                                    completedQty >= item.quantity ? (
+                                                                        <Badge variant="default"><CheckCircle className="mr-2 h-4 w-4" />Item Completed</Badge>
+                                                                    ) : allStagesChecked ? (
+                                                                        <Button size="sm" onClick={() => handleCompleteItem(job.id, item.id)} disabled={!canAdvanceStages}>
+                                                                            Complete Item
+                                                                        </Button>
+                                                                    ) : null
+                                                                ) : (
+                                                                    <div className="flex items-center gap-2 bg-muted/40 p-1.5 rounded-md border text-xs">
+                                                                        <span className="font-medium text-muted-foreground pl-1">Completed:</span>
+                                                                        <div className="flex items-center gap-1">
+                                                                            <Button
+                                                                                size="icon"
+                                                                                variant="outline"
+                                                                                className="h-7 w-7 text-xs font-bold"
+                                                                                disabled={!canAdvanceStages || completedQty <= 0}
+                                                                                onClick={() => handleUpdateCompletedQuantity(job.id, item.id, completedQty - 1)}
+                                                                                title="Decrease completed quantity"
+                                                                            >
+                                                                                -
+                                                                            </Button>
+                                                                            <span className="w-8 text-center font-bold text-sm">{completedQty}</span>
+                                                                            <Button
+                                                                                size="icon"
+                                                                                variant="outline"
+                                                                                className="h-7 w-7 text-xs font-bold"
+                                                                                disabled={!canAdvanceStages || completedQty >= item.quantity}
+                                                                                onClick={() => handleUpdateCompletedQuantity(job.id, item.id, completedQty + 1)}
+                                                                                title="Increase completed quantity"
+                                                                            >
+                                                                                +
+                                                                            </Button>
+                                                                        </div>
+                                                                        <span className="text-muted-foreground pr-1">/ {item.quantity}</span>
+                                                                        {completedQty < item.quantity && (
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="secondary"
+                                                                                className="h-7 text-xs px-2.5 font-medium bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
+                                                                                disabled={!canAdvanceStages}
+                                                                                onClick={() => handleUpdateCompletedQuantity(job.id, item.id, item.quantity)}
+                                                                            >
+                                                                                Complete All
+                                                                            </Button>
+                                                                        )}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -1960,27 +2084,75 @@ export default function WorkFlowPage() {
                         </div>
 
                         <div className="space-y-4">
-                            <h4 className="font-semibold text-sm border-b pb-1">2. Select Items to Move</h4>
+                            <div className="flex items-center justify-between border-b pb-1">
+                                <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
+                                <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                            </div>
                             <div className="space-y-2">
-                                {waybillJobOrder?.items.filter(item => item.isCompleted).map(item => (
-                                    <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
-                                        <div className="flex items-center gap-2">
-                                        <Checkbox
-                                            id={`waybill-item-ws-${item.id}`}
-                                            checked={selectedWaybillItems[item.id] || false}
-                                            onCheckedChange={() => handleWaybillItemToggle(item.id)}
-                                        />
-                                        <label htmlFor={`waybill-item-ws-${item.id}`} className="text-sm font-medium leading-none flex-1">
-                                            {item.description}
-                                        </label>
+                                {waybillJobOrder?.items.map(item => {
+                                    const completedUnits = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
+                                    const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+                                    const available = Math.max(0, completedUnits - delivered);
+                                    const isAvailable = available > 0;
+                                    const isSelected = selectedWaybillItems[item.id] || false;
+                                    const currentQty = waybillItemQuantities[item.id] ?? (isAvailable ? available : 1);
+
+                                    return (
+                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", !isAvailable ? "bg-muted/30 opacity-75" : isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
+                                            <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                                                <Checkbox
+                                                    id={`waybill-item-ws-${item.id}`}
+                                                    checked={isSelected}
+                                                    onCheckedChange={() => isAvailable && handleWaybillItemToggle(item.id)}
+                                                    disabled={!isAvailable}
+                                                />
+                                                <div className="flex-1 min-w-0">
+                                                    <label htmlFor={`waybill-item-ws-${item.id}`} className={cn("text-sm font-medium leading-none block", !isAvailable ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
+                                                        {item.description}
+                                                    </label>
+                                                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-muted-foreground">
+                                                        <span>Total: <strong className="text-foreground">{item.quantity}</strong></span>
+                                                        <span>•</span>
+                                                        <span>Completed: <strong className="text-foreground">{completedUnits}</strong></span>
+                                                        <span>•</span>
+                                                        <span>Delivered: <strong className="text-foreground">{delivered}</strong></span>
+                                                        <span>•</span>
+                                                        <span>Ready to Move: <strong className={available > 0 ? "text-green-600 dark:text-green-400 font-semibold" : "text-foreground"}>{available}</strong></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0">
+                                                {!isAvailable ? (
+                                                    delivered >= item.quantity ? (
+                                                        <Badge variant="secondary" className="text-xs">Fully Delivered</Badge>
+                                                    ) : (
+                                                        <Badge variant="outline" className="text-xs text-muted-foreground">Pending Workshop ({completedUnits}/{item.quantity} Done)</Badge>
+                                                    )
+                                                ) : (
+                                                    <div className="flex items-center gap-2">
+                                                        <Label htmlFor={`qty-ws-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
+                                                        <Input
+                                                            id={`qty-ws-input-${item.id}`}
+                                                            type="number"
+                                                            min={1}
+                                                            max={available}
+                                                            value={currentQty}
+                                                            onChange={(e) => {
+                                                                const val = parseInt(e.target.value) || 1;
+                                                                const clamped = Math.max(1, Math.min(val, available));
+                                                                setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
+                                                            }}
+                                                            disabled={!isSelected}
+                                                            className="h-8 w-20 text-center text-xs font-semibold"
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
-                                        {item.waybilled && (
-                                            <Badge variant="secondary" className="text-[10px]">Previously Waybilled</Badge>
-                                        )}
-                                    </div>
-                                ))}
-                                {waybillJobOrder?.items.filter(item => item.isCompleted).length === 0 && (
-                                    <p className="text-sm text-muted-foreground text-center py-4">No completed items to waybill.</p>
+                                    );
+                                })}
+                                {(waybillJobOrder?.items || []).length === 0 && (
+                                    <p className="text-sm text-muted-foreground text-center py-4">No items on this job order.</p>
                                 )}
                             </div>
                         </div>

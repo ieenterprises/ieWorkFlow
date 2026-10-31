@@ -342,6 +342,7 @@ export default function JobOrdersPage() {
     const [isWaybillDialogOpen, setIsWaybillDialogOpen] = useState(false);
     const [waybillJobOrder, setWaybillJobOrder] = useState<JobOrder | null>(null);
     const [selectedWaybillItems, setSelectedWaybillItems] = useState<Record<string, boolean>>({});
+    const [waybillItemQuantities, setWaybillItemQuantities] = useState<Record<string, number>>({});
     const [waybillRecipientType, setWaybillRecipientType] = useState<'Customer' | 'Partner'>('Customer');
     const [waybillPartnerName, setWaybillPartnerName] = useState('');
     const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
@@ -2772,8 +2773,17 @@ export default function JobOrdersPage() {
         // If this is a brand-new Waybill generation (not re-opening an old history entry), also record the physical movement
         if (documentToPrint.type === 'Waybill' && (isFirstSaveInSession || extra?.forceNew)) {
             const updatedItems = (latestJob.items || []).map(jobItem => {
-                if ((documentToPrint.items || []).some(waybillItem => waybillItem.id === jobItem.id)) {
-                    return { ...jobItem, waybilled: true };
+                const waybillLine = (documentToPrint.items || []).find(wbItem => wbItem.id === jobItem.id);
+                if (waybillLine) {
+                    const prevDelivered = jobItem.waybilledQuantity ?? (jobItem.waybilled ? jobItem.quantity : 0);
+                    const trancheQty = waybillLine.quantity || 1;
+                    const newDelivered = Math.min(jobItem.quantity, prevDelivered + trancheQty);
+                    const isFullyDelivered = newDelivered >= jobItem.quantity;
+                    return {
+                        ...jobItem,
+                        waybilledQuantity: newDelivered,
+                        waybilled: isFullyDelivered,
+                    };
                 }
                 return jobItem;
             });
@@ -2789,13 +2799,16 @@ export default function JobOrdersPage() {
                 recipientName: documentToPrint.recipientName || latestJob.customerName,
                 recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
                 details: (documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`)) + bypassNote,
-                items: (documentToPrint.items || []).map(i => i.description),
+                items: (documentToPrint.items || []).map(i => `${i.description} (Qty: ${i.quantity})`),
             };
 
             updateData.items = updatedItems;
             updateData.movements = [...(latestJob.movements || []), movement];
             if (effRecipientType === 'Customer') {
-                updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                const allItemsFullyDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
+                if (allItemsFullyDelivered) {
+                    updateData.status = latestJob.type === 'Rental' ? 'Rented Out' : 'Completed';
+                }
             }
         }
 
@@ -3313,7 +3326,21 @@ export default function JobOrdersPage() {
 
     const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
         setWaybillJobOrder(jobOrder);
-        setSelectedWaybillItems({}); // Reset selections
+        const initialSelected: Record<string, boolean> = {};
+        const initialQuantities: Record<string, number> = {};
+        (jobOrder.items || []).forEach(item => {
+            const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+            const remaining = Math.max(0, item.quantity - delivered);
+            if (remaining > 0) {
+                initialSelected[item.id] = true;
+                initialQuantities[item.id] = remaining;
+            } else {
+                initialSelected[item.id] = false;
+                initialQuantities[item.id] = item.quantity;
+            }
+        });
+        setSelectedWaybillItems(initialSelected);
+        setWaybillItemQuantities(initialQuantities);
         setWaybillRecipientType('Customer');
         setWaybillPartnerName('');
         setWaybillPartnerAddress('');
@@ -3331,7 +3358,18 @@ export default function JobOrdersPage() {
     const handleConfirmWaybillGeneration = () => {
         if (!waybillJobOrder) return;
 
-        const itemsToWaybill = waybillJobOrder.items.filter(item => selectedWaybillItems[item.id]);
+        const itemsToWaybill = (waybillJobOrder.items || [])
+            .filter(item => selectedWaybillItems[item.id])
+            .map(item => {
+                const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+                const remaining = Math.max(0, item.quantity - delivered);
+                const requestedQty = waybillItemQuantities[item.id] ?? remaining;
+                const finalQty = Math.max(1, Math.min(requestedQty, remaining > 0 ? remaining : item.quantity));
+                return {
+                    ...item,
+                    quantity: finalQty
+                };
+            });
 
         if (itemsToWaybill.length === 0) {
             toast({ title: "No Items Selected", description: "Please select at least one item to generate a waybill.", variant: "destructive" });
@@ -4983,7 +5021,21 @@ export default function JobOrdersPage() {
                                             {selectedJobOrder.items.length > 0 ? selectedJobOrder.items.map(item => (
                                                 <TableRow key={item.id}>
                                                     <TableCell className="hidden sm:table-cell">{item.serialNumber}</TableCell>
-                                                    <TableCell className="font-medium">{item.description}</TableCell>
+                                                    <TableCell className="font-medium">
+                                                        <div>{item.description}</div>
+                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs">
+                                                            {((item.completedQuantity !== undefined && item.completedQuantity > 0) || item.isCompleted) && (
+                                                                <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-normal", (item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)) >= item.quantity ? "border-green-500 text-green-700 bg-green-50 dark:bg-green-950/40 dark:text-green-300" : "border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300")}>
+                                                                    Workshop: {item.completedQuantity ?? (item.isCompleted ? item.quantity : 0)}/{item.quantity} Done
+                                                                </Badge>
+                                                            )}
+                                                            {((item.waybilledQuantity !== undefined && item.waybilledQuantity > 0) || item.waybilled) && (
+                                                                <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-normal", (item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)) >= item.quantity ? "border-blue-500 text-blue-700 bg-blue-50 dark:bg-blue-950/40 dark:text-blue-300" : "border-indigo-500 text-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 dark:text-indigo-300")}>
+                                                                    Waybilled: {item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0)}/{item.quantity}
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
                                                     <TableCell className="text-center">{item.quantity}</TableCell>
                                                     {selectedJobOrder.type === 'Rental' && (
                                                         <TableCell className="text-center font-medium hidden md:table-cell">
@@ -7988,25 +8040,66 @@ export default function JobOrdersPage() {
                         </div>
 
                         <div className="space-y-4">
-                            <h4 className="font-semibold text-sm border-b pb-1">2. Select Items to Move</h4>
+                            <div className="flex items-center justify-between border-b pb-1">
+                                <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
+                                <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                            </div>
                             <div className="space-y-2">
-                                {waybillJobOrder?.items.map(item => (
-                                    <div key={item.id} className="flex items-center justify-between space-x-2 p-2 rounded-md border">
-                                        <div className="flex items-center gap-2">
-                                        <Checkbox
-                                            id={`waybill-item-${item.id}`}
-                                            checked={selectedWaybillItems[item.id] || false}
-                                            onCheckedChange={() => handleWaybillItemToggle(item.id)}
-                                        />
-                                        <label htmlFor={`waybill-item-${item.id}`} className="text-sm font-medium leading-none flex-1">
-                                            {item.description}
-                                        </label>
+                                {waybillJobOrder?.items.map(item => {
+                                    const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
+                                    const remaining = Math.max(0, item.quantity - delivered);
+                                    const isFullyDelivered = remaining === 0;
+                                    const isSelected = selectedWaybillItems[item.id] || false;
+                                    const currentQty = waybillItemQuantities[item.id] ?? (remaining > 0 ? remaining : item.quantity);
+
+                                    return (
+                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", isFullyDelivered ? "bg-muted/30 opacity-75" : isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
+                                            <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                                                <Checkbox
+                                                    id={`waybill-item-${item.id}`}
+                                                    checked={isSelected}
+                                                    onCheckedChange={() => !isFullyDelivered && handleWaybillItemToggle(item.id)}
+                                                    disabled={isFullyDelivered}
+                                                />
+                                                <div className="flex-1 min-w-0">
+                                                    <label htmlFor={`waybill-item-${item.id}`} className={cn("text-sm font-medium leading-none block", isFullyDelivered ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
+                                                        {item.description}
+                                                    </label>
+                                                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-muted-foreground">
+                                                        <span>Total: <strong className="text-foreground">{item.quantity}</strong></span>
+                                                        <span>•</span>
+                                                        <span>Delivered: <strong className="text-foreground">{delivered}</strong></span>
+                                                        <span>•</span>
+                                                        <span>Remaining: <strong className={remaining > 0 ? "text-amber-600 font-semibold" : "text-foreground"}>{remaining}</strong></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0">
+                                                {isFullyDelivered ? (
+                                                    <Badge variant="secondary" className="text-xs">Fully Delivered</Badge>
+                                                ) : (
+                                                    <div className="flex items-center gap-2">
+                                                        <Label htmlFor={`qty-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
+                                                        <Input
+                                                            id={`qty-input-${item.id}`}
+                                                            type="number"
+                                                            min={1}
+                                                            max={remaining}
+                                                            value={currentQty}
+                                                            onChange={(e) => {
+                                                                const val = parseInt(e.target.value) || 1;
+                                                                const clamped = Math.max(1, Math.min(val, remaining));
+                                                                setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
+                                                            }}
+                                                            disabled={!isSelected}
+                                                            className="h-8 w-20 text-center text-xs font-semibold"
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
-                                        {item.waybilled && (
-                                            <Badge variant="secondary" className="text-[10px]">Previously Waybilled</Badge>
-                                        )}
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
                     </div>

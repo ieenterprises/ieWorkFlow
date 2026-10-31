@@ -181,7 +181,9 @@ export type JobOrderItem = {
     rentalDays?: number | null;
     completedStages?: string[];
     isCompleted?: boolean;
+    completedQuantity?: number;
     waybilled?: boolean;
+    waybilledQuantity?: number;
     returned?: boolean;
     returnDocumentPath?: string;
     inventoryItemId?: string | null;

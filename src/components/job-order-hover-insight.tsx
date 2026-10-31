@@ -93,7 +93,7 @@ export function JobOrderHoverInsight({
       jobOrder.treatedAt ||
       (jobOrder.items &&
         jobOrder.items.some(
-          item => (item.completedStages && item.completedStages.length > 0) || item.isCompleted
+          item => (item.completedStages && item.completedStages.length > 0) || item.isCompleted || (item.completedQuantity !== undefined && item.completedQuantity > 0)
         ))
     );
 
@@ -112,7 +112,7 @@ export function JobOrderHoverInsight({
     );
     const hasCustomerWaybill = Boolean(
       customerMovements.length > 0 ||
-      (jobOrder.items && jobOrder.items.some(item => item.waybilled)) ||
+      (jobOrder.items && jobOrder.items.some(item => item.waybilled || (item.waybilledQuantity !== undefined && item.waybilledQuantity > 0))) ||
       (jobOrder.generatedHistory &&
         jobOrder.generatedHistory.some(
           h => h.type === "Waybill" && (h.recipientType === "Customer" || !h.recipientType)
