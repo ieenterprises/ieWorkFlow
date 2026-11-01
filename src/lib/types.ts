@@ -274,6 +274,8 @@ export type JobMovement = {
     recipientAddress: string;
     details: string;
     items: string[]; // List of item descriptions
+    waybillId?: string | null;
+    itemDetails?: { id: string; quantity: number }[];
 };
 
 export type GeneratedDocumentType = 'Quote' | 'Invoice' | 'Waybill' | 'Full Report' | 'Proforma Invoice' | 'Requisition';

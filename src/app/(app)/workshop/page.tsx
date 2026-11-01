@@ -1076,6 +1076,16 @@ export default function WorkFlowPage() {
                 initialQuantities[item.id] = item.quantity;
             }
         });
+
+        // If no items were selected (e.g. all marked delivered), select all so user can re-waybill
+        const anySelected = Object.values(initialSelected).some(Boolean);
+        if (!anySelected && (jobOrder.items || []).length > 0) {
+            (jobOrder.items || []).forEach(item => {
+                initialSelected[item.id] = true;
+                initialQuantities[item.id] = item.quantity;
+            });
+        }
+
         setSelectedWaybillItems(initialSelected);
         setWaybillItemQuantities(initialQuantities);
         setWaybillRecipientType('Customer');
@@ -1100,8 +1110,9 @@ export default function WorkFlowPage() {
                 const completedUnits = item.completedQuantity ?? (item.isCompleted ? item.quantity : 0);
                 const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
                 const available = Math.max(0, completedUnits - delivered);
-                const requestedQty = waybillItemQuantities[item.id] ?? available;
-                const finalQty = Math.max(1, Math.min(requestedQty, available > 0 ? available : item.quantity));
+                const requestedQty = waybillItemQuantities[item.id] ?? (available > 0 ? available : item.quantity);
+                const maxAllowed = available > 0 ? available : item.quantity;
+                const finalQty = Math.max(1, Math.min(requestedQty, maxAllowed));
                 return {
                     ...item,
                     quantity: finalQty
@@ -1131,6 +1142,53 @@ export default function WorkFlowPage() {
             remark: waybillRemark,
         });
         setIsPrintDialogOpen(true);
+    };
+
+    const handleResetItemDelivery = async (itemId: string) => {
+        if (!waybillJobOrder) return;
+        try {
+            const updatedItems = (waybillJobOrder.items || []).map(i =>
+                i.id === itemId ? { ...i, waybilled: false, waybilledQuantity: 0 } : i
+            );
+            const safeData = sanitizeFirestoreData({ items: updatedItems });
+            await updateDoc(doc(db, 'job_orders', waybillJobOrder.id), safeData);
+            const updatedJob = { ...waybillJobOrder, ...safeData };
+            setWaybillJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === updatedJob.id ? { ...j, ...safeData } : j));
+            setSelectedWaybillItems(prev => ({ ...prev, [itemId]: true }));
+            const itemQty = updatedItems.find(i => i.id === itemId)?.quantity || 1;
+            setWaybillItemQuantities(prev => ({ ...prev, [itemId]: itemQty }));
+            toast({ title: "Delivery Reset", description: "Item ready for re-delivery." });
+        } catch (err: any) {
+            toast({ title: "Error", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleResetAllItemDeliveries = async () => {
+        if (!waybillJobOrder) return;
+        try {
+            const updatedItems = (waybillJobOrder.items || []).map(i => ({
+                ...i,
+                waybilled: false,
+                waybilledQuantity: 0
+            }));
+            const safeData = sanitizeFirestoreData({ items: updatedItems, movements: [] });
+            await updateDoc(doc(db, 'job_orders', waybillJobOrder.id), safeData);
+            const updatedJob = { ...waybillJobOrder, ...safeData };
+            setWaybillJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === updatedJob.id ? { ...j, ...safeData } : j));
+            const allSelected: Record<string, boolean> = {};
+            const allQtys: Record<string, number> = {};
+            updatedItems.forEach(i => {
+                allSelected[i.id] = true;
+                allQtys[i.id] = i.quantity;
+            });
+            setSelectedWaybillItems(allSelected);
+            setWaybillItemQuantities(allQtys);
+            toast({ title: "All Deliveries Reset", description: "All items ready for waybill generation." });
+        } catch (err: any) {
+            toast({ title: "Error", description: err.message, variant: "destructive" });
+        }
     };
 
     const handleReopenGeneratedHistory = (job: JobOrder, record: GeneratedDocumentRecord) => {
@@ -1301,12 +1359,14 @@ export default function WorkFlowPage() {
             const effRecipientType = documentToPrint.recipientType || waybillRecipientType || 'Customer';
             const movement: JobMovement = {
                 id: uid(),
+                waybillId: recordId,
                 date: new Date().toISOString(),
                 type: effRecipientType,
                 recipientName: documentToPrint.recipientName || latestJob.customerName,
                 recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
                 details: documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`),
                 items: (documentToPrint.items || []).map(i => `${i.description} (Qty: ${i.quantity})`),
+                itemDetails: (documentToPrint.items || []).map(i => ({ id: i.id, quantity: i.quantity || 1 })),
             };
 
             updateData.items = updatedItems;
@@ -2084,9 +2144,22 @@ export default function WorkFlowPage() {
                         </div>
 
                         <div className="space-y-4">
-                            <div className="flex items-center justify-between border-b pb-1">
-                                <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
-                                <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                            <div className="flex items-center justify-between border-b pb-1 flex-wrap gap-2">
+                                <div>
+                                    <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
+                                    <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs text-amber-700 hover:text-amber-800 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/40 gap-1.5"
+                                    onClick={handleResetAllItemDeliveries}
+                                    title="Reset all item deliveries on this job order so you can generate a new waybill"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>Reset All Deliveries</span>
+                                </Button>
                             </div>
                             <div className="space-y-2">
                                 {waybillJobOrder?.items.map(item => {
@@ -2095,19 +2168,18 @@ export default function WorkFlowPage() {
                                     const available = Math.max(0, completedUnits - delivered);
                                     const isAvailable = available > 0;
                                     const isSelected = selectedWaybillItems[item.id] || false;
-                                    const currentQty = waybillItemQuantities[item.id] ?? (isAvailable ? available : 1);
+                                    const currentQty = waybillItemQuantities[item.id] ?? (isAvailable ? available : item.quantity);
 
                                     return (
-                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", !isAvailable ? "bg-muted/30 opacity-75" : isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
+                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
                                             <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
                                                 <Checkbox
                                                     id={`waybill-item-ws-${item.id}`}
                                                     checked={isSelected}
-                                                    onCheckedChange={() => isAvailable && handleWaybillItemToggle(item.id)}
-                                                    disabled={!isAvailable}
+                                                    onCheckedChange={() => handleWaybillItemToggle(item.id)}
                                                 />
                                                 <div className="flex-1 min-w-0">
-                                                    <label htmlFor={`waybill-item-ws-${item.id}`} className={cn("text-sm font-medium leading-none block", !isAvailable ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
+                                                    <label htmlFor={`waybill-item-ws-${item.id}`} className="text-sm font-medium leading-none block cursor-pointer">
                                                         {item.description}
                                                     </label>
                                                     <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-muted-foreground">
@@ -2118,35 +2190,46 @@ export default function WorkFlowPage() {
                                                         <span>Delivered: <strong className="text-foreground">{delivered}</strong></span>
                                                         <span>•</span>
                                                         <span>Ready to Move: <strong className={available > 0 ? "text-green-600 dark:text-green-400 font-semibold" : "text-foreground"}>{available}</strong></span>
+                                                        {delivered >= item.quantity && (
+                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-700 border-amber-300 bg-amber-50 font-normal">
+                                                                Previously Delivered
+                                                            </Badge>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0">
-                                                {!isAvailable ? (
-                                                    delivered >= item.quantity ? (
-                                                        <Badge variant="secondary" className="text-xs">Fully Delivered</Badge>
-                                                    ) : (
-                                                        <Badge variant="outline" className="text-xs text-muted-foreground">Pending Workshop ({completedUnits}/{item.quantity} Done)</Badge>
-                                                    )
-                                                ) : (
-                                                    <div className="flex items-center gap-2">
-                                                        <Label htmlFor={`qty-ws-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
-                                                        <Input
-                                                            id={`qty-ws-input-${item.id}`}
-                                                            type="number"
-                                                            min={1}
-                                                            max={available}
-                                                            value={currentQty}
-                                                            onChange={(e) => {
-                                                                const val = parseInt(e.target.value) || 1;
-                                                                const clamped = Math.max(1, Math.min(val, available));
-                                                                setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
-                                                            }}
-                                                            disabled={!isSelected}
-                                                            className="h-8 w-20 text-center text-xs font-semibold"
-                                                        />
-                                                    </div>
+                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0 flex-wrap">
+                                                {delivered > 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="h-7 text-[11px] text-muted-foreground hover:text-amber-700 hover:bg-amber-50 gap-1"
+                                                        onClick={() => handleResetItemDelivery(item.id)}
+                                                        title="Reset delivered quantity for this item to 0"
+                                                    >
+                                                        <RotateCcw className="h-3 w-3" />
+                                                        Reset
+                                                    </Button>
                                                 )}
+                                                <div className="flex items-center gap-2">
+                                                    <Label htmlFor={`qty-ws-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
+                                                    <Input
+                                                        id={`qty-ws-input-${item.id}`}
+                                                        type="number"
+                                                        min={1}
+                                                        max={available > 0 ? available : item.quantity}
+                                                        value={currentQty}
+                                                        onChange={(e) => {
+                                                            const val = parseInt(e.target.value) || 1;
+                                                            const maxLimit = available > 0 ? available : item.quantity;
+                                                            const clamped = Math.max(1, Math.min(val, maxLimit));
+                                                            setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
+                                                        }}
+                                                        disabled={!isSelected}
+                                                        className="h-8 w-20 text-center text-xs font-semibold"
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
                                     );

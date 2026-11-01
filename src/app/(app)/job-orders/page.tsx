@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail } from "lucide-react";
+import { Plus, PlusCircle, MoreHorizontal, Edit, Trash2, Printer, Eye, Truck, CheckCircle, UploadCloud, Upload, GitMerge, Loader2, Link as LinkIcon, Paperclip, FolderOpen, DollarSign, Wrench, EyeOff, Edit2, Pencil, FileText, FileCheck, FileUp, CalendarIcon, Repeat, MessageSquareWarning, Check, X, XCircle, FileSignature, CircleOff, Briefcase, FileDown, ChevronsUpDown, Search, Undo2, CornerUpLeft, Download, Import, ListChecks, RefreshCw, RotateCcw, FileSpreadsheet, MapPin, History, ArrowRight, ArrowLeft, Store, FolderCheck, FolderUp, Unlink, ExternalLink, Percent, CheckSquare, AlertCircle, Info, ShieldAlert, ShieldCheck, Building, Clock, Mail } from "lucide-react";
 import { getJobWorkshopCountdown } from "@/lib/job-countdown-utils";
 import { InventoryPosPickerModal, SelectedInventoryPick } from "@/components/inventory-pos-picker-modal";
 import { MergeJobOrdersDialog } from "@/components/merge-job-orders-dialog";
@@ -347,6 +347,8 @@ export default function JobOrdersPage() {
     const [waybillPartnerName, setWaybillPartnerName] = useState('');
     const [waybillPartnerAddress, setWaybillPartnerAddress] = useState('');
     const [waybillRemark, setWaybillRemark] = useState('');
+    const [editingMovement, setEditingMovement] = useState<JobMovement | null>(null);
+    const [isEditMovementDialogOpen, setIsEditMovementDialogOpen] = useState(false);
 
     const [date, setDate] = useState<DateRange | undefined>({
       from: startOfMonth(new Date()),
@@ -2579,16 +2581,220 @@ export default function JobOrdersPage() {
     const handleDeleteGeneratedHistory = async (recordId: string) => {
         if (!selectedJobOrder) return;
         try {
+            const recordToDelete = (selectedJobOrder.generatedHistory || []).find(h => h.id === recordId);
             const updatedHistory = (selectedJobOrder.generatedHistory || []).filter(h => h.id !== recordId);
-            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), {
+            
+            const updatePayload: Record<string, any> = {
                 generatedHistory: updatedHistory,
-            });
-            const updatedJob = { ...selectedJobOrder, generatedHistory: updatedHistory };
+            };
+
+            // If the deleted document was a Waybill, roll back item delivery status & sync movements
+            if (recordToDelete?.type === 'Waybill') {
+                const remainingWaybills = updatedHistory.filter(h => h.type === 'Waybill');
+                
+                // Recalculate item delivered quantities from remaining Waybill documents
+                const updatedItems = (selectedJobOrder.items || []).map(item => {
+                    let totalDelivered = 0;
+                    remainingWaybills.forEach(wb => {
+                        const line = (wb.items || []).find(it => it.id === item.id);
+                        if (line) {
+                            totalDelivered += (line.quantity || 1);
+                        }
+                    });
+                    const clamped = Math.min(item.quantity, totalDelivered);
+                    return {
+                        ...item,
+                        waybilledQuantity: clamped,
+                        waybilled: clamped >= item.quantity && item.quantity > 0,
+                    };
+                });
+                updatePayload.items = updatedItems;
+
+                // Also clean up movement associated with this waybill
+                const updatedMovements = (selectedJobOrder.movements || []).filter(m => {
+                    if (m.waybillId && m.waybillId === recordId) return false;
+                    if (remainingWaybills.length === 0) return false;
+                    return true;
+                });
+                updatePayload.movements = updatedMovements;
+
+                // If job was completed because of the waybill, revert status if not all items delivered
+                const allStillDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
+                if (!allStillDelivered && ['Completed', 'Rented Out'].includes(selectedJobOrder.status)) {
+                    const wasInWorkshop = Boolean(selectedJobOrder.isTreated || (selectedJobOrder.items || []).some(i => (i.completedStages && i.completedStages.length > 0) || i.completedQuantity));
+                    updatePayload.status = wasInWorkshop ? 'In Progress' : 'Not Started';
+                }
+            }
+
+            const safeData = sanitizeFirestoreData(updatePayload);
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), safeData);
+            const updatedJob = { ...selectedJobOrder, ...safeData };
             setSelectedJobOrder(updatedJob);
             setJobOrders(prev => prev.map(j => j.id === selectedJobOrder.id ? updatedJob : j));
-            toast({ title: "History Record Removed", description: "The generated document entry was removed from history." });
+            toast({
+                title: "History Record Removed",
+                description: recordToDelete?.type === 'Waybill'
+                    ? "Waybill removed and item delivery quantities have been restored."
+                    : "The generated document entry was removed from history."
+            });
         } catch (err: any) {
             toast({ title: "Error Removing Record", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleOpenEditMovementDialog = (movement: JobMovement) => {
+        setEditingMovement({ ...movement });
+        setIsEditMovementDialogOpen(true);
+    };
+
+    const handleSaveEditedMovement = async () => {
+        if (!selectedJobOrder || !editingMovement) return;
+        try {
+            const updatedMovements = (selectedJobOrder.movements || []).map(m =>
+                m.id === editingMovement.id ? editingMovement : m
+            );
+            const updatePayload = { movements: updatedMovements };
+            const safeData = sanitizeFirestoreData(updatePayload);
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), safeData);
+            const updatedJob = { ...selectedJobOrder, ...safeData };
+            setSelectedJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === selectedJobOrder.id ? updatedJob : j));
+            setIsEditMovementDialogOpen(false);
+            setEditingMovement(null);
+            toast({ title: "Movement Log Updated", description: "Movement details saved successfully." });
+        } catch (err: any) {
+            toast({ title: "Error Updating Movement", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleDeleteMovement = async (movementId: string) => {
+        if (!selectedJobOrder) return;
+        try {
+            const mvToDelete = (selectedJobOrder.movements || []).find(m => m.id === movementId);
+            const updatedMovements = (selectedJobOrder.movements || []).filter(m => m.id !== movementId);
+
+            // Remaining waybill documents in history
+            const remainingWaybills = (selectedJobOrder.generatedHistory || []).filter(h => h.type === 'Waybill' && h.id !== mvToDelete?.waybillId);
+
+            const updatedItems = (selectedJobOrder.items || []).map(item => {
+                let totalDelivered = 0;
+                // Sum from remaining waybills
+                remainingWaybills.forEach(wb => {
+                    const line = (wb.items || []).find(it => it.id === item.id);
+                    if (line) totalDelivered += (line.quantity || 1);
+                });
+                // Fallback to remaining movements if no waybills
+                if (remainingWaybills.length === 0 && updatedMovements.length > 0) {
+                    updatedMovements.forEach(m => {
+                        if (m.itemDetails && m.itemDetails.length > 0) {
+                            const d = m.itemDetails.find(it => it.id === item.id);
+                            if (d) totalDelivered += d.quantity;
+                        } else {
+                            const matched = (m.items || []).some(desc => desc === item.description || desc.startsWith(item.description));
+                            if (matched) {
+                                const qtyMatch = m.items.find(desc => desc.startsWith(item.description))?.match(/\(Qty:\s*(\d+)\)/);
+                                totalDelivered += qtyMatch ? parseInt(qtyMatch[1]) : 1;
+                            }
+                        }
+                    });
+                }
+                const clamped = Math.min(item.quantity, totalDelivered);
+                return {
+                    ...item,
+                    waybilledQuantity: clamped,
+                    waybilled: clamped >= item.quantity && item.quantity > 0,
+                };
+            });
+
+            const updatePayload: Record<string, any> = {
+                movements: updatedMovements,
+                items: updatedItems,
+            };
+
+            const allStillDelivered = updatedItems.every(i => (i.waybilledQuantity ?? (i.waybilled ? i.quantity : 0)) >= i.quantity);
+            if (!allStillDelivered && ['Completed', 'Rented Out'].includes(selectedJobOrder.status)) {
+                const wasInWorkshop = Boolean(selectedJobOrder.isTreated || (selectedJobOrder.items || []).some(i => (i.completedStages && i.completedStages.length > 0) || i.completedQuantity));
+                updatePayload.status = wasInWorkshop ? 'In Progress' : 'Not Started';
+            }
+
+            const safeData = sanitizeFirestoreData(updatePayload);
+            await updateDoc(doc(db, 'job_orders', selectedJobOrder.id), safeData);
+            const updatedJob = { ...selectedJobOrder, ...safeData };
+            setSelectedJobOrder(updatedJob);
+            setJobOrders(prev => prev.map(j => j.id === selectedJobOrder.id ? updatedJob : j));
+            toast({ title: "Movement Deleted", description: "Movement removed and item delivery quantities have been reset." });
+        } catch (err: any) {
+            toast({ title: "Error Deleting Movement", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleResetItemDelivery = async (itemId: string) => {
+        const targetJob = waybillJobOrder || selectedJobOrder;
+        if (!targetJob) return;
+        try {
+            const updatedItems = (targetJob.items || []).map(i =>
+                i.id === itemId ? { ...i, waybilled: false, waybilledQuantity: 0 } : i
+            );
+            const updatePayload: Record<string, any> = { items: updatedItems };
+            if (['Completed', 'Rented Out'].includes(targetJob.status)) {
+                const wasInWorkshop = Boolean(targetJob.isTreated || (targetJob.items || []).some(i => (i.completedStages && i.completedStages.length > 0) || i.completedQuantity));
+                updatePayload.status = wasInWorkshop ? 'In Progress' : 'Not Started';
+            }
+            const safeData = sanitizeFirestoreData(updatePayload);
+            await updateDoc(doc(db, 'job_orders', targetJob.id), safeData);
+            
+            const updatedJob = { ...targetJob, ...safeData };
+            if (waybillJobOrder) setWaybillJobOrder(updatedJob);
+            setSelectedJobOrder(prev => prev && prev.id === updatedJob.id ? { ...prev, ...safeData } : prev);
+            setJobOrders(prev => prev.map(j => j.id === updatedJob.id ? { ...j, ...safeData } : j));
+            
+            setSelectedWaybillItems(prev => ({ ...prev, [itemId]: true }));
+            const itemQty = updatedItems.find(i => i.id === itemId)?.quantity || 1;
+            setWaybillItemQuantities(prev => ({ ...prev, [itemId]: itemQty }));
+            
+            toast({ title: "Delivery Reset", description: "Item delivery status has been reset. You can now generate a new waybill." });
+        } catch (err: any) {
+            toast({ title: "Error", description: err.message, variant: "destructive" });
+        }
+    };
+
+    const handleResetAllItemDeliveries = async () => {
+        const targetJob = waybillJobOrder || selectedJobOrder;
+        if (!targetJob) return;
+        try {
+            const updatedItems = (targetJob.items || []).map(i => ({
+                ...i,
+                waybilled: false,
+                waybilledQuantity: 0
+            }));
+            const updatePayload: Record<string, any> = { 
+                items: updatedItems,
+                movements: [],
+            };
+            if (['Completed', 'Rented Out'].includes(targetJob.status)) {
+                const wasInWorkshop = Boolean(targetJob.isTreated || (targetJob.items || []).some(i => (i.completedStages && i.completedStages.length > 0) || i.completedQuantity));
+                updatePayload.status = wasInWorkshop ? 'In Progress' : 'Not Started';
+            }
+            const safeData = sanitizeFirestoreData(updatePayload);
+            await updateDoc(doc(db, 'job_orders', targetJob.id), safeData);
+            
+            const updatedJob = { ...targetJob, ...safeData };
+            if (waybillJobOrder) setWaybillJobOrder(updatedJob);
+            setSelectedJobOrder(prev => prev && prev.id === updatedJob.id ? { ...prev, ...safeData } : prev);
+            setJobOrders(prev => prev.map(j => j.id === updatedJob.id ? { ...j, ...safeData } : j));
+            
+            const allSelected: Record<string, boolean> = {};
+            const allQtys: Record<string, number> = {};
+            updatedItems.forEach(i => {
+                allSelected[i.id] = true;
+                allQtys[i.id] = i.quantity;
+            });
+            setSelectedWaybillItems(allSelected);
+            setWaybillItemQuantities(allQtys);
+            
+            toast({ title: "All Deliveries Reset", description: "All items have been reset to not delivered and unlocked for waybills." });
+        } catch (err: any) {
+            toast({ title: "Error", description: err.message, variant: "destructive" });
         }
     };
 
@@ -2794,12 +3000,14 @@ export default function JobOrdersPage() {
 
             const movement: JobMovement = {
                 id: uid(),
+                waybillId: recordId,
                 date: new Date().toISOString(),
                 type: effRecipientType,
                 recipientName: documentToPrint.recipientName || latestJob.customerName,
                 recipientAddress: documentToPrint.recipientAddress || latestJob.customerAddress || 'N/A',
                 details: (documentToPrint.remark || (effRecipientType === 'Partner' ? `Sent to partner for specialized work.` : `Delivered to customer.`)) + bypassNote,
                 items: (documentToPrint.items || []).map(i => `${i.description} (Qty: ${i.quantity})`),
+                itemDetails: (documentToPrint.items || []).map(i => ({ id: i.id, quantity: i.quantity || 1 })),
             };
 
             updateData.items = updatedItems;
@@ -3325,10 +3533,22 @@ export default function JobOrdersPage() {
     };
 
     const handleOpenWaybillDialog = (jobOrder: JobOrder) => {
-        setWaybillJobOrder(jobOrder);
+        const hasActiveWaybills = (jobOrder.generatedHistory || []).some(h => h.type === 'Waybill');
+        const hasCustomerMovements = (jobOrder.movements || []).some(m => m.type === 'Customer' || (!m.type && m.recipientName));
+        
+        let effectiveItems = jobOrder.items || [];
+        if (!hasActiveWaybills && !hasCustomerMovements) {
+            // Self-heal stale waybilled flags
+            effectiveItems = effectiveItems.map(i => ({ ...i, waybilled: false, waybilledQuantity: 0 }));
+            updateDoc(doc(db, 'job_orders', jobOrder.id), sanitizeFirestoreData({ items: effectiveItems })).catch(console.error);
+        }
+
+        const effectiveJob = { ...jobOrder, items: effectiveItems };
+        setWaybillJobOrder(effectiveJob);
+
         const initialSelected: Record<string, boolean> = {};
         const initialQuantities: Record<string, number> = {};
-        (jobOrder.items || []).forEach(item => {
+        effectiveItems.forEach(item => {
             const delivered = item.waybilledQuantity ?? (item.waybilled ? item.quantity : 0);
             const remaining = Math.max(0, item.quantity - delivered);
             if (remaining > 0) {
@@ -3339,6 +3559,16 @@ export default function JobOrdersPage() {
                 initialQuantities[item.id] = item.quantity;
             }
         });
+
+        // If no items were selected (e.g. all had remaining 0), select all by default so user is never locked out
+        const anySelected = Object.values(initialSelected).some(Boolean);
+        if (!anySelected && effectiveItems.length > 0) {
+            effectiveItems.forEach(item => {
+                initialSelected[item.id] = true;
+                initialQuantities[item.id] = item.quantity;
+            });
+        }
+
         setSelectedWaybillItems(initialSelected);
         setWaybillItemQuantities(initialQuantities);
         setWaybillRecipientType('Customer');
@@ -4953,7 +5183,14 @@ export default function JobOrdersPage() {
                                         </div>
                                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
                                         <div className="flex flex-col items-center gap-1">
-                                            <Badge variant={selectedJobOrder.status === 'In Progress' ? 'default' : 'outline'} className="rounded-full h-8 w-8 p-0 flex items-center justify-center">2</Badge>
+                                            <Badge variant={
+                                                selectedJobOrder.status === 'In Progress' ||
+                                                Boolean(selectedJobOrder.movements && selectedJobOrder.movements.length > 0) ||
+                                                ['Completed', 'Billed', 'Rented Out'].includes(selectedJobOrder.status) ||
+                                                Boolean(selectedJobOrder.generatedHistory && selectedJobOrder.generatedHistory.some(h => h.type === 'Waybill'))
+                                                    ? 'default'
+                                                    : 'outline'
+                                            } className="rounded-full h-8 w-8 p-0 flex items-center justify-center">2</Badge>
                                             <span className="text-[10px] font-semibold uppercase">Workflow</span>
                                         </div>
                                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
@@ -5383,7 +5620,29 @@ export default function JobOrdersPage() {
                                                             <div className="absolute -left-[9px] top-0 h-4 w-4 rounded-full bg-primary flex items-center justify-center">
                                                                 <div className="h-2 w-2 rounded-full bg-white" />
                                                             </div>
-                                                            <div className="text-xs font-semibold uppercase text-primary">{mv.type} MOVEMENT - {format(new Date(mv.date), "MMM d, yyyy h:mm a")}</div>
+                                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                <div className="text-xs font-semibold uppercase text-primary">{mv.type} MOVEMENT - {format(new Date(mv.date), "MMM d, yyyy h:mm a")}</div>
+                                                                <div className="flex items-center gap-1">
+                                                                    <Button
+                                                                        size="icon"
+                                                                        variant="ghost"
+                                                                        className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                                                        onClick={() => handleOpenEditMovementDialog(mv)}
+                                                                        title="Edit Movement Details"
+                                                                    >
+                                                                        <Pencil className="h-3 w-3" />
+                                                                    </Button>
+                                                                    <Button
+                                                                        size="icon"
+                                                                        variant="ghost"
+                                                                        className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                                        onClick={() => handleDeleteMovement(mv.id)}
+                                                                        title="Delete Movement & Revert Delivered Quantities"
+                                                                    >
+                                                                        <Trash2 className="h-3 w-3" />
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
                                                             <p className="text-sm font-bold mt-1">Recipient: {mv.recipientName}</p>
                                                             <p className="text-xs text-muted-foreground"><MapPin className="h-3 w-3 inline mr-1" />{mv.recipientAddress}</p>
                                                             <p className="text-sm mt-2 p-2 bg-muted/50 rounded italic">"{mv.details}"</p>
@@ -8040,9 +8299,22 @@ export default function JobOrdersPage() {
                         </div>
 
                         <div className="space-y-4">
-                            <div className="flex items-center justify-between border-b pb-1">
-                                <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
-                                <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                            <div className="flex items-center justify-between border-b pb-1 flex-wrap gap-2">
+                                <div>
+                                    <h4 className="font-semibold text-sm">2. Select Items & Quantities to Move</h4>
+                                    <span className="text-xs text-muted-foreground">Specify exact quantities being dispatched</span>
+                                </div>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs text-amber-700 hover:text-amber-800 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/40 gap-1.5"
+                                    onClick={handleResetAllItemDeliveries}
+                                    title="Reset all item deliveries on this job order so you can generate a new waybill"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>Reset All Deliveries</span>
+                                </Button>
                             </div>
                             <div className="space-y-2">
                                 {waybillJobOrder?.items.map(item => {
@@ -8053,16 +8325,15 @@ export default function JobOrdersPage() {
                                     const currentQty = waybillItemQuantities[item.id] ?? (remaining > 0 ? remaining : item.quantity);
 
                                     return (
-                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", isFullyDelivered ? "bg-muted/30 opacity-75" : isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
+                                        <div key={item.id} className={cn("flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-md border", isSelected ? "border-primary/50 bg-primary/5" : "bg-card")}>
                                             <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
                                                 <Checkbox
                                                     id={`waybill-item-${item.id}`}
                                                     checked={isSelected}
-                                                    onCheckedChange={() => !isFullyDelivered && handleWaybillItemToggle(item.id)}
-                                                    disabled={isFullyDelivered}
+                                                    onCheckedChange={() => handleWaybillItemToggle(item.id)}
                                                 />
                                                 <div className="flex-1 min-w-0">
-                                                    <label htmlFor={`waybill-item-${item.id}`} className={cn("text-sm font-medium leading-none block", isFullyDelivered ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
+                                                    <label htmlFor={`waybill-item-${item.id}`} className="text-sm font-medium leading-none block cursor-pointer">
                                                         {item.description}
                                                     </label>
                                                     <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-muted-foreground">
@@ -8071,31 +8342,46 @@ export default function JobOrdersPage() {
                                                         <span>Delivered: <strong className="text-foreground">{delivered}</strong></span>
                                                         <span>•</span>
                                                         <span>Remaining: <strong className={remaining > 0 ? "text-amber-600 font-semibold" : "text-foreground"}>{remaining}</strong></span>
+                                                        {isFullyDelivered && (
+                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-700 border-amber-300 bg-amber-50 font-normal">
+                                                                Previously Delivered
+                                                            </Badge>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0">
-                                                {isFullyDelivered ? (
-                                                    <Badge variant="secondary" className="text-xs">Fully Delivered</Badge>
-                                                ) : (
-                                                    <div className="flex items-center gap-2">
-                                                        <Label htmlFor={`qty-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
-                                                        <Input
-                                                            id={`qty-input-${item.id}`}
-                                                            type="number"
-                                                            min={1}
-                                                            max={remaining}
-                                                            value={currentQty}
-                                                            onChange={(e) => {
-                                                                const val = parseInt(e.target.value) || 1;
-                                                                const clamped = Math.max(1, Math.min(val, remaining));
-                                                                setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
-                                                            }}
-                                                            disabled={!isSelected}
-                                                            className="h-8 w-20 text-center text-xs font-semibold"
-                                                        />
-                                                    </div>
+                                            <div className="flex items-center gap-2 self-end sm:self-center pl-7 sm:pl-0 flex-wrap">
+                                                {delivered > 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="h-7 text-[11px] text-muted-foreground hover:text-amber-700 hover:bg-amber-50 gap-1"
+                                                        onClick={() => handleResetItemDelivery(item.id)}
+                                                        title="Reset delivered quantity for this item to 0"
+                                                    >
+                                                        <RotateCcw className="h-3 w-3" />
+                                                        Reset
+                                                    </Button>
                                                 )}
+                                                <div className="flex items-center gap-2">
+                                                    <Label htmlFor={`qty-input-${item.id}`} className="text-xs text-muted-foreground whitespace-nowrap">Qty to Move:</Label>
+                                                    <Input
+                                                        id={`qty-input-${item.id}`}
+                                                        type="number"
+                                                        min={1}
+                                                        max={remaining > 0 ? remaining : item.quantity}
+                                                        value={currentQty}
+                                                        onChange={(e) => {
+                                                            const val = parseInt(e.target.value) || 1;
+                                                            const maxLimit = remaining > 0 ? remaining : item.quantity;
+                                                            const clamped = Math.max(1, Math.min(val, maxLimit));
+                                                            setWaybillItemQuantities(prev => ({ ...prev, [item.id]: clamped }));
+                                                        }}
+                                                        disabled={!isSelected}
+                                                        className="h-8 w-20 text-center text-xs font-semibold"
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
                                     );
@@ -8111,6 +8397,85 @@ export default function JobOrdersPage() {
                             title={waybillRecipientType === 'Customer' && (!waybillJobOrder?.poDocuments || waybillJobOrder.poDocuments.length === 0) && !waybillJobOrder?.poBypass?.bypassed ? "Upload Customer PO or authorize an Admin Bypass before confirming movement" : undefined}
                         >
                             Confirm Movement & Print
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Edit Movement Log Dialog */}
+            <Dialog open={isEditMovementDialogOpen} onOpenChange={setIsEditMovementDialogOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <History className="h-5 w-5 text-primary" />
+                            <span>Edit Movement Log Entry</span>
+                        </DialogTitle>
+                        <DialogDescription>
+                            Update the destination recipient details or movement remarks.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {editingMovement && (
+                        <div className="space-y-4 py-2">
+                            <div className="space-y-2">
+                                <Label>Recipient Type</Label>
+                                <RadioGroup
+                                    value={editingMovement.type}
+                                    onValueChange={(val: 'Customer' | 'Partner') => setEditingMovement(prev => prev ? { ...prev, type: val } : null)}
+                                    className="flex gap-4"
+                                >
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="Customer" id="edit-dest-cust" />
+                                        <Label htmlFor="edit-dest-cust" className="font-normal cursor-pointer">Customer</Label>
+                                    </div>
+                                    <div className="flex items-center space-x-2">
+                                        <RadioGroupItem value="Partner" id="edit-dest-part" />
+                                        <Label htmlFor="edit-dest-part" className="font-normal cursor-pointer">Third-Party Partner</Label>
+                                    </div>
+                                </RadioGroup>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="edit-mv-recipient">Recipient Name</Label>
+                                <Input
+                                    id="edit-mv-recipient"
+                                    value={editingMovement.recipientName}
+                                    onChange={(e) => setEditingMovement(prev => prev ? { ...prev, recipientName: e.target.value } : null)}
+                                    placeholder="Company or Contact Name"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="edit-mv-address">Delivery / Destination Address</Label>
+                                <Textarea
+                                    id="edit-mv-address"
+                                    value={editingMovement.recipientAddress}
+                                    onChange={(e) => setEditingMovement(prev => prev ? { ...prev, recipientAddress: e.target.value } : null)}
+                                    rows={2}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="edit-mv-details">Movement Remark / Details</Label>
+                                <Textarea
+                                    id="edit-mv-details"
+                                    value={editingMovement.details}
+                                    onChange={(e) => setEditingMovement(prev => prev ? { ...prev, details: e.target.value } : null)}
+                                    rows={2}
+                                />
+                            </div>
+                            {editingMovement.items && editingMovement.items.length > 0 && (
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs text-muted-foreground">Moved Items:</Label>
+                                    <div className="flex flex-wrap gap-1 p-2 rounded bg-muted/40 text-xs">
+                                        {editingMovement.items.map((it, idx) => (
+                                            <Badge key={idx} variant="outline" className="text-[10px]">{it}</Badge>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsEditMovementDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveEditedMovement} disabled={!editingMovement?.recipientName}>
+                            Save Changes
                         </Button>
                     </DialogFooter>
                 </DialogContent>
