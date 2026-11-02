@@ -113,6 +113,7 @@ const EMPTY_USER: Partial<User> = {
   name: "",
   email: "",
   department: "Staff",
+  portfolio: "",
   password: "",
   avatar_url: "https://placehold.co/100x100.png",
   permissions: [],
@@ -142,6 +143,7 @@ export default function TeamPage() {
     email: "",
     password: "",
     department: "Manager",
+    portfolio: "",
     temp_access_given: false,
   });
 
@@ -341,6 +343,7 @@ export default function TeamPage() {
       email: targetUser.email || "",
       password: targetUser.password || "",
       department: initialRole,
+      portfolio: targetUser.portfolio || "",
       temp_access_given: targetUser.temp_access_given || false,
     });
     setPasswordVisible(false);
@@ -370,6 +373,7 @@ export default function TeamPage() {
     const roleName = userFormState.department;
     const newEmail = userFormState.email.trim();
     const newName = userFormState.name.trim();
+    const newPortfolio = (userFormState.portfolio || "").trim();
 
     if (!newName || !newEmail) {
       toast({ title: "Validation Error", description: "Name and email are required.", variant: "destructive" });
@@ -388,6 +392,7 @@ export default function TeamPage() {
       name: newName,
       email: newEmail,
       department: roleName,
+      portfolio: newPortfolio || null,
       permissions: permissionsForRole,
       allowedPages: roleAllowedPages,
       canViewAmounts: roleCanViewAmounts,
@@ -929,6 +934,11 @@ export default function TeamPage() {
                                 </Avatar>
                                 <div>
                                   <span className="font-medium text-slate-900 dark:text-slate-100">{user.name}</span>
+                                  {user.portfolio && (
+                                    <div className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold tracking-tight uppercase">
+                                      {user.portfolio}
+                                    </div>
+                                  )}
                                   {user.temp_access_given && (
                                     <div className="text-[11px] text-amber-600 font-medium">Temporary Master Access</div>
                                   )}
@@ -1268,6 +1278,19 @@ export default function TeamPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="user-portfolio">User Portfolio / Designation</Label>
+                <Input
+                  id="user-portfolio"
+                  value={userFormState.portfolio}
+                  onChange={(e) => setUserFormState(prev => ({ ...prev, portfolio: e.target.value }))}
+                  placeholder="e.g. HEAD OPERATIONS / COMMERCIALS"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Official designation/title displayed on business documents (Quotes, Invoices, Waybills) instead of the system role.
+                </p>
               </div>
 
               <div className="p-3 bg-muted/40 rounded-lg border text-xs text-muted-foreground space-y-1">

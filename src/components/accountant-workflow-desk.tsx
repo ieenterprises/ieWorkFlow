@@ -334,6 +334,9 @@ export function AccountantWorkflowDesk() {
   const [invoiceShowCorrespondingBank, setInvoiceShowCorrespondingBank] = useState(false);
   const [invoicePaymentTerms, setInvoicePaymentTerms] = useState('');
   const [invoiceHidePaymentStatus, setInvoiceHidePaymentStatus] = useState<boolean>(true);
+  const [invoiceInitiatorName, setInvoiceInitiatorName] = useState<string>('');
+  const [invoiceInitiatorEmail, setInvoiceInitiatorEmail] = useState<string>('');
+  const [invoiceInitiatorPortfolio, setInvoiceInitiatorPortfolio] = useState<string>('');
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -2723,6 +2726,14 @@ export function AccountantWorkflowDesk() {
     setInvoiceShowCorrespondingBank(false);
     setInvoicePaymentTerms('');
     setInvoiceHidePaymentStatus(true);
+    const defName = loggedInUser?.name || '';
+    const defEmail = loggedInUser?.email || '';
+    const defPortfolio = loggedInUser?.portfolio || '';
+    setInvoiceInitiatorName(defName);
+    setInvoiceInitiatorEmail(defEmail);
+    setInvoiceInitiatorPortfolio(defPortfolio);
+    setInvoiceAuthorizedSignatory(defName);
+    setInvoiceAuthorizedSignatoryTitle(loggedInUser?.portfolio || loggedInUser?.department || '');
     setIsPrintModalOpen(true);
   };
 
@@ -2838,6 +2849,9 @@ export function AccountantWorkflowDesk() {
       showCorrespondingBank: Boolean(invoiceShowCorrespondingBank),
       paymentTerms: invoicePaymentTerms.trim().length > 0 ? invoicePaymentTerms.trim() : null,
       hideInvoicePaymentStatus: Boolean(invoiceHidePaymentStatus),
+      initiatorName: invoiceInitiatorName || loggedInUser?.name || null,
+      initiatorEmail: invoiceInitiatorEmail || loggedInUser?.email || null,
+      initiatorPortfolio: invoiceInitiatorPortfolio || null,
     };
 
     try {
@@ -8566,7 +8580,59 @@ export function AccountantWorkflowDesk() {
                 </Label>
               </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                {/* Initiator (Staff Dropdown) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="desk-initiator-select" className="text-xs font-medium">
+                      Document Initiator:
+                    </Label>
+                    {invoiceInitiatorName && invoiceInitiatorName !== loggedInUser?.name && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvoiceInitiatorName(loggedInUser?.name || '');
+                          setInvoiceInitiatorEmail(loggedInUser?.email || '');
+                          setInvoiceInitiatorPortfolio(loggedInUser?.portfolio || '');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-primary hover:underline"
+                        title="Reset to logged-in user"
+                      >
+                        Reset (Self)
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={invoiceInitiatorName || loggedInUser?.name || ''}
+                    onValueChange={(val) => {
+                      const matchedUser = users.find((u) => u.name === val || u.id === val);
+                      if (matchedUser) {
+                        setInvoiceInitiatorName(matchedUser.name);
+                        setInvoiceInitiatorEmail(matchedUser.email || '');
+                        setInvoiceInitiatorPortfolio(matchedUser.portfolio || '');
+                      } else {
+                        setInvoiceInitiatorName(val);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="desk-initiator-select" className="h-8 text-xs bg-background">
+                      <SelectValue placeholder="Select Initiator..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {users.map((u) => (
+                        <SelectItem key={u.id} value={u.name} className="text-xs">
+                          {u.name} {u.portfolio ? `— ${u.portfolio}` : (u.department ? `(${u.department})` : '')}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {invoiceInitiatorName && (
+                    <p className="text-[10.5px] text-muted-foreground truncate">
+                      Initiator: <strong className="text-foreground">{invoiceInitiatorName}</strong> {invoiceInitiatorPortfolio ? `(${invoiceInitiatorPortfolio})` : ''}
+                    </p>
+                  )}
+                </div>
+
                 {/* Authorized Signatory (Staff Dropdown) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -8596,7 +8662,7 @@ export function AccountantWorkflowDesk() {
                         const matchedUser = users.find((u) => u.name === val || u.id === val);
                         if (matchedUser) {
                           setInvoiceAuthorizedSignatory(matchedUser.name);
-                          setInvoiceAuthorizedSignatoryTitle(matchedUser.department || 'Authorized Signatory');
+                          setInvoiceAuthorizedSignatoryTitle(matchedUser.portfolio || matchedUser.department || 'Authorized Signatory');
                         } else {
                           setInvoiceAuthorizedSignatory(val);
                         }
@@ -8612,13 +8678,13 @@ export function AccountantWorkflowDesk() {
                       </SelectItem>
                       {users.map((u) => (
                         <SelectItem key={u.id} value={u.name} className="text-xs">
-                          {u.name} {u.department ? `(${u.department})` : ''}
+                          {u.name} {u.portfolio ? `— ${u.portfolio}` : (u.department ? `(${u.department})` : '')}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   {invoiceAuthorizedSignatory && (
-                    <p className="text-[10.5px] text-muted-foreground">
+                    <p className="text-[10.5px] text-muted-foreground truncate">
                       Signed by: <strong className="text-foreground">{invoiceAuthorizedSignatory}</strong> {invoiceAuthorizedSignatoryTitle ? `(${invoiceAuthorizedSignatoryTitle})` : ''}
                     </p>
                   )}
@@ -8748,6 +8814,9 @@ export function AccountantWorkflowDesk() {
                     showCorrespondingBank={invoiceShowCorrespondingBank}
                     paymentTerms={invoicePaymentTerms}
                     hideInvoicePaymentStatus={invoiceHidePaymentStatus}
+                    initiatorName={invoiceInitiatorName}
+                    initiatorEmail={invoiceInitiatorEmail}
+                    initiatorPortfolio={invoiceInitiatorPortfolio}
                   />
                 )}
               </div>

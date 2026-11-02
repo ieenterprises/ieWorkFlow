@@ -332,6 +332,9 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     showCorrespondingBank?: boolean | null;
     paymentTerms?: string | null;
     hideInvoicePaymentStatus?: boolean | null;
+    initiatorName?: string | null;
+    initiatorEmail?: string | null;
+    initiatorPortfolio?: string | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {
@@ -722,6 +725,7 @@ export type Product = Omit<Database['public']['Tables']['products']['Row'], 'pri
 export type User = Omit<Database['public']['Tables']['users']['Row'], 'permissions' | 'department'> & {
     permissions: AnyPermission[];
     department: string;
+    portfolio?: string | null;
     password?: string;
     businessId: string;
     temp_access_given?: boolean;

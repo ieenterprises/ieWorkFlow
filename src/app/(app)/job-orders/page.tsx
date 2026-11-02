@@ -214,6 +214,9 @@ export default function JobOrdersPage() {
     const [authorizedSignatoryTitle, setAuthorizedSignatoryTitle] = useState<string>('');
     const [includeCustomerContactPerson, setIncludeCustomerContactPerson] = useState<boolean>(false);
     const [customerSignatory, setCustomerSignatory] = useState<string>('');
+    const [initiatorName, setInitiatorName] = useState<string>('');
+    const [initiatorEmail, setInitiatorEmail] = useState<string>('');
+    const [initiatorPortfolio, setInitiatorPortfolio] = useState<string>('');
     const [showSortCode, setShowSortCode] = useState(false);
     const [showSwiftCode, setShowSwiftCode] = useState(false);
     const [showCorrespondingBank, setShowCorrespondingBank] = useState(false);
@@ -419,6 +422,9 @@ export default function JobOrdersPage() {
         authorizedSignatory?: string;
         authorizedSignatoryTitle?: string;
         customerSignatory?: string;
+        initiatorName?: string;
+        initiatorEmail?: string;
+        initiatorPortfolio?: string;
     } | null>(null);
 
     const [isPoBypassDialogOpen, setIsPoBypassDialogOpen] = useState(false);
@@ -2366,9 +2372,13 @@ export default function JobOrdersPage() {
           }
       }
 
-      // Initialize Signatories
+      // Initialize Initiator & Signatories
       const defaultStaff = loggedInUser?.name || '';
-      const defaultStaffTitle = loggedInUser?.department || '';
+      const defaultStaffPortfolio = loggedInUser?.portfolio || '';
+      const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+      setInitiatorName(defaultStaff);
+      setInitiatorEmail(loggedInUser?.email || '');
+      setInitiatorPortfolio(defaultStaffPortfolio);
       setAuthorizedSignatory(defaultStaff);
       setAuthorizedSignatoryTitle(defaultStaffTitle);
       const contactPersonName = selectedJobOrder.contactPerson || '';
@@ -2448,9 +2458,13 @@ export default function JobOrdersPage() {
 
         setCustomInvoiceNumber(`${jobOrder.jobOrderNumber}-${trancheSuffix}`);
 
-        // Initialize Signatories
+        // Initialize Initiator & Signatories
         const defaultStaff = loggedInUser?.name || '';
-        const defaultStaffTitle = loggedInUser?.department || '';
+        const defaultStaffPortfolio = loggedInUser?.portfolio || '';
+        const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+        setInitiatorName(defaultStaff);
+        setInitiatorEmail(loggedInUser?.email || '');
+        setInitiatorPortfolio(defaultStaffPortfolio);
         setAuthorizedSignatory(defaultStaff);
         setAuthorizedSignatoryTitle(defaultStaffTitle);
         const contactPersonName = jobOrder.contactPerson || '';
@@ -2530,7 +2544,10 @@ export default function JobOrdersPage() {
         }
         setSelectedBankIds(new Set((record.selectedBankAccounts || []).map(b => b.id)));
 
-        // Restore Signatories from Snapshot
+        // Restore Initiator & Signatories from Snapshot
+        setInitiatorName(record.initiatorName || record.generatedByName || loggedInUser?.name || '');
+        setInitiatorEmail(record.initiatorEmail || loggedInUser?.email || '');
+        setInitiatorPortfolio(record.initiatorPortfolio || '');
         setAuthorizedSignatory(record.authorizedSignatory || '');
         setAuthorizedSignatoryTitle(record.authorizedSignatoryTitle || '');
         setCustomerSignatory(record.customerSignatory || '');
@@ -2968,6 +2985,9 @@ export default function JobOrdersPage() {
             showCorrespondingBank: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showCorrespondingBank) : null,
             paymentTerms: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') && paymentTerms.trim().length > 0 ? paymentTerms.trim() : null,
             hideInvoicePaymentStatus: documentToPrint.type === 'Invoice' ? Boolean(hideInvoicePaymentStatus) : null,
+            initiatorName: initiatorName || loggedInUser?.name || null,
+            initiatorEmail: initiatorEmail || loggedInUser?.email || null,
+            initiatorPortfolio: initiatorPortfolio || null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3658,9 +3678,13 @@ export default function JobOrdersPage() {
         setHideInvoicePaymentStatus(true);
         setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
 
-        // Initialize Signatories
+        // Initialize Initiator & Signatories
         const defaultStaff = loggedInUser?.name || '';
-        const defaultStaffTitle = loggedInUser?.department || '';
+        const defaultStaffPortfolio = loggedInUser?.portfolio || '';
+        const defaultStaffTitle = loggedInUser?.portfolio || loggedInUser?.department || '';
+        setInitiatorName(defaultStaff);
+        setInitiatorEmail(loggedInUser?.email || '');
+        setInitiatorPortfolio(defaultStaffPortfolio);
         setAuthorizedSignatory(defaultStaff);
         setAuthorizedSignatoryTitle(defaultStaffTitle);
         const contactPersonName = waybillJobOrder.contactPerson || '';
@@ -8034,7 +8058,59 @@ export default function JobOrdersPage() {
                                     </Label>
                                 </div>
                                 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                                    {/* Initiator (Staff Dropdown) */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="initiator-select" className="text-xs font-medium">
+                                                Document Initiator:
+                                            </Label>
+                                            {initiatorName && initiatorName !== loggedInUser?.name && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setInitiatorName(loggedInUser?.name || '');
+                                                        setInitiatorEmail(loggedInUser?.email || '');
+                                                        setInitiatorPortfolio(loggedInUser?.portfolio || '');
+                                                    }}
+                                                    className="text-[10px] text-muted-foreground hover:text-primary hover:underline"
+                                                    title="Reset to logged-in user"
+                                                >
+                                                    Reset (Self)
+                                                </button>
+                                            )}
+                                        </div>
+                                        <Select
+                                            value={initiatorName || loggedInUser?.name || ''}
+                                            onValueChange={(val) => {
+                                                const matchedUser = users.find(u => u.name === val || u.id === val);
+                                                if (matchedUser) {
+                                                    setInitiatorName(matchedUser.name);
+                                                    setInitiatorEmail(matchedUser.email || '');
+                                                    setInitiatorPortfolio(matchedUser.portfolio || '');
+                                                } else {
+                                                    setInitiatorName(val);
+                                                }
+                                            }}
+                                        >
+                                            <SelectTrigger id="initiator-select" className="h-8 text-xs bg-background">
+                                                <SelectValue placeholder="Select Initiator..." />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {users.map(u => (
+                                                    <SelectItem key={u.id} value={u.name} className="text-xs">
+                                                        {u.name} {u.portfolio ? `— ${u.portfolio}` : (u.department ? `(${u.department})` : '')}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        {initiatorName && (
+                                            <p className="text-[10.5px] text-muted-foreground truncate">
+                                                Initiator: <strong className="text-foreground">{initiatorName}</strong> {initiatorPortfolio ? `(${initiatorPortfolio})` : ''}
+                                            </p>
+                                        )}
+                                    </div>
+
                                     {/* Authorized Signatory (Staff Dropdown) */}
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between">
@@ -8064,7 +8140,7 @@ export default function JobOrdersPage() {
                                                     const matchedUser = users.find(u => u.name === val || u.id === val);
                                                     if (matchedUser) {
                                                         setAuthorizedSignatory(matchedUser.name);
-                                                        setAuthorizedSignatoryTitle(matchedUser.department || 'Authorized Signatory');
+                                                        setAuthorizedSignatoryTitle(matchedUser.portfolio || matchedUser.department || 'Authorized Signatory');
                                                     } else {
                                                         setAuthorizedSignatory(val);
                                                     }
@@ -8080,13 +8156,13 @@ export default function JobOrdersPage() {
                                                 </SelectItem>
                                                 {users.map(u => (
                                                     <SelectItem key={u.id} value={u.name} className="text-xs">
-                                                        {u.name} {u.department ? `(${u.department})` : ''}
+                                                        {u.name} {u.portfolio ? `— ${u.portfolio}` : (u.department ? `(${u.department})` : '')}
                                                     </SelectItem>
                                                 ))}
                                             </SelectContent>
                                         </Select>
                                         {authorizedSignatory && (
-                                            <p className="text-[10.5px] text-muted-foreground">
+                                            <p className="text-[10.5px] text-muted-foreground truncate">
                                                 Signed by: <strong className="text-foreground">{authorizedSignatory}</strong> {authorizedSignatoryTitle ? `(${authorizedSignatoryTitle})` : ''}
                                             </p>
                                         )}
@@ -8228,6 +8304,9 @@ export default function JobOrdersPage() {
                                             showCorrespondingBank={activeHistoryRecord ? Boolean(activeHistoryRecord.showCorrespondingBank) : showCorrespondingBank}
                                             paymentTerms={activeHistoryRecord?.paymentTerms !== undefined ? (activeHistoryRecord.paymentTerms || '') : paymentTerms}
                                             hideInvoicePaymentStatus={activeHistoryRecord?.hideInvoicePaymentStatus !== undefined && activeHistoryRecord.hideInvoicePaymentStatus !== null ? Boolean(activeHistoryRecord.hideInvoicePaymentStatus) : (documentToPrint.type === 'Invoice' ? hideInvoicePaymentStatus : false)}
+                                            initiatorName={activeHistoryRecord?.initiatorName || initiatorName}
+                                            initiatorEmail={activeHistoryRecord?.initiatorEmail || initiatorEmail}
+                                            initiatorPortfolio={activeHistoryRecord?.initiatorPortfolio !== undefined ? (activeHistoryRecord.initiatorPortfolio || '') : initiatorPortfolio}
                                         />
                                     )}
                                 </div>
@@ -9387,6 +9466,9 @@ export default function JobOrdersPage() {
                     authorizedSignatory={dossierActiveDocument.authorizedSignatory}
                     authorizedSignatoryTitle={dossierActiveDocument.authorizedSignatoryTitle}
                     customerSignatory={dossierActiveDocument.customerSignatory}
+                    initiatorName={dossierActiveDocument.initiatorName}
+                    initiatorEmail={dossierActiveDocument.initiatorEmail}
+                    initiatorPortfolio={dossierActiveDocument.initiatorPortfolio}
                   />
                 )}
               </div>

@@ -46,13 +46,39 @@ type PrintableDocumentProps = {
   showCorrespondingBank?: boolean;
   paymentTerms?: string;
   hideInvoicePaymentStatus?: boolean;
+  initiatorName?: string;
+  initiatorEmail?: string;
+  initiatorPortfolio?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
+
+    const effectiveInitiatorName = (initiatorName && initiatorName.trim().length > 0)
+        ? initiatorName
+        : (loggedInUser?.name || 'Staff');
+
+    const matchedInitiatorUser = (users || []).find(u => 
+        (initiatorName && u.name?.trim().toLowerCase() === initiatorName.trim().toLowerCase()) ||
+        (effectiveInitiatorName && u.name?.trim().toLowerCase() === effectiveInitiatorName.trim().toLowerCase()) ||
+        (initiatorEmail && u.email?.trim().toLowerCase() === initiatorEmail.trim().toLowerCase())
+    ) || loggedInUser;
+
+    const effectiveInitiatorEmail = (initiatorEmail && initiatorEmail.trim().length > 0)
+        ? initiatorEmail
+        : (matchedInitiatorUser?.email || loggedInUser?.email || '');
+
+    const effectiveInitiatorPortfolio = (initiatorPortfolio !== undefined && initiatorPortfolio !== null && initiatorPortfolio.trim().length > 0)
+        ? initiatorPortfolio
+        : (matchedInitiatorUser?.portfolio || (matchedInitiatorUser === loggedInUser ? loggedInUser?.portfolio : ''));
+
+    const matchedAuthUser = (users || []).find(u => authorizedSignatory && u.name?.trim().toLowerCase() === authorizedSignatory.trim().toLowerCase());
+    const effectiveAuthSignatoryTitle = (authorizedSignatoryTitle && authorizedSignatoryTitle.trim().length > 0)
+        ? authorizedSignatoryTitle
+        : (matchedAuthUser?.portfolio || matchedAuthUser?.department || '');
 
     const useBannerHeader = (headerStyle === 'banner' || (!headerStyle && businessProfile?.headerStyle === 'banner') || (!headerStyle && !businessProfile?.headerStyle && !!businessProfile?.headerBannerUrl)) && !!businessProfile?.headerBannerUrl;
 
@@ -292,8 +318,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         </div>
                         <div className="flex justify-between items-end pt-1">
                             <div className="text-xs space-y-0.5 text-gray-600">
-                                <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
-                                <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+                                <p>
+                                    <span className="font-semibold text-gray-700">Initiator:</span> {effectiveInitiatorName}
+                                    {effectiveInitiatorPortfolio ? <span className="text-gray-500 font-medium ml-1">({effectiveInitiatorPortfolio})</span> : null}
+                                </p>
+                                {effectiveInitiatorEmail && <p><span className="font-semibold text-gray-700">Email:</span> {effectiveInitiatorEmail}</p>}
                             </div>
                             <div className="text-right">
                                 <h2 className="text-3xl font-bold uppercase text-gray-700">Job Report</h2>
@@ -325,8 +354,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                 {businessProfile?.slogan && <p className="text-xs italic text-gray-600">{businessProfile.slogan}</p>}
                                 <div className="text-xs space-y-px mt-1">
                                     {businessProfile?.address && <p>{businessProfile.address}</p>}
-                                    <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
-                                    <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
+                                    <p>
+                                        <span className="font-semibold">Initiator:</span> {effectiveInitiatorName}
+                                        {effectiveInitiatorPortfolio ? <span className="text-gray-500 font-medium ml-1">({effectiveInitiatorPortfolio})</span> : null}
+                                    </p>
+                                    {effectiveInitiatorEmail && <p><span className="font-semibold">Email:</span> {effectiveInitiatorEmail}</p>}
                                     {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
                                 </div>
                             </div>
@@ -618,8 +650,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
             </div>
             <div className="flex justify-between items-end pt-1">
               <div className="text-xs space-y-0.5 text-gray-600">
-                <p><span className="font-semibold text-gray-700">Initiator:</span> {loggedInUser?.name}</p>
-                <p><span className="font-semibold text-gray-700">Email:</span> {loggedInUser?.email}</p>
+                <p>
+                  <span className="font-semibold text-gray-700">Initiator:</span> {effectiveInitiatorName}
+                  {effectiveInitiatorPortfolio ? <span className="text-gray-500 font-medium ml-1">({effectiveInitiatorPortfolio})</span> : null}
+                </p>
+                {effectiveInitiatorEmail && <p><span className="font-semibold text-gray-700">Email:</span> {effectiveInitiatorEmail}</p>}
               </div>
               <div className="text-right">
                 <h2 className="text-3xl font-bold uppercase text-gray-700">{documentTitle}</h2>
@@ -702,8 +737,11 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                  {businessProfile?.slogan && <p className="text-sm italic text-gray-600">{businessProfile.slogan}</p>}
                   <div className="text-xs space-y-px mt-1">
                       {businessProfile?.address && <p>{businessProfile.address}</p>}
-                      <p><span className="font-semibold">Initiator:</span> {loggedInUser?.name}</p>
-                      <p><span className="font-semibold">Email:</span> {loggedInUser?.email}</p>
+                      <p>
+                        <span className="font-semibold">Initiator:</span> {effectiveInitiatorName}
+                        {effectiveInitiatorPortfolio ? <span className="text-gray-500 font-medium ml-1">({effectiveInitiatorPortfolio})</span> : null}
+                      </p>
+                      {effectiveInitiatorEmail && <p><span className="font-semibold">Email:</span> {effectiveInitiatorEmail}</p>}
                       {businessProfile?.phone && <p><span className="font-semibold">Phone:</span> {businessProfile.phone}</p>}
                   </div>
               </div>
@@ -1141,8 +1179,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                     {authorizedSignatory && (
                         <p className="text-xs font-bold text-gray-900 mt-0.5">{authorizedSignatory}</p>
                     )}
-                    {authorizedSignatoryTitle && (
-                        <p className="text-[10px] text-gray-500">{authorizedSignatoryTitle}</p>
+                    {effectiveAuthSignatoryTitle && (
+                        <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{effectiveAuthSignatoryTitle}</p>
                     )}
                 </div>
                  <div className="text-center">
