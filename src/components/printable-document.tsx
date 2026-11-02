@@ -41,10 +41,14 @@ type PrintableDocumentProps = {
   authorizedSignatoryTitle?: string;
   customerSignatory?: string;
   headerStyle?: 'standard' | 'banner';
+  showSortCode?: boolean;
+  showSwiftCode?: boolean;
+  showCorrespondingBank?: boolean;
+  paymentTerms?: string;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -1093,9 +1097,23 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                                <p><span className="font-semibold">Bank:</span> {acc.bankName}</p>
                                <p><span className="font-semibold">Account Name:</span> {acc.accountName}</p>
                                <p><span className="font-semibold">Account Number:</span> <span className="font-mono">{acc.accountNumber}</span></p>
+                               {showSortCode && acc.sortCode && (
+                                   <p><span className="font-semibold">Sort Code:</span> <span className="font-mono">{acc.sortCode}</span></p>
+                               )}
+                               {showSwiftCode && acc.swiftCode && (
+                                   <p><span className="font-semibold">Swift Code:</span> <span className="font-mono">{acc.swiftCode}</span></p>
+                               )}
+                               {showCorrespondingBank && acc.correspondingBank && (
+                                   <p><span className="font-semibold">Corresponding Bank:</span> {acc.correspondingBank}</p>
+                               )}
                            </div>
                        ))}
                    </div>
+                   {paymentTerms && paymentTerms.trim().length > 0 && (
+                       <div className="mt-2 p-2 border rounded bg-gray-50/90 text-xs">
+                           <p><span className="font-semibold text-gray-700">Terms of Payment:</span> <span className="text-gray-900 font-medium">{paymentTerms}</span></p>
+                       </div>
+                   )}
                </section>
            )}
 

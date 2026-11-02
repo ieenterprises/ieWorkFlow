@@ -371,7 +371,7 @@ export default function SettingsPage() {
   };
 
   const handleAddBankAccount = () => {
-    setEditingBankAccounts(prev => [...prev, { id: uid(), accountName: '', accountNumber: '', bankName: '' }]);
+    setEditingBankAccounts(prev => [...prev, { id: uid(), accountName: '', accountNumber: '', bankName: '', sortCode: '', swiftCode: '', correspondingBank: '' }]);
   };
 
   const handleRemoveBankAccount = (id: string) => {
@@ -879,6 +879,32 @@ export default function SettingsPage() {
                                                     placeholder="e.g., 1234567890"
                                                     value={account.accountNumber}
                                                     onChange={(e) => handleBankAccountChange(account.id, 'accountNumber', e.target.value)}
+                                                />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3 pt-3 border-t border-border/50">
+                                            <div className="space-y-2">
+                                                <Label>Sort Code (Optional)</Label>
+                                                <Input
+                                                    placeholder="e.g., 011151003"
+                                                    value={account.sortCode || ''}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'sortCode', e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Swift Code (Optional)</Label>
+                                                <Input
+                                                    placeholder="e.g., FBNINGLA"
+                                                    value={account.swiftCode || ''}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'swiftCode', e.target.value)}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label>Corresponding Bank (Optional)</Label>
+                                                <Input
+                                                    placeholder="e.g., Citibank N.A., New York"
+                                                    value={account.correspondingBank || ''}
+                                                    onChange={(e) => handleBankAccountChange(account.id, 'correspondingBank', e.target.value)}
                                                 />
                                             </div>
                                         </div>

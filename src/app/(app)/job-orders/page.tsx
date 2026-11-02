@@ -214,6 +214,10 @@ export default function JobOrdersPage() {
     const [authorizedSignatoryTitle, setAuthorizedSignatoryTitle] = useState<string>('');
     const [includeCustomerContactPerson, setIncludeCustomerContactPerson] = useState<boolean>(false);
     const [customerSignatory, setCustomerSignatory] = useState<string>('');
+    const [showSortCode, setShowSortCode] = useState(false);
+    const [showSwiftCode, setShowSwiftCode] = useState(false);
+    const [showCorrespondingBank, setShowCorrespondingBank] = useState(false);
+    const [paymentTerms, setPaymentTerms] = useState('');
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -2269,6 +2273,10 @@ export default function JobOrdersPage() {
       setIsAddPrintTaxOpen(false);
       setNewPrintTaxName('');
       setNewPrintTaxRate('');
+      setShowSortCode(false);
+      setShowSwiftCode(false);
+      setShowCorrespondingBank(false);
+      setPaymentTerms('');
       
       // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
@@ -2379,6 +2387,10 @@ export default function JobOrdersPage() {
 
         setActiveHistoryRecord(null);
         setSessionHistoryId(null);
+        setShowSortCode(false);
+        setShowSwiftCode(false);
+        setShowCorrespondingBank(false);
+        setPaymentTerms('');
 
         // Auto-select client default bank accounts if configured
         const matchedCust = (customers || []).find(c =>
@@ -2463,6 +2475,10 @@ export default function JobOrdersPage() {
         setSelectedPrintCurrency(record.displayCurrency || selectedJobOrder.currency || currency || 'NGN');
         setHidePricesInQuote(Boolean(record.hidePrices));
         setSplitPercentage(record.splitPercentage && record.splitPercentage > 0 ? record.splitPercentage : 100);
+        setShowSortCode(Boolean(record.showSortCode));
+        setShowSwiftCode(Boolean(record.showSwiftCode));
+        setShowCorrespondingBank(Boolean(record.showCorrespondingBank));
+        setPaymentTerms(record.paymentTerms || '');
 
         // Restore Header Style exactly as it was when captured
         if (record.headerStyle) {
@@ -2943,6 +2959,10 @@ export default function JobOrdersPage() {
             vat: snapshotVat,
             vatPercentage: addedTaxRate > 0 ? addedTaxRate : null,
             finalCost: snapshotFinalCost,
+            showSortCode: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showSortCode) : null,
+            showSwiftCode: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showSwiftCode) : null,
+            showCorrespondingBank: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showCorrespondingBank) : null,
+            paymentTerms: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') && paymentTerms.trim().length > 0 ? paymentTerms.trim() : null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3626,6 +3646,10 @@ export default function JobOrdersPage() {
 
         setActiveHistoryRecord(null);
         setSessionHistoryId(null);
+        setShowSortCode(false);
+        setShowSwiftCode(false);
+        setShowCorrespondingBank(false);
+        setPaymentTerms('');
         setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
 
         // Initialize Signatories
@@ -7867,28 +7891,79 @@ export default function JobOrdersPage() {
                             )}
 
                             {(documentToPrint?.type === 'Invoice' || documentToPrint?.type === 'Proforma Invoice') && businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
-                                <div className="space-y-2">
-                                    <Label className="font-semibold text-xs">
-                                        {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
-                                    </Label>
-                                    <div className="flex flex-wrap gap-4">
-                                        {businessProfile.bankAccounts.map(acc => (
-                                            <div key={acc.id} className="flex items-center space-x-2">
-                                                <Checkbox 
-                                                    id={`bank-${acc.id}`}
-                                                    checked={selectedBankIds.has(acc.id)}
-                                                    onCheckedChange={(checked) => {
-                                                        const newSet = new Set(selectedBankIds);
-                                                        if (checked) newSet.add(acc.id);
-                                                        else newSet.delete(acc.id);
-                                                        setSelectedBankIds(newSet);
-                                                    }}
-                                                />
-                                                <Label htmlFor={`bank-${acc.id}`} className="text-xs font-normal cursor-pointer">
-                                                    {acc.bankName} ({acc.accountNumber})
-                                                </Label>
-                                            </div>
-                                        ))}
+                                <div className="space-y-3 p-3 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40">
+                                    <div className="space-y-2">
+                                        <Label className="font-semibold text-xs">
+                                            {documentToPrint?.type === 'Proforma Invoice' ? 'Select Bank Account(s) to display on proforma invoice:' : 'Select Bank Account(s) to display on invoice:'}
+                                        </Label>
+                                        <div className="flex flex-wrap gap-4">
+                                            {businessProfile.bankAccounts.map(acc => (
+                                                <div key={acc.id} className="flex items-center space-x-2">
+                                                    <Checkbox 
+                                                        id={`bank-${acc.id}`}
+                                                        checked={selectedBankIds.has(acc.id)}
+                                                        onCheckedChange={(checked) => {
+                                                            const newSet = new Set(selectedBankIds);
+                                                            if (checked) newSet.add(acc.id);
+                                                            else newSet.delete(acc.id);
+                                                            setSelectedBankIds(newSet);
+                                                        }}
+                                                    />
+                                                    <Label htmlFor={`bank-${acc.id}`} className="text-xs font-normal cursor-pointer">
+                                                        {acc.bankName} ({acc.accountNumber})
+                                                    </Label>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Bank Detail Fields toggles (Sort Code, Swift Code, Corresponding Bank) */}
+                                    <div className="pt-2.5 border-t border-border/60 flex flex-wrap items-center gap-4 text-xs">
+                                        <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Include in Bank Details:</span>
+                                        <div className="flex items-center space-x-1.5">
+                                            <Checkbox
+                                                id="toggle-sort-code"
+                                                checked={showSortCode}
+                                                onCheckedChange={(checked) => setShowSortCode(Boolean(checked))}
+                                            />
+                                            <Label htmlFor="toggle-sort-code" className="text-xs font-normal cursor-pointer">
+                                                Sort Code
+                                            </Label>
+                                        </div>
+                                        <div className="flex items-center space-x-1.5">
+                                            <Checkbox
+                                                id="toggle-swift-code"
+                                                checked={showSwiftCode}
+                                                onCheckedChange={(checked) => setShowSwiftCode(Boolean(checked))}
+                                            />
+                                            <Label htmlFor="toggle-swift-code" className="text-xs font-normal cursor-pointer">
+                                                Swift Code
+                                            </Label>
+                                        </div>
+                                        <div className="flex items-center space-x-1.5">
+                                            <Checkbox
+                                                id="toggle-corresponding-bank"
+                                                checked={showCorrespondingBank}
+                                                onCheckedChange={(checked) => setShowCorrespondingBank(Boolean(checked))}
+                                            />
+                                            <Label htmlFor="toggle-corresponding-bank" className="text-xs font-normal cursor-pointer">
+                                                Corresponding Bank
+                                            </Label>
+                                        </div>
+                                    </div>
+
+                                    {/* Terms of Payment input */}
+                                    <div className="pt-2.5 border-t border-border/60 space-y-1.5">
+                                        <Label htmlFor="input-payment-terms" className="text-xs font-medium">
+                                            Terms of Payment (Optional):
+                                        </Label>
+                                        <Input
+                                            id="input-payment-terms"
+                                            placeholder="e.g., 50% advance payment in NGN upon confirmation, 50% balance in USD upon delivery"
+                                            value={paymentTerms}
+                                            onChange={(e) => setPaymentTerms(e.target.value)}
+                                            className="h-8 text-xs bg-background"
+                                        />
                                     </div>
                                 </div>
                             )}
@@ -8125,6 +8200,10 @@ export default function JobOrdersPage() {
                                             authorizedSignatoryTitle={authorizedSignatoryTitle}
                                             customerSignatory={includeCustomerContactPerson ? customerSignatory : undefined}
                                             headerStyle={printHeaderStyle}
+                                            showSortCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSortCode) : showSortCode}
+                                            showSwiftCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSwiftCode) : showSwiftCode}
+                                            showCorrespondingBank={activeHistoryRecord ? Boolean(activeHistoryRecord.showCorrespondingBank) : showCorrespondingBank}
+                                            paymentTerms={activeHistoryRecord?.paymentTerms !== undefined ? (activeHistoryRecord.paymentTerms || '') : paymentTerms}
                                         />
                                     )}
                                 </div>

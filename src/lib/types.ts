@@ -102,6 +102,9 @@ export type BankAccount = {
     accountName: string;
     accountNumber: string;
     bankName: string;
+    sortCode?: string | null;
+    swiftCode?: string | null;
+    correspondingBank?: string | null;
 };
 
 export type Business = {
@@ -324,6 +327,10 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     vat?: number | null;
     vatPercentage?: number | null;
     finalCost?: number | null;
+    showSortCode?: boolean | null;
+    showSwiftCode?: boolean | null;
+    showCorrespondingBank?: boolean | null;
+    paymentTerms?: string | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {

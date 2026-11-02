@@ -329,6 +329,10 @@ export function AccountantWorkflowDesk() {
   const [invoiceAuthorizedSignatoryTitle, setInvoiceAuthorizedSignatoryTitle] = useState<string>('');
   const [invoiceIncludeCustomerContactPerson, setInvoiceIncludeCustomerContactPerson] = useState<boolean>(false);
   const [invoiceCustomerSignatory, setInvoiceCustomerSignatory] = useState<string>('');
+  const [invoiceShowSortCode, setInvoiceShowSortCode] = useState(false);
+  const [invoiceShowSwiftCode, setInvoiceShowSwiftCode] = useState(false);
+  const [invoiceShowCorrespondingBank, setInvoiceShowCorrespondingBank] = useState(false);
+  const [invoicePaymentTerms, setInvoicePaymentTerms] = useState('');
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -2713,6 +2717,10 @@ export function AccountantWorkflowDesk() {
     }
     setSelectedTaxIds(initialTaxIds);
     setSessionHistoryId(null);
+    setInvoiceShowSortCode(false);
+    setInvoiceShowSwiftCode(false);
+    setInvoiceShowCorrespondingBank(false);
+    setInvoicePaymentTerms('');
     setIsPrintModalOpen(true);
   };
 
@@ -2823,6 +2831,10 @@ export function AccountantWorkflowDesk() {
       vat: selectedJobOrder.vat ?? 0,
       vatPercentage: selectedJobOrder.vatPercentage ?? 0,
       finalCost: selectedJobOrder.finalCost ?? 0,
+      showSortCode: Boolean(invoiceShowSortCode),
+      showSwiftCode: Boolean(invoiceShowSwiftCode),
+      showCorrespondingBank: Boolean(invoiceShowCorrespondingBank),
+      paymentTerms: invoicePaymentTerms.trim().length > 0 ? invoicePaymentTerms.trim() : null,
     };
 
     try {
@@ -8452,26 +8464,77 @@ export function AccountantWorkflowDesk() {
             )}
 
             {businessProfile?.bankAccounts && businessProfile.bankAccounts.length > 0 && (
-              <div className="space-y-2">
-                <Label className="font-semibold text-xs">Select Bank Account(s) to display on invoice:</Label>
-                <div className="flex flex-wrap gap-4">
-                  {businessProfile.bankAccounts.map((acc) => (
-                    <div key={acc.id} className="flex items-center space-x-2">
-                      <Checkbox
-                        id={`desk-bank-${acc.id}`}
-                        checked={selectedBankIds.has(acc.id)}
-                        onCheckedChange={(checked) => {
-                          const newSet = new Set(selectedBankIds);
-                          if (checked) newSet.add(acc.id);
-                          else newSet.delete(acc.id);
-                          setSelectedBankIds(newSet);
-                        }}
-                      />
-                      <Label htmlFor={`desk-bank-${acc.id}`} className="text-sm font-normal cursor-pointer">
-                        {acc.bankName} ({acc.accountNumber})
-                      </Label>
-                    </div>
-                  ))}
+              <div className="space-y-3 p-3 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40">
+                <div className="space-y-2">
+                  <Label className="font-semibold text-xs">Select Bank Account(s) to display on invoice:</Label>
+                  <div className="flex flex-wrap gap-4">
+                    {businessProfile.bankAccounts.map((acc) => (
+                      <div key={acc.id} className="flex items-center space-x-2">
+                        <Checkbox
+                          id={`desk-bank-${acc.id}`}
+                          checked={selectedBankIds.has(acc.id)}
+                          onCheckedChange={(checked) => {
+                            const newSet = new Set(selectedBankIds);
+                            if (checked) newSet.add(acc.id);
+                            else newSet.delete(acc.id);
+                            setSelectedBankIds(newSet);
+                          }}
+                        />
+                        <Label htmlFor={`desk-bank-${acc.id}`} className="text-sm font-normal cursor-pointer">
+                          {acc.bankName} ({acc.accountNumber})
+                        </Label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Bank Detail Fields toggles (Sort Code, Swift Code, Corresponding Bank) */}
+                <div className="pt-2.5 border-t border-border/60 flex flex-wrap items-center gap-4 text-xs">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Include in Bank Details:</span>
+                  <div className="flex items-center space-x-1.5">
+                    <Checkbox
+                      id="desk-toggle-sort-code"
+                      checked={invoiceShowSortCode}
+                      onCheckedChange={(checked) => setInvoiceShowSortCode(Boolean(checked))}
+                    />
+                    <Label htmlFor="desk-toggle-sort-code" className="text-xs font-normal cursor-pointer">
+                      Sort Code
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-1.5">
+                    <Checkbox
+                      id="desk-toggle-swift-code"
+                      checked={invoiceShowSwiftCode}
+                      onCheckedChange={(checked) => setInvoiceShowSwiftCode(Boolean(checked))}
+                    />
+                    <Label htmlFor="desk-toggle-swift-code" className="text-xs font-normal cursor-pointer">
+                      Swift Code
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-1.5">
+                    <Checkbox
+                      id="desk-toggle-corresponding-bank"
+                      checked={invoiceShowCorrespondingBank}
+                      onCheckedChange={(checked) => setInvoiceShowCorrespondingBank(Boolean(checked))}
+                    />
+                    <Label htmlFor="desk-toggle-corresponding-bank" className="text-xs font-normal cursor-pointer">
+                      Corresponding Bank
+                    </Label>
+                  </div>
+                </div>
+
+                {/* Terms of Payment input */}
+                <div className="pt-2.5 border-t border-border/60 space-y-1.5">
+                  <Label htmlFor="desk-input-payment-terms" className="text-xs font-medium">
+                    Terms of Payment (Optional):
+                  </Label>
+                  <Input
+                    id="desk-input-payment-terms"
+                    placeholder="e.g., 50% advance payment in NGN upon confirmation, 50% balance in USD upon delivery"
+                    value={invoicePaymentTerms}
+                    onChange={(e) => setInvoicePaymentTerms(e.target.value)}
+                    className="h-8 text-xs bg-background"
+                  />
                 </div>
               </div>
             )}
@@ -8662,6 +8725,10 @@ export function AccountantWorkflowDesk() {
                     authorizedSignatory={invoiceAuthorizedSignatory}
                     authorizedSignatoryTitle={invoiceAuthorizedSignatoryTitle}
                     customerSignatory={invoiceIncludeCustomerContactPerson ? invoiceCustomerSignatory : undefined}
+                    showSortCode={invoiceShowSortCode}
+                    showSwiftCode={invoiceShowSwiftCode}
+                    showCorrespondingBank={invoiceShowCorrespondingBank}
+                    paymentTerms={invoicePaymentTerms}
                   />
                 )}
               </div>
