@@ -331,6 +331,7 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     showSwiftCode?: boolean | null;
     showCorrespondingBank?: boolean | null;
     paymentTerms?: string | null;
+    hideInvoicePaymentStatus?: boolean | null;
 };
 
 export function getClientDeliveryWaybills(jobOrder?: Partial<JobOrder> | null): GeneratedDocumentRecord[] {

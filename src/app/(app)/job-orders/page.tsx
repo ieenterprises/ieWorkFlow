@@ -218,6 +218,7 @@ export default function JobOrdersPage() {
     const [showSwiftCode, setShowSwiftCode] = useState(false);
     const [showCorrespondingBank, setShowCorrespondingBank] = useState(false);
     const [paymentTerms, setPaymentTerms] = useState('');
+    const [hideInvoicePaymentStatus, setHideInvoicePaymentStatus] = useState<boolean>(true);
     const [activeHistoryRecord, setActiveHistoryRecord] = useState<GeneratedDocumentRecord | null>(null);
     const [sessionHistoryId, setSessionHistoryId] = useState<string | null>(null);
     const [isSavingHistory, setIsSavingHistory] = useState(false);
@@ -2277,6 +2278,7 @@ export default function JobOrdersPage() {
       setShowSwiftCode(false);
       setShowCorrespondingBank(false);
       setPaymentTerms('');
+      setHideInvoicePaymentStatus(true);
       
       // Auto-select client default bank accounts if configured
       const matchedCust = (customers || []).find(c =>
@@ -2391,6 +2393,7 @@ export default function JobOrdersPage() {
         setShowSwiftCode(false);
         setShowCorrespondingBank(false);
         setPaymentTerms('');
+        setHideInvoicePaymentStatus(true);
 
         // Auto-select client default bank accounts if configured
         const matchedCust = (customers || []).find(c =>
@@ -2479,6 +2482,7 @@ export default function JobOrdersPage() {
         setShowSwiftCode(Boolean(record.showSwiftCode));
         setShowCorrespondingBank(Boolean(record.showCorrespondingBank));
         setPaymentTerms(record.paymentTerms || '');
+        setHideInvoicePaymentStatus(record.hideInvoicePaymentStatus !== undefined && record.hideInvoicePaymentStatus !== null ? Boolean(record.hideInvoicePaymentStatus) : true);
 
         // Restore Header Style exactly as it was when captured
         if (record.headerStyle) {
@@ -2963,6 +2967,7 @@ export default function JobOrdersPage() {
             showSwiftCode: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showSwiftCode) : null,
             showCorrespondingBank: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') ? Boolean(showCorrespondingBank) : null,
             paymentTerms: (documentToPrint.type === 'Invoice' || documentToPrint.type === 'Proforma Invoice') && paymentTerms.trim().length > 0 ? paymentTerms.trim() : null,
+            hideInvoicePaymentStatus: documentToPrint.type === 'Invoice' ? Boolean(hideInvoicePaymentStatus) : null,
         };
 
         const existingHistory = latestJob.generatedHistory || [];
@@ -3650,6 +3655,7 @@ export default function JobOrdersPage() {
         setShowSwiftCode(false);
         setShowCorrespondingBank(false);
         setPaymentTerms('');
+        setHideInvoicePaymentStatus(true);
         setSelectedPrintItemIds(new Set(itemsToWaybill.map(it => it.id)));
 
         // Initialize Signatories
@@ -7968,6 +7974,23 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
+                            {/* Client Clean Copy Toggle for Invoice */}
+                            {documentToPrint?.type === 'Invoice' && (
+                                <div className="p-2.5 rounded-lg border bg-amber-50/60 dark:bg-amber-950/20 border-amber-200/80 flex items-center justify-between flex-wrap gap-2">
+                                    <div className="flex items-center space-x-2">
+                                        <Checkbox
+                                            id="toggle-hide-payment-status"
+                                            checked={hideInvoicePaymentStatus}
+                                            onCheckedChange={(checked) => setHideInvoicePaymentStatus(Boolean(checked))}
+                                        />
+                                        <Label htmlFor="toggle-hide-payment-status" className="text-xs font-semibold cursor-pointer text-slate-800 dark:text-slate-200">
+                                            Client Copy: Strip Paid/Unpaid watermark, status badge, and Balance Due
+                                        </Label>
+                                    </div>
+                                    <span className="text-[11px] text-muted-foreground italic">(Default for single invoice to client; uncheck for internal company copy)</span>
+                                </div>
+                            )}
+
                             {/* Header Design Selector (Option 1 vs Option 2) */}
                             {businessProfile?.headerBannerUrl && (
                                 <div className="p-2.5 rounded-lg border bg-slate-50/70 dark:bg-slate-900/40 flex items-center justify-between flex-wrap gap-2">
@@ -8204,6 +8227,7 @@ export default function JobOrdersPage() {
                                             showSwiftCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSwiftCode) : showSwiftCode}
                                             showCorrespondingBank={activeHistoryRecord ? Boolean(activeHistoryRecord.showCorrespondingBank) : showCorrespondingBank}
                                             paymentTerms={activeHistoryRecord?.paymentTerms !== undefined ? (activeHistoryRecord.paymentTerms || '') : paymentTerms}
+                                            hideInvoicePaymentStatus={activeHistoryRecord?.hideInvoicePaymentStatus !== undefined && activeHistoryRecord.hideInvoicePaymentStatus !== null ? Boolean(activeHistoryRecord.hideInvoicePaymentStatus) : (documentToPrint.type === 'Invoice' ? hideInvoicePaymentStatus : false)}
                                         />
                                     )}
                                 </div>

@@ -333,6 +333,7 @@ export function AccountantWorkflowDesk() {
   const [invoiceShowSwiftCode, setInvoiceShowSwiftCode] = useState(false);
   const [invoiceShowCorrespondingBank, setInvoiceShowCorrespondingBank] = useState(false);
   const [invoicePaymentTerms, setInvoicePaymentTerms] = useState('');
+  const [invoiceHidePaymentStatus, setInvoiceHidePaymentStatus] = useState<boolean>(true);
   const [voucherSplitPercentage, setVoucherSplitPercentage] = useState<number>(100);
 
   // Existing Job Order Selection Modal
@@ -2721,6 +2722,7 @@ export function AccountantWorkflowDesk() {
     setInvoiceShowSwiftCode(false);
     setInvoiceShowCorrespondingBank(false);
     setInvoicePaymentTerms('');
+    setInvoiceHidePaymentStatus(true);
     setIsPrintModalOpen(true);
   };
 
@@ -2835,6 +2837,7 @@ export function AccountantWorkflowDesk() {
       showSwiftCode: Boolean(invoiceShowSwiftCode),
       showCorrespondingBank: Boolean(invoiceShowCorrespondingBank),
       paymentTerms: invoicePaymentTerms.trim().length > 0 ? invoicePaymentTerms.trim() : null,
+      hideInvoicePaymentStatus: Boolean(invoiceHidePaymentStatus),
     };
 
     try {
@@ -8539,6 +8542,21 @@ export function AccountantWorkflowDesk() {
               </div>
             )}
 
+            {/* Client Clean Copy Toggle for Invoice */}
+            <div className="p-2.5 rounded-lg border bg-amber-50/60 dark:bg-amber-950/20 border-amber-200/80 flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="desk-toggle-hide-payment-status"
+                  checked={invoiceHidePaymentStatus}
+                  onCheckedChange={(checked) => setInvoiceHidePaymentStatus(Boolean(checked))}
+                />
+                <Label htmlFor="desk-toggle-hide-payment-status" className="text-xs font-semibold cursor-pointer text-slate-800 dark:text-slate-200">
+                  Client Copy: Strip Paid/Unpaid watermark, status badge, and Balance Due
+                </Label>
+              </div>
+              <span className="text-[11px] text-muted-foreground italic">(Default for single invoice to client; uncheck for internal company copy)</span>
+            </div>
+
             {/* Document Signatories Configuration */}
             <div className="p-3 rounded-lg border bg-blue-50/40 dark:bg-blue-950/20 border-blue-200/80 space-y-2.5">
               <div className="flex items-center gap-2">
@@ -8729,6 +8747,7 @@ export function AccountantWorkflowDesk() {
                     showSwiftCode={invoiceShowSwiftCode}
                     showCorrespondingBank={invoiceShowCorrespondingBank}
                     paymentTerms={invoicePaymentTerms}
+                    hideInvoicePaymentStatus={invoiceHidePaymentStatus}
                   />
                 )}
               </div>

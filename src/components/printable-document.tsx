@@ -45,10 +45,11 @@ type PrintableDocumentProps = {
   showSwiftCode?: boolean;
   showCorrespondingBank?: boolean;
   paymentTerms?: string;
+  hideInvoicePaymentStatus?: boolean;
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -587,7 +588,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     return (
       <div ref={ref} className="bg-white text-black px-7 py-5 font-sans w-[210mm] min-h-[297mm] flex flex-col relative overflow-hidden box-border">
         {/* Invoice Payment Status Watermark */}
-        {type === 'Invoice' && (
+        {type === 'Invoice' && !hideInvoicePaymentStatus && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden" aria-hidden="true">
                 <div 
                     className={`transform -rotate-30 text-7xl md:text-8xl font-black uppercase tracking-widest border-[10px] px-14 py-4 rounded-3xl select-none text-center ${
@@ -642,7 +643,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                 )}
                 
                 {/* Invoice Payment Status Badge */}
-                {type === 'Invoice' && (
+                {type === 'Invoice' && !hideInvoicePaymentStatus && (
                     <div className="mt-2 flex justify-end">
                         {effectivePaymentStatus === 'Fully Paid' ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
@@ -729,7 +730,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
               )}
               
               {/* Invoice Payment Status Badge */}
-              {type === 'Invoice' && (
+              {type === 'Invoice' && !hideInvoicePaymentStatus && (
                   <div className="mt-2 flex justify-end">
                       {effectivePaymentStatus === 'Fully Paid' ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-800 border-2 border-emerald-600 shadow-sm print:border-emerald-700 print:text-emerald-900 print:bg-emerald-50">
@@ -1051,7 +1052,7 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
                         <span className="font-bold text-xs uppercase tracking-wide">Net Total {isSplit ? `(${splitPercentage}%):` : ':'}</span>
                         <span className="font-bold font-mono text-sm">{currencySymbol}{formatNumber(conv(finalGrandTotal))}</span>
                     </div>
-                    {type === 'Invoice' && (
+                    {type === 'Invoice' && !hideInvoicePaymentStatus && (
                         <>
                             <Separator className="my-1" />
                             {(jobOrder.payments || []).map(p => (

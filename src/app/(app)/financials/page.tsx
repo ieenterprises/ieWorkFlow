@@ -1327,7 +1327,7 @@ export default function FinancialsPage() {
                 <div className="flex-1 min-h-0">
                     <ScrollArea className="h-full bg-secondary rounded-md p-4">
                         <div className="flex justify-center">
-                            {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.data} type={documentToPrint.type} items={documentToPrint.data.items} />}
+                            {documentToPrint && <PrintableDocument ref={printRef} data={documentToPrint.data} type={documentToPrint.type} items={documentToPrint.data.items} hideInvoicePaymentStatus={true} />}
                         </div>
                     </ScrollArea>
                 </div>
