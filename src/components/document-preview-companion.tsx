@@ -48,7 +48,7 @@ export interface DocumentPreviewCompanionProps {
   
   // Document number & contact person
   customInvoiceNumber: string;
-  onCustomInvoiceNumberChange: (newNum: string) => void;
+  onCustomInvoiceNumberChange: (newNum: string, updateJobOrder?: boolean) => Promise<void> | void;
   customContactPerson: string;
   onContactPersonChange: (newContact: string, updateJobOrder: boolean) => Promise<void> | void;
   
@@ -328,6 +328,7 @@ export function DocumentPreviewCompanion({
 
   const [editingDocNum, setEditingDocNum] = useState(false);
   const [tempDocNum, setTempDocNum] = useState(customInvoiceNumber);
+  const [updateJobOrderNumberFlag, setUpdateJobOrderNumberFlag] = useState(true);
 
   const [editingContact, setEditingContact] = useState(false);
   const [tempContact, setTempContact] = useState(customContactPerson || jobOrder.contactPerson || '');
@@ -608,7 +609,7 @@ export function DocumentPreviewCompanion({
                     size="sm"
                     className="h-8 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
                     onClick={() => {
-                      setTempDocNum(customInvoiceNumber);
+                      setTempDocNum(customInvoiceNumber || (documentType === 'Quote' ? `QUOTE-${jobOrder.jobOrderNumber}` : jobOrder.jobOrderNumber));
                       setEditingDocNum(true);
                     }}
                   >
@@ -629,6 +630,16 @@ export function DocumentPreviewCompanion({
                     className="h-8 font-mono text-xs bg-background"
                     placeholder={`e.g. ${documentType.toUpperCase()}-001`}
                   />
+                  <div className="flex items-center space-x-2 pt-1">
+                    <Checkbox
+                      id="companion-sync-docnum-jo"
+                      checked={updateJobOrderNumberFlag}
+                      onCheckedChange={(checked) => setUpdateJobOrderNumberFlag(Boolean(checked))}
+                    />
+                    <label htmlFor="companion-sync-docnum-jo" className="text-[11px] text-muted-foreground cursor-pointer">
+                      Update Job Order Number / Reference in database (Recommended)
+                    </label>
+                  </div>
                 </div>
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <Button
@@ -644,8 +655,8 @@ export function DocumentPreviewCompanion({
                     type="button"
                     size="sm"
                     className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
-                    onClick={() => {
-                      onCustomInvoiceNumberChange(tempDocNum);
+                    onClick={async () => {
+                      await onCustomInvoiceNumberChange(tempDocNum, updateJobOrderNumberFlag);
                       setEditingDocNum(false);
                       handleNext();
                     }}
