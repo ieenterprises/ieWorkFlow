@@ -212,6 +212,8 @@ export default function JobOrdersPage() {
     const [activeWaybillDate, setActiveWaybillDate] = useState<string>('');
     const [authorizedSignatory, setAuthorizedSignatory] = useState<string>('');
     const [authorizedSignatoryTitle, setAuthorizedSignatoryTitle] = useState<string>('');
+    const [signerName, setSignerName] = useState<string>('');
+    const [signerSignatureUrl, setSignerSignatureUrl] = useState<string>('');
     const [includeCustomerContactPerson, setIncludeCustomerContactPerson] = useState<boolean>(false);
     const [customerSignatory, setCustomerSignatory] = useState<string>('');
     const [initiatorName, setInitiatorName] = useState<string>('');
@@ -421,6 +423,8 @@ export default function JobOrdersPage() {
         activeWaybillDate?: string;
         authorizedSignatory?: string;
         authorizedSignatoryTitle?: string;
+        signerName?: string;
+        signerSignatureUrl?: string;
         customerSignatory?: string;
         initiatorName?: string;
         initiatorEmail?: string;
@@ -2317,8 +2321,8 @@ export default function JobOrdersPage() {
           setSelectedPrintCurrency(selectedJobOrder.currency || currency || 'NGN');
       }
 
-      // Pre-check any taxes applied to the job order for Quote, Invoice, Proforma Invoice, and Full Report
-      if (type !== 'Waybill') {
+      // Pre-check any taxes applied to the job order for Invoice, Proforma Invoice, and Full Report (Quotes carry no taxes)
+      if (type !== 'Waybill' && type !== 'Quote') {
           const effectiveRate = getEffectiveJobVatRate(selectedJobOrder);
           const initialTaxIds = new Set<string>();
           if (effectiveRate > 0) {
@@ -2381,6 +2385,8 @@ export default function JobOrdersPage() {
       setInitiatorPortfolio(defaultStaffPortfolio);
       setAuthorizedSignatory(defaultStaff);
       setAuthorizedSignatoryTitle(defaultStaffTitle);
+      setSignerName(defaultStaff);
+      setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
       const contactPersonName = selectedJobOrder.contactPerson || '';
       if (contactPersonName) {
           setIncludeCustomerContactPerson(true);
@@ -2467,6 +2473,8 @@ export default function JobOrdersPage() {
         setInitiatorPortfolio(defaultStaffPortfolio);
         setAuthorizedSignatory(defaultStaff);
         setAuthorizedSignatoryTitle(defaultStaffTitle);
+        setSignerName(defaultStaff);
+        setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
         const contactPersonName = jobOrder.contactPerson || '';
         if (contactPersonName) {
             setIncludeCustomerContactPerson(true);
@@ -2527,8 +2535,8 @@ export default function JobOrdersPage() {
             setActiveWaybillNumber('');
         }
 
-        // Restore Taxes faithfully for all non-waybill documents (Quote, Proforma Invoice, Invoice, Full Report)
-        if (record.type === 'Waybill') {
+        // Restore Taxes faithfully for all non-waybill documents (Invoice, Proforma Invoice, Full Report; Quotes carry no taxes)
+        if (record.type === 'Waybill' || record.type === 'Quote') {
             setSelectedTaxIds(new Set());
         } else {
             if (record.selectedTaxes && record.selectedTaxes.length > 0) {
@@ -2550,6 +2558,8 @@ export default function JobOrdersPage() {
         setInitiatorPortfolio(record.initiatorPortfolio || '');
         setAuthorizedSignatory(record.authorizedSignatory || '');
         setAuthorizedSignatoryTitle(record.authorizedSignatoryTitle || '');
+        setSignerName(record.signerName || record.authorizedSignatory || '');
+        setSignerSignatureUrl(record.signerSignatureUrl || '');
         setCustomerSignatory(record.customerSignatory || '');
         setIncludeCustomerContactPerson(Boolean(record.customerSignatory));
 
@@ -2845,7 +2855,7 @@ export default function JobOrdersPage() {
         const recordId = (!extra?.forceNew && sessionHistoryId) ? sessionHistoryId : `gen_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
         const currentSelectedBanks = (businessProfile?.bankAccounts || []).filter(acc => selectedBankIds.has(acc.id));
-        const currentSelectedTaxes = documentToPrint.type === 'Waybill'
+        const currentSelectedTaxes = (documentToPrint.type === 'Waybill' || documentToPrint.type === 'Quote')
             ? []
             : availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
 
@@ -2968,6 +2978,8 @@ export default function JobOrdersPage() {
             waybillTrancheSuffix: selectedWaybillTrancheSuffix || activeHistoryRecord?.waybillTrancheSuffix || null,
             authorizedSignatory: authorizedSignatory || null,
             authorizedSignatoryTitle: authorizedSignatoryTitle || null,
+            signerName: signerName || null,
+            signerSignatureUrl: signerSignatureUrl || null,
             customerSignatory: includeCustomerContactPerson && customerSignatory ? customerSignatory : null,
             headerStyle: printHeaderStyle,
             jobOrderSnapshot: jobSnapshot,
@@ -3687,6 +3699,8 @@ export default function JobOrdersPage() {
         setInitiatorPortfolio(defaultStaffPortfolio);
         setAuthorizedSignatory(defaultStaff);
         setAuthorizedSignatoryTitle(defaultStaffTitle);
+        setSignerName(defaultStaff);
+        setSignerSignatureUrl(loggedInUser?.signatureUrl || '');
         const contactPersonName = waybillJobOrder.contactPerson || '';
         if (contactPersonName && waybillRecipientType === 'Customer') {
             setIncludeCustomerContactPerson(true);
@@ -4829,7 +4843,7 @@ export default function JobOrdersPage() {
     }, [businessProfile?.bankAccounts, selectedBankIds]);
 
     const selectedTaxesList = useMemo(() => {
-        if (documentToPrint?.type === 'Waybill') {
+        if (documentToPrint?.type === 'Waybill' || documentToPrint?.type === 'Quote') {
             return [];
         }
         return availablePrintTaxes.filter(tax => selectedTaxIds.has(tax.id));
@@ -7837,11 +7851,11 @@ export default function JobOrdersPage() {
                                 </div>
                             )}
 
-                            {documentToPrint?.type !== 'Waybill' && (
+                            {documentToPrint?.type !== 'Waybill' && documentToPrint?.type !== 'Quote' && (
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
                                         <Label className="font-semibold text-xs">
-                                            {documentToPrint?.type === 'Quote' ? 'Select Tax(es) for Quotation (Optional):' : 'Select Tax(es) to apply:'}
+                                            Select Tax(es) to apply:
                                         </Label>
                                         <Button
                                             type="button"
@@ -8058,7 +8072,7 @@ export default function JobOrdersPage() {
                                     </Label>
                                 </div>
                                 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                                     {/* Initiator (Staff Dropdown) */}
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between">
@@ -8123,6 +8137,10 @@ export default function JobOrdersPage() {
                                                     onClick={() => {
                                                         setAuthorizedSignatory('');
                                                         setAuthorizedSignatoryTitle('');
+                                                        if (!signerName || signerName === authorizedSignatory) {
+                                                            setSignerName('');
+                                                            setSignerSignatureUrl('');
+                                                        }
                                                     }}
                                                     className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
                                                 >
@@ -8136,11 +8154,20 @@ export default function JobOrdersPage() {
                                                 if (val === 'NONE') {
                                                     setAuthorizedSignatory('');
                                                     setAuthorizedSignatoryTitle('');
+                                                    if (!signerName || signerName === authorizedSignatory) {
+                                                        setSignerName('');
+                                                        setSignerSignatureUrl('');
+                                                    }
                                                 } else {
                                                     const matchedUser = users.find(u => u.name === val || u.id === val);
                                                     if (matchedUser) {
+                                                        const prevAuth = authorizedSignatory;
                                                         setAuthorizedSignatory(matchedUser.name);
                                                         setAuthorizedSignatoryTitle(matchedUser.portfolio || matchedUser.department || 'Authorized Signatory');
+                                                        if (!signerName || signerName === prevAuth) {
+                                                            setSignerName(matchedUser.name);
+                                                            setSignerSignatureUrl(matchedUser.signatureUrl || '');
+                                                        }
                                                     } else {
                                                         setAuthorizedSignatory(val);
                                                     }
@@ -8164,6 +8191,74 @@ export default function JobOrdersPage() {
                                         {authorizedSignatory && (
                                             <p className="text-[10.5px] text-muted-foreground truncate">
                                                 Signed by: <strong className="text-foreground">{authorizedSignatory}</strong> {authorizedSignatoryTitle ? `(${authorizedSignatoryTitle})` : ''}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Signed By / Signature Affixed (Staff Dropdown) */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="signed-by-select" className="text-xs font-medium">
+                                                Signed By (Signature):
+                                            </Label>
+                                            {signerName && signerName !== authorizedSignatory && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSignerName(authorizedSignatory);
+                                                        const authU = users.find(u => u.name === authorizedSignatory);
+                                                        setSignerSignatureUrl(authU?.signatureUrl || '');
+                                                    }}
+                                                    className="text-[10px] text-muted-foreground hover:text-primary hover:underline"
+                                                    title="Set same as Authorized Signatory"
+                                                >
+                                                    Same as Auth
+                                                </button>
+                                            )}
+                                        </div>
+                                        <Select
+                                            value={signerName || authorizedSignatory || 'NONE'}
+                                            onValueChange={(val) => {
+                                                if (val === 'NONE') {
+                                                    setSignerName('');
+                                                    setSignerSignatureUrl('');
+                                                } else {
+                                                    const matchedUser = users.find(u => u.name === val || u.id === val);
+                                                    if (matchedUser) {
+                                                        setSignerName(matchedUser.name);
+                                                        setSignerSignatureUrl(matchedUser.signatureUrl || '');
+                                                    } else {
+                                                        setSignerName(val);
+                                                        setSignerSignatureUrl('');
+                                                    }
+                                                }
+                                            }}
+                                        >
+                                            <SelectTrigger id="signed-by-select" className="h-8 text-xs bg-background">
+                                                <SelectValue placeholder="Select Signer..." />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                                                    — None (Blank Signature) —
+                                                </SelectItem>
+                                                {users.map(u => (
+                                                    <SelectItem key={u.id} value={u.name} className="text-xs">
+                                                        {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        {signerName && (
+                                            <p className="text-[10.5px] truncate">
+                                                {authorizedSignatory && signerName.trim().toLowerCase() !== authorizedSignatory.trim().toLowerCase() ? (
+                                                    <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                                        Signing <span className="underline">For:</span> {authorizedSignatory}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                                        Signing for themself
+                                                    </span>
+                                                )}
                                             </p>
                                         )}
                                     </div>
@@ -8297,6 +8392,8 @@ export default function JobOrdersPage() {
                                             activeWaybillDate={activeWaybillDate}
                                             authorizedSignatory={authorizedSignatory}
                                             authorizedSignatoryTitle={authorizedSignatoryTitle}
+                                            signerName={activeHistoryRecord?.signerName || signerName}
+                                            signerSignatureUrl={activeHistoryRecord?.signerSignatureUrl || signerSignatureUrl}
                                             customerSignatory={includeCustomerContactPerson ? customerSignatory : undefined}
                                             headerStyle={printHeaderStyle}
                                             showSortCode={activeHistoryRecord ? Boolean(activeHistoryRecord.showSortCode) : showSortCode}
@@ -9465,6 +9562,8 @@ export default function JobOrdersPage() {
                     activeWaybillDate={dossierActiveDocument.activeWaybillDate}
                     authorizedSignatory={dossierActiveDocument.authorizedSignatory}
                     authorizedSignatoryTitle={dossierActiveDocument.authorizedSignatoryTitle}
+                    signerName={dossierActiveDocument.signerName}
+                    signerSignatureUrl={dossierActiveDocument.signerSignatureUrl}
                     customerSignatory={dossierActiveDocument.customerSignatory}
                     initiatorName={dossierActiveDocument.initiatorName}
                     initiatorEmail={dossierActiveDocument.initiatorEmail}

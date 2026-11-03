@@ -327,6 +327,8 @@ export function AccountantWorkflowDesk() {
   const [invoiceActiveWaybillDate, setInvoiceActiveWaybillDate] = useState<string | undefined>(undefined);
   const [invoiceAuthorizedSignatory, setInvoiceAuthorizedSignatory] = useState<string>('');
   const [invoiceAuthorizedSignatoryTitle, setInvoiceAuthorizedSignatoryTitle] = useState<string>('');
+  const [invoiceSignerName, setInvoiceSignerName] = useState<string>('');
+  const [invoiceSignerSignatureUrl, setInvoiceSignerSignatureUrl] = useState<string>('');
   const [invoiceIncludeCustomerContactPerson, setInvoiceIncludeCustomerContactPerson] = useState<boolean>(false);
   const [invoiceCustomerSignatory, setInvoiceCustomerSignatory] = useState<string>('');
   const [invoiceShowSortCode, setInvoiceShowSortCode] = useState(false);
@@ -2734,6 +2736,8 @@ export function AccountantWorkflowDesk() {
     setInvoiceInitiatorPortfolio(defPortfolio);
     setInvoiceAuthorizedSignatory(defName);
     setInvoiceAuthorizedSignatoryTitle(loggedInUser?.portfolio || loggedInUser?.department || '');
+    setInvoiceSignerName(defName);
+    setInvoiceSignerSignatureUrl(loggedInUser?.signatureUrl || '');
     setIsPrintModalOpen(true);
   };
 
@@ -2828,6 +2832,8 @@ export function AccountantWorkflowDesk() {
       waybillTrancheSuffix: invoiceWaybillTrancheSuffix || null,
       authorizedSignatory: invoiceAuthorizedSignatory || null,
       authorizedSignatoryTitle: invoiceAuthorizedSignatoryTitle || null,
+      signerName: invoiceSignerName || null,
+      signerSignatureUrl: invoiceSignerSignatureUrl || null,
       customerSignatory: invoiceIncludeCustomerContactPerson && invoiceCustomerSignatory ? invoiceCustomerSignatory : null,
       headerStyle: (businessProfile?.headerStyle || 'standard') as 'standard' | 'banner',
       displayCurrency: selectedInvoicePrintCurrency,
@@ -8580,7 +8586,7 @@ export function AccountantWorkflowDesk() {
                 </Label>
               </div>
               
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {/* Initiator (Staff Dropdown) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -8645,6 +8651,10 @@ export function AccountantWorkflowDesk() {
                         onClick={() => {
                           setInvoiceAuthorizedSignatory('');
                           setInvoiceAuthorizedSignatoryTitle('');
+                          if (!invoiceSignerName || invoiceSignerName === invoiceAuthorizedSignatory) {
+                            setInvoiceSignerName('');
+                            setInvoiceSignerSignatureUrl('');
+                          }
                         }}
                         className="text-[10px] text-muted-foreground hover:text-destructive hover:underline"
                       >
@@ -8658,11 +8668,20 @@ export function AccountantWorkflowDesk() {
                       if (val === 'NONE') {
                         setInvoiceAuthorizedSignatory('');
                         setInvoiceAuthorizedSignatoryTitle('');
+                        if (!invoiceSignerName || invoiceSignerName === invoiceAuthorizedSignatory) {
+                          setInvoiceSignerName('');
+                          setInvoiceSignerSignatureUrl('');
+                        }
                       } else {
                         const matchedUser = users.find((u) => u.name === val || u.id === val);
                         if (matchedUser) {
+                          const prevAuth = invoiceAuthorizedSignatory;
                           setInvoiceAuthorizedSignatory(matchedUser.name);
                           setInvoiceAuthorizedSignatoryTitle(matchedUser.portfolio || matchedUser.department || 'Authorized Signatory');
+                          if (!invoiceSignerName || invoiceSignerName === prevAuth) {
+                            setInvoiceSignerName(matchedUser.name);
+                            setInvoiceSignerSignatureUrl(matchedUser.signatureUrl || '');
+                          }
                         } else {
                           setInvoiceAuthorizedSignatory(val);
                         }
@@ -8686,6 +8705,74 @@ export function AccountantWorkflowDesk() {
                   {invoiceAuthorizedSignatory && (
                     <p className="text-[10.5px] text-muted-foreground truncate">
                       Signed by: <strong className="text-foreground">{invoiceAuthorizedSignatory}</strong> {invoiceAuthorizedSignatoryTitle ? `(${invoiceAuthorizedSignatoryTitle})` : ''}
+                    </p>
+                  )}
+                </div>
+
+                {/* Signed By / Signature Affixed (Staff Dropdown) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="desk-signed-by-select" className="text-xs font-medium">
+                      Signed By (Signature):
+                    </Label>
+                    {invoiceSignerName && invoiceSignerName !== invoiceAuthorizedSignatory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvoiceSignerName(invoiceAuthorizedSignatory);
+                          const authU = users.find((u) => u.name === invoiceAuthorizedSignatory);
+                          setInvoiceSignerSignatureUrl(authU?.signatureUrl || '');
+                        }}
+                        className="text-[10px] text-muted-foreground hover:text-primary hover:underline"
+                        title="Set same as Authorized Signatory"
+                      >
+                        Same as Auth
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={invoiceSignerName || invoiceAuthorizedSignatory || 'NONE'}
+                    onValueChange={(val) => {
+                      if (val === 'NONE') {
+                        setInvoiceSignerName('');
+                        setInvoiceSignerSignatureUrl('');
+                      } else {
+                        const matchedUser = users.find((u) => u.name === val || u.id === val);
+                        if (matchedUser) {
+                          setInvoiceSignerName(matchedUser.name);
+                          setInvoiceSignerSignatureUrl(matchedUser.signatureUrl || '');
+                        } else {
+                          setInvoiceSignerName(val);
+                          setInvoiceSignerSignatureUrl('');
+                        }
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="desk-signed-by-select" className="h-8 text-xs bg-background">
+                      <SelectValue placeholder="Select Signer..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NONE" className="text-xs text-muted-foreground">
+                        — None (Blank Signature) —
+                      </SelectItem>
+                      {users.map((u) => (
+                        <SelectItem key={u.id} value={u.name} className="text-xs">
+                          {u.name} {u.signatureUrl ? '✓ (Signature on file)' : '(No signature)'}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {invoiceSignerName && (
+                    <p className="text-[10.5px] truncate">
+                      {invoiceAuthorizedSignatory && invoiceSignerName.trim().toLowerCase() !== invoiceAuthorizedSignatory.trim().toLowerCase() ? (
+                        <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                          Signing <span className="underline">For:</span> {invoiceAuthorizedSignatory}
+                        </span>
+                      ) : (
+                        <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                          Signing for themself
+                        </span>
+                      )}
                     </p>
                   )}
                 </div>
@@ -8808,6 +8895,8 @@ export function AccountantWorkflowDesk() {
                     activeWaybillDate={invoiceActiveWaybillDate}
                     authorizedSignatory={invoiceAuthorizedSignatory}
                     authorizedSignatoryTitle={invoiceAuthorizedSignatoryTitle}
+                    signerName={invoiceSignerName}
+                    signerSignatureUrl={invoiceSignerSignatureUrl}
                     customerSignatory={invoiceIncludeCustomerContactPerson ? invoiceCustomerSignatory : undefined}
                     showSortCode={invoiceShowSortCode}
                     showSwiftCode={invoiceShowSwiftCode}

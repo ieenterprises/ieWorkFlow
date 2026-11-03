@@ -39,6 +39,8 @@ type PrintableDocumentProps = {
   activeWaybillDate?: string;
   authorizedSignatory?: string;
   authorizedSignatoryTitle?: string;
+  signerName?: string;
+  signerSignatureUrl?: string;
   customerSignatory?: string;
   headerStyle?: 'standard' | 'banner';
   showSortCode?: boolean;
@@ -52,7 +54,7 @@ type PrintableDocumentProps = {
 };
 
 export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocumentProps>(
-  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio }, ref) => {
+  ({ data: jobOrder, type, items, customInvoiceNumber, selectedBankAccounts, selectedTaxes, hidePrices, recipientType, recipientName, recipientAddress, waybillRemark, generatedDate, displayCurrency, conversionRate, originalCurrency, splitPercentage, selectedPoIndex, selectedPoSuffix, activePoNumber, activeWaybillNumber, activeWaybillDate, authorizedSignatory, authorizedSignatoryTitle, signerName, signerSignatureUrl, customerSignatory, headerStyle, showSortCode, showSwiftCode, showCorrespondingBank, paymentTerms, hideInvoicePaymentStatus, initiatorName, initiatorEmail, initiatorPortfolio }, ref) => {
     const { users, requests, currency, businessProfile, workshopStages, complaints, loggedInUser } = useSettings();
     const canViewFinancials = canUserViewFinancials(loggedInUser);
     const effectiveHidePrices = hidePrices || !canViewFinancials;
@@ -79,6 +81,29 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     const effectiveAuthSignatoryTitle = (authorizedSignatoryTitle && authorizedSignatoryTitle.trim().length > 0)
         ? authorizedSignatoryTitle
         : (matchedAuthUser?.portfolio || matchedAuthUser?.department || '');
+
+    const effectiveSignerName = (signerName && signerName.trim().length > 0)
+        ? signerName.trim()
+        : (authorizedSignatory || '');
+
+    const matchedSignerUser = (users || []).find(u =>
+        effectiveSignerName && (
+            u.name?.trim().toLowerCase() === effectiveSignerName.toLowerCase() ||
+            u.id === effectiveSignerName
+        )
+    );
+
+    const effectiveSignerSignatureUrl = signerSignatureUrl || matchedSignerUser?.signatureUrl || (
+        (!signerName || signerName.trim().toLowerCase() === authorizedSignatory?.trim().toLowerCase())
+            ? matchedAuthUser?.signatureUrl
+            : null
+    );
+
+    const isSigningForAnother = Boolean(
+        authorizedSignatory &&
+        effectiveSignerName &&
+        authorizedSignatory.trim().toLowerCase() !== effectiveSignerName.toLowerCase()
+    );
 
     const useBannerHeader = (headerStyle === 'banner' || (!headerStyle && businessProfile?.headerStyle === 'banner') || (!headerStyle && !businessProfile?.headerStyle && !!businessProfile?.headerBannerUrl)) && !!businessProfile?.headerBannerUrl;
 
@@ -172,8 +197,8 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
     };
 
     const taxCalcs = useMemo(() => {
-        // Waybills must NEVER carry VAT or taxes
-        if (type === 'Waybill') {
+        // Waybills and Quotes must NEVER carry VAT or taxes
+        if (type === 'Waybill' || type === 'Quote') {
             return [];
         }
 
@@ -1167,12 +1192,30 @@ export const PrintableDocument = React.forwardRef<HTMLDivElement, PrintableDocum
         <footer className="mt-auto pt-4 text-xs text-gray-500 space-y-3">
             <div className="grid grid-cols-2 gap-12">
                 <div className="text-center">
-                    <div className="h-8 flex items-end justify-center pb-0.5">
-                        {authorizedSignatory ? (
-                            <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
-                                {authorizedSignatory}
-                            </span>
-                        ) : null}
+                    <div className="h-11 flex items-end justify-center pb-0.5">
+                        {effectiveSignerSignatureUrl ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                                {isSigningForAnother && (
+                                    <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                )}
+                                <img
+                                    src={effectiveSignerSignatureUrl}
+                                    alt="Authorized Signature"
+                                    className="h-10 max-w-[140px] object-contain"
+                                />
+                            </div>
+                        ) : (
+                            authorizedSignatory ? (
+                                <div className="flex items-center justify-center gap-1.5">
+                                    {isSigningForAnother && (
+                                        <span className="font-serif italic font-bold text-xs text-gray-800">For:</span>
+                                    )}
+                                    <span className="font-serif italic font-semibold text-xs text-gray-800 tracking-wide">
+                                        {isSigningForAnother ? effectiveSignerName : authorizedSignatory}
+                                    </span>
+                                </div>
+                            ) : null
+                        )}
                     </div>
                     <Separator className="bg-black h-[1px] mb-1.5"/>
                     <p className="text-[11px] font-semibold text-gray-800 uppercase tracking-wider">Authorized Signature</p>

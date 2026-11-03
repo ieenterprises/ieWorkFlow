@@ -314,6 +314,8 @@ export type GeneratedDocumentRecord<T = JobOrderItem> = {
     waybillTrancheSuffix?: string | null;
     authorizedSignatory?: string | null;
     authorizedSignatoryTitle?: string | null;
+    signerName?: string | null;
+    signerSignatureUrl?: string | null;
     customerSignatory?: string | null;
     headerStyle?: 'standard' | 'banner' | null;
     jobOrderSnapshot?: Partial<JobOrder> | null;
@@ -726,6 +728,7 @@ export type User = Omit<Database['public']['Tables']['users']['Row'], 'permissio
     permissions: AnyPermission[];
     department: string;
     portfolio?: string | null;
+    signatureUrl?: string | null;
     password?: string;
     businessId: string;
     temp_access_given?: boolean;

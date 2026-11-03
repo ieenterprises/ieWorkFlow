@@ -48,6 +48,8 @@ import {
   RefreshCw,
   Wrench,
   Loader2,
+  Upload,
+  FileSignature,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -114,6 +116,7 @@ const EMPTY_USER: Partial<User> = {
   email: "",
   department: "Staff",
   portfolio: "",
+  signatureUrl: "",
   password: "",
   avatar_url: "https://placehold.co/100x100.png",
   permissions: [],
@@ -144,6 +147,7 @@ export default function TeamPage() {
     password: "",
     department: "Manager",
     portfolio: "",
+    signatureUrl: "",
     temp_access_given: false,
   });
 
@@ -322,6 +326,56 @@ export default function TeamPage() {
   // -------------------------------------------------------------------------
   // USER HANDLERS (Role-Based)
   // -------------------------------------------------------------------------
+  const optimizeSignatureFile = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const rawResult = e.target?.result as string;
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 500;
+          const maxH = 180;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxW || height > maxH) {
+            const ratio = Math.min(maxW / width, maxH / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(rawResult);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/png"));
+        };
+        img.onerror = () => resolve(rawResult);
+        img.src = rawResult;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleSignatureFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast({ title: "Invalid File", description: "Please upload an image file (PNG, JPG, etc.).", variant: "destructive" });
+      return;
+    }
+    try {
+      const dataUrl = await optimizeSignatureFile(file);
+      setUserFormState(prev => ({ ...prev, signatureUrl: dataUrl }));
+      toast({ title: "Signature Loaded", description: "Digital signature ready to save." });
+    } catch {
+      toast({ title: "Error", description: "Failed to read signature image.", variant: "destructive" });
+    }
+  };
+
   const handleOpenUserDialog = (user: Partial<User> | null) => {
     if (!canManageUsers) {
       toast({
@@ -344,6 +398,7 @@ export default function TeamPage() {
       password: targetUser.password || "",
       department: initialRole,
       portfolio: targetUser.portfolio || "",
+      signatureUrl: targetUser.signatureUrl || "",
       temp_access_given: targetUser.temp_access_given || false,
     });
     setPasswordVisible(false);
@@ -393,6 +448,7 @@ export default function TeamPage() {
       email: newEmail,
       department: roleName,
       portfolio: newPortfolio || null,
+      signatureUrl: userFormState.signatureUrl || null,
       permissions: permissionsForRole,
       allowedPages: roleAllowedPages,
       canViewAmounts: roleCanViewAmounts,
@@ -939,6 +995,11 @@ export default function TeamPage() {
                                       {user.portfolio}
                                     </div>
                                   )}
+                                  {user.signatureUrl && (
+                                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 mt-0.5">
+                                      <FileSignature className="h-3 w-3" /> Signature on file
+                                    </div>
+                                  )}
                                   {user.temp_access_given && (
                                     <div className="text-[11px] text-amber-600 font-medium">Temporary Master Access</div>
                                   )}
@@ -1290,6 +1351,65 @@ export default function TeamPage() {
                 />
                 <p className="text-[11px] text-muted-foreground">
                   Official designation/title displayed on business documents (Quotes, Invoices, Waybills) instead of the system role.
+                </p>
+              </div>
+
+              {/* Digital Signature Upload */}
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">User Signature</Label>
+                {userFormState.signatureUrl ? (
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg border bg-slate-50 dark:bg-slate-900/40">
+                    <div className="p-1 bg-white rounded border flex items-center justify-center">
+                      <img
+                        src={userFormState.signatureUrl}
+                        alt="Signature Preview"
+                        className="h-10 max-w-[150px] object-contain"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-xs">
+                      <span className="font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <Check className="h-3.5 w-3.5" /> Signature Uploaded
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <label className="text-[11px] text-primary hover:underline cursor-pointer font-medium">
+                          Change
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleSignatureFileChange}
+                          />
+                        </label>
+                        <span className="text-muted-foreground">•</span>
+                        <button
+                          type="button"
+                          onClick={() => setUserFormState(prev => ({ ...prev, signatureUrl: "" }))}
+                          className="text-[11px] text-destructive hover:underline font-medium"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <Upload className="h-4 w-4 text-muted-foreground" />
+                      <span>Upload Signature Image</span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground mt-0.5">
+                      PNG or JPG of hand-written signature
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleSignatureFileChange}
+                    />
+                  </label>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Used when signing documents. If another user signs for this member, &quot;For:&quot; will appear beside the signature.
                 </p>
               </div>
 
